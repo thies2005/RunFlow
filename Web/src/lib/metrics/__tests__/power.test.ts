@@ -346,6 +346,7 @@ describe('Cycling Power Engine', () => {
             };
 
             const { prisma } = await import('@/lib/db');
+            process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@localhost:5432/test';
             (prisma.user.findUnique as jest.Mock) = jest.fn().mockResolvedValue(mockUser);
             (prisma.activity.findMany as jest.Mock) = jest.fn().mockResolvedValue([mockRide]);
             (prisma.dailyFitness.findMany as jest.Mock) = jest.fn().mockResolvedValue([mockDailyFitness]);

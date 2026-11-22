@@ -48,6 +48,7 @@ function redirectedLocation(): URL {
 
 beforeEach(() => {
     redirects.length = 0;
+    process.env.NEXTAUTH_URL = 'https://runflow.schuelken.uk';
 });
 
 describe('GET /api/auth/strava/callback — mobile branch state parsing', () => {

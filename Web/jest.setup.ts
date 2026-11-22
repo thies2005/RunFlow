@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom'
 import { TextEncoder, TextDecoder } from 'util'
 
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@localhost:5432/test'
+process.env.NEXTAUTH_URL = process.env.NEXTAUTH_URL || 'https://runflow.schuelken.uk'
+
 Object.assign(global, { TextDecoder, TextEncoder })
 
 class MockRequest {

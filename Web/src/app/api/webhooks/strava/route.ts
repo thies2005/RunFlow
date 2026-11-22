@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { enqueueStravaWebhook, scheduleStravaWebhookDrain } from '@/lib/strava/webhookQueue';
-import { createHmac } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { runBackgroundTask } from '@/lib/utils/backgroundTask';
 import { logger } from '@/lib/logging/logger';
@@ -85,14 +85,21 @@ export async function GET(req: Request) {
     }
 
 
-    const receivedToken = token?.trim();
-    const expectedToken = verifyToken?.trim();
+    const receivedToken = token?.trim() ?? '';
+    const expectedToken = verifyToken.trim();
+
+    const receivedBuf = Buffer.from(receivedToken);
+    const expectedBuf = Buffer.from(expectedToken);
+    const tokensMatch =
+        receivedBuf.length > 0 &&
+        receivedBuf.length === expectedBuf.length &&
+        timingSafeEqual(receivedBuf, expectedBuf);
 
     logger.info('[Strava Webhook] Token verification:', {
-        match: receivedToken === expectedToken
+        match: tokensMatch
     });
 
-    if (mode === 'subscribe' && receivedToken === expectedToken) {
+    if (mode === 'subscribe' && tokensMatch) {
         logger.info('[Strava Webhook] Verification successful');
         return new NextResponse(JSON.stringify({ 'hub.challenge': challenge }), {
             status: 200,
@@ -102,8 +109,7 @@ export async function GET(req: Request) {
 
     logger.warn('[Strava Webhook] Verification failed.', {
         mode,
-        hasToken: !!receivedToken,
-        tokenLengthMatch: receivedToken?.length === expectedToken?.length
+        hasToken: !!token?.trim(),
     });
     return new NextResponse('Forbidden', { status: 403 });
 }
@@ -148,6 +154,15 @@ export async function POST(req: NextRequest) {
             return new NextResponse('Bad Request', { status: 400 });
         }
 
+        const expectedSubId = process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID?.trim();
+        if (expectedSubId) {
+            const payloadSubId = (body as Record<string, unknown>).subscription_id;
+            if (payloadSubId === undefined || String(payloadSubId) !== expectedSubId) {
+                logger.warn('Webhook subscription_id mismatch');
+                return new NextResponse('Forbidden', { status: 403 });
+            }
+        }
+
         const { object_type, aspect_type, object_id, owner_id, event_time, updates } = body;
 
         logger.info('Webhook received:', { object_type, aspect_type, owner_id });
@@ -189,6 +204,7 @@ export async function POST(req: NextRequest) {
                     await prisma.$transaction([
                         prisma.apiRouteMetric.deleteMany({ where: { userId: account.userId } }),
                         prisma.errorLog.deleteMany({ where: { userId: account.userId } }),
+                        prisma.sessionReplay.deleteMany({ where: { userId: account.userId } }),
                         prisma.user.delete({ where: { id: account.userId } })
                     ]);
                     logger.info(`Deleted user ${account.userId} and telemetry due to Strava deauthorization.`);

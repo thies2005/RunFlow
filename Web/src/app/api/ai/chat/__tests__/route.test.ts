@@ -569,4 +569,66 @@ describe('POST /api/ai/chat', () => {
             })
         );
     });
+
+    it('rejects messages longer than 4000 characters without calling LLM or reserving usage (RF-07)', async () => {
+        const req = new NextRequest('http://localhost:3000/api/ai/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: 'a'.repeat(4001) }),
+        });
+
+        const res = await POST(req);
+        expect(res.status).toBe(400);
+        expect(reserveUsageSlot).not.toHaveBeenCalled();
+        expect(streamChat).not.toHaveBeenCalled();
+    });
+
+    it('scopes created FoodItem rows to the authenticated userId (RF-15)', async () => {
+        (streamChat as jest.Mock).mockImplementationOnce(async function* () {
+            yield 'Logged! <!-- MEAL_LOGGED_WIDGET: {"name":"Rice","calories":200,"protein":4,"carbs":44,"fats":0} -->';
+        });
+
+        const req = new NextRequest('http://localhost:3000/api/ai/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: 'I ate rice' }),
+        });
+        const res = await POST(req);
+        const reader = res.body?.getReader();
+        if (reader) {
+            let r;
+            while (!(r = await reader.read()).done);
+        }
+
+        expect(prisma.foodItem.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({ userId: 'user-1', name: 'Rice' }),
+            })
+        );
+    });
+
+    it('meters detectIntent and prevents reservation refund if streaming fails after detectIntent spend (RF-07)', async () => {
+        const { generateCompletion } = jest.requireMock('@/lib/ai');
+        (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValueOnce({ accessAllActivities: true });
+        (generateCompletion as jest.Mock).mockResolvedValueOnce('HISTORY_QUERY');
+        (streamChat as jest.Mock).mockRejectedValueOnce(new Error('Stream crashed'));
+
+        const req = new NextRequest('http://localhost:3000/api/ai/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                message: `Compare my activity ${'z'.repeat(1200)}`,
+            }),
+        });
+
+        const res = await POST(req);
+        expect(res.status).toBe(500);
+        expect(generateCompletion).toHaveBeenCalledTimes(1);
+        const [, intentMessages] = (generateCompletion as jest.Mock).mock.calls[0];
+        const intentPrompt = String(intentMessages[0].content);
+        expect(intentPrompt).toContain('[untrusted user data:');
+        expect(intentPrompt).not.toContain('z'.repeat(501));
+        expect(incrementUsage).toHaveBeenCalledTimes(1);
+        expect(releaseUsageReservation).not.toHaveBeenCalled();
+    });
 });

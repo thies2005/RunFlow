@@ -92,6 +92,9 @@ class PlanPdfExporterTest {
         assertEquals("runflow-marathon-plan.pdf", PlanPdfExporter().fileName(goal))
         val tri = goal.copy(raceType = "HALF_IRONMAN")
         assertEquals("runflow-half_ironman-plan.pdf", PlanPdfExporter().fileName(tri))
+        val traversal = goal.copy(raceType = "../../../etc/passwd")
+        val fn = PlanPdfExporter().fileName(traversal)
+        assertTrue(!fn.contains("..") && !fn.contains("/"))
     }
 
     @Test

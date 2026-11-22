@@ -3,6 +3,11 @@ param (
     [string]$BackupFile
 )
 
+if ($BackupFile -notmatch '^[A-Za-z0-9._-]+\.sql\.gz$') {
+    Write-Error "Invalid backup filename '$BackupFile'. Must match ^[A-Za-z0-9._-]+\.sql\.gz`$"
+    exit 1
+}
+
 # Check if the file exists in the backups directory
 if (-not (Test-Path "backups\$BackupFile")) {
     Write-Error "Backup file 'backups\$BackupFile' not found."
@@ -24,7 +29,7 @@ Write-Host "Restoring database..."
 # We use the backup container to perform the restore to ensure compatibility
 # The backup container mounts ./backups to /backups
 # Note: Using sh -c inside the linux container
-docker compose run --rm backup sh -c "zcat /backups/$BackupFile | psql -h db -U runflow -d runflow"
+docker compose run --rm backup sh -c 'zcat "/backups/$1" | psql -h db -U runflow -d runflow' -- "$BackupFile"
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Restore completed successfully."

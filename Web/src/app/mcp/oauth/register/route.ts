@@ -3,9 +3,14 @@ import { randomBytes } from 'crypto';
 import { prisma } from '@/lib/db';
 import { isAllowedMcpRedirectUri, hashToken } from '@/lib/mcp/oauth';
 import { checkRateLimitAsync, getClientIdentifier } from '@/lib/rateLimit';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 
 // RFC 7591 §2: these auth methods require a client secret issued at registration
 const CONFIDENTIAL_AUTH_METHODS = new Set(['client_secret_basic', 'client_secret_post']);
+const ALLOWED_GRANT_TYPES = new Set(['authorization_code', 'refresh_token']);
+const ALLOWED_RESPONSE_TYPES = new Set(['code']);
+const ALLOWED_AUTH_METHODS = new Set(['none', 'client_secret_post', 'client_secret_basic']);
+const MAX_DCR_BODY_BYTES = 16 * 1024;
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -36,9 +41,17 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        const rawBody = await readBodyWithLimit(request, MAX_DCR_BODY_BYTES);
+        if (rawBody === null) {
+            return NextResponse.json(
+                { error: 'invalid_request', error_description: 'Registration payload exceeds 16 KB limit' },
+                { status: 413, headers: CORS_HEADERS }
+            );
+        }
+
         let body: any;
         try {
-            body = await request.json();
+            body = rawBody ? JSON.parse(rawBody) : null;
         } catch {
             return NextResponse.json(
                 { error: 'invalid_request', error_description: 'Request body must be valid JSON' },
@@ -46,14 +59,49 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json(
+                { error: 'invalid_request', error_description: 'Registration payload must be a JSON object' },
+                { status: 400, headers: CORS_HEADERS }
+            );
+        }
+
         const {
-            client_id,
             client_name,
             redirect_uris,
             grant_types = ['authorization_code', 'refresh_token'],
             response_types = ['code'],
             token_endpoint_auth_method = 'none',
-        } = body || {};
+        } = body;
+
+        if (
+            !Array.isArray(grant_types) ||
+            grant_types.length === 0 ||
+            grant_types.some(gt => typeof gt !== 'string' || !ALLOWED_GRANT_TYPES.has(gt))
+        ) {
+            return NextResponse.json(
+                { error: 'invalid_client_metadata', error_description: 'Unsupported or invalid grant_types' },
+                { status: 400, headers: CORS_HEADERS }
+            );
+        }
+
+        if (
+            !Array.isArray(response_types) ||
+            response_types.length === 0 ||
+            response_types.some(rt => typeof rt !== 'string' || !ALLOWED_RESPONSE_TYPES.has(rt))
+        ) {
+            return NextResponse.json(
+                { error: 'invalid_client_metadata', error_description: 'Unsupported or invalid response_types' },
+                { status: 400, headers: CORS_HEADERS }
+            );
+        }
+
+        if (typeof token_endpoint_auth_method !== 'string' || !ALLOWED_AUTH_METHODS.has(token_endpoint_auth_method)) {
+            return NextResponse.json(
+                { error: 'invalid_client_metadata', error_description: 'Unsupported token_endpoint_auth_method' },
+                { status: 400, headers: CORS_HEADERS }
+            );
+        }
 
         // RFC 7591 §2: client_name is OPTIONAL — default when omitted or blank
         const resolvedClientName =
@@ -141,7 +189,7 @@ export async function POST(request: NextRequest) {
     } catch (error: any) {
         console.error('OAuth DCR registration error:', error);
         return NextResponse.json(
-            { error: 'server_error', error_description: error?.message || 'Failed to register client' },
+            { error: 'server_error', error_description: 'Failed to register client' },
             { status: 500, headers: CORS_HEADERS }
         );
     }

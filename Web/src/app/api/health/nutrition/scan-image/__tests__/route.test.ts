@@ -153,9 +153,16 @@ jest.mock('@/lib/utils/imageMagic', () => ({
     detectImageMime: jest.fn(() => 'image/jpeg'),
 }));
 
+jest.mock('@/lib/rateLimit', () => ({
+    checkRateLimitAsync: jest.fn(async () => ({ allowed: true })),
+    rateLimitHeaders: jest.fn(() => ({ 'Retry-After': '60' })),
+}));
+
+import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { AiProviderError } from '@/lib/ai/errors';
 import { executeVisionWithFallback } from '@/lib/ai/executor';
+import { checkRateLimitAsync } from '@/lib/rateLimit';
 
 const ENGINE = prisma as any;
 
@@ -211,6 +218,8 @@ async function waitFor(condition: () => boolean, ticks = 50): Promise<void> {
 describe('POST /api/health/nutrition/scan-image CalorieSnap quota reservation', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        (auth as jest.Mock).mockResolvedValue({ user: { id: 'u1' } });
+        (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         ENGINE.__reset();
         ENGINE.__setGlobal({
             id: 'singleton',
@@ -300,21 +309,55 @@ describe('POST /api/health/nutrition/scan-image CalorieSnap quota reservation', 
         expect(ENGINE.__getRow('u1').calorieSnapsUsedToday).toBe(1);
     });
 
-    it('releases the reservation when the AI response has no items', async () => {
+    it('keeps the reservation spent and records usage when the AI response has no items (RF-06)', async () => {
         (executeVisionWithFallback as jest.Mock).mockImplementation(async () => visionOk(JSON.stringify({ nope: true })));
 
         const res = await POST(buildRequest());
         expect(res.status).toBe(422);
-        expect(ENGINE.__getRow('u1').calorieSnapsUsedToday).toBe(0);
+        expect(ENGINE.__getRow('u1').calorieSnapsUsedToday).toBe(1);
         expect(executeVisionWithFallback).toHaveBeenCalledTimes(1);
     });
 
-    it('releases the reservation when the AI response has no text content', async () => {
+    it('keeps the reservation spent when the AI response has no text content (RF-06)', async () => {
         (executeVisionWithFallback as jest.Mock).mockImplementation(async () => visionOk(''));
 
         const res = await POST(buildRequest());
         expect(res.status).toBe(422);
+        expect(ENGINE.__getRow('u1').calorieSnapsUsedToday).toBe(1);
+    });
+
+    it('rejects captions over 1000 chars before provider spend (RF-06)', async () => {
+        const req = new Request('http://localhost/api/health/nutrition/scan-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                imageBase64: 'data:image/jpeg;base64,AAAA',
+                caption: 'x'.repeat(1001),
+            }),
+        });
+
+        const res = await POST(req);
+        expect(res.status).toBe(400);
+        expect(executeVisionWithFallback).not.toHaveBeenCalled();
         expect(ENGINE.__getRow('u1').calorieSnapsUsedToday).toBe(0);
+    });
+
+    it('enforces per-user rate limit on calorieSnap requests (RF-06)', async () => {
+        (checkRateLimitAsync as jest.Mock).mockResolvedValueOnce({
+            allowed: false,
+            resetAt: Date.now() + 60_000,
+        });
+
+        const blocked = await POST(buildRequest());
+        expect(blocked.status).toBe(429);
+        const blockedBody = await blocked.json();
+        expect(blockedBody.error).toContain('Too many requests');
+        expect(checkRateLimitAsync).toHaveBeenCalledWith('u1', {
+            limit: 20,
+            windowSeconds: 60,
+            prefix: 'nutrition-scan-image',
+        });
+        expect(executeVisionWithFallback).not.toHaveBeenCalled();
     });
 
     it('does not claim a slot for BYOK users on the none tier', async () => {

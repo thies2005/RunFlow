@@ -3,7 +3,9 @@ package com.runflow2.app.data.net
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 
 /**
  * Strava OAuth flow, mirroring the Flutter app exactly:
@@ -53,6 +55,7 @@ object StravaAuth {
     /** 128 bits of SecureRandom per flow, hex-encoded (no `_`, so the state
      *  stays trivially splittable for the server's timestamp check). */
     private const val NONCE_BYTES = 16
+    private const val PKCE_VERIFIER_BYTES = 32
 
     /** Server callback endpoint the browser is redirected to after consent. */
     fun callbackUriFor(baseUrl: String): String = "${baseUrl.trimEnd('/')}/api/auth/strava/callback"
@@ -63,7 +66,13 @@ object StravaAuth {
      * URL is still running, which is exactly the binding an arriving deep
      * link must prove. Single use — consumed by the first matching callback.
      */
-    data class PendingFlow(val nonce: String, val createdAtMillis: Long, val expiresAtMillis: Long)
+    data class PendingFlow(
+        val nonce: String,
+        val createdAtMillis: Long,
+        val expiresAtMillis: Long,
+        val codeVerifier: String = newCodeVerifier(),
+        val codeChallenge: String = computeCodeChallenge(codeVerifier),
+    )
 
     /**
      * The one flow currently in flight, if any. Volatile: begun from the login
@@ -79,9 +88,29 @@ object StravaAuth {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    /** Starts an authorization flow: mints the nonce a callback must echo. */
+    /** RFC 7636 PKCE code_verifier (43 chars base64url without padding). */
+    fun newCodeVerifier(): String {
+        val bytes = ByteArray(PKCE_VERIFIER_BYTES)
+        SecureRandom().nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    /** RFC 7636 S256 code_challenge = BASE64URL(SHA256(ASCII(code_verifier))). */
+    fun computeCodeChallenge(verifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    /** Starts an authorization flow: mints the nonce and PKCE verifier/challenge. */
     fun beginFlow(nowMillis: Long = System.currentTimeMillis()): PendingFlow {
-        val flow = PendingFlow(newNonce(), nowMillis, nowMillis + FLOW_TTL_MS)
+        val verifier = newCodeVerifier()
+        val flow = PendingFlow(
+            nonce = newNonce(),
+            createdAtMillis = nowMillis,
+            expiresAtMillis = nowMillis + FLOW_TTL_MS,
+            codeVerifier = verifier,
+            codeChallenge = computeCodeChallenge(verifier),
+        )
         pendingFlow = flow
         return flow
     }
@@ -92,7 +121,12 @@ object StravaAuth {
     }
 
     /** The state a flow's callback must carry back verbatim. */
-    fun stateFor(flow: PendingFlow): String = "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}"
+    fun stateFor(flow: PendingFlow): String =
+        "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}_${flow.codeChallenge}"
+
+    /** Legacy state without PKCE challenge (accepted if server echoed 3-part state). */
+    private fun legacyStateFor(flow: PendingFlow): String =
+        "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}"
 
     /**
      * Builds the Strava consent page URL for [flow]. The state embeds the
@@ -125,21 +159,38 @@ object StravaAuth {
     fun validateAndConsumeCallbackState(
         state: String?,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Boolean {
-        val flow = pendingFlow ?: return false
+    ): Boolean = consumeMatchingFlow(state, nowMillis) != null
+
+    /**
+     * Validates [state] against the active in-flight flow and consumes + returns
+     * the [PendingFlow] (including its PKCE [PendingFlow.codeVerifier]) on match.
+     */
+    fun consumeMatchingFlow(
+        state: String?,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): PendingFlow? {
+        val flow = pendingFlow ?: return null
         if (nowMillis >= flow.expiresAtMillis) {
             pendingFlow = null
-            return false
+            return null
         }
-        if (state != stateFor(flow)) return false
+        if (state != stateFor(flow) && state != legacyStateFor(flow)) return null
         pendingFlow = null
-        return true
+        return flow
+    }
+
+    /** Maps raw OAuth error codes to a fixed allowlist of safe user-facing messages (RF-34). */
+    fun sanitizeOAuthErrorCode(rawError: String?): String = when (rawError?.trim()?.lowercase()) {
+        "access_denied" -> "access_denied"
+        "invalid_state" -> "invalid_state"
+        "missing_code" -> "missing_code"
+        else -> "oauth_failed"
     }
 
     /** Result of parsing an incoming OAuth deep link. */
     sealed interface Callback {
         data class Authorized(val code: String, val state: String?) : Callback
-        data class Failed(val error: String) : Callback
+        data class Failed(val error: String, val state: String? = null) : Callback
         data object NotForUs : Callback
     }
 
@@ -162,12 +213,13 @@ object StravaAuth {
             (path == CALLBACK_PATH || path == "$CALLBACK_PATH/")
         if (!isAppLink && !isCustom) return Callback.NotForUs
         val query = parseQuery(uri.rawQuery)
-        query["error"]?.let { return Callback.Failed(it) }
+        val state = query["state"]
+        query["error"]?.let { return Callback.Failed(it, state) }
         val code = query["code"]
         return if (code != null) {
-            Callback.Authorized(code, query["state"])
+            Callback.Authorized(code, state)
         } else {
-            Callback.Failed("missing_code")
+            Callback.Failed("missing_code", state)
         }
     }
 

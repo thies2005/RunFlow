@@ -1,6 +1,7 @@
 package com.runflow2.app.core.util
 
 import android.util.Log
+import com.runflow2.app.BuildConfig
 
 /**
  * Levels mirror android.util.Log's int values so they feed Log.println
@@ -46,17 +47,21 @@ object AppLog {
     fun e(tag: String, message: String, error: Throwable? = null) = record(Level.ERROR, tag, message, error)
 
     private fun record(level: Int, tag: String, message: String, error: Throwable?) {
+        val redactedMessage = redactDiagnostics(message)
+        val redactedError = error?.stackTraceToString()?.let(::redactDiagnostics)
         val entry = LogEntry(
             at = System.currentTimeMillis(),
             level = level,
             tag = tag,
-            message = message,
-            error = error?.stackTraceToString(),
+            message = redactedMessage,
+            error = redactedError,
         )
         offer(entry)
-        runCatching {
-            val line = if (error != null) "$message — ${error.stackTraceToString()}" else message
-            Log.println(level, "RunFlow/$tag", line)
+        if (BuildConfig.DEBUG) {
+            runCatching {
+                val line = if (redactedError != null) "$redactedMessage — $redactedError" else redactedMessage
+                Log.println(level, "RunFlow/$tag", line)
+            }
         }
     }
 

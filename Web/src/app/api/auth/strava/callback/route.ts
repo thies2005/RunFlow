@@ -1,27 +1,47 @@
 import { serverOrigin } from '@/lib/server-origin';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logging/logger';
+import { encryptToken } from '@/lib/crypto';
 
 
 
 const STATE_MAX_AGE_MS = 10 * 60 * 1000;
+const PKCE_ENVELOPE_PREFIX = 'pkce1.';
 
 /**
- * Mobile state format: `<prefix>_<epochMillis>_<nonce>` (e.g.
- * `flutter_1760000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f`). The nonce is a
- * per-flow random secret only the app knows and verifies when the deep link
- * lands (StravaAuth.validateAndConsumeCallbackState binds the code to the
- * login attempt that started it); the server cannot verify it and must not
- * reject it — here we only validate the prefix and the timestamp. Legacy
- * states without a nonce (`<prefix>_<epochMillis>`, from app versions
- * predating the binding) are still routed; they carry no protection of their
- * own but the old apps' behavior is unchanged.
+ * Mobile state format: `<prefix>_<epochMillis>_<nonce>[_<codeChallenge>]` (e.g.
+ * `flutter_1760000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f_E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`).
+ * The nonce is a per-flow random secret only the app knows and verifies when
+ * the deep link lands. When a 4th segment (`codeChallenge`) is present, we wrap
+ * the Strava authorization code in a short-lived encrypted PKCE envelope so that
+ * `/api/mobile/v1/auth/login` verifies the client's `codeVerifier` before
+ * exchanging the code with Strava.
  */
 function parseMobileStateTimestamp(state: string): number | null {
     const parts = state.split('_');
     if (parts.length < 2) return null;
     const timestamp = parseInt(parts[1], 10);
     return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+function extractMobilePkceChallenge(state: string): string | null {
+    const parts = state.split('_');
+    if (parts.length < 4) return null;
+    const challenge = parts.slice(3).join('_');
+    return /^[A-Za-z0-9\-_]{43,128}$/.test(challenge) ? challenge : null;
+}
+
+function wrapCodeWithPkceChallenge(code: string, codeChallenge: string): string {
+    try {
+        const payload = JSON.stringify({
+            c: code,
+            cc: codeChallenge,
+            exp: Date.now() + STATE_MAX_AGE_MS,
+        });
+        return `${PKCE_ENVELOPE_PREFIX}${encryptToken(payload)}`;
+    } catch {
+        return code;
+    }
 }
 
 /**
@@ -53,7 +73,7 @@ export async function GET(request: NextRequest) {
         logger.error('Strava Callback Error', { error, state: state || 'unknown' });
 
         if (state?.startsWith('android_') || state?.startsWith('flutter_')) {
-            return mobileAppCallback(baseUrl, { error });
+            return mobileAppCallback(baseUrl, { error, state });
         }
 
         return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(error)}`, baseUrl));
@@ -63,7 +83,7 @@ export async function GET(request: NextRequest) {
         logger.error('Strava Callback Missing Code', { state: state || 'unknown', url: request.url });
 
         if (state?.startsWith('android_') || state?.startsWith('flutter_')) {
-            return mobileAppCallback(baseUrl, { error: 'missing_code' });
+            return mobileAppCallback(baseUrl, { error: 'missing_code', state });
         }
 
         return NextResponse.redirect(new URL('/login?error=missing_code', baseUrl));
@@ -82,12 +102,14 @@ export async function GET(request: NextRequest) {
                 state,
                 age: timestamp === null ? undefined : now - timestamp,
             });
-            return mobileAppCallback(baseUrl, { error: 'invalid_state' });
+            return mobileAppCallback(baseUrl, { error: 'invalid_state', ...(state ? { state } : {}) });
         }
 
         logger.info('Strava Callback Mobile Flow (app link)', { state });
 
-        const params: Record<string, string> = { code };
+        const codeChallenge = state ? extractMobilePkceChallenge(state) : null;
+        const outgoingCode = codeChallenge ? wrapCodeWithPkceChallenge(code, codeChallenge) : code;
+        const params: Record<string, string> = { code: outgoingCode };
         if (state) params.state = state;
         if (scope) params.scope = scope;
         return mobileAppCallback(baseUrl, params);

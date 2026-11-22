@@ -26,17 +26,26 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, ActivityType, WorkoutType } from '../src/generated/prisma/client';
 import { DbNull } from '../src/generated/prisma/internal/prismaNamespaceBrowser';
 
+if (process.env.NODE_ENV === 'production' && process.env.ALLOW_QA_SEED !== '1') {
+    throw new Error('Refusing to run QA seed in production without ALLOW_QA_SEED=1');
+}
+
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
     throw new Error('DATABASE_URL environment variable is not set');
 }
+
+const rawQaPassword = process.env.QA_PASSWORD;
+if (!rawQaPassword) {
+    throw new Error('QA_PASSWORD environment variable is not set');
+}
+const QA_PASSWORD: string = rawQaPassword;
 
 const prisma = new PrismaClient({
     adapter: new PrismaPg({ connectionString }),
 });
 
 const QA_EMAIL = 'qa@runflow.local';
-const QA_PASSWORD = 'Qa12345!';
 const QA_STRAVA_ID_BASE = 730000000000n; // deterministic unique stravaIds
 
 // ---------------------------------------------------------------- date utils
@@ -275,7 +284,7 @@ async function main() {
     const planWeeks = 12;
 
     const goal = await prisma.goal.upsert({
-        where: { importKey: 'qa-seed-marathon' },
+        where: { userId_importKey: { userId: user.id, importKey: 'qa-seed-marathon' } },
         update: { raceDate, isActive: true, deletedAt: null },
         create: {
             userId: user.id,
@@ -527,7 +536,7 @@ async function main() {
     }
     console.log('  readiness baseline + HEALTH_DATA consent');
 
-    console.log('Done. Login with qa@runflow.local / Qa12345!');
+    console.log('Done. Login with qa@runflow.local and your configured QA_PASSWORD.');
 }
 
 main()

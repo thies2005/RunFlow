@@ -102,11 +102,235 @@ function spawnAsync(command: string, args: string[], env: NodeJS.ProcessEnv): Pr
   })
 }
 
+function spawnCaptureAsync(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+
+    if (child.stdout) {
+      child.stdout.on('data', (data) => {
+        stdout += data.toString()
+      })
+    }
+    if (child.stderr) {
+      child.stderr.on('data', (data) => {
+        stderr += data.toString()
+      })
+    }
+
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve(stdout)
+      } else {
+        reject(new Error(`Command failed with code ${code}: ${stderr}`))
+      }
+    })
+
+    child.on('error', (err) => {
+      reject(err)
+    })
+  })
+}
+
 const MAX_RESTORE_UNCOMPRESSED_BYTES = 500 * 1024 * 1024 // 500 MB uncompressed ceiling
-const FORBIDDEN_PSQL_PATTERNS = [
-  /^\s*\\(?![.\r\n])/, // psql backslash meta-commands (\!, \copy, \i, \o, \gexec) except \. terminator
-  /\bCOPY\b[\s\S]{0,200}?\b(?:FROM|TO)\s+PROGRAM\b/i,
-]
+
+/**
+ * Quote-aware SQL/psql restore validator (RF-03).
+ * Tracks PostgreSQL lexical state (`--` comments, nested block comments,
+ * single-quoted strings with '' and E'...' escapes, double-quoted identifiers,
+ * dollar-quoted strings, and `COPY ... FROM stdin;` data blocks terminated by `\.`)
+ * so legitimate literals containing `\n` or `FROM PROGRAM` inside user text do not
+ * false-positive while catching inline `; \! ...` and multiline `COPY ... FROM PROGRAM`.
+ */
+export function assertSafeSqlContent(content: string): void {
+  const header = content.slice(0, 2048)
+  const sqlHeaderPattern = /^(--|\/\*|CREATE|COPY|INSERT|SET|SELECT|PostgreSQL)/m
+  if (!sqlHeaderPattern.test(header)) {
+    throw new Error('Invalid SQL backup file header')
+  }
+
+  let lineNo = 1
+  let inCopyStdin = false
+  let pendingCopyStdin = false
+  let atLineStart = true
+  let lineBuffer = ''
+  let codeStmt = ''
+
+  type LexState =
+    | { kind: 'CODE' }
+    | { kind: 'LINE_COMMENT' }
+    | { kind: 'BLOCK_COMMENT'; depth: number }
+    | { kind: 'SINGLE_QUOTE'; escapeBackslash: boolean }
+    | { kind: 'DOUBLE_QUOTE' }
+    | { kind: 'DOLLAR_QUOTE'; tag: string }
+
+  let state: LexState = { kind: 'CODE' }
+  const len = content.length
+
+  const checkStatement = (stmt: string, currentLine: number) => {
+    const normalized = stmt.replace(/\s+/g, ' ').trim()
+    if (!normalized) return
+    if (/\b(?:FROM|TO)\s+PROGRAM\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe COPY PROGRAM clause in backup at line ${currentLine}`)
+    }
+    if (/^\s*COPY\b[\s\S]*?\bFROM\s+stdin\b/i.test(normalized)) {
+      pendingCopyStdin = true
+    }
+  }
+
+  for (let i = 0; i < len; i++) {
+    const ch = content[i]
+
+    if (inCopyStdin) {
+      if (ch === '\n') {
+        if (lineBuffer.replace(/\r$/, '') === '\\.') {
+          inCopyStdin = false
+        }
+        lineBuffer = ''
+        lineNo++
+        atLineStart = true
+      } else {
+        lineBuffer += ch
+      }
+      continue
+    }
+
+    if (ch === '\n') {
+      if (state.kind === 'LINE_COMMENT') {
+        state = { kind: 'CODE' }
+        codeStmt += ' '
+      } else if (state.kind === 'CODE') {
+        codeStmt += '\n'
+      }
+      if (pendingCopyStdin && state.kind === 'CODE') {
+        inCopyStdin = true
+        pendingCopyStdin = false
+        lineBuffer = ''
+      }
+      lineNo++
+      atLineStart = true
+      continue
+    }
+
+    if (state.kind === 'LINE_COMMENT') {
+      continue
+    }
+
+    if (state.kind === 'BLOCK_COMMENT') {
+      if (ch === '/' && content[i + 1] === '*') {
+        state.depth++
+        i++
+      } else if (ch === '*' && content[i + 1] === '/') {
+        state.depth--
+        i++
+        if (state.depth === 0) {
+          state = { kind: 'CODE' }
+          codeStmt += ' '
+        }
+      }
+      continue
+    }
+
+    if (state.kind === 'SINGLE_QUOTE') {
+      if (state.escapeBackslash && ch === '\\') {
+        i++ // skip escaped character in E'...'
+        continue
+      }
+      if (ch === "'") {
+        if (content[i + 1] === "'") {
+          i++ // escaped ''
+        } else {
+          state = { kind: 'CODE' }
+          codeStmt += "'_'"
+        }
+      }
+      continue
+    }
+
+    if (state.kind === 'DOUBLE_QUOTE') {
+      if (ch === '"') {
+        if (content[i + 1] === '"') {
+          i++
+        } else {
+          state = { kind: 'CODE' }
+          codeStmt += '"_"'
+        }
+      }
+      continue
+    }
+
+    if (state.kind === 'DOLLAR_QUOTE') {
+      if (ch === '$' && content.startsWith(state.tag, i)) {
+        i += state.tag.length - 1
+        state = { kind: 'CODE' }
+        codeStmt += '$_$'
+      }
+      continue
+    }
+
+    // state.kind === 'CODE'
+    if (ch === '-' && content[i + 1] === '-') {
+      state = { kind: 'LINE_COMMENT' }
+      i++
+      atLineStart = false
+      continue
+    }
+
+    if (ch === '/' && content[i + 1] === '*') {
+      state = { kind: 'BLOCK_COMMENT', depth: 1 }
+      i++
+      atLineStart = false
+      continue
+    }
+
+    if (ch === '\\') {
+      throw new Error(`Rejected unsafe psql meta-command in backup at line ${lineNo}`)
+    }
+
+    if (ch === "'") {
+      const prevChar = i > 0 ? content[i - 1] : ''
+      const prevPrev = i > 1 ? content[i - 2] : ''
+      const isEscapeString = (prevChar === 'e' || prevChar === 'E') && !/[A-Za-z0-9_$]/.test(prevPrev)
+      state = { kind: 'SINGLE_QUOTE', escapeBackslash: isEscapeString }
+      atLineStart = false
+      continue
+    }
+
+    if (ch === '"') {
+      state = { kind: 'DOUBLE_QUOTE' }
+      atLineStart = false
+      continue
+    }
+
+    if (ch === '$') {
+      const slice = content.slice(i, i + 64)
+      const tagMatch = slice.match(/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/)
+      if (tagMatch) {
+        state = { kind: 'DOLLAR_QUOTE', tag: tagMatch[0] }
+        i += tagMatch[0].length - 1
+        atLineStart = false
+        continue
+      }
+    }
+
+    if (ch === ';') {
+      checkStatement(codeStmt, lineNo)
+      codeStmt = ''
+      atLineStart = false
+      continue
+    }
+
+    if (!/\s/.test(ch)) {
+      atLineStart = false
+    }
+    codeStmt += ch
+  }
+
+  if (codeStmt.trim()) {
+    checkStatement(codeStmt, lineNo)
+  }
+}
 
 function assertSafeSqlRestoreFile(sqlFilePath: string): void {
   const stats = fs.statSync(sqlFilePath)
@@ -114,21 +338,7 @@ function assertSafeSqlRestoreFile(sqlFilePath: string): void {
     throw new Error('SQL backup exceeds maximum uncompressed restore size (500MB)')
   }
   const content = fs.readFileSync(sqlFilePath, 'utf8')
-  const header = content.slice(0, 2048)
-  const sqlHeaderPattern = /^(--|\/\*|CREATE|COPY|INSERT|SET|SELECT|PostgreSQL)/m
-  if (!sqlHeaderPattern.test(header)) {
-    throw new Error('Invalid SQL backup file header')
-  }
-  const lines = content.split(/\r?\n/)
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (FORBIDDEN_PSQL_PATTERNS[0].test(line)) {
-      throw new Error(`Rejected unsafe psql meta-command in backup at line ${i + 1}`)
-    }
-    if (/\b(?:FROM|TO)\s+PROGRAM\b/i.test(line)) {
-      throw new Error(`Rejected unsafe COPY PROGRAM clause in backup at line ${i + 1}`)
-    }
-  }
+  assertSafeSqlContent(content)
 }
 
 async function prepareRestoreFile(fullPath: string): Promise<{ restorePath: string; cleanupPath: string | null }> {
@@ -253,9 +463,37 @@ export async function restoreBackup(backupPath: string): Promise<void> {
 
   try {
     if (fullPath.endsWith('.dump')) {
+      const dumpStats = fs.statSync(fullPath)
+      if (dumpStats.size > MAX_RESTORE_UNCOMPRESSED_BYTES) {
+        throw new Error('Custom dump backup exceeds maximum restore size (500MB)')
+      }
+
+      const tocListing = await spawnCaptureAsync(
+        'pg_restore',
+        ['-l', fullPath],
+        {
+          ...process.env,
+          PGPASSWORD: pass
+        }
+      )
+      const tocLines = tocListing
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => line.length > 0 && !line.startsWith(';'))
+
+      if (tocLines.length === 0) {
+        throw new Error('Rejected empty or invalid custom dump archive TOC')
+      }
+
+      for (const tocLine of tocLines) {
+        if (/\bPROGRAM\b/i.test(tocLine) || /\b(?:EVENT\s+TRIGGER|FOREIGN\s+DATA\s+WRAPPER|USER\s+MAPPING)\b/i.test(tocLine)) {
+          throw new Error(`Rejected unsafe custom dump TOC entry: ${tocLine.slice(0, 80)}`)
+        }
+      }
+
       await spawnAsync(
         'pg_restore',
-        ['-h', safeHost, '-p', safePort, '-U', safeUser, '-d', safeDbName, '--clean', '--if-exists', '--single-transaction', fullPath],
+        ['-h', safeHost, '-p', safePort, '-U', safeUser, '-d', safeDbName, '--clean', '--if-exists', '--no-owner', '--no-privileges', '--single-transaction', fullPath],
         {
           ...process.env,
           PGPASSWORD: pass

@@ -97,6 +97,8 @@ model User {
   weeklyReconciliationRecords WeeklyReconciliationRecord[]
   weekTemplates             WeekTemplate[]
   guidedPlanSessions        GuidedPlanSession[]
+  foodItems                 FoodItem[]
+  mobileRefreshTokens       MobileRefreshToken[]
 }
 
 model UserConsent {
@@ -550,7 +552,7 @@ model Goal {
   targetLaps            Int?
   planSource            String              @default("standard")
   guidanceLevel         String              @default("none")
-  importKey             String?             @unique
+  importKey             String?
   importIdMap           Json?
   parentGoalId          String?
   priority              GoalPriority        @default(PRIMARY)
@@ -573,6 +575,7 @@ model Goal {
   taggedWorkouts        Workout[]           @relation("WorkoutSubGoal")
   guidedPlanSessions    GuidedPlanSession[]
 
+  @@unique([userId, importKey])
   @@index([userId, isActive])
 }
 
@@ -793,7 +796,11 @@ model FoodItem {
   cholesterol  Float?
   calcium      Float?
   iron         Float?
+  userId       String?
+  user         User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
   logs         NutritionLog[]
+
+  @@index([userId])
 }
 
 model NutritionLog {
@@ -1400,6 +1407,7 @@ model McpOAuthToken {
   id               String         @id @default(cuid())
   accessTokenHash  String         @unique
   refreshTokenHash String?        @unique
+  familyId         String?
   clientId         String
   userId           String
   scope            String         @default("mcp:full")
@@ -1413,6 +1421,22 @@ model McpOAuthToken {
 
   @@index([userId])
   @@index([accessTokenHash])
+  @@index([familyId])
+}
+
+model MobileRefreshToken {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  familyId   String
+  userId     String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
 }
 
 

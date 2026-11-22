@@ -33,11 +33,8 @@ var AUTH_BOUND_CACHE_NAMES = ['apis', 'pages', 'next-data'];
 // service worker fetch events (forbidden header name), so we explicitly bypass
 // runtime caching for sensitive auth, admin, settings, mobile, and MCP routes.
 var SENSITIVE_PATHS = [
-    '/api/auth/',
-    '/api/admin/',
-    '/api/ai/settings',
-    '/api/health/nutrition/target',
-    '/api/mobile/',
+    '/api/',
+    '/_next/data/',
     '/mcp'
 ];
 

@@ -16,6 +16,7 @@ import { checkPlanBuilderEligibility } from '@/lib/ai/routing';
 import { executeStreamWithFallback, executeVisionWithFallback } from '@/lib/ai/executor';
 import { AiProviderError, toSafeUserError } from '@/lib/ai/errors';
 import { fenceUntrusted } from '@/lib/ai/prompts';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { detectImageMime } from '@/lib/utils/imageMagic';
 import { logger } from '@/lib/logging/logger';
 
@@ -161,7 +162,14 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
             imageDataUrl?: string | null;
         };
         try {
-            body = await req.json();
+            const rawBody = await readBodyWithLimit(req, 12 * 1024 * 1024);
+            if (rawBody === null) {
+                return new Response(JSON.stringify({ error: 'Request body too large' }), {
+                    status: 413,
+                    headers: { 'Content-Type': 'application/json' },
+                });
+            }
+            body = JSON.parse(rawBody);
         } catch {
             return new Response(JSON.stringify({ error: 'Invalid request body' }), {
                 status: 400,
@@ -193,6 +201,13 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         if (imageDataUrl && typeof imageDataUrl === 'string') {
             const commaIdx = imageDataUrl.indexOf(',');
             const rawBase64 = commaIdx !== -1 ? imageDataUrl.slice(commaIdx + 1) : imageDataUrl;
+            const maxBase64Len = Math.ceil((MAX_CALENDAR_IMAGE_BYTES * 4) / 3) + 4;
+            if (rawBase64.length === 0 || rawBase64.length > maxBase64Len) {
+                return new Response(JSON.stringify({ error: 'Calendar image exceeds 8MB size limit or is empty' }), {
+                    status: 413,
+                    headers: { 'Content-Type': 'application/json' },
+                });
+            }
             const buf = Buffer.from(rawBase64, 'base64');
             if (buf.length === 0 || buf.length > MAX_CALENDAR_IMAGE_BYTES) {
                 return new Response(JSON.stringify({ error: 'Calendar image exceeds 8MB size limit or is empty' }), {
@@ -275,6 +290,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
                 { maxTokens, signal: req.signal },
             );
             const extractedSchedule = visionExecution.text;
+            reservationClaimed = false;
             const visionInputTokens = 1200 + countTokens(visionPrompt, visionExecution.targetUsed.model);
             const visionOutputTokens = countTokens(extractedSchedule, visionExecution.targetUsed.model);
 

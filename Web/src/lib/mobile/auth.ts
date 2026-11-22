@@ -78,11 +78,25 @@ export async function signAccessToken(userId: string, tokenVersion: number): Pro
         .sign(getJwtSecret());
 }
 
+export function hashMobileRefreshToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 /**
  * Sign a new refresh token for the given user
  */
-export async function signRefreshToken(userId: string, tokenVersion: number): Promise<string> {
-    return new SignJWT({ userId, type: 'refresh' as const, tokenVersion })
+export async function signRefreshToken(
+    userId: string,
+    tokenVersion: number,
+    familyId?: string
+): Promise<string> {
+    return new SignJWT({
+        userId,
+        type: 'refresh' as const,
+        tokenVersion,
+        jti: crypto.randomUUID(),
+        ...(familyId ? { familyId } : {}),
+    })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuer(JWT_ISSUER)
         .setAudience(JWT_AUDIENCE)
@@ -98,6 +112,7 @@ export async function signRefreshToken(userId: string, tokenVersion: number): Pr
 export async function verifyJWT(token: string): Promise<RunFlowJWTPayload | null> {
     try {
         const { payload } = await jwtVerify(token, getJwtSecret(), {
+            algorithms: ['HS256'],
             issuer: JWT_ISSUER,
             audience: JWT_AUDIENCE,
         });
@@ -143,9 +158,10 @@ export async function getAuthenticatedUser(
             });
 
             if (user) {
-                // Enforce token-version-based revocation: if the token's version
-                // does not match the user's current version, it has been revoked.
-                if (payload.tokenVersion !== undefined && user.tokenVersion !== payload.tokenVersion) {
+                // Enforce token-version-based revocation: tokens omitting tokenVersion
+                // default to version 0 (matching web NextAuth session handling).
+                const boundVersion = typeof payload.tokenVersion === 'number' ? payload.tokenVersion : 0;
+                if (user.tokenVersion !== boundVersion) {
                     return null;
                 }
 
@@ -182,17 +198,33 @@ export async function getAuthenticatedUser(
 }
 
 /**
- * Generate both access and refresh tokens for a user
+ * Generate both access and refresh tokens for a user and persist the refresh
+ * token hash in its token family for single-use rotation and replay revocation.
  */
-export async function generateTokenPair(userId: string, tokenVersion: number): Promise<{
+export async function generateTokenPair(
+    userId: string,
+    tokenVersion: number,
+    options?: { familyId?: string }
+): Promise<{
     accessToken: string;
     refreshToken: string;
     expiresIn: number;
 }> {
+    const familyId = options?.familyId || crypto.randomUUID();
     const [accessToken, refreshToken] = await Promise.all([
         signAccessToken(userId, tokenVersion),
-        signRefreshToken(userId, tokenVersion)
+        signRefreshToken(userId, tokenVersion, familyId),
     ]);
+
+    const refreshExpiresAt = new Date(Date.now() + parseExpiryToSeconds(REFRESH_TOKEN_EXPIRY) * 1000);
+    await prisma.mobileRefreshToken.create({
+        data: {
+            tokenHash: hashMobileRefreshToken(refreshToken),
+            familyId,
+            userId,
+            expiresAt: refreshExpiresAt,
+        },
+    });
 
     // Parse expiry to seconds
     const expiresIn = parseExpiryToSeconds(ACCESS_TOKEN_EXPIRY);
@@ -234,7 +266,8 @@ function parseExpiryToSeconds(expiry: string): number {
  */
 export async function exchangeStravaCodeForTokens(
     code: string,
-    redirectUri: string
+    redirectUri: string,
+    codeVerifier?: string
 ): Promise<{
     accessToken: string;
     refreshToken: string;
@@ -247,6 +280,33 @@ export async function exchangeStravaCodeForTokens(
             return { error: 'Server configuration error' };
         }
 
+        let stravaCode = code;
+        if (code.startsWith('pkce1.')) {
+            if (!codeVerifier) {
+                return { error: 'Missing PKCE codeVerifier' };
+            }
+            const { decryptToken } = await import('@/lib/crypto');
+            let parsed: { c?: string; cc?: string; exp?: number };
+            try {
+                parsed = JSON.parse(decryptToken(code.slice('pkce1.'.length)));
+            } catch {
+                return { error: 'Invalid authorization code' };
+            }
+            if (!parsed.c || !parsed.cc || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+                return { error: 'Expired or invalid authorization code' };
+            }
+            const computedChallenge = crypto
+                .createHash('sha256')
+                .update(codeVerifier, 'ascii')
+                .digest('base64url');
+            const a = Buffer.from(computedChallenge);
+            const b = Buffer.from(parsed.cc);
+            if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+                return { error: 'PKCE verification failed' };
+            }
+            stravaCode = parsed.c;
+        }
+
         // Exchange code with Strava
         const stravaResponse = await fetch('https://www.strava.com/oauth/token', {
             method: 'POST',
@@ -254,7 +314,7 @@ export async function exchangeStravaCodeForTokens(
             body: JSON.stringify({
                 client_id: process.env.STRAVA_CLIENT_ID,
                 client_secret: process.env.STRAVA_CLIENT_SECRET,
-                code,
+                code: stravaCode,
                 grant_type: 'authorization_code',
                 redirect_uri: redirectUri
             })

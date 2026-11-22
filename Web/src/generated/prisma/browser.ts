@@ -328,6 +328,11 @@ export type McpOAuthCode = Prisma.McpOAuthCodeModel
  */
 export type McpOAuthToken = Prisma.McpOAuthTokenModel
 /**
+ * Model MobileRefreshToken
+ * 
+ */
+export type MobileRefreshToken = Prisma.MobileRefreshTokenModel
+/**
  * Model StravaWebhookJob
  * Latest event per activity, kept briefly after processing for retry deduplication.
  */

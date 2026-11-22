@@ -77,6 +77,7 @@ export async function POST(request: NextRequest) {
         });
 
         if (existingUser) {
+            await hashPassword(password);
             return NextResponse.json(
                 { error: 'Registration failed. Please try again or contact support.' },
                 { status: 400 }

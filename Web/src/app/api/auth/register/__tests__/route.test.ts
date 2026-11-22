@@ -92,9 +92,11 @@ describe('POST /api/auth/register', () => {
         const data = await response.json();
 
         expect(response.status).toBe(201);
-        expect(data).toHaveProperty('success', true);
-        expect(data).toHaveProperty('message');
-        expect(data).toHaveProperty('user');
+        expect(data).toEqual({
+            success: true,
+            message: 'Account created successfully. Please check your email to verify your account.',
+        });
+        expect(data).not.toHaveProperty('user');
     });
 
     it('should require email', async () => {
@@ -316,6 +318,30 @@ describe('POST /api/auth/register', () => {
         response = await GET();
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ allowSignups: false });
+    });
+
+    it('RF-28: returns identical payload and hashes password on existing email to prevent enumeration', async () => {
+        (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
+            id: 'existing-user',
+            email: 'dup@example.com',
+        });
+
+        const makeReq = () => new NextRequest('http://localhost:3000/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'dup@example.com',
+                password: 'ValidPassword123!',
+            }),
+        });
+
+        const resNew = await POST(makeReq());
+        const resExisting = await POST(makeReq());
+
+        expect(resNew.status).toBe(201);
+        expect(resExisting.status).toBe(201);
+        expect(await resExisting.json()).toEqual(await resNew.json());
+        expect(hashPassword).toHaveBeenCalledTimes(2);
     });
 
     afterAll(() => {

@@ -23,9 +23,9 @@ RunFlow implements direct domain login for modern MCP clients (such as Claude De
    - `GET /.well-known/oauth-protected-resource` returns the resource identifier and authorization server URLs.
    - `GET /.well-known/oauth-authorization-server` returns RFC 8414 server metadata.
 2. **Dynamic Client Registration (RFC 7591)**:
-   - `POST /mcp/oauth/register` registers client credentials dynamically (whitelisting Claude, Anthropic, Google, and localhost redirect URIs).
+   - `POST /mcp/oauth/register` registers client credentials dynamically (accepting public `https://` callbacks, RFC 8252 loopback `http://localhost` / `127.0.0.1` / `[::1]` callbacks, and allowlisted desktop MCP URI schemes such as `cursor:`, `vscode:`, `vscode-insiders:`, `claude:`, `windsurf:`, `raycast:`, `perplexity:`, `chatgpt:`, and `zed:`; max 16 KB payload, max 20 redirect URIs, up to 2048 chars each).
 3. **Authorization & Consent**:
-   - `GET /mcp/oauth/authorize` redirects the browser to `/mcp/authorize` for user consent.
+   - `GET /mcp/oauth/authorize` redirects the browser to `/mcp/authorize` for user consent (supporting scopes `mcp:full` and read-only `mcp:read`).
    - Users on Tier 2/3 see a Race-Timing styled consent card. Approving issues a single-use authorization code (10-minute TTL).
    - Free-tier accounts see a Pro upgrade requirement banner.
 4. **Token Exchange & Refresh**:

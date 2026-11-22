@@ -25,10 +25,51 @@ export async function GET() {
             );
         }
 
-        // Fetch user with ALL associated data for export (GDPR Right to Portability)
-        const user = await prisma.user.findUnique({
+        // Fetch user with explicit allowlisted profile fields and associated data for export (GDPR Right to Portability)
+        const safeUserData = await prisma.user.findUnique({
             where: { id: session.user.id },
-            include: {
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                image: true,
+                emailVerified: true,
+                authMethod: true,
+                stravaId: true,
+                sex: true,
+                birthDate: true,
+                hrMax: true,
+                hrRest: true,
+                weight: true,
+                height: true,
+                thresholdHeartRate: true,
+                thresholdPace: true,
+                hrZone1Max: true,
+                hrZone2Max: true,
+                hrZone3Max: true,
+                hrZone4Max: true,
+                hrZone5Max: true,
+                hrZone6Max: true,
+                hrZoneMethod: true,
+                vdotCorrectionFactor: true,
+                effectiveVo2maxCorrectionFactor: true,
+                vdotReferenceRaceDate: true,
+                vdotReferenceRaceTime: true,
+                vdotReferenceRaceType: true,
+                autoRevolvingVo2max: true,
+                autoRevolvingCalculatedAt: true,
+                includeCrossTraining: true,
+                useImperial: true,
+                ftpWatts: true,
+                autoEstimateFtp: true,
+                matchToMyWhoosh: true,
+                swimCssSecPer100m: true,
+                primaryLoadMetric: true,
+                uiPreferences: true,
+                lastSyncAt: true,
+                createdAt: true,
+                updatedAt: true,
+                healthTrackingEnabled: true,
                 activities: {
                     select: {
                         name: true,
@@ -346,25 +387,9 @@ export async function GET() {
             },
         });
 
-        if (!user) {
+        if (!safeUserData) {
             return NextResponse.json({ error: 'User not found' }, { status: 404 });
         }
-
-        // Clean up sensitive/internal fields before exporting
-        const {
-            passwordHash,
-            isAdmin,
-            stravaAccessToken,
-            stravaRefreshToken,
-            stravaTokenExpiry,
-            ...safeUserData
-        } = user;
-
-        void passwordHash;
-        void isAdmin;
-        void stravaAccessToken;
-        void stravaRefreshToken;
-        void stravaTokenExpiry;
 
         const dateStr = new Date().toISOString().split('T')[0];
         const filename = `runflow-data-export-${dateStr}.json`;

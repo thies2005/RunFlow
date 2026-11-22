@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { checkRateLimitAsync, getClientIdentifier, rateLimitHeaders } from '@/lib/rateLimit';
 import {
     hashToken,
     verifyPkce,
@@ -7,12 +8,19 @@ import {
     issueOAuthTokenPair,
     refreshOAuthTokenPair,
     isUserPaidPremium,
+    OAuthTokenError,
 } from '@/lib/mcp/oauth';
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+const TOKEN_RESPONSE_HEADERS = {
+    ...CORS_HEADERS,
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
 };
 
 export async function OPTIONS() {
@@ -24,6 +32,25 @@ export async function OPTIONS() {
 
 export async function POST(request: NextRequest) {
     try {
+        const clientIdentifier = getClientIdentifier(request);
+        const rateLimit = await checkRateLimitAsync(clientIdentifier, {
+            limit: 30,
+            windowSeconds: 60,
+            prefix: 'mcp-oauth-token',
+        });
+        if (!rateLimit.allowed) {
+            return NextResponse.json(
+                { error: 'slow_down', error_description: 'Too many token requests. Please retry shortly.' },
+                {
+                    status: 429,
+                    headers: {
+                        ...TOKEN_RESPONSE_HEADERS,
+                        ...rateLimitHeaders(rateLimit),
+                    },
+                }
+            );
+        }
+
         let params: Record<string, string> = {};
         const contentType = request.headers.get('content-type') || '';
 
@@ -213,7 +240,7 @@ export async function POST(request: NextRequest) {
                     refresh_token: tokens.refreshToken,
                     scope: tokens.scope,
                 },
-                { status: 200, headers: CORS_HEADERS }
+                { status: 200, headers: TOKEN_RESPONSE_HEADERS }
             );
         }
 
@@ -222,7 +249,7 @@ export async function POST(request: NextRequest) {
             if (!refreshToken) {
                 return NextResponse.json(
                     { error: 'invalid_request', error_description: 'refresh_token is required' },
-                    { status: 400, headers: CORS_HEADERS }
+                    { status: 400, headers: TOKEN_RESPONSE_HEADERS }
                 );
             }
 
@@ -236,19 +263,20 @@ export async function POST(request: NextRequest) {
                     refresh_token: tokens.refreshToken,
                     scope: tokens.scope,
                 },
-                { status: 200, headers: CORS_HEADERS }
+                { status: 200, headers: TOKEN_RESPONSE_HEADERS }
             );
         }
 
         return NextResponse.json(
-            { error: 'unsupported_grant_type', error_description: `Grant type "${grantType}" is not supported` },
-            { status: 400, headers: CORS_HEADERS }
+            { error: 'unsupported_grant_type', error_description: 'Unsupported grant type' },
+            { status: 400, headers: TOKEN_RESPONSE_HEADERS }
         );
     } catch (error: any) {
         console.error('OAuth token endpoint error:', error);
+        const safeDescription = error instanceof OAuthTokenError ? error.message : 'Token exchange failed';
         return NextResponse.json(
-            { error: 'invalid_grant', error_description: error?.message || 'Token exchange failed' },
-            { status: 400, headers: CORS_HEADERS }
+            { error: 'invalid_grant', error_description: safeDescription },
+            { status: 400, headers: TOKEN_RESPONSE_HEADERS }
         );
     }
 }

@@ -68,4 +68,24 @@ class PlanCsvExporterTest {
         val line = PlanCsvExporter().build(listOf(w)).lines()[1]
         assertEquals("2026-09-07,Mon,LONG RIDE,\"Easy run\",-,-,-,RACE WEEK,", line)
     }
+
+    @Test
+    fun `neutralizes CSV formula injection in description and customName and sanitizes fileName (RF-24, RF-35)`() {
+        for (payload in listOf("=CMD|' /C calc'!A0", "+1+1", "-1-1", "@SUM(1,1)", "  =HYPERLINK(\"http://evil\")")) {
+            val w = workout(LocalDate.of(2026, 9, 7)).copy(description = payload)
+            val csv = PlanCsvExporter().build(listOf(w))
+            val descCell = csv.lines()[1].split(",")[3]
+            assertTrue("Expected formula neutralization on $payload but got $descCell", descCell.startsWith("\"'"))
+        }
+
+        val badGoal = com.runflow2.app.data.db.GoalEntity(
+            id = "g1", name = "Evil", raceType = "../../evil/../../pwn",
+            raceDate = 0L, targetTimeSec = null, weeklyKmGoal = 40.0, planWeeks = 12,
+            runsPerWeek = 4, strengthPerWeek = 0, longRunDay = 7, workoutDay = 3,
+            restDays = "", taperWeeks = 2, vdotAtCreation = 40.0, isActive = true, createdAt = 0L,
+        )
+        val fn = PlanCsvExporter.fileName(badGoal)
+        assertEquals("runflow-evil-------pwn-plan.csv", fn)
+        assertTrue(!fn.contains("..") && !fn.contains("/"))
+    }
 }

@@ -81,8 +81,8 @@ export async function POST(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'endWeek must be >= startWeek' }, { status: 400 });
         }
 
-        if (!Array.isArray(weeks)) {
-            return NextResponse.json({ error: 'weeks must be an array' }, { status: 400 });
+        if (!Array.isArray(weeks) || weeks.length > 27) {
+            return NextResponse.json({ error: 'weeks must be an array with at most 27 entries' }, { status: 400 });
         }
 
         const progression = await prisma.intervalProgression.create({
@@ -165,8 +165,8 @@ export async function PUT(req: Request, ctx: RouteContext) {
             updateData.endWeek = endWeek;
         }
         if (weeks !== undefined) {
-            if (!Array.isArray(weeks)) {
-                return NextResponse.json({ error: 'weeks must be an array' }, { status: 400 });
+            if (!Array.isArray(weeks) || weeks.length > 27) {
+                return NextResponse.json({ error: 'weeks must be an array with at most 27 entries' }, { status: 400 });
             }
             updateData.weeks = weeks;
         }

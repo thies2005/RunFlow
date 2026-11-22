@@ -50,6 +50,16 @@ class LocalBackupManager(
     private val db: AppDatabase,
     private val settings: SettingsRepository? = null,
 ) {
+    companion object {
+        const val MAX_BACKUP_BYTES = 25 * 1024 * 1024 // 25 MB
+
+        private val VALID_RACE_TYPES = com.runflow2.app.domain.model.RaceType.entries.map { it.name }.toSet()
+
+        fun sanitizeRaceType(raw: String?): String {
+            val normalized = raw?.trim()?.uppercase() ?: return "NONE"
+            return if (normalized in VALID_RACE_TYPES) normalized else "NONE"
+        }
+    }
 
     data class Summary(
         val profilesCount: Int,
@@ -155,8 +165,24 @@ class LocalBackupManager(
     }
 
     suspend fun importFrom(inputStream: InputStream): Result<Summary> = runCatching {
-        val content = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val content = readBoundedUtf8(inputStream, MAX_BACKUP_BYTES)
         applyPrepared(prepareImport(content))
+    }
+
+    private fun readBoundedUtf8(inputStream: InputStream, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = inputStream.read(buf)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Backup file too large (exceeds ${maxBytes / (1024 * 1024)} MB)")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 
     suspend fun importFromString(content: String): Summary = applyPrepared(prepareImport(content))
@@ -562,7 +588,7 @@ class LocalBackupManager(
     private fun mapJsonToGoal(o: JsonObject): GoalEntity = GoalEntity(
         id = o["id"]?.jsonPrimitive?.content ?: "",
         name = o["name"]?.jsonPrimitive?.content ?: "",
-        raceType = o["raceType"]?.jsonPrimitive?.content ?: "NONE",
+        raceType = sanitizeRaceType(o["raceType"]?.jsonPrimitive?.content),
         raceDate = o["raceDate"]?.jsonPrimitive?.long ?: 0L,
         targetTimeSec = o["targetTimeSec"]?.jsonPrimitive?.intOrNull,
         weeklyKmGoal = o["weeklyKmGoal"]?.jsonPrimitive?.double ?: 0.0,

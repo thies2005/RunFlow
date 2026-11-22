@@ -26,6 +26,7 @@ export async function GET(req: Request, ctx: RouteContext) {
                         linkedActivity: {
                             select: {
                                 id: true,
+                                userId: true,
                                 stravaId: true,
                                 type: true,
                                 name: true,
@@ -64,15 +65,20 @@ export async function GET(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
         }
 
-        const transformedWorkouts = goal.workouts.map(w => ({
-            ...w,
-            linkedActivity: w.linkedActivity
-                ? {
-                      ...w.linkedActivity,
-                      stravaId: w.linkedActivity.stravaId.toString(),
-                  }
-                : null,
-        }));
+        const transformedWorkouts = goal.workouts.map(w => {
+            let safeLinkedActivity = null;
+            if (w.linkedActivity && w.linkedActivity.userId === session.user.id) {
+                const { userId: _omitUserId, ...activityFields } = w.linkedActivity;
+                safeLinkedActivity = {
+                    ...activityFields,
+                    stravaId: activityFields.stravaId.toString(),
+                };
+            }
+            return {
+                ...w,
+                linkedActivity: safeLinkedActivity,
+            };
+        });
 
         return NextResponse.json({
             plan: {

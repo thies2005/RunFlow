@@ -1,31 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { McpServer, type McpTool } from '@/lib/mcp/server';
-import { validateMcpOAuthToken, isUserPaidPremium } from '@/lib/mcp/oauth';
+import { validateMcpOAuthToken, isUserPaidPremium, getPublicOrigin, type McpScope } from '@/lib/mcp/oauth';
 import { validateApiKey } from '@/lib/api/externalAuth';
 import { checkRateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
 import { TELEMETRY_MCP_TOOLS } from '@/lib/mcp/tools/telemetry';
 import { WORKOUT_MCP_TOOLS } from '@/lib/mcp/tools/workouts';
 import { PLAN_MCP_TOOLS } from '@/lib/mcp/tools/plans';
 import { prisma } from '@/lib/db';
-
-function getOrigin(request: Request): string {
-    if (process.env.NEXTAUTH_URL && !process.env.NEXTAUTH_URL.includes('0.0.0.0')) {
-        try { return new URL(process.env.NEXTAUTH_URL).origin; } catch {}
-    }
-    if (process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('0.0.0.0')) {
-        try { return new URL(process.env.NEXT_PUBLIC_APP_URL).origin; } catch {}
-    }
-    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
-    const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
-        || request.headers.get('host')?.split(',')[0]?.trim();
-    if (host) {
-        return `${proto}://${host}`;
-    }
-    try {
-        return new URL(request.url).origin;
-    } catch {}
-    return 'https://localhost';
-}
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -59,6 +40,7 @@ async function authenticatePaidUser(request: Request): Promise<{
     userId: string;
     isPaidPremium: boolean;
     authType: 'oauth' | 'api_key';
+    scope: McpScope;
 } | null> {
     const authHeader = request.headers.get('authorization');
     if (!authHeader) return null;
@@ -73,6 +55,7 @@ async function authenticatePaidUser(request: Request): Promise<{
                 userId: oauthResult.userId,
                 isPaidPremium: oauthResult.isPaidPremium,
                 authType: 'oauth',
+                scope: oauthResult.scope,
             };
         }
         return null;
@@ -103,6 +86,7 @@ async function authenticatePaidUser(request: Request): Promise<{
                 userId: user.id,
                 isPaidPremium: isUserPaidPremium(user),
                 authType: 'api_key',
+                scope: 'mcp:read',
             };
         }
     }
@@ -129,7 +113,7 @@ export async function DELETE() {
 }
 
 export async function GET(request: NextRequest) {
-    const origin = getOrigin(request);
+    const origin = getPublicOrigin(request);
     const auth = await authenticatePaidUser(request);
 
     if (!auth) {
@@ -160,11 +144,38 @@ export async function GET(request: NextRequest) {
         );
     }
 
+    const rateLimit = await checkRateLimitAsync(auth.userId, {
+        limit: 60,
+        windowSeconds: 60,
+        prefix: 'mcp-paid',
+    });
+
+    if (!rateLimit.allowed) {
+        return NextResponse.json(
+            {
+                jsonrpc: '2.0',
+                id: null,
+                error: {
+                    code: -32000,
+                    message: 'Rate limit exceeded: 60 requests per minute allowed.',
+                },
+            },
+            {
+                status: 429,
+                headers: {
+                    ...CORS_HEADERS,
+                    ...rateLimitHeaders(rateLimit),
+                },
+            }
+        );
+    }
+
     return paidMcpServer.handleHttpRequest(request, {
         userId: auth.userId,
         user: auth.user,
         isPaidPremium: auth.isPaidPremium,
         authType: auth.authType,
+        scope: auth.scope,
     });
 }
 
@@ -181,7 +192,7 @@ const WRITE_MCP_TOOLS = new Set([
 ]);
 
 export async function POST(request: NextRequest) {
-    const origin = getOrigin(request);
+    const origin = getPublicOrigin(request);
     const auth = await authenticatePaidUser(request);
 
     if (!auth) {
@@ -252,14 +263,16 @@ export async function POST(request: NextRequest) {
             if (req && req.method === 'tools/call') {
                 toolCallCount++;
                 const toolName = req.params?.name;
-                if (auth.authType === 'api_key' && toolName && WRITE_MCP_TOOLS.has(toolName)) {
+                if ((auth.authType === 'api_key' || auth.scope === 'mcp:read') && toolName && WRITE_MCP_TOOLS.has(toolName)) {
                     return NextResponse.json(
                         {
                             jsonrpc: '2.0',
                             id: req.id ?? null,
                             error: {
                                 code: -32003,
-                                message: 'External API keys (rf_*) are read-only; authorize via MCP OAuth 2.1 for write tools',
+                                message: auth.authType === 'api_key'
+                                    ? 'External API keys (rf_*) are read-only; authorize via MCP OAuth 2.1 for write tools'
+                                    : 'OAuth token with mcp:read scope is read-only; re-authorize with mcp:full for write tools',
                             },
                         },
                         { status: 403, headers: CORS_HEADERS }
@@ -300,5 +313,6 @@ export async function POST(request: NextRequest) {
         user: auth.user,
         isPaidPremium: auth.isPaidPremium,
         authType: auth.authType,
+        scope: auth.scope,
     });
 }

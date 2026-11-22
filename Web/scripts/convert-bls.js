@@ -1,13 +1,23 @@
 #!/usr/bin/env node
 /**
  * Converts BLS 4.0 2025 German food database from XLSX to a compact JSON file.
- * Usage: node scripts/convert-bls.js
- * 
+ * Usage: NODE_PATH=/tmp/bls-tools/node_modules node scripts/convert-bls.js
+ *
+ * Note: SheetJS (`xlsx`) is intentionally omitted from Web/package.json due to
+ * unpatched upstream advisories. When regenerating the static JSON locally,
+ * install `xlsx` in an isolated temporary directory rather than devDependencies.
+ *
  * Input:  ../data/bls/BLS_4_0_Daten_2025_DE.xlsx
  * Output: src/lib/data/bls-foods.json
  */
 
-const XLSX = require('xlsx');
+let XLSX;
+try {
+    XLSX = require('xlsx');
+} catch {
+    console.error('Missing optional offline converter dependency `xlsx`. Install it in a temporary directory and pass NODE_PATH when running this script.');
+    process.exit(1);
+}
 const fs = require('fs');
 const path = require('path');
 

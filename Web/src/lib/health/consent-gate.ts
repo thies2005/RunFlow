@@ -27,6 +27,9 @@ export const HEALTH_DATA_WITHDRAWN_MESSAGE =
  * the user has not explicitly re-enabled health tracking since.
  */
 export async function healthDataConsentWithdrawn(userId: string): Promise<boolean> {
+    if (!prisma.user?.findUnique || !prisma.userConsent?.findFirst) {
+        return false;
+    }
     const [user, latestConsent] = await Promise.all([
         prisma.user.findUnique({
             where: { id: userId },

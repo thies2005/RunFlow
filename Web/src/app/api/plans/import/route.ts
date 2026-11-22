@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
         // A retry that ADDED workouts locally hashes differently and falls
         // back to the normal e87db2dc dirty-create reconciliation path.
         const importKey = createHash('sha256')
-            .update([...localIds].sort().join('\n'))
+            .update(user.id + '\0' + [...localIds].sort().join('\n'))
             .digest('hex');
 
         const existing = await prisma.goal.findFirst({

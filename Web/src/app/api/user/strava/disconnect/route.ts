@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
+import { decryptToken } from '@/lib/crypto';
+import { invalidateUserDashboardCache } from '@/lib/redis';
+import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 
 export async function POST(request: Request) {
     try {
@@ -14,6 +17,39 @@ export async function POST(request: Request) {
 
         const userId = session.user.id;
 
+        // Best-effort upstream Strava deauthorization before deleting local Account
+        try {
+            const stravaAccount = await prisma.account.findFirst({
+                where: { userId, provider: 'strava' },
+                select: { access_token: true },
+            });
+            const rawToken = stravaAccount?.access_token;
+            if (rawToken) {
+                let accessToken: string | null = null;
+                try {
+                    accessToken = decryptToken(rawToken);
+                } catch {
+                    accessToken = null;
+                }
+                if (accessToken) {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 5000);
+                    try {
+                        await fetch('https://www.strava.com/oauth/deauthorize', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body: new URLSearchParams({ access_token: accessToken }).toString(),
+                            signal: controller.signal,
+                        });
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                }
+            }
+        } catch {
+            // Best-effort deauthorize; continue local cleanup
+        }
+
         let deletedActivitiesCount = 0;
 
         await prisma.$transaction(async (tx) => {
@@ -24,6 +60,10 @@ export async function POST(request: Request) {
                 }
             });
 
+            await tx.stravaWebhookJob.deleteMany({
+                where: { userId }
+            });
+
             await tx.user.update({
                 where: { id: userId },
                 data: {
@@ -31,6 +71,10 @@ export async function POST(request: Request) {
                     stravaRefreshToken: null,
                     stravaTokenExpiry: null,
                     stravaId: null,
+                    syncInProgress: false,
+                    stravaSyncToken: null,
+                    stravaSyncExpiresAt: null,
+                    stravaSyncRange: null,
                 }
             });
 
@@ -44,6 +88,23 @@ export async function POST(request: Request) {
                 deletedActivitiesCount = deleteResult.count;
             }
         });
+
+        if (deleteActivities) {
+            try {
+                const remainingFirst = await prisma.activity.findFirst({
+                    where: { userId },
+                    orderBy: { startDate: 'asc' },
+                    select: { startDate: true },
+                });
+                await prisma.dailyFitness.deleteMany({ where: { userId } });
+                if (remainingFirst) {
+                    await updateFitnessCache(userId, [remainingFirst]);
+                }
+            } catch {
+                // Best-effort fitness cache rebuild
+            }
+            await invalidateUserDashboardCache(userId);
+        }
 
         return NextResponse.json({
             message: 'Strava disconnected successfully',

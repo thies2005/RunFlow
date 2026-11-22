@@ -30,6 +30,16 @@ export function AuthorizeClientActions({
     const [error, setError] = useState<string | null>(null);
     const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
 
+    const isSafeRedirectUrl = (url: string): boolean => {
+        try {
+            const parsed = new URL(url);
+            const blocked = new Set(['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'about:']);
+            return !blocked.has(parsed.protocol.toLowerCase());
+        } catch {
+            return false;
+        }
+    };
+
     const handleAuthorize = async () => {
         setLoading(true);
         setError(null);
@@ -57,7 +67,7 @@ export function AuthorizeClientActions({
                 return;
             }
 
-            if (data.redirect_uri) {
+            if (data.redirect_uri && isSafeRedirectUrl(data.redirect_uri)) {
                 // Keep the launch URL around so users of custom app schemes
                 // (cursor://, claude://, vscode://, ...) always get a clickable link
                 setFallbackUrl(data.redirect_uri);
@@ -73,7 +83,9 @@ export function AuthorizeClientActions({
     };
 
     const handleDeny = () => {
-        window.location.assign(denyUrl);
+        if (isSafeRedirectUrl(denyUrl)) {
+            window.location.assign(denyUrl);
+        }
     };
 
     return (

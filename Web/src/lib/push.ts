@@ -27,6 +27,43 @@ export interface PushPayload {
     data?: Record<string, unknown>;
 }
 
+const ALLOWED_PUSH_EXACT_HOSTS = new Set([
+    'fcm.googleapis.com',
+    'android.googleapis.com',
+]);
+
+const ALLOWED_PUSH_DOMAIN_SUFFIXES = [
+    '.push.services.mozilla.com',
+    '.notify.windows.com',
+    '.push.apple.com',
+    '.push.samsungosp.com',
+];
+
+/**
+ * Validates that a Web Push subscription endpoint points to an official
+ * browser push gateway over HTTPS on the default port (443) without credentials.
+ */
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+    if (typeof endpoint !== 'string' || endpoint.length === 0 || endpoint.length > 2048) {
+        return false;
+    }
+    let parsed: URL;
+    try {
+        parsed = new URL(endpoint);
+    } catch {
+        return false;
+    }
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port !== '' && parsed.port !== '443') return false;
+
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_PUSH_EXACT_HOSTS.has(host)) return true;
+    return ALLOWED_PUSH_DOMAIN_SUFFIXES.some(
+        (suffix) => host.endsWith(suffix) && host.length > suffix.length
+    );
+}
+
 /**
  * Send a push notification to all subscribed devices of a user.
  * Automatically cleans up invalid/expired subscriptions.
@@ -63,6 +100,12 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
 
     await Promise.allSettled(
         subscriptions.map(async (sub: { id: string; endpoint: string; p256dh: string; auth: string }) => {
+            if (!isAllowedPushEndpoint(sub.endpoint)) {
+                failed++;
+                expiredIds.push(sub.id);
+                logger.warn(`Blocked push notification to disallowed endpoint for subscription ${sub.id}`);
+                return;
+            }
             try {
                 await webpush.sendNotification(
                     {

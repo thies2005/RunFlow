@@ -112,6 +112,7 @@ data class ForgotPasswordResponse(
 data class StravaLoginRequest(
     val code: String,
     val redirectUri: String? = null,
+    val codeVerifier: String? = null,
 )
 
 @Serializable

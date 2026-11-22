@@ -82,6 +82,8 @@ export async function POST(request: NextRequest) {
         });
 
         if (existingUser) {
+            // Match password hashing cost to avoid timing side-channel for email enumeration.
+            await hashPassword(password);
             return NextResponse.json({
                 success: true,
                 message: 'Account created successfully. Please check your email to verify your account.',
@@ -116,8 +118,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({
             success: true,
-            message: 'Account created successfully',
-            user
+            message: 'Account created successfully. Please check your email to verify your account.',
         }, { status: 201 });
 
     } catch (error) {

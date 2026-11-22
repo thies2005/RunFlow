@@ -19,6 +19,10 @@ import { checkRateLimitAsync } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 import { logger } from '@/lib/logging/logger';
 import { fenceUntrusted, stripWidgetMarkers } from '@/lib/ai/prompts';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+
+const MAX_CHAT_MESSAGE_LENGTH = 4000;
+const MAX_CHAT_HISTORY_CHARS = 12000;
 
 interface UserAiSettingsAccess {
     accessAllActivities?: boolean;
@@ -155,7 +159,8 @@ function safeJsonErrorResponse(
 async function detectIntent(
     userId: string,
     message: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onUpstreamSpent?: () => void
 ): Promise<'HISTORY_QUERY' | 'NORMAL' | null> {
     const systemPrompt = `You are a classifier. Classify user messages as either HISTORY_QUERY or NORMAL.
 HISTORY_QUERY: requires accessing the user's entire past activity history (older or deeper than the recent 20 activities context).
@@ -164,18 +169,33 @@ NORMAL: everything else.
 Examples: "Help me plan a workout", "What is my current fitness?", "Analyze my last run", "What should I run tomorrow?", "Explain VDOT".
 Reply ONLY with "HISTORY_QUERY" or "NORMAL".`;
 
+    const truncatedInput = fenceUntrusted(message.slice(0, 500));
+    const prompt = `${systemPrompt}\n\nUser Message to Classify:\n${truncatedInput}`;
+
     try {
-        const { text } = await executeCompletionWithFallback(
+        const { text, targetUsed } = await executeCompletionWithFallback(
             userId,
             'chat',
             [
                 {
                     role: 'user',
-                    content: `${systemPrompt}\n\nUser Message to Classify:\n"${message}"`,
+                    content: prompt,
                 },
             ],
-            { signal }
+            { signal, maxTokens: 16 }
         );
+        onUpstreamSpent?.();
+
+        const model = targetUsed?.model || 'default';
+        const inputTokens = countTokens(prompt, model);
+        const outputTokens = countTokens(text, model);
+        await incrementUsage(
+            userId,
+            { inputTokens, outputTokens },
+            targetUsed?.providerId,
+            { skipMessageIncrement: true, model }
+        ).catch(() => {});
+
         return text.trim().toUpperCase().includes('HISTORY_QUERY') ? 'HISTORY_QUERY' : 'NORMAL';
     } catch (error) {
         const safe = toSafeUserError(error);
@@ -214,6 +234,7 @@ async function persistWidgetLogs(
                         for (const item of parsed.items) {
                             const dbFoodItem = await prisma.foodItem.create({
                                 data: {
+                                    userId,
                                     name: item.name,
                                     calories: item.calories,
                                     protein: item.protein,
@@ -239,6 +260,7 @@ async function persistWidgetLogs(
                     } else {
                         const dbFoodItem = await prisma.foodItem.create({
                             data: {
+                                userId,
                                 name: parsed.name || 'Logged Meal',
                                 calories: parsed.calories ?? 0,
                                 protein: parsed.protein ?? 0,
@@ -345,9 +367,10 @@ export async function executeAiChatPipeline({
     let createdNewSession = false;
     let createdUserMessageId: string | null = null;
     let usageReserved = false;
+    let upstreamLlmSpent = false;
 
     const cleanupPreFirstToken = async () => {
-        if (usageReserved) {
+        if (usageReserved && !upstreamLlmSpent) {
             usageReserved = false;
             try {
                 await releaseUsageReservation(userId);
@@ -357,6 +380,8 @@ export async function executeAiChatPipeline({
                     error: refundError instanceof Error ? refundError.message : String(refundError),
                 });
             }
+        } else if (usageReserved && upstreamLlmSpent) {
+            usageReserved = false;
         }
 
         if (createdNewSession && sessionId) {
@@ -404,7 +429,11 @@ export async function executeAiChatPipeline({
             );
         }
 
-        const body = await request.json();
+        const rawBody = await readBodyWithLimit(request, 64 * 1024);
+        if (rawBody === null) {
+            return wrap(NextResponse.json({ error: 'Request body too large' }, { status: 413 }));
+        }
+        const body = JSON.parse(rawBody);
         const {
             message,
             activityId,
@@ -417,8 +446,17 @@ export async function executeAiChatPipeline({
             clientLocalDate?: string;
         };
 
-        if (!message || typeof message !== 'string') {
+        if (!message || typeof message !== 'string' || !message.trim()) {
             return wrap(NextResponse.json({ error: 'Message is required' }, { status: 400 }));
+        }
+
+        if (message.length > MAX_CHAT_MESSAGE_LENGTH) {
+            return wrap(
+                NextResponse.json(
+                    { error: `Message exceeds maximum length of ${MAX_CHAT_MESSAGE_LENGTH} characters` },
+                    { status: 400 }
+                )
+            );
         }
 
         const reservation = await reserveUsageSlot(userId);
@@ -473,7 +511,7 @@ export async function executeAiChatPipeline({
                     content: true,
                 },
             });
-            priorMessages = recentHistory
+            const normalizedHistory = recentHistory
                 .reverse()
                 .filter(
                     (m): m is { role: 'user' | 'assistant'; content: string } =>
@@ -481,9 +519,22 @@ export async function executeAiChatPipeline({
                 )
                 .map((m) => ({
                     role: m.role,
-                    content: sanitizeHistoryContent(m.content),
+                    content: sanitizeHistoryContent(m.content).slice(0, MAX_CHAT_MESSAGE_LENGTH),
                 }))
                 .filter((m) => m.content.length > 0);
+
+            // Enforce cumulative history budget starting from newest messages backwards
+            const boundedReversed: ChatMessage[] = [];
+            let historyChars = 0;
+            for (let i = normalizedHistory.length - 1; i >= 0; i--) {
+                const entry = normalizedHistory[i];
+                if (historyChars + entry.content.length > MAX_CHAT_HISTORY_CHARS) {
+                    break;
+                }
+                historyChars += entry.content.length;
+                boundedReversed.push(entry);
+            }
+            priorMessages = boundedReversed.reverse();
         }
 
         const createdUserMessage = await prisma.chatMessage.create({
@@ -501,7 +552,9 @@ export async function executeAiChatPipeline({
 
         const settingsAccess = userSettings as UserAiSettingsAccess | null;
         if (settingsAccess?.accessAllActivities) {
-            const intent = await detectIntent(userId, message, request.signal);
+            const intent = await detectIntent(userId, message, request.signal, () => {
+                upstreamLlmSpent = true;
+            });
             if (intent === 'HISTORY_QUERY') {
                 const extendedHistory = await buildExtendedHistoryContext(userId);
                 contextString += extendedHistory;

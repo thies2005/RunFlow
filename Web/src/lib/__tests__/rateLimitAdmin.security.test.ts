@@ -57,7 +57,7 @@ describe('rateLimitAdmin & Admin Auth Security (SEC-1)', () => {
         }
     });
 
-    it('Test 2: 10 unauthenticated adminRateLimit(req, "sensitive") calls without runflow_admin_token cookie block the anon-login bucket on the 8th call, while an authenticated request still succeeds', async () => {
+    it('Test 2 (RF-04): 10 unauthenticated calls lock out anon-admin bucket and rotating runflow_admin_token/Bearer cookies cannot bypass the IP lockout', async () => {
         process.env.TRUSTED_PROXY_COUNT = '0';
         delete process.env.TRUSTED_CLIENT_IP_HEADER;
 
@@ -81,29 +81,26 @@ describe('rateLimitAdmin & Admin Auth Security (SEC-1)', () => {
         expect(results[1].success).toBe(true);
         expect(results[2].success).toBe(true);
 
-        // Calls 4-7 fail due to rate limit and accumulate violations
+        // Calls 4-8 fail due to rate limit and accumulate violations (reaching VIOLATION_THRESHOLD = 5)
         expect(results[3].success).toBe(false);
-        expect(results[4].success).toBe(false);
-        expect(results[5].success).toBe(false);
-        expect(results[6].success).toBe(false);
-
-        // Call 8 records the 5th violation (reaching VIOLATION_THRESHOLD = 5)
         expect(results[7].success).toBe(false);
 
-        // Calls 9 and 10 are completely blocked due to violation threshold
+        // Calls 9 and 10 are blocked due to violation threshold
         expect(results[8].success).toBe(false);
         const errorBody8 = await results[8].error?.json();
         expect(errorBody8?.error).toBe('Too many violations - IP temporarily blocked');
 
-        // Subsequent authenticated request using admin cookie must NOT be blocked
-        const authReq = new Request('http://localhost/api/admin/users', {
+        // Rotating random Bearer tokens or forged cookies MUST NOT bypass the lockout
+        const forgedCookieReq = new Request('http://localhost/api/admin/users', {
             headers: {
-                cookie: 'runflow_admin_token=valid-admin-session',
+                cookie: 'runflow_admin_token=forged-admin-session',
+                authorization: 'Bearer random-forged-token',
+                'cf-connecting-ip': '203.0.113.200',
             },
         });
 
-        const authResult = await adminRateLimit(authReq, 'sensitive');
-        expect(authResult.success).toBe(true);
+        const forgedResult = await adminRateLimit(forgedCookieReq, 'sensitive');
+        expect(forgedResult.success).toBe(false);
     });
 
     it('Test 3: verifyAdminCredentials binds fallback username to admin', async () => {

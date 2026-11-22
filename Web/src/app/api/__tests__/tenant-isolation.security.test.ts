@@ -32,9 +32,13 @@ jest.mock('@/lib/plans/snapshot', () => ({
     createSnapshot: jest.fn().mockResolvedValue({}),
 }));
 
-jest.mock('@/lib/push', () => ({
-    getVapidPublicKey: jest.fn().mockReturnValue('test-vapid-key'),
-}));
+jest.mock('@/lib/push', () => {
+    const actual = jest.requireActual('@/lib/push');
+    return {
+        ...actual,
+        getVapidPublicKey: jest.fn().mockReturnValue('test-vapid-key'),
+    };
+});
 
 jest.mock('@/lib/db', () => {
     const mockPrisma: Record<string, any> = {

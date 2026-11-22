@@ -1,6 +1,8 @@
 package com.runflow2.app.data.net
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,6 +19,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 private val Context.authDataStore by preferencesDataStore(name = "runflow_auth")
 
@@ -39,7 +48,82 @@ interface SessionTokenStore {
     suspend fun refreshWith(apiProvider: suspend () -> RunFlowApi): String?
 }
 
-class AuthStore(private val context: Context) : SessionTokenStore {
+/**
+ * Encrypts and decrypts stored auth tokens at rest (RF-24).
+ * Ciphertext format: `v1:<iv_b64>:<ct_b64>`.
+ */
+interface TokenCipher {
+    fun encrypt(plaintext: String): String
+    fun decrypt(stored: String): String?
+    fun isEncrypted(stored: String): Boolean = stored.startsWith(PREFIX)
+
+    companion object {
+        const val PREFIX = "v1:"
+        private const val GCM_TAG_BITS = 128
+        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        private const val KEY_ALIAS = "runflow_auth_tokens_aes_gcm_v1"
+
+        private val jvmFallbackKey: SecretKey by lazy {
+            val bytes = ByteArray(32)
+            java.security.SecureRandom().nextBytes(bytes)
+            SecretKeySpec(bytes, "AES")
+        }
+
+        val DEFAULT: TokenCipher = object : TokenCipher {
+            private fun resolveSecretKey(): SecretKey {
+                return runCatching {
+                    val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                    val existing = (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+                    if (existing != null) return@runCatching existing
+                    val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+                    kg.init(
+                        KeyGenParameterSpec.Builder(
+                            KEY_ALIAS,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                        )
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build()
+                    )
+                    kg.generateKey()
+                }.getOrElse { jvmFallbackKey }
+            }
+
+            override fun encrypt(plaintext: String): String {
+                if (plaintext.isEmpty()) return plaintext
+                val key = resolveSecretKey()
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key)
+                val iv = Base64.getUrlEncoder().withoutPadding().encodeToString(cipher.iv)
+                val ct = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+                )
+                return "$PREFIX$iv:$ct"
+            }
+
+            override fun decrypt(stored: String): String? {
+                if (stored.isEmpty()) return null
+                if (!isEncrypted(stored)) return stored // Transparent plaintext migration read
+                val body = stored.removePrefix(PREFIX)
+                val sep = body.indexOf(':')
+                if (sep <= 0) return null
+                return runCatching {
+                    val iv = Base64.getUrlDecoder().decode(body.substring(0, sep))
+                    val ct = Base64.getUrlDecoder().decode(body.substring(sep + 1))
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, resolveSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+                    String(cipher.doFinal(ct), Charsets.UTF_8)
+                }.getOrNull()
+            }
+        }
+    }
+}
+
+class AuthStore(
+    internal val context: Context,
+    private val cipher: TokenCipher = TokenCipher.DEFAULT,
+) : SessionTokenStore {
 
     private object Keys {
         val ACCESS = stringPreferencesKey("access_token")
@@ -63,6 +147,7 @@ class AuthStore(private val context: Context) : SessionTokenStore {
      * completes the exchange. Cleared once consumed.
      */
     val pendingOAuthCode = MutableStateFlow<String?>(null)
+    val pendingOAuthCodeVerifier = MutableStateFlow<String?>(null)
     val pendingOAuthError = MutableStateFlow<String?>(null)
 
     fun offerOAuthResult(result: com.runflow2.app.data.net.StravaAuth.Callback) {
@@ -73,21 +158,29 @@ class AuthStore(private val context: Context) : SessionTokenStore {
                 // flow this app instance started (nonce-bound state, in
                 // flight, not expired, single use). Anything else is logged
                 // and dropped — no session change, no parked code.
-                if (!StravaAuth.validateAndConsumeCallbackState(result.state)) {
+                val matchedFlow = StravaAuth.consumeMatchingFlow(result.state)
+                if (matchedFlow == null) {
                     pendingOAuthCode.value = null
+                    pendingOAuthCodeVerifier.value = null
                     AppLog.w("Auth", "OAuth callback rejected: state does not match an in-app authorization flow (possible forged deep link)")
                     return
                 }
                 pendingOAuthError.value = null
+                pendingOAuthCodeVerifier.value = matchedFlow.codeVerifier
                 pendingOAuthCode.value = result.code
             }
             is StravaAuth.Callback.Failed -> {
-                // The flow is over either way (user denied, or the server
-                // rejected the state) — error callbacks carry no verifiable
-                // state, so nothing is accepted here, only cleaned up.
-                StravaAuth.clearPendingFlow()
+                // Only accept an error callback when it carries a valid state
+                // matching the active in-flight flow (RF-34). Unsolicited or
+                // state-less error deep links must never cancel an active flow
+                // or inject arbitrary text into the login UI.
+                if (StravaAuth.consumeMatchingFlow(result.state) == null) {
+                    AppLog.w("Auth", "OAuth error callback ignored: missing or mismatched state")
+                    return
+                }
                 pendingOAuthCode.value = null
-                pendingOAuthError.value = result.error
+                pendingOAuthCodeVerifier.value = null
+                pendingOAuthError.value = StravaAuth.sanitizeOAuthErrorCode(result.error)
             }
             StravaAuth.Callback.NotForUs -> Unit
         }
@@ -99,6 +192,12 @@ class AuthStore(private val context: Context) : SessionTokenStore {
         return code
     }
 
+    fun consumeOAuthCodeVerifier(): String? {
+        val verifier = pendingOAuthCodeVerifier.value
+        pendingOAuthCodeVerifier.value = null
+        return verifier
+    }
+
     fun clearOAuthError() {
         pendingOAuthError.value = null
     }
@@ -106,9 +205,29 @@ class AuthStore(private val context: Context) : SessionTokenStore {
     init {
         scope.launch {
             val p = context.authDataStore.data.first()
-            val access = p[Keys.ACCESS]
+            val rawAccess = p[Keys.ACCESS]
+            val rawRefresh = p[Keys.REFRESH]
+            val access = rawAccess?.let { cipher.decrypt(it) }
+            val refresh = rawRefresh?.let { cipher.decrypt(it) }
+            if ((!rawAccess.isNullOrEmpty() && access == null) || (!rawRefresh.isNullOrEmpty() && refresh == null)) {
+                // Keystore invalidation or corrupted ciphertext: clear cleanly
+                context.authDataStore.edit { it.clear() }
+                cachedAccess = null
+                cachedRefresh = null
+                _state.value = AuthState(initialized = true)
+                return@launch
+            }
+            if ((!rawAccess.isNullOrEmpty() && !cipher.isEncrypted(rawAccess) && access != null) ||
+                (!rawRefresh.isNullOrEmpty() && !cipher.isEncrypted(rawRefresh) && refresh != null)
+            ) {
+                // One-time transparent migration from plaintext to encrypted storage
+                context.authDataStore.edit { prefs ->
+                    access?.let { prefs[Keys.ACCESS] = cipher.encrypt(it) }
+                    refresh?.let { prefs[Keys.REFRESH] = cipher.encrypt(it) }
+                }
+            }
             cachedAccess = access
-            cachedRefresh = p[Keys.REFRESH]
+            cachedRefresh = refresh
             _state.value = if (!access.isNullOrEmpty()) {
                 AuthState(
                     initialized = true,
@@ -124,7 +243,7 @@ class AuthStore(private val context: Context) : SessionTokenStore {
     }
 
     val stateFlow: Flow<AuthState> = context.authDataStore.data.map { p ->
-        val access = p[Keys.ACCESS]
+        val access = p[Keys.ACCESS]?.let { cipher.decrypt(it) }
         if (access.isNullOrEmpty()) AuthState(initialized = true)
         else AuthState(
             initialized = true,
@@ -141,9 +260,11 @@ class AuthStore(private val context: Context) : SessionTokenStore {
     suspend fun saveSession(auth: AuthResponse) {
         cachedAccess = auth.accessToken
         cachedRefresh = auth.refreshToken
+        val encAccess = cipher.encrypt(auth.accessToken)
+        val encRefresh = cipher.encrypt(auth.refreshToken)
         context.authDataStore.edit { p ->
-            p[Keys.ACCESS] = auth.accessToken
-            p[Keys.REFRESH] = auth.refreshToken
+            p[Keys.ACCESS] = encAccess
+            p[Keys.REFRESH] = encRefresh
             auth.user?.let { u ->
                 p[Keys.USER_ID] = u.id
                 u.email?.let { p[Keys.EMAIL] = it }
@@ -157,7 +278,7 @@ class AuthStore(private val context: Context) : SessionTokenStore {
             email = auth.user?.email,
             name = auth.user?.name,
         )
-        AppLog.i("Auth", "signed in as ${auth.user?.email ?: auth.user?.id ?: "unknown user"}")
+        AppLog.i("Auth", "signed in (userId=${auth.user?.id ?: "unknown"})")
     }
 
     /**
@@ -172,11 +293,14 @@ class AuthStore(private val context: Context) : SessionTokenStore {
         AppLog.i("Auth", "account email backfilled from server profile")
     }
 
-    suspend fun updateTokens(access: String, refresh: String) {        cachedAccess = access
+    suspend fun updateTokens(access: String, refresh: String) {
+        cachedAccess = access
         cachedRefresh = refresh
+        val encAccess = cipher.encrypt(access)
+        val encRefresh = cipher.encrypt(refresh)
         context.authDataStore.edit { p ->
-            p[Keys.ACCESS] = access
-            p[Keys.REFRESH] = refresh
+            p[Keys.ACCESS] = encAccess
+            p[Keys.REFRESH] = encRefresh
         }
     }
 

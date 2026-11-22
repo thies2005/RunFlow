@@ -6,6 +6,7 @@ import { logger } from '@/lib/logging/logger';
 import { StravaActivityUnavailableError } from './fetch';
 import { recomputeStravaFitness, syncActivityById } from './sync';
 import { acquireStravaSync, runWithStravaSyncLease } from './syncLease';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 
 const COALESCE_MS = 750;
 const JOBS_PER_USER = 20;
@@ -142,6 +143,15 @@ export async function drainStravaWebhooks(userId: string) {
             where: { userId, completedAt: null, dueAt: { lte: new Date() } },
             orderBy: { dueAt: 'asc' }, take: JOBS_PER_USER,
         });
+        if (await healthDataConsentWithdrawn(userId)) {
+            if (jobs.length > 0) {
+                await prisma.stravaWebhookJob.updateMany({
+                    where: { OR: jobs.map(jobVersion) },
+                    data: { completedAt: new Date(), fitnessFrom: null },
+                });
+            }
+            return;
+        }
         const accounts = await prisma.account.findMany({
             where: { userId, provider: 'strava' }, select: { providerAccountId: true },
         });

@@ -285,27 +285,31 @@ describe('Rate Limiting - Admin API', () => {
       expect(results).toEqual([true, true, true, false]);
     });
 
-    it('isolates distinct proxy-forwarded callers when TRUSTED_PROXY_COUNT=0 so one attacker cannot lock out other admins (RF-004)', async () => {
-      for (let i = 0; i < 4; i++) {
+    it('RF-04: shares a strict bucket when TRUSTED_PROXY_COUNT=0 so spoofed headers and tokens cannot bypass limits', async () => {
+      for (let i = 0; i < 3; i++) {
         const attackerReq = new Request('http://localhost', {
           headers: {
-            'x-forwarded-for': `1.1.1.${i}, 198.51.100.99`,
-            'user-agent': 'AttackerBot/1.0',
+            authorization: `Bearer fake-token-${i}`,
+            cookie: `runflow_admin_token=forged-${i}`,
+            'cf-connecting-ip': `198.51.100.${i}`,
+            'x-forwarded-for': `1.1.1.${i}, 198.51.100.${i}`,
+            'user-agent': `AttackerBot/${i}.0`,
           },
         });
-        const res = await adminRateLimit(attackerReq, 'sensitive');
-        if (i < 3) expect(res.success).toBe(true);
-        else expect(res.success).toBe(false);
+        expect((await adminRateLimit(attackerReq, 'sensitive')).success).toBe(true);
       }
 
-      const legitAdminReq = new Request('http://localhost', {
+      const rotatedReq = new Request('http://localhost', {
         headers: {
+          authorization: 'Bearer completely-different-token',
+          cookie: 'runflow_admin_token=another-forged-cookie',
+          'cf-connecting-ip': '203.0.113.42',
           'x-forwarded-for': '203.0.113.42',
-          'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)',
+          'user-agent': 'Mozilla/5.0 (Different)',
         },
       });
-      const legitRes = await adminRateLimit(legitAdminReq, 'sensitive');
-      expect(legitRes.success).toBe(true);
+      const blockedRes = await adminRateLimit(rotatedReq, 'sensitive');
+      expect(blockedRes.success).toBe(false);
     });
   });
 });

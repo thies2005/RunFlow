@@ -30,17 +30,13 @@ export async function PATCH(
             return NextResponse.json({ error: 'Invalid training type' }, { status: 400 });
         }
 
-        const activity = await prisma.activity.findUnique({
-            where: { id },
-            select: { userId: true }
+        const activity = await prisma.activity.findFirst({
+            where: { id, userId: session.user.id },
+            select: { id: true }
         });
 
         if (!activity) {
             return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
-        }
-
-        if (activity.userId !== session.user.id) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
         const updatedActivity = await prisma.activity.update({

@@ -100,5 +100,18 @@ describe('signupSettings', () => {
             });
             expect(await isSignupAllowed()).toBe(true);
         });
+
+        it('RF-28: fails closed when GlobalAiSettings lookup throws', async () => {
+            process.env.ALLOW_SIGNUPS = 'true';
+            (prisma.globalAiSettings.findUnique as jest.Mock).mockRejectedValue(new Error('DB connection lost'));
+
+            const status = await getSignupStatus();
+            expect(status).toEqual({
+                allowSignups: false,
+                envAllowSignups: true,
+                adminAllowSignups: false,
+            });
+            expect(await isSignupAllowed()).toBe(false);
+        });
     });
 });

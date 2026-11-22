@@ -111,14 +111,7 @@ const withPWAConfig = withPWA({
             },
             {
                 urlPattern: /\/_next\/data\/.+\/.+\.json$/i,
-                handler: "StaleWhileRevalidate",
-                options: {
-                    cacheName: "next-data",
-                    expiration: {
-                        maxEntries: 32,
-                        maxAgeSeconds: 24 * 60 * 60,
-                    },
-                },
+                handler: "NetworkOnly",
             },
             {
                 urlPattern: /\.(?:json|xml|csv)$/i,
@@ -140,15 +133,7 @@ const withPWAConfig = withPWA({
 
                     return url.pathname.startsWith("/api/");
                 },
-                handler: "NetworkFirst",
-                options: {
-                    cacheName: "apis",
-                    expiration: {
-                        maxEntries: 16,
-                        maxAgeSeconds: 24 * 60 * 60,
-                    },
-                    networkTimeoutSeconds: 10,
-                },
+                handler: "NetworkOnly",
             },
             {
                 urlPattern: ({ url }) => {

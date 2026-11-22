@@ -75,8 +75,8 @@ describe('sendPushToUser', () => {
     const webpush = require('web-push');
 
     const subscriptions = [
-      { id: 'sub-1', endpoint: 'e1', p256dh: 'k1', auth: 'a1' },
-      { id: 'sub-2', endpoint: 'e2', p256dh: 'k2', auth: 'a2' },
+      { id: 'sub-1', endpoint: 'https://fcm.googleapis.com/fcm/send/e1', p256dh: 'k1', auth: 'a1' },
+      { id: 'sub-2', endpoint: 'https://fcm.googleapis.com/fcm/send/e2', p256dh: 'k2', auth: 'a2' },
     ];
     prisma.pushSubscription.findMany.mockResolvedValue(subscriptions);
 
@@ -102,7 +102,7 @@ describe('sendPushToUser', () => {
     const webpush = require('web-push');
 
     const subscriptions = [
-      { id: 'sub-1', endpoint: 'e1', p256dh: 'k1', auth: 'a1' },
+      { id: 'sub-1', endpoint: 'https://fcm.googleapis.com/fcm/send/e1', p256dh: 'k1', auth: 'a1' },
     ];
     prisma.pushSubscription.findMany.mockResolvedValue(subscriptions);
 
@@ -116,5 +116,34 @@ describe('sendPushToUser', () => {
         expect.stringContaining('Push failed for subscription sub-1'),
         expect.objectContaining({ error: 'Server error' })
     );
+  });
+
+  it('validates push endpoints against the push-service allowlist (RF-22)', async () => {
+    const { isAllowedPushEndpoint, sendPushToUser } = require('../push');
+    const { prisma } = require('@/lib/db');
+    const webpush = require('web-push');
+
+    expect(isAllowedPushEndpoint('https://fcm.googleapis.com/fcm/send/abc')).toBe(true);
+    expect(isAllowedPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/abc')).toBe(true);
+    expect(isAllowedPushEndpoint('https://wns2-par02p.notify.windows.com/w/?token=xyz')).toBe(true);
+    expect(isAllowedPushEndpoint('https://web.push.apple.com/abc')).toBe(true);
+    expect(isAllowedPushEndpoint('https://android.googleapis.com/gcm/send/abc')).toBe(true);
+
+    expect(isAllowedPushEndpoint('https://169.254.169.254/latest/meta-data')).toBe(false);
+    expect(isAllowedPushEndpoint('https://internal.corp:8443/push')).toBe(false);
+    expect(isAllowedPushEndpoint('https://fcm.googleapis.com:8443/fcm/send/abc')).toBe(false);
+    expect(isAllowedPushEndpoint('https://user:pass@fcm.googleapis.com/fcm/send/abc')).toBe(false);
+    expect(isAllowedPushEndpoint('http://fcm.googleapis.com/fcm/send/abc')).toBe(false);
+    expect(isAllowedPushEndpoint('https://evil.com/push')).toBe(false);
+
+    prisma.pushSubscription.findMany.mockResolvedValue([
+      { id: 'sub-ssrf', endpoint: 'https://169.254.169.254/latest', p256dh: 'k', auth: 'a' },
+    ]);
+    const result = await sendPushToUser('user-1', { title: 'T', body: 'B' });
+    expect(result).toEqual({ sent: 0, failed: 1 });
+    expect(webpush.sendNotification).not.toHaveBeenCalled();
+    expect(prisma.pushSubscription.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['sub-ssrf'] } },
+    });
   });
 });

@@ -56,10 +56,8 @@ jobs:
                 ;;
             esac
           else
-            # The permission API is unreachable or this token cannot query it;
-            # fall back to the association GitHub computed for this comment,
-            # already restricted to OWNER/MEMBER/COLLABORATOR by the job's if.
-            echo "::warning::collaborator permission API unavailable; relying on author_association"
+            echo "::error::Collaborator permission API unavailable; refusing to fail open."
+            exit 1
           fi
 
   opencode:
@@ -71,7 +69,7 @@ jobs:
       # (or change vars.OPENCODE_MODEL and pass the matching key).
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 

@@ -1,4 +1,4 @@
-import { type McpTool } from '@/lib/mcp/server';
+import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { calculateTrainingPaces } from '@/lib/metrics/vdot';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
 import { calculateCogganPowerZones, calculateIntensityFactor, calculateBikeTss } from '@/lib/metrics/power';
@@ -46,7 +46,7 @@ export const getAthleteProfileTool: McpTool = {
             },
         });
 
-        if (!user) throw new Error('Athlete profile not found');
+        if (!user) throw new McpUserError('Athlete profile not found');
 
         const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
         const runActivities = await prisma.activity.findMany({
@@ -554,7 +554,7 @@ export const logDailyHealthTool: McpTool = {
         const dateStr = params.date || new Date().toISOString().split('T')[0];
         const parsedDate = new Date(`${dateStr}T00:00:00.000Z`);
         if (isNaN(parsedDate.getTime())) {
-            throw new Error(`Invalid date format: ${params.date}. Expected YYYY-MM-DD.`);
+            throw new McpUserError(`Invalid date format: ${params.date}. Expected YYYY-MM-DD.`);
         }
 
         const weight =

@@ -31,12 +31,18 @@ export async function POST(request: NextRequest) {
         // - Clear any server-side user state
         // - Log the logout event
 
-        // Bump tokenVersion to invalidate all existing refresh+access tokens
-        // issued for this user (token-version-based revocation).
-        await prisma.user.update({
-            where: { id: user.id },
-            data: { tokenVersion: { increment: 1 } }
-        });
+        // Bump tokenVersion and revoke all active mobile refresh tokens for this user.
+        const now = new Date();
+        await prisma.$transaction([
+            prisma.user.update({
+                where: { id: user.id },
+                data: { tokenVersion: { increment: 1 } }
+            }),
+            prisma.mobileRefreshToken.updateMany({
+                where: { userId: user.id, revokedAt: null },
+                data: { revokedAt: now },
+            }),
+        ]);
 
         return NextResponse.json({
             success: true,

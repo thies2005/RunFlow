@@ -28,6 +28,7 @@ export type McpOAuthTokenMinAggregateOutputType = {
   id: string | null
   accessTokenHash: string | null
   refreshTokenHash: string | null
+  familyId: string | null
   clientId: string | null
   userId: string | null
   scope: string | null
@@ -42,6 +43,7 @@ export type McpOAuthTokenMaxAggregateOutputType = {
   id: string | null
   accessTokenHash: string | null
   refreshTokenHash: string | null
+  familyId: string | null
   clientId: string | null
   userId: string | null
   scope: string | null
@@ -56,6 +58,7 @@ export type McpOAuthTokenCountAggregateOutputType = {
   id: number
   accessTokenHash: number
   refreshTokenHash: number
+  familyId: number
   clientId: number
   userId: number
   scope: number
@@ -72,6 +75,7 @@ export type McpOAuthTokenMinAggregateInputType = {
   id?: true
   accessTokenHash?: true
   refreshTokenHash?: true
+  familyId?: true
   clientId?: true
   userId?: true
   scope?: true
@@ -86,6 +90,7 @@ export type McpOAuthTokenMaxAggregateInputType = {
   id?: true
   accessTokenHash?: true
   refreshTokenHash?: true
+  familyId?: true
   clientId?: true
   userId?: true
   scope?: true
@@ -100,6 +105,7 @@ export type McpOAuthTokenCountAggregateInputType = {
   id?: true
   accessTokenHash?: true
   refreshTokenHash?: true
+  familyId?: true
   clientId?: true
   userId?: true
   scope?: true
@@ -187,6 +193,7 @@ export type McpOAuthTokenGroupByOutputType = {
   id: string
   accessTokenHash: string
   refreshTokenHash: string | null
+  familyId: string | null
   clientId: string
   userId: string
   scope: string
@@ -222,6 +229,7 @@ export type McpOAuthTokenWhereInput = {
   id?: Prisma.StringFilter<"McpOAuthToken"> | string
   accessTokenHash?: Prisma.StringFilter<"McpOAuthToken"> | string
   refreshTokenHash?: Prisma.StringNullableFilter<"McpOAuthToken"> | string | null
+  familyId?: Prisma.StringNullableFilter<"McpOAuthToken"> | string | null
   clientId?: Prisma.StringFilter<"McpOAuthToken"> | string
   userId?: Prisma.StringFilter<"McpOAuthToken"> | string
   scope?: Prisma.StringFilter<"McpOAuthToken"> | string
@@ -238,6 +246,7 @@ export type McpOAuthTokenOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   accessTokenHash?: Prisma.SortOrder
   refreshTokenHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  familyId?: Prisma.SortOrderInput | Prisma.SortOrder
   clientId?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
@@ -257,6 +266,7 @@ export type McpOAuthTokenWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.McpOAuthTokenWhereInput | Prisma.McpOAuthTokenWhereInput[]
   OR?: Prisma.McpOAuthTokenWhereInput[]
   NOT?: Prisma.McpOAuthTokenWhereInput | Prisma.McpOAuthTokenWhereInput[]
+  familyId?: Prisma.StringNullableFilter<"McpOAuthToken"> | string | null
   clientId?: Prisma.StringFilter<"McpOAuthToken"> | string
   userId?: Prisma.StringFilter<"McpOAuthToken"> | string
   scope?: Prisma.StringFilter<"McpOAuthToken"> | string
@@ -273,6 +283,7 @@ export type McpOAuthTokenOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   accessTokenHash?: Prisma.SortOrder
   refreshTokenHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  familyId?: Prisma.SortOrderInput | Prisma.SortOrder
   clientId?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
@@ -293,6 +304,7 @@ export type McpOAuthTokenScalarWhereWithAggregatesInput = {
   id?: Prisma.StringWithAggregatesFilter<"McpOAuthToken"> | string
   accessTokenHash?: Prisma.StringWithAggregatesFilter<"McpOAuthToken"> | string
   refreshTokenHash?: Prisma.StringNullableWithAggregatesFilter<"McpOAuthToken"> | string | null
+  familyId?: Prisma.StringNullableWithAggregatesFilter<"McpOAuthToken"> | string | null
   clientId?: Prisma.StringWithAggregatesFilter<"McpOAuthToken"> | string
   userId?: Prisma.StringWithAggregatesFilter<"McpOAuthToken"> | string
   scope?: Prisma.StringWithAggregatesFilter<"McpOAuthToken"> | string
@@ -307,6 +319,7 @@ export type McpOAuthTokenCreateInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   scope?: string
   expiresAt: Date | string
   refreshExpiresAt?: Date | string | null
@@ -321,6 +334,7 @@ export type McpOAuthTokenUncheckedCreateInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   clientId: string
   userId: string
   scope?: string
@@ -335,6 +349,7 @@ export type McpOAuthTokenUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   refreshExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -349,6 +364,7 @@ export type McpOAuthTokenUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clientId?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   scope?: Prisma.StringFieldUpdateOperationsInput | string
@@ -363,6 +379,7 @@ export type McpOAuthTokenCreateManyInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   clientId: string
   userId: string
   scope?: string
@@ -377,6 +394,7 @@ export type McpOAuthTokenUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   refreshExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -389,6 +407,7 @@ export type McpOAuthTokenUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clientId?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   scope?: Prisma.StringFieldUpdateOperationsInput | string
@@ -413,6 +432,7 @@ export type McpOAuthTokenCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   accessTokenHash?: Prisma.SortOrder
   refreshTokenHash?: Prisma.SortOrder
+  familyId?: Prisma.SortOrder
   clientId?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
@@ -427,6 +447,7 @@ export type McpOAuthTokenMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   accessTokenHash?: Prisma.SortOrder
   refreshTokenHash?: Prisma.SortOrder
+  familyId?: Prisma.SortOrder
   clientId?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
@@ -441,6 +462,7 @@ export type McpOAuthTokenMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   accessTokenHash?: Prisma.SortOrder
   refreshTokenHash?: Prisma.SortOrder
+  familyId?: Prisma.SortOrder
   clientId?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   scope?: Prisma.SortOrder
@@ -539,6 +561,7 @@ export type McpOAuthTokenCreateWithoutUserInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   scope?: string
   expiresAt: Date | string
   refreshExpiresAt?: Date | string | null
@@ -552,6 +575,7 @@ export type McpOAuthTokenUncheckedCreateWithoutUserInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   clientId: string
   scope?: string
   expiresAt: Date | string
@@ -594,6 +618,7 @@ export type McpOAuthTokenScalarWhereInput = {
   id?: Prisma.StringFilter<"McpOAuthToken"> | string
   accessTokenHash?: Prisma.StringFilter<"McpOAuthToken"> | string
   refreshTokenHash?: Prisma.StringNullableFilter<"McpOAuthToken"> | string | null
+  familyId?: Prisma.StringNullableFilter<"McpOAuthToken"> | string | null
   clientId?: Prisma.StringFilter<"McpOAuthToken"> | string
   userId?: Prisma.StringFilter<"McpOAuthToken"> | string
   scope?: Prisma.StringFilter<"McpOAuthToken"> | string
@@ -608,6 +633,7 @@ export type McpOAuthTokenCreateWithoutClientInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   scope?: string
   expiresAt: Date | string
   refreshExpiresAt?: Date | string | null
@@ -621,6 +647,7 @@ export type McpOAuthTokenUncheckedCreateWithoutClientInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   userId: string
   scope?: string
   expiresAt: Date | string
@@ -660,6 +687,7 @@ export type McpOAuthTokenCreateManyUserInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   clientId: string
   scope?: string
   expiresAt: Date | string
@@ -673,6 +701,7 @@ export type McpOAuthTokenUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   refreshExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -686,6 +715,7 @@ export type McpOAuthTokenUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clientId?: Prisma.StringFieldUpdateOperationsInput | string
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -699,6 +729,7 @@ export type McpOAuthTokenUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   clientId?: Prisma.StringFieldUpdateOperationsInput | string
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -712,6 +743,7 @@ export type McpOAuthTokenCreateManyClientInput = {
   id?: string
   accessTokenHash: string
   refreshTokenHash?: string | null
+  familyId?: string | null
   userId: string
   scope?: string
   expiresAt: Date | string
@@ -725,6 +757,7 @@ export type McpOAuthTokenUpdateWithoutClientInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   refreshExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -738,6 +771,7 @@ export type McpOAuthTokenUncheckedUpdateWithoutClientInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -751,6 +785,7 @@ export type McpOAuthTokenUncheckedUpdateManyWithoutClientInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   accessTokenHash?: Prisma.StringFieldUpdateOperationsInput | string
   refreshTokenHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  familyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   scope?: Prisma.StringFieldUpdateOperationsInput | string
   expiresAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -766,6 +801,7 @@ export type McpOAuthTokenSelect<ExtArgs extends runtime.Types.Extensions.Interna
   id?: boolean
   accessTokenHash?: boolean
   refreshTokenHash?: boolean
+  familyId?: boolean
   clientId?: boolean
   userId?: boolean
   scope?: boolean
@@ -782,6 +818,7 @@ export type McpOAuthTokenSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   id?: boolean
   accessTokenHash?: boolean
   refreshTokenHash?: boolean
+  familyId?: boolean
   clientId?: boolean
   userId?: boolean
   scope?: boolean
@@ -798,6 +835,7 @@ export type McpOAuthTokenSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   id?: boolean
   accessTokenHash?: boolean
   refreshTokenHash?: boolean
+  familyId?: boolean
   clientId?: boolean
   userId?: boolean
   scope?: boolean
@@ -814,6 +852,7 @@ export type McpOAuthTokenSelectScalar = {
   id?: boolean
   accessTokenHash?: boolean
   refreshTokenHash?: boolean
+  familyId?: boolean
   clientId?: boolean
   userId?: boolean
   scope?: boolean
@@ -824,7 +863,7 @@ export type McpOAuthTokenSelectScalar = {
   createdAt?: boolean
 }
 
-export type McpOAuthTokenOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "accessTokenHash" | "refreshTokenHash" | "clientId" | "userId" | "scope" | "expiresAt" | "refreshExpiresAt" | "revokedAt" | "lastUsedAt" | "createdAt", ExtArgs["result"]["mcpOAuthToken"]>
+export type McpOAuthTokenOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "accessTokenHash" | "refreshTokenHash" | "familyId" | "clientId" | "userId" | "scope" | "expiresAt" | "refreshExpiresAt" | "revokedAt" | "lastUsedAt" | "createdAt", ExtArgs["result"]["mcpOAuthToken"]>
 export type McpOAuthTokenInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   client?: boolean | Prisma.McpOAuthClientDefaultArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -848,6 +887,7 @@ export type $McpOAuthTokenPayload<ExtArgs extends runtime.Types.Extensions.Inter
     id: string
     accessTokenHash: string
     refreshTokenHash: string | null
+    familyId: string | null
     clientId: string
     userId: string
     scope: string
@@ -1284,6 +1324,7 @@ export interface McpOAuthTokenFieldRefs {
   readonly id: Prisma.FieldRef<"McpOAuthToken", 'String'>
   readonly accessTokenHash: Prisma.FieldRef<"McpOAuthToken", 'String'>
   readonly refreshTokenHash: Prisma.FieldRef<"McpOAuthToken", 'String'>
+  readonly familyId: Prisma.FieldRef<"McpOAuthToken", 'String'>
   readonly clientId: Prisma.FieldRef<"McpOAuthToken", 'String'>
   readonly userId: Prisma.FieldRef<"McpOAuthToken", 'String'>
   readonly scope: Prisma.FieldRef<"McpOAuthToken", 'String'>

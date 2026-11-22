@@ -469,5 +469,57 @@ describe('Public Stateless PlanGen MCP (/mcp/public)', () => {
             expect(data11.error).toBe('Rate limit exceeded');
             expect(res11.headers.get('x-ratelimit-remaining')).toBe('0');
         });
+
+        it('RF-25: accepts PUBLIC_MCP_TOKEN only via Authorization Bearer header (rejecting ?token= query and CRON_SECRET)', async () => {
+            const origPublic = process.env.PUBLIC_MCP_TOKEN;
+            const origCron = process.env.CRON_SECRET;
+            process.env.PUBLIC_MCP_TOKEN = 'pub-mcp-secret-token-xyz';
+            process.env.CRON_SECRET = 'cron-only-secret-abc';
+            try {
+                // ?token= query parameter must NOT unlock operator tier (remains IP rate-limited at 10)
+                const queryIp = '198.51.100.120';
+                for (let i = 0; i < 10; i++) {
+                    const req = new NextRequest('http://localhost:3000/mcp/public?token=pub-mcp-secret-token-xyz', {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json', 'x-forwarded-for': queryIp },
+                        body: JSON.stringify({ jsonrpc: '2.0', id: i, method: 'ping' }),
+                    });
+                    expect((await mcpPost(req)).status).toBe(200);
+                }
+                const query11 = new NextRequest('http://localhost:3000/mcp/public?token=pub-mcp-secret-token-xyz', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-forwarded-for': queryIp },
+                    body: JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping' }),
+                });
+                expect((await mcpPost(query11)).status).toBe(429);
+
+                // Authorization: Bearer CRON_SECRET must NOT unlock operator tier
+                const cronIp = '198.51.100.121';
+                for (let i = 0; i < 10; i++) {
+                    const req = makeMcpRequest('POST', { jsonrpc: '2.0', id: i, method: 'ping' }, {
+                        'x-forwarded-for': cronIp,
+                        Authorization: 'Bearer cron-only-secret-abc',
+                    });
+                    expect((await mcpPost(req)).status).toBe(200);
+                }
+                const cron11 = makeMcpRequest('POST', { jsonrpc: '2.0', id: 11, method: 'ping' }, {
+                    'x-forwarded-for': cronIp,
+                    Authorization: 'Bearer cron-only-secret-abc',
+                });
+                expect((await mcpPost(cron11)).status).toBe(429);
+
+                // Authorization: Bearer PUBLIC_MCP_TOKEN unlocks operator tier
+                const opRes = await mcpPost(makeMcpRequest('POST', { jsonrpc: '2.0', id: 12, method: 'ping' }, {
+                    'x-forwarded-for': cronIp,
+                    Authorization: 'Bearer pub-mcp-secret-token-xyz',
+                }));
+                expect(opRes.status).toBe(200);
+            } finally {
+                if (origPublic === undefined) delete process.env.PUBLIC_MCP_TOKEN;
+                else process.env.PUBLIC_MCP_TOKEN = origPublic;
+                if (origCron === undefined) delete process.env.CRON_SECRET;
+                else process.env.CRON_SECRET = origCron;
+            }
+        });
     });
 });

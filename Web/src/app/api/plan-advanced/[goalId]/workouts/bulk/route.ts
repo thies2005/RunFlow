@@ -65,7 +65,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             switch (operation) {
                 case 'DELETE': {
                     const count = await tx.workout.deleteMany({
-                        where: { id: { in: workoutIds } },
+                        where: { id: { in: workoutIds }, goalId },
                     });
                     return { deleted: count.count };
                 }
@@ -109,7 +109,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                         throw new Error('params.newType is required for CHANGE_TYPE');
                     }
                     const updated = await tx.workout.updateMany({
-                        where: { id: { in: workoutIds } },
+                        where: { id: { in: workoutIds }, goalId },
                         data: { workoutType: newType },
                     });
                     return { updated: updated.count };
@@ -168,7 +168,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                         throw new Error('params.paceAdjustment is required for CHANGE_INTENSITY');
                     }
                     const updated = await tx.workout.updateMany({
-                        where: { id: { in: workoutIds }, targetPace: { not: null } },
+                        where: { id: { in: workoutIds }, goalId, targetPace: { not: null } },
                         data: { targetPace: { increment: paceAdjustment } },
                     });
                     return { updated: updated.count };

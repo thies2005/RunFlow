@@ -1,9 +1,42 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { prisma } from '@/lib/db';
+import { serverOrigin } from '@/lib/server-origin';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 export const REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
 export const AUTH_CODE_TTL_SECONDS = 10 * 60; // 10 minutes
+export const ALLOWED_MCP_SCOPES = ['mcp:full', 'mcp:read'] as const;
+export type McpScope = (typeof ALLOWED_MCP_SCOPES)[number];
+
+const ALLOWED_MCP_SCOPE_SET = new Set<string>(ALLOWED_MCP_SCOPES);
+
+/**
+ * Explicit OAuth token-endpoint error whose description is safe to return to clients.
+ */
+export class OAuthTokenError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'OAuthTokenError';
+    }
+}
+
+export function parseMcpScope(rawScope: unknown): McpScope | null {
+    if (rawScope === undefined || rawScope === null) {
+        return 'mcp:full';
+    }
+    if (typeof rawScope !== 'string') {
+        return null;
+    }
+    const trimmed = rawScope.trim();
+    if (!trimmed) {
+        return 'mcp:full';
+    }
+    const tokens = trimmed.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0 || tokens.some(token => !ALLOWED_MCP_SCOPE_SET.has(token))) {
+        return null;
+    }
+    return tokens.includes('mcp:full') ? 'mcp:full' : 'mcp:read';
+}
 
 /**
  * Hash a sensitive token (code, access token, refresh token) using SHA-256
@@ -40,14 +73,21 @@ export function verifyPkce(codeVerifier: string, codeChallenge: string): boolean
 }
 
 /**
- * Determines the public canonical origin of an incoming request taking reverse-proxy headers into account
+ * Determines the public canonical origin of an incoming request.
+ * In production, prefers configured serverOrigin()/NEXTAUTH_URL/NEXT_PUBLIC_APP_URL
+ * and falls back to request.url without trusting proxy Host headers.
  */
 export function getPublicOrigin(request: Request): string {
     if (process.env.NEXTAUTH_URL && !process.env.NEXTAUTH_URL.includes('0.0.0.0')) {
+        try { return serverOrigin(); } catch {}
         try { return new URL(process.env.NEXTAUTH_URL).origin; } catch {}
     }
     if (process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('0.0.0.0')) {
         try { return new URL(process.env.NEXT_PUBLIC_APP_URL).origin; } catch {}
+    }
+    if (process.env.NODE_ENV === 'production') {
+        try { return new URL(request.url).origin; } catch {}
+        return 'https://localhost';
     }
     const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
     const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
@@ -62,27 +102,47 @@ export function getPublicOrigin(request: Request): string {
 /**
  * Universal Redirect URI Validator for MCP OAuth 2.1 (RFC 6749 / RFC 7591 / RFC 8252).
  * Parses with `new URL(uri)`:
+ * - Enforces max length of 2048 chars
  * - Rejects any URI with username, password, or URL fragment (#)
  * - Rejects path traversal (.. or %2e%2e)
- * - Rejects dangerous schemes (javascript:, data:, vbscript:, file:, blob:, about:, ws:, wss:)
+ * - Rejects dangerous schemes (javascript:, data:, vbscript:, file:, blob:, about:, ws:, wss:, smb:, intent:, ms-msdt:, etc.)
  * - If http:: ONLY allows loopback (localhost, 127.0.0.1, [::1]) per RFC 8252 §7.3
  * - If https:: allows any public hostname containing a dot (no embedded credentials)
- * - Allows any valid RFC 8252 custom app URI scheme
- *   (cursor:, vscode:, claude:, windsurf:, raycast:, perplexity:, chatgpt:, zed:, etc.)
+ * - Allows only explicitly allowlisted RFC 8252 MCP desktop/app custom URI schemes
  */
-const BLOCKED_REDIRECT_SCHEMES = new Set([
-    'javascript:',
-    'data:',
-    'vbscript:',
-    'file:',
-    'blob:',
-    'about:',
-    'ws:',
-    'wss:',
+const ALLOWED_CUSTOM_REDIRECT_SCHEMES = new Set([
+    'cursor:',
+    'vscode:',
+    'vscode-insiders:',
+    'claude:',
+    'windsurf:',
+    'raycast:',
+    'perplexity:',
+    'chatgpt:',
+    'zed:',
+    'runflow:',
+    'runflow2:',
+    'goose:',
+    'antigravity:',
 ]);
 
+function getAllowedCustomRedirectSchemes(): Set<string> {
+    const extra = process.env.MCP_ALLOWED_CUSTOM_SCHEMES;
+    if (!extra) return ALLOWED_CUSTOM_REDIRECT_SCHEMES;
+    const schemes = new Set(ALLOWED_CUSTOM_REDIRECT_SCHEMES);
+    for (const raw of extra.split(',')) {
+        const normalized = raw.trim().toLowerCase();
+        if (!normalized) continue;
+        const withColon = normalized.endsWith(':') ? normalized : `${normalized}:`;
+        if (/^[a-z][a-z0-9+.-]*:$/.test(withColon)) {
+            schemes.add(withColon);
+        }
+    }
+    return schemes;
+}
+
 export function isAllowedMcpRedirectUri(uri: string): boolean {
-    if (!uri || typeof uri !== 'string') return false;
+    if (!uri || typeof uri !== 'string' || uri.length > 2048) return false;
     // Reject path traversal attempts in raw URI
     if (uri.includes('..') || uri.toLowerCase().includes('%2e%2e')) {
         return false;
@@ -100,10 +160,6 @@ export function isAllowedMcpRedirectUri(uri: string): boolean {
 
         const protocol = parsed.protocol.toLowerCase();
 
-        if (BLOCKED_REDIRECT_SCHEMES.has(protocol)) {
-            return false;
-        }
-
         if (protocol === 'http:') {
             const host = parsed.hostname.toLowerCase();
             return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
@@ -117,9 +173,8 @@ export function isAllowedMcpRedirectUri(uri: string): boolean {
             return Boolean(parsed.hostname && parsed.hostname.includes('.'));
         }
 
-        // RFC 8252 custom app URI scheme (e.g. cursor:, vscode:, claude:, windsurf:, raycast:)
-        // — the blocked dangerous schemes were rejected above.
-        return /^[a-z][a-z0-9+.-]*:$/i.test(protocol);
+        // Strict allowlist of known RFC 8252 custom app URI schemes
+        return getAllowedCustomRedirectSchemes().has(protocol);
     } catch {
         return false;
     }
@@ -219,6 +274,7 @@ function buildConsentCsrfPayload(params: {
     redirectUri: string;
     codeChallenge: string;
     state: string;
+    scope: string;
     expiresAtMs: number;
 }): string {
     return JSON.stringify([
@@ -227,6 +283,7 @@ function buildConsentCsrfPayload(params: {
         params.redirectUri,
         params.codeChallenge,
         params.state,
+        params.scope,
         params.expiresAtMs,
     ]);
 }
@@ -237,11 +294,13 @@ export function createConsentCsrfToken(params: {
     redirectUri: string;
     codeChallenge: string;
     state: string;
+    scope?: string;
     expiresAtMs?: number;
 }): string {
     const secret = getConsentCsrfSecret();
     const expiresAtMs = params.expiresAtMs ?? (Date.now() + 10 * 60 * 1000); // 10 minutes default
-    const payload = buildConsentCsrfPayload({ ...params, expiresAtMs });
+    const scope = parseMcpScope(params.scope) || 'mcp:full';
+    const payload = buildConsentCsrfPayload({ ...params, scope, expiresAtMs });
     const hmac = createHmac('sha256', secret).update(payload).digest('hex');
     return `${expiresAtMs}.${hmac}`;
 }
@@ -257,6 +316,7 @@ export function verifyConsentCsrfToken(
         redirectUri: string;
         codeChallenge: string;
         state: string;
+        scope?: string;
     }
 ): boolean {
     if (!token || typeof token !== 'string') return false;
@@ -266,8 +326,11 @@ export function verifyConsentCsrfToken(
     const expiresAtMs = parseInt(expiresAtMsStr, 10);
     if (isNaN(expiresAtMs) || Date.now() > expiresAtMs) return false;
 
+    const scope = parseMcpScope(params.scope);
+    if (!scope) return false;
+
     const secret = getConsentCsrfSecret();
-    const payload = buildConsentCsrfPayload({ ...params, expiresAtMs });
+    const payload = buildConsentCsrfPayload({ ...params, scope, expiresAtMs });
     const expectedHmac = createHmac('sha256', secret).update(payload).digest('hex');
 
     const hmacBuf = Buffer.from(hmacHex, 'hex');
@@ -313,6 +376,7 @@ export async function validateMcpOAuthToken(token: string | null | undefined): P
     user: any;
     isPaidPremium: boolean;
     clientId: string;
+    scope: McpScope;
 } | null> {
     if (!token || !token.startsWith('rf_mcp_')) {
         return null;
@@ -379,6 +443,7 @@ export async function validateMcpOAuthToken(token: string | null | undefined): P
         user: tokenRecord.user,
         isPaidPremium: isPaid,
         clientId: tokenRecord.clientId,
+        scope: parseMcpScope(tokenRecord.scope) || 'mcp:full',
     };
 }
 
@@ -391,6 +456,7 @@ export async function issueOAuthTokenPair(params: {
     clientId: string;
     userId: string;
     scope?: string;
+    familyId?: string;
 }): Promise<{
     accessToken: string;
     refreshToken: string;
@@ -399,7 +465,8 @@ export async function issueOAuthTokenPair(params: {
 }> {
     const accessToken = generateMcpAccessToken();
     const refreshToken = generateMcpRefreshToken();
-    const scope = params.scope || 'mcp:full';
+    const scope = parseMcpScope(params.scope) || 'mcp:full';
+    const familyId = params.familyId || randomBytes(16).toString('hex');
 
     const expiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_SECONDS * 1000);
     const refreshExpiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000);
@@ -411,6 +478,7 @@ export async function issueOAuthTokenPair(params: {
         data: {
             accessTokenHash,
             refreshTokenHash,
+            familyId,
             clientId: params.clientId,
             userId: params.userId,
             scope,
@@ -440,7 +508,7 @@ export async function refreshOAuthTokenPair(
     scope: string;
 }> {
     if (!refreshToken || !refreshToken.startsWith('rf_mcpr_')) {
-        throw new Error('Invalid refresh token format');
+        throw new OAuthTokenError('Invalid refresh token format');
     }
 
     const refreshTokenHash = hashToken(refreshToken);
@@ -463,23 +531,29 @@ export async function refreshOAuthTokenPair(
     });
 
     if (!existingToken) {
-        throw new Error('Refresh token not found');
+        throw new OAuthTokenError('Refresh token not found');
     }
 
     if (existingToken.clientId !== clientId) {
-        throw new Error('Client mismatch');
+        throw new OAuthTokenError('Client mismatch');
     }
 
     if (existingToken.revokedAt) {
-        throw new Error('Refresh token has been revoked');
+        if (existingToken.familyId) {
+            await prisma.mcpOAuthToken.updateMany({
+                where: { familyId: existingToken.familyId, revokedAt: null },
+                data: { revokedAt: new Date() },
+            });
+        }
+        throw new OAuthTokenError('Refresh token has been revoked');
     }
 
     if (existingToken.refreshExpiresAt && existingToken.refreshExpiresAt < new Date()) {
-        throw new Error('Refresh token has expired');
+        throw new OAuthTokenError('Refresh token has expired');
     }
 
     if (!isUserPaidPremium(existingToken.user)) {
-        throw new Error('User does not have active Paid Premium status');
+        throw new OAuthTokenError('User does not have active Paid Premium status');
     }
 
     // Atomically revoke old token to prevent concurrent reuse/race conditions
@@ -489,13 +563,20 @@ export async function refreshOAuthTokenPair(
     });
 
     if (revoked.count !== 1) {
-        throw new Error('Refresh token already used or revoked');
+        if (existingToken.familyId) {
+            await prisma.mcpOAuthToken.updateMany({
+                where: { familyId: existingToken.familyId, revokedAt: null },
+                data: { revokedAt: new Date() },
+            });
+        }
+        throw new OAuthTokenError('Refresh token already used or revoked');
     }
 
-    // Issue new pair
+    // Issue new pair in the same token family
     return issueOAuthTokenPair({
         clientId: existingToken.clientId,
         userId: existingToken.userId,
         scope: existingToken.scope,
+        familyId: existingToken.familyId ?? undefined,
     });
 }

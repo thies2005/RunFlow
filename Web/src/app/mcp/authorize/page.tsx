@@ -6,6 +6,7 @@ import {
     isUserPaidPremium,
     createConsentCsrfToken,
     isAllowedMcpRedirectUri,
+    parseMcpScope,
 } from '@/lib/mcp/oauth';
 import { Shield, ShieldAlert, Sparkles, Check, ArrowRight } from 'lucide-react';
 import { AuthorizeClientActions } from './AuthorizeClientActions';
@@ -31,8 +32,9 @@ export default async function McpAuthorizePage({ searchParams }: AuthorizePagePr
         code_challenge,
         code_challenge_method = 'S256',
         state = '',
-        scope = 'mcp:full',
+        scope: rawScope,
     } = params;
+    const scope = parseMcpScope(rawScope);
 
     const session = await auth();
 
@@ -45,7 +47,7 @@ export default async function McpAuthorizePage({ searchParams }: AuthorizePagePr
             code_challenge: code_challenge || '',
             code_challenge_method,
             state,
-            scope,
+            scope: scope || (rawScope ?? 'mcp:full'),
         });
         redirect(`/login?callbackUrl=${encodeURIComponent(`/mcp/authorize?${currentParams.toString()}`)}`);
     }
@@ -81,7 +83,31 @@ export default async function McpAuthorizePage({ searchParams }: AuthorizePagePr
                         <h1 className="text-xl font-bold">Invalid Redirect URI</h1>
                     </div>
                     <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                        The requested redirect URI is not permitted. Use an https:// URI, an RFC 8252 loopback URI (localhost / 127.0.0.1 / [::1]), or a valid custom app URI scheme.
+                        The requested redirect URI is not permitted. Use an https:// URI, an RFC 8252 loopback URI (localhost / 127.0.0.1 / [::1]), or an allowlisted MCP desktop app URI scheme.
+                    </p>
+                    <Link
+                        href="/"
+                        className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                        Return to RunFlow
+                    </Link>
+                </div>
+            </div>
+        );
+    }
+
+    if (!scope || code_challenge_method !== 'S256') {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950 p-4">
+                <div className="max-w-md w-full bg-white dark:bg-gray-900 rounded-2xl shadow-xl p-6 border border-red-200 dark:border-red-900">
+                    <div className="flex items-center gap-3 text-red-600 mb-4">
+                        <ShieldAlert className="w-8 h-8" />
+                        <h1 className="text-xl font-bold">{!scope ? 'Invalid OAuth Scope' : 'Unsupported PKCE Method'}</h1>
+                    </div>
+                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                        {!scope
+                            ? 'The requested OAuth scope is not supported. Allowed scopes: mcp:full, mcp:read.'
+                            : 'Only S256 PKCE code_challenge_method is supported.'}
                     </p>
                     <Link
                         href="/"
@@ -214,7 +240,13 @@ export default async function McpAuthorizePage({ searchParams }: AuthorizePagePr
                             <ArrowRight className="w-4 h-4" />
                         </Link>
                         <Link
-                            href={redirect_uri ? `${redirect_uri}${redirect_uri.includes('?') ? '&' : '?'}error=access_denied&state=${encodeURIComponent(state)}` : '/'}
+                            href={(() => {
+                                if (!redirect_uri) return '/';
+                                const cancelUrl = new URL(redirect_uri);
+                                cancelUrl.searchParams.set('error', 'access_denied');
+                                if (state) cancelUrl.searchParams.set('state', state);
+                                return cancelUrl.toString();
+                            })()}
                             className="w-full sm:w-auto px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 font-semibold text-sm hover:bg-gray-100 dark:hover:bg-gray-800 text-center transition-all"
                         >
                             Cancel
@@ -225,17 +257,23 @@ export default async function McpAuthorizePage({ searchParams }: AuthorizePagePr
         );
     }
 
-    // Cryptographic CSRF token bound to session user and OAuth client parameters
+    // Cryptographic CSRF token bound to session user, scope, and OAuth client parameters
     const consentCsrfToken = createConsentCsrfToken({
         userId: user.id,
         clientId: client.clientId,
         redirectUri: redirect_uri,
         codeChallenge: code_challenge,
         state,
+        scope,
     });
 
-    // Deny URL
-    const denyUrl = `${redirect_uri}${redirect_uri.includes('?') ? '&' : '?'}error=access_denied&error_description=The+user+denied+the+authorization+request${state ? `&state=${encodeURIComponent(state)}` : ''}`;
+    const denyTarget = new URL(redirect_uri);
+    denyTarget.searchParams.set('error', 'access_denied');
+    denyTarget.searchParams.set('error_description', 'The user denied the authorization request');
+    if (state) {
+        denyTarget.searchParams.set('state', state);
+    }
+    const denyUrl = denyTarget.toString();
 
     let callbackTarget = redirect_uri;
     try {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
-import { getVapidPublicKey } from '@/lib/push';
+import { getVapidPublicKey, isAllowedPushEndpoint } from '@/lib/push';
 
 // GET - Return the VAPID public key
 export async function GET() {
@@ -26,17 +26,11 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        if (typeof endpoint !== 'string' || endpoint.length > 2048) {
-            return NextResponse.json({ error: 'Invalid push subscription endpoint' }, { status: 400 });
-        }
-
-        try {
-            const parsedUrl = new URL(endpoint);
-            if (parsedUrl.protocol !== 'https:') {
-                return NextResponse.json({ error: 'Push subscription endpoint must use https:' }, { status: 400 });
-            }
-        } catch {
-            return NextResponse.json({ error: 'Invalid push subscription endpoint URL' }, { status: 400 });
+        if (!isAllowedPushEndpoint(endpoint)) {
+            return NextResponse.json(
+                { error: 'Push subscription endpoint must use https: and point to an official push service' },
+                { status: 400 }
+            );
         }
 
         const existing = await prisma.pushSubscription.findUnique({

@@ -751,7 +751,7 @@ export type GoalOrderByWithRelationInput = {
 
 export type GoalWhereUniqueInput = Prisma.AtLeast<{
   id?: string
-  importKey?: string
+  userId_importKey?: Prisma.GoalUserIdImportKeyCompoundUniqueInput
   AND?: Prisma.GoalWhereInput | Prisma.GoalWhereInput[]
   OR?: Prisma.GoalWhereInput[]
   NOT?: Prisma.GoalWhereInput | Prisma.GoalWhereInput[]
@@ -793,6 +793,7 @@ export type GoalWhereUniqueInput = Prisma.AtLeast<{
   targetLaps?: Prisma.IntNullableFilter<"Goal"> | number | null
   planSource?: Prisma.StringFilter<"Goal"> | string
   guidanceLevel?: Prisma.StringFilter<"Goal"> | string
+  importKey?: Prisma.StringNullableFilter<"Goal"> | string | null
   importIdMap?: Prisma.JsonNullableFilter<"Goal">
   parentGoalId?: Prisma.StringNullableFilter<"Goal"> | string | null
   priority?: Prisma.EnumGoalPriorityFilter<"Goal"> | $Enums.GoalPriority
@@ -814,7 +815,7 @@ export type GoalWhereUniqueInput = Prisma.AtLeast<{
   paceProfile?: Prisma.XOR<Prisma.PlanPaceProfileNullableScalarRelationFilter, Prisma.PlanPaceProfileWhereInput> | null
   taggedWorkouts?: Prisma.WorkoutListRelationFilter
   guidedPlanSessions?: Prisma.GuidedPlanSessionListRelationFilter
-}, "id" | "importKey">
+}, "id" | "userId_importKey">
 
 export type GoalOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -1348,6 +1349,11 @@ export type GoalOrderByRelationAggregateInput = {
 export type GoalNullableScalarRelationFilter = {
   is?: Prisma.GoalWhereInput | null
   isNot?: Prisma.GoalWhereInput | null
+}
+
+export type GoalUserIdImportKeyCompoundUniqueInput = {
+  userId: string
+  importKey: string
 }
 
 export type GoalCountOrderByAggregateInput = {

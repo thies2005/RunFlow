@@ -2,13 +2,20 @@
  * @jest-environment node
  */
 
-import { updateSyncStatus } from './persistence';
+import { updateSyncStatus, saveActivitiesToDatabase } from './persistence';
+import { tryDecryptOrPlaintext } from './oauth';
 import { prisma } from '@/lib/db';
 import { getRedisClient } from '@/lib/redis';
 
 jest.mock('@/lib/db', () => ({
     prisma: {
         user: { update: jest.fn() },
+        activity: {
+            findMany: jest.fn(),
+            create: jest.fn(),
+            update: jest.fn(),
+        },
+        $transaction: jest.fn((fn) => fn(prisma)),
     },
 }));
 
@@ -53,5 +60,40 @@ describe('updateSyncStatus', () => {
         mockedGetRedisClient.mockRejectedValue(new Error('redis down'));
 
         await expect(updateSyncStatus('user-1', { lastSyncAt: new Date() })).resolves.toBeUndefined();
+    });
+
+    it('scopes existingActivities query by userId in saveActivitiesToDatabase (RF-32)', async () => {
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([]);
+        (prisma.activity.create as jest.Mock).mockResolvedValue({ id: 'a1' });
+
+        await saveActivitiesToDatabase('user-tenant-1', [
+            {
+                activityId: 987654,
+                isNew: false,
+                data: {
+                    name: 'Run',
+                    type: 'RUN',
+                    sportType: 'Run',
+                    startDate: new Date('2026-01-01T10:00:00Z'),
+                    distance: 5000,
+                    movingTime: 1500,
+                    elapsedTime: 1500,
+                    averageSpeed: 3.33,
+                    maxSpeed: 4.0,
+                    hasHeartrate: false,
+                    totalElevation: 10,
+                } as any,
+            },
+        ]);
+
+        expect(prisma.activity.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { userId: 'user-tenant-1', stravaId: { in: [BigInt(987654)] } },
+            })
+        );
+    });
+
+    it('fails closed on decryption error in tryDecryptOrPlaintext (RF-32)', () => {
+        expect(tryDecryptOrPlaintext('corrupted-ciphertext-or-plaintext', 'access', 'user-1')).toBeNull();
     });
 });

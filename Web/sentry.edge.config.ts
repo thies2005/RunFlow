@@ -5,6 +5,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
+import { scrubSentryEvent } from "@/lib/monitoring/sentryScrub";
 
 Sentry.init({
     dsn: process.env.SENTRY_DSN || undefined,
@@ -16,4 +17,8 @@ Sentry.init({
 
     // Environment tag
     environment: process.env.NODE_ENV,
+
+    beforeSend(event) {
+        return scrubSentryEvent(event);
+    },
 });

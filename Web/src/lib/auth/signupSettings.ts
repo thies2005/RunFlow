@@ -43,9 +43,10 @@ export async function getSignupStatus(): Promise<SignupStatus> {
             adminAllowSignups = settings.allowSignups;
         }
     } catch (error) {
-        logger.warn('Failed to fetch allowSignups from GlobalAiSettings, defaulting to true', {
+        logger.warn('Failed to fetch allowSignups from GlobalAiSettings, failing closed (denying signups)', {
             error: error instanceof Error ? error.message : String(error),
         });
+        adminAllowSignups = false;
     }
 
     return {

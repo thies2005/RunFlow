@@ -13,6 +13,7 @@ import { getSyncProgress, getSyncStatus } from '@/lib/strava/sync';
 import { startStravaSync } from '@/lib/strava/startSync';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 export async function POST(request: NextRequest) {
     try {
@@ -30,6 +31,10 @@ export async function POST(request: NextRequest) {
         const user = await getAuthenticatedUser(request);
         if (!user) {
             return errorResponses.unauthorized();
+        }
+
+        if (await healthDataConsentWithdrawn(user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const body = await request.json().catch(() => null);

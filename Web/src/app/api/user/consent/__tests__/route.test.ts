@@ -26,6 +26,10 @@ const EXPECTED_HEALTH_TABLES = [
     'readinessBaseline',
     'adaptedWorkout',
     'weeklyReconciliationRecord',
+    'savedMeal',
+    'foodFavorite',
+    'userNutritionTarget',
+    'foodItem',
 ];
 
 jest.mock('@/lib/db', () => {
@@ -73,6 +77,10 @@ jest.mock('@/lib/db', () => {
         readinessBaseline: recorder('readinessBaseline'),
         adaptedWorkout: recorder('adaptedWorkout'),
         weeklyReconciliationRecord: recorder('weeklyReconciliationRecord'),
+        savedMeal: recorder('savedMeal'),
+        foodFavorite: recorder('foodFavorite'),
+        userNutritionTarget: recorder('userNutritionTarget'),
+        foodItem: recorder('foodItem'),
         $transaction: async (operations: Array<Promise<unknown>>) => Promise.all(operations),
     };
     return { prisma };

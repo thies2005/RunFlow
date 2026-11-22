@@ -138,16 +138,21 @@ describe('Rate Limiting - Multi-factor Identifier', () => {
       expect(getClientIdentifier(withRealIp)).toBe(getClientIdentifier(nothing));
     });
 
-    it('should fall back to session cookie when no trusted IP source is available', () => {
-      const request = new Request('http://localhost', {
+    it('RF-17: ignores client-controlled sessionId cookies and defaults to anonymous', () => {
+      const request1 = new Request('http://localhost', {
         headers: {
           'cookie': 'sessionId=abc123',
           'user-agent': 'Mozilla/5.0 Test',
         },
       });
+      const request2 = new Request('http://localhost', {
+        headers: {
+          'cookie': 'sessionId=rotated-xyz',
+        },
+      });
 
-      const id = getClientIdentifier(request);
-      expect(id).not.toBe(hashOf('anonymous'));
+      expect(getClientIdentifier(request1)).toBe(hashOf('anonymous'));
+      expect(getClientIdentifier(request2)).toBe(hashOf('anonymous'));
     });
 
     it('should use anonymous when no identifying information available', () => {

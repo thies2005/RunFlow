@@ -39,10 +39,10 @@ export function generateStandardPlan(config: PlanConfig): GeneratedWorkout[] {
 
     const requestedStartDate = config.startDate || new Date();
     const startDate = requestedStartDate > raceDate ? new Date(raceDate) : requestedStartDate;
-    const runsPerWeek = Math.max(0, config.runsPerWeek ?? 4);
-    const ridesPerWeek = Math.max(0, config.ridesPerWeek || 0);
-    const strengthPerWeek = Math.max(0, config.strengthPerWeek || 0);
-    const swimsPerWeek = Math.max(0, config.swimsPerWeek || 0);
+    const runsPerWeek = Math.min(14, Math.max(0, config.runsPerWeek ?? 4));
+    const ridesPerWeek = Math.min(14, Math.max(0, config.ridesPerWeek || 0));
+    const strengthPerWeek = Math.min(7, Math.max(0, config.strengthPerWeek || 0));
+    const swimsPerWeek = Math.min(14, Math.max(0, config.swimsPerWeek || 0));
 
     const longRunDay = config.longRunDay !== undefined ? config.longRunDay : 0;
     const workoutDay = config.workoutDay !== undefined ? config.workoutDay : 3;

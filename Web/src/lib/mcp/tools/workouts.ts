@@ -1,4 +1,4 @@
-import { type McpTool } from '@/lib/mcp/server';
+import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { adaptPlanAfterCompletion } from '@/lib/plans/adapt';
@@ -132,6 +132,24 @@ function parsePowerZoneInt(rawZone: any): number | null {
     return isNaN(parsed) ? null : Math.min(7, Math.max(1, parsed));
 }
 
+async function resolveOwnedBatchGoalId(
+    requestedGoalId: unknown,
+    fallbackGoalId: string,
+    userId: string
+): Promise<string> {
+    if (requestedGoalId === undefined || requestedGoalId === null || String(requestedGoalId).trim() === '') {
+        return fallbackGoalId;
+    }
+    const ownedGoal = await prisma.goal.findFirst({
+        where: { id: String(requestedGoalId), userId, deletedAt: null },
+        select: { id: true },
+    });
+    if (!ownedGoal) {
+        throw new McpUserError('Goal not found or access denied');
+    }
+    return ownedGoal.id;
+}
+
 export function buildCanonicalWorkoutData(
     raw: any,
     goalId: string,
@@ -144,7 +162,7 @@ export function buildCanonicalWorkoutData(
 
     const scheduledDate = new Date(raw.scheduledDate);
     if (isNaN(scheduledDate.getTime())) {
-        throw new Error(`Invalid scheduledDate: ${raw.scheduledDate}`);
+        throw new McpUserError(`Invalid scheduledDate: ${raw.scheduledDate}`);
     }
 
     const rawTypeUpper = String(raw.workoutType || 'RIDE').trim().toUpperCase();
@@ -365,7 +383,7 @@ export const createStructuredWorkoutTool: McpTool = {
             ? await prisma.goal.findFirst({ where: { id: params.goalId, userId, deletedAt: null } })
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null }, orderBy: { createdAt: 'desc' } });
 
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         await createSnapshot(goal.id, `Create workout ${params.workoutType} on ${params.scheduledDate}`, 'ai_mcp_mutation');
 
@@ -526,7 +544,9 @@ async function applyWorkoutModification(
             isCompleted: Boolean(params.isCompleted),
             completedAt: params.isCompleted ? new Date() : null,
         }),
-        ...(params.linkedActivityId !== undefined && { linkedActivityId: params.linkedActivityId }),
+        ...(params.linkedActivityId !== undefined && {
+            linkedActivityId: params.linkedActivityId ? String(params.linkedActivityId) : null,
+        }),
         plannedTss,
         ...(params.structuredSteps !== undefined && { structuredSteps: (structuredSteps as any) ?? undefined }),
     };
@@ -565,6 +585,7 @@ export const modifyWorkoutTool: McpTool = {
             targetHrZone: { type: 'number', description: 'Target HR zone (1-6)' },
             targetHrMinBpm: { type: 'number' },
             targetHrMaxBpm: { type: 'number' },
+            linkedActivityId: { type: ['string', 'null'], description: 'Optional owned Activity ID to link (or null to unlink)' },
             plannedTss: { type: 'number' },
             structuredSteps: structuredStepsSchema,
         },
@@ -578,7 +599,20 @@ export const modifyWorkoutTool: McpTool = {
         });
 
         if (!workout || workout.goal.userId !== userId) {
-            throw new Error('Workout not found or access denied');
+            throw new McpUserError('Workout not found or access denied');
+        }
+
+        if (params.linkedActivityId !== undefined && params.linkedActivityId !== null && params.linkedActivityId !== '') {
+            if (typeof params.linkedActivityId !== 'string') {
+                throw new McpUserError('Linked activity not found or access denied');
+            }
+            const ownedActivity = await prisma.activity.findFirst({
+                where: { id: params.linkedActivityId, userId },
+                select: { id: true },
+            });
+            if (!ownedActivity) {
+                throw new McpUserError('Linked activity not found or access denied');
+            }
         }
 
         await createSnapshot(workout.goalId, `Modify workout ${workout.id}`, 'ai_mcp_mutation');
@@ -657,10 +691,10 @@ export const modifyWorkoutsBatchTool: McpTool = {
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
         if (!Array.isArray(params.updates) || params.updates.length === 0) {
-            throw new Error('updates must be a non-empty array');
+            throw new McpUserError('updates must be a non-empty array');
         }
         if (params.updates.length > 200) {
-            throw new Error('Maximum 200 workout updates per batch call');
+            throw new McpUserError('Maximum 200 workout updates per batch call');
         }
 
         const workoutIds = params.updates.map((u: any) => String(u.workoutId));
@@ -670,29 +704,29 @@ export const modifyWorkoutsBatchTool: McpTool = {
         });
 
         if (existingWorkouts.length !== workoutIds.length) {
-            throw new Error('One or more workouts not found or access denied');
+            throw new McpUserError('One or more workouts not found or access denied');
         }
 
         for (const w of existingWorkouts) {
             if (!w.goal || w.goal.userId !== userId) {
-                throw new Error('Workout not found or access denied');
+                throw new McpUserError('Workout not found or access denied');
             }
         }
 
         const linkedActivityIds = params.updates
             .map((u: any) => u.linkedActivityId)
-            .filter((id: any): id is string => Boolean(id));
+            .filter((id: any): id is string => typeof id === 'string' && id.trim().length > 0);
         if (linkedActivityIds.length > 0) {
             const ownedActivities = await prisma.activity.findMany({
                 where: { id: { in: linkedActivityIds }, userId },
                 select: { id: true },
             });
             if (ownedActivities.length !== new Set(linkedActivityIds).size) {
-                throw new Error('One or more linked activities not found or access denied');
+                throw new McpUserError('One or more linked activities not found or access denied');
             }
         }
 
-        const primaryGoalId = params.goalId || existingWorkouts[0].goalId;
+        const primaryGoalId = await resolveOwnedBatchGoalId(params.goalId, existingWorkouts[0].goalId, userId);
         const snapshot = await createSnapshot(
             primaryGoalId,
             `Batch modify ${params.updates.length} workouts via MCP`,
@@ -813,10 +847,10 @@ export const importPlanWorkoutsBatchTool: McpTool = {
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
         if (!Array.isArray(params.workouts) || params.workouts.length === 0) {
-            throw new Error('workouts must be a non-empty array');
+            throw new McpUserError('workouts must be a non-empty array');
         }
         if (params.workouts.length > 200) {
-            throw new Error('Maximum 200 workouts per batch import call');
+            throw new McpUserError('Maximum 200 workouts per batch import call');
         }
 
         const goal = params.goalId
@@ -824,7 +858,7 @@ export const importPlanWorkoutsBatchTool: McpTool = {
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null } });
 
         if (!goal) {
-            throw new Error('No active training plan found. Call create_custom_training_plan or create_training_plan first.');
+            throw new McpUserError('No active training plan found. Call create_custom_training_plan or create_training_plan first.');
         }
 
         const user = await prisma.user.findUnique({
@@ -929,7 +963,7 @@ export const rescheduleWorkoutTool: McpTool = {
         });
 
         if (!workout || workout.goal.userId !== userId) {
-            throw new Error('Workout not found or access denied');
+            throw new McpUserError('Workout not found or access denied');
         }
 
         await createSnapshot(workout.goalId, `Reschedule workout ${workout.id} to ${params.scheduledDate}`, 'ai_mcp_mutation');
@@ -980,7 +1014,7 @@ export const rescheduleWorkoutsBatchTool: McpTool = {
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
         if (!Array.isArray(params.moves) || params.moves.length === 0 || params.moves.length > 200) {
-            throw new Error('moves must be an array of 1..200 items');
+            throw new McpUserError('moves must be an array of 1..200 items');
         }
 
         const ids = params.moves.map((m: any) => String(m.workoutId));
@@ -990,10 +1024,10 @@ export const rescheduleWorkoutsBatchTool: McpTool = {
         });
 
         if (existing.length !== ids.length || existing.some(w => !w.goal || w.goal.userId !== userId)) {
-            throw new Error('One or more workouts not found or access denied');
+            throw new McpUserError('One or more workouts not found or access denied');
         }
 
-        const goalId = params.goalId || existing[0].goalId;
+        const goalId = await resolveOwnedBatchGoalId(params.goalId, existing[0].goalId, userId);
         const snapshot = await createSnapshot(goalId, `Batch reschedule ${params.moves.length} workouts`, 'ai_mcp_batch_mutation');
 
         const updatedWorkouts = await prisma.$transaction(
@@ -1043,14 +1077,14 @@ export const shiftPlanDatesTool: McpTool = {
         const userId = context?.userId;
         const deltaDays = Math.round(Number(params.deltaDays));
         if (!Number.isFinite(deltaDays) || deltaDays === 0 || Math.abs(deltaDays) > 365) {
-            throw new Error('deltaDays must be a non-zero integer between -365 and 365');
+            throw new McpUserError('deltaDays must be a non-zero integer between -365 and 365');
         }
 
         const goal = params.goalId
             ? await prisma.goal.findFirst({ where: { id: params.goalId, userId, deletedAt: null } })
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null }, orderBy: { createdAt: 'desc' } });
 
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         const onlyUncompleted = params.onlyUncompleted !== undefined ? Boolean(params.onlyUncompleted) : true;
         const where: any = {
@@ -1135,7 +1169,7 @@ export const swapWorkoutsTool: McpTool = {
         });
 
         if (!workoutA || !workoutB || workoutA.goal.userId !== userId || workoutB.goal.userId !== userId) {
-            throw new Error('Workouts not found or access denied');
+            throw new McpUserError('Workouts not found or access denied');
         }
 
         if (params.workoutIdA === params.workoutIdB) {
@@ -1200,7 +1234,7 @@ export const deleteWorkoutTool: McpTool = {
         });
 
         if (!workout || workout.goal.userId !== userId) {
-            throw new Error('Workout not found or access denied');
+            throw new McpUserError('Workout not found or access denied');
         }
 
         const snapshot = await createSnapshot(
@@ -1250,10 +1284,13 @@ export const deleteWorkoutsBatchTool: McpTool = {
             ? await prisma.goal.findFirst({ where: { id: params.goalId, userId, deletedAt: null } })
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null }, orderBy: { createdAt: 'desc' } });
 
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         const where: any = { goalId: goal.id };
         if (Array.isArray(params.workoutIds) && params.workoutIds.length > 0) {
+            if (params.workoutIds.length > 200) {
+                throw new McpUserError('Maximum 200 workout IDs per batch delete');
+            }
             where.id = { in: params.workoutIds.map(String) };
         } else if (params.startDate || params.endDate || params.sport) {
             const onlyUncompleted = params.onlyUncompleted !== undefined ? Boolean(params.onlyUncompleted) : true;
@@ -1266,7 +1303,7 @@ export const deleteWorkoutsBatchTool: McpTool = {
                 };
             }
         } else {
-            throw new Error('Provide either workoutIds or a startDate/endDate/sport filter');
+            throw new McpUserError('Provide either workoutIds or a startDate/endDate/sport filter');
         }
 
         const targets = await prisma.workout.findMany({
@@ -1323,7 +1360,7 @@ export const markWorkoutStatusTool: McpTool = {
         });
 
         if (!workout || workout.goal.userId !== userId) {
-            throw new Error('Workout not found or access denied');
+            throw new McpUserError('Workout not found or access denied');
         }
 
         if (params.linkedActivityId) {
@@ -1332,7 +1369,7 @@ export const markWorkoutStatusTool: McpTool = {
                 select: { id: true },
             });
             if (!ownedActivity) {
-                throw new Error('Linked activity not found or access denied');
+                throw new McpUserError('Linked activity not found or access denied');
             }
         }
 
@@ -1403,7 +1440,7 @@ export const markWorkoutsStatusBatchTool: McpTool = {
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
         if (!Array.isArray(params.items) || params.items.length === 0 || params.items.length > 200) {
-            throw new Error('items must be an array of 1..200 elements');
+            throw new McpUserError('items must be an array of 1..200 elements');
         }
 
         const ids = params.items.map((i: any) => String(i.workoutId));
@@ -1413,23 +1450,23 @@ export const markWorkoutsStatusBatchTool: McpTool = {
         });
 
         if (existing.length !== ids.length || existing.some(w => !w.goal || w.goal.userId !== userId)) {
-            throw new Error('One or more workouts not found or access denied');
+            throw new McpUserError('One or more workouts not found or access denied');
         }
 
         const activityIds = params.items
             .map((i: any) => i.linkedActivityId)
-            .filter((id: any): id is string => Boolean(id));
+            .filter((id: any): id is string => typeof id === 'string' && id.trim().length > 0);
         if (activityIds.length > 0) {
             const ownedActivities = await prisma.activity.findMany({
                 where: { id: { in: activityIds }, userId },
                 select: { id: true },
             });
             if (ownedActivities.length !== new Set(activityIds).size) {
-                throw new Error('One or more linked activities not found or access denied');
+                throw new McpUserError('One or more linked activities not found or access denied');
             }
         }
 
-        const goalId = params.goalId || existing[0].goalId;
+        const goalId = await resolveOwnedBatchGoalId(params.goalId, existing[0].goalId, userId);
         const snapshot = await createSnapshot(
             goalId,
             `Batch mark status on ${params.items.length} workouts`,

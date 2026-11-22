@@ -15,10 +15,12 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const code = sp.get('code');
     const error = sp.get('error');
+    const state = sp.get('state');
+    const stateQuery = state ? `&state=${encodeURIComponent(state)}` : '';
 
     if (error) {
         return appCallbackTrampoline(
-            `error=${encodeURIComponent(error)}`,
+            `error=${encodeURIComponent(error)}${stateQuery}`,
             'Strava sign-in failed',
             'The sign-in was cancelled or rejected.',
             `/login?error=${encodeURIComponent(error)}`,
@@ -28,7 +30,7 @@ export async function GET(request: NextRequest) {
 
     if (!code) {
         return appCallbackTrampoline(
-            'error=missing_code',
+            `error=missing_code${stateQuery}`,
             'Strava sign-in failed',
             'No authorization code was received.',
             '/login?error=missing_code',

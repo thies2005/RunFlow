@@ -3,8 +3,12 @@ import { auth } from '@/auth';
 import { analyzeFoodWithCalorieSnap, calorieSnapErrorResponse } from '@/lib/ai/calorieSnap';
 import type { AiImageInput } from '@/lib/ai/providers';
 import { detectImageMime } from '@/lib/utils/imageMagic';
+import { checkRateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 
 const MAX_BASE64_LENGTH = 10 * 1024 * 1024 * 1.4;
+const MAX_SCAN_BODY_BYTES = 15 * 1024 * 1024;
+const MAX_CAPTION_LENGTH = 1000;
 
 export async function POST(request: Request) {
     try {
@@ -14,9 +18,26 @@ export async function POST(request: Request) {
         }
         const userId = session.user.id;
 
+        const rateLimitResult = await checkRateLimitAsync(userId, {
+            limit: 20,
+            windowSeconds: 60,
+            prefix: 'nutrition-scan-image',
+        });
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests. Please wait before scanning again.' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
+        const rawBody = await readBodyWithLimit(request, MAX_SCAN_BODY_BYTES);
+        if (rawBody === null) {
+            return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+        }
+
         let body: unknown;
         try {
-            body = await request.json();
+            body = rawBody ? JSON.parse(rawBody) : null;
         } catch {
             return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
         }
@@ -27,6 +48,12 @@ export async function POST(request: Request) {
 
         const { imageBase64, caption } = body as { imageBase64?: unknown; caption?: unknown };
         const captionText = typeof caption === 'string' ? caption : undefined;
+        if (captionText && captionText.length > MAX_CAPTION_LENGTH) {
+            return NextResponse.json(
+                { error: `Description exceeds maximum length of ${MAX_CAPTION_LENGTH} characters` },
+                { status: 400 }
+            );
+        }
 
         // Enforce a cap on the inbound base64 string length to bound memory use.
         // 10MB of decoded image data, padded for base64 (~33%) overhead.

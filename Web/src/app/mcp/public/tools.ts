@@ -1,4 +1,4 @@
-import { type McpTool } from '@/lib/mcp/server';
+import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { applyPlanDefaults } from '@/lib/plans/defaults';
 import { generateTrainingPlan, buildPlanPhaseBlocks, type PlanConfig } from '@/lib/plans';
 import { calculateTrainingPaces, calculateVdot, predictRaceTime, formatPace, formatTime, type RaceDistance } from '@/lib/metrics/vdot';
@@ -64,13 +64,13 @@ const ULTRA_RACE_TYPE_SET = new Set<string>([
 
 function parseStrictRaceDate(raceDate: unknown): Date {
     if (typeof raceDate !== 'string' || !raceDate.trim()) {
-        throw new Error('Invalid raceDate. Must be a valid date string (e.g. YYYY-MM-DD).');
+        throw new McpUserError('Invalid raceDate. Must be a valid date string (e.g. YYYY-MM-DD).');
     }
     const trimmed = raceDate.trim();
     const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
     const raceDateObj = new Date(trimmed);
     if (isNaN(raceDateObj.getTime())) {
-        throw new Error('Invalid raceDate. Must be a valid date string (e.g. YYYY-MM-DD).');
+        throw new McpUserError('Invalid raceDate. Must be a valid date string (e.g. YYYY-MM-DD).');
     }
     if (ymdMatch) {
         const year = Number(ymdMatch[1]);
@@ -81,7 +81,7 @@ function parseStrictRaceDate(raceDate: unknown): Date {
             raceDateObj.getUTCMonth() + 1 !== month ||
             raceDateObj.getUTCDate() !== day
         ) {
-            throw new Error(`Invalid raceDate "${trimmed}". Calendar date does not exist.`);
+            throw new McpUserError(`Invalid raceDate "${trimmed}". Calendar date does not exist.`);
         }
     }
     return raceDateObj;
@@ -234,7 +234,7 @@ export const generateRunningPlanTool: McpTool = {
     handler: async (args: any) => {
         const { raceType, raceDate } = args;
         if (!raceType || !ALL_17_RACE_TYPES.includes(raceType)) {
-            throw new Error(`Invalid raceType. Supported race types: ${ALL_17_RACE_TYPES.join(', ')}`);
+            throw new McpUserError(`Invalid raceType. Supported race types: ${ALL_17_RACE_TYPES.join(', ')}`);
         }
 
         const raceDateObj = parseStrictRaceDate(raceDate);
@@ -242,12 +242,12 @@ export const generateRunningPlanTool: McpTool = {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
         if (raceDateObj <= today) {
-            throw new Error('raceDate must be in the future.');
+            throw new McpUserError('raceDate must be in the future.');
         }
 
         const horizonDays = (raceDateObj.getTime() - today.getTime()) / (1000 * 60 * 60 * 24);
         if (horizonDays > 104 * 7) {
-            throw new Error('raceDate is too far in the future. Plans are limited to 104 weeks.');
+            throw new McpUserError('raceDate is too far in the future. Plans are limited to 104 weeks.');
         }
 
         const warnings: string[] = [];
@@ -256,16 +256,16 @@ export const generateRunningPlanTool: McpTool = {
 
         if (args.vdot !== undefined && args.vdot !== null) {
             if (typeof args.vdot !== 'number' || !Number.isFinite(args.vdot) || args.vdot < 30 || args.vdot > 85) {
-                throw new Error('Invalid vdot. VDOT must be between 30 and 85.');
+                throw new McpUserError('Invalid vdot. VDOT must be between 30 and 85.');
             }
         }
 
         if (raceType === 'CUSTOM_DISTANCE') {
             if (typeof args.customDistanceM !== 'number' || !Number.isFinite(args.customDistanceM) || args.customDistanceM <= 0) {
-                throw new Error('customDistanceM is required and must be a positive number (in meters) when raceType is CUSTOM_DISTANCE.');
+                throw new McpUserError('customDistanceM is required and must be a positive number (in meters) when raceType is CUSTOM_DISTANCE.');
             }
             if (args.customDistanceM < 400 || args.customDistanceM > 250000) {
-                throw new Error('customDistanceM must be between 400m and 250,000m (250km).');
+                throw new McpUserError('customDistanceM must be between 400m and 250,000m (250km).');
             }
         }
 
@@ -275,13 +275,13 @@ export const generateRunningPlanTool: McpTool = {
                 (args.swimsPerWeek !== undefined && args.swimsPerWeek !== null && args.swimsPerWeek <= 0) ||
                 (args.runsPerWeek !== undefined && args.runsPerWeek !== null && args.runsPerWeek <= 0)
             ) {
-                throw new Error('Triathlon plans require at least 1 run, 1 ride, and 1 swim per week (ridesPerWeek >= 1, swimsPerWeek >= 1, runsPerWeek >= 1).');
+                throw new McpUserError('Triathlon plans require at least 1 run, 1 ride, and 1 swim per week (ridesPerWeek >= 1, swimsPerWeek >= 1, runsPerWeek >= 1).');
             }
         }
 
         if (args.runsPerWeek !== undefined && args.runsPerWeek !== null) {
             if (typeof args.runsPerWeek !== 'number' || args.runsPerWeek < 2 || args.runsPerWeek > 7) {
-                throw new Error('runsPerWeek must be an integer between 2 and 7.');
+                throw new McpUserError('runsPerWeek must be an integer between 2 and 7.');
             }
             if (isUltra && args.runsPerWeek < 3) {
                 warnings.push(`Ultra training requires at least 3 runs/week; runsPerWeek was raised from ${args.runsPerWeek} to 3.`);
@@ -320,7 +320,7 @@ export const generateRunningPlanTool: McpTool = {
         let requestedVolumeKm = args.weeklyVolumeKm;
         if (requestedVolumeKm !== undefined && requestedVolumeKm !== null) {
             if (typeof requestedVolumeKm !== 'number' || !Number.isFinite(requestedVolumeKm) || requestedVolumeKm <= 0) {
-                throw new Error('weeklyVolumeKm must be a positive number.');
+                throw new McpUserError('weeklyVolumeKm must be a positive number.');
             }
             if (requestedVolumeKm > 200) {
                 warnings.push(`Requested weeklyVolumeKm (${requestedVolumeKm}km) exceeds the 200km ceiling and was clamped.`);
@@ -490,7 +490,7 @@ export const calculateVdotPacesTool: McpTool = {
     handler: async (args: any) => {
         if (args.vdot !== undefined && args.vdot !== null) {
             if (typeof args.vdot !== 'number' || !Number.isFinite(args.vdot) || args.vdot < 30 || args.vdot > 85) {
-                throw new Error('Invalid vdot. VDOT must be between 30 and 85.');
+                throw new McpUserError('Invalid vdot. VDOT must be between 30 and 85.');
             }
         }
         let vdot = typeof args.vdot === 'number' && args.vdot >= 30 && args.vdot <= 85 ? args.vdot : 0;
@@ -506,7 +506,7 @@ export const calculateVdotPacesTool: McpTool = {
         }
 
         if (!vdot || vdot <= 0) {
-            throw new Error('Please provide either a valid vdot (30 to 85), or raceDistance and raceTimeSeconds, or targetDistance and targetTimeSeconds.');
+            throw new McpUserError('Please provide either a valid vdot (30 to 85), or raceDistance and raceTimeSeconds, or targetDistance and targetTimeSeconds.');
         }
 
         vdot = Math.max(30, Math.min(85, Math.round(vdot * 10) / 10));
@@ -587,7 +587,7 @@ export const exportPlanUrlTool: McpTool = {
     handler: async (args: any, context?: any) => {
         const { raceType, raceDate } = args;
         if (!raceType || !raceDate) {
-            throw new Error('Both raceType and raceDate are required to generate an export URL.');
+            throw new McpUserError('Both raceType and raceDate are required to generate an export URL.');
         }
 
         const format = args.format === 'csv' ? 'csv' : 'html';

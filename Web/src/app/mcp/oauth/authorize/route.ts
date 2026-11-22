@@ -7,6 +7,7 @@ import {
     isUserPaidPremium,
     isAllowedMcpRedirectUri,
     getPublicOrigin,
+    parseMcpScope,
     verifyConsentCsrfToken,
     AUTH_CODE_TTL_SECONDS,
 } from '@/lib/mcp/oauth';
@@ -15,6 +16,8 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const clientId = searchParams.get('client_id');
     const redirectUri = searchParams.get('redirect_uri');
+    const rawScope = searchParams.get('scope');
+    const parsedScope = parseMcpScope(rawScope);
 
     if (!clientId) {
         return NextResponse.json(
@@ -33,6 +36,13 @@ export async function GET(request: NextRequest) {
     if (!isAllowedMcpRedirectUri(redirectUri)) {
         return NextResponse.json(
             { error: 'invalid_redirect_uri', error_description: 'Redirect URI is not allowed' },
+            { status: 400 }
+        );
+    }
+
+    if (!parsedScope) {
+        return NextResponse.json(
+            { error: 'invalid_scope', error_description: 'Requested scope is invalid. Supported scopes: mcp:full, mcp:read' },
             { status: 400 }
         );
     }
@@ -81,7 +91,7 @@ export async function POST(request: NextRequest) {
                 (nextAuthOrigin && !nextAuthOrigin.includes('0.0.0.0')) ||
                 (appUrlOrigin && !appUrlOrigin.includes('0.0.0.0'))
             );
-            const forwardedOrigin = canonicalConfigured
+            const forwardedOrigin = (canonicalConfigured || process.env.NODE_ENV === 'production')
                 ? ''
                 : `${request.headers.get('x-forwarded-proto') || 'https'}://${request.headers.get('x-forwarded-host') || request.headers.get('host')}`;
 
@@ -147,12 +157,27 @@ export async function POST(request: NextRequest) {
         const codeChallenge = body.code_challenge || request.nextUrl.searchParams.get('code_challenge');
         const codeChallengeMethod = body.code_challenge_method || request.nextUrl.searchParams.get('code_challenge_method') || 'S256';
         const state = body.state || request.nextUrl.searchParams.get('state') || '';
-        const scope = body.scope || request.nextUrl.searchParams.get('scope') || 'mcp:full';
+        const rawScope = body.scope ?? request.nextUrl.searchParams.get('scope');
+        const scope = parseMcpScope(rawScope);
         const consentCsrfToken = body.consentCsrfToken || body.consent_csrf_token || request.headers.get('x-consent-csrf-token');
 
         if (!clientId || !redirectUri || !codeChallenge) {
             return NextResponse.json(
                 { error: 'invalid_request', error_description: 'client_id, redirect_uri, and code_challenge are required' },
+                { status: 400 }
+            );
+        }
+
+        if (codeChallengeMethod !== 'S256') {
+            return NextResponse.json(
+                { error: 'invalid_request', error_description: 'Only S256 code_challenge_method is supported' },
+                { status: 400 }
+            );
+        }
+
+        if (!scope) {
+            return NextResponse.json(
+                { error: 'invalid_scope', error_description: 'Requested scope is invalid. Supported scopes: mcp:full, mcp:read' },
                 { status: 400 }
             );
         }
@@ -182,13 +207,14 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Verify cryptographic consent CSRF token
+        // Verify cryptographic consent CSRF token bound to approved scope
         if (!consentCsrfToken || !verifyConsentCsrfToken(consentCsrfToken, {
             userId: user.id,
             clientId: client.clientId,
             redirectUri,
             codeChallenge,
             state,
+            scope,
         })) {
             return NextResponse.json(
                 { error: 'invalid_request', error_description: 'Invalid or expired consent CSRF token' },
@@ -225,7 +251,7 @@ export async function POST(request: NextRequest) {
     } catch (error: any) {
         console.error('OAuth authorization endpoint error:', error);
         return NextResponse.json(
-            { error: 'server_error', error_description: error?.message || 'Authorization failed' },
+            { error: 'server_error', error_description: 'Authorization failed' },
             { status: 500 }
         );
     }

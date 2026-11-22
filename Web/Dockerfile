@@ -92,14 +92,12 @@ COPY --from=builder /app/src/generated ./src/generated
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /tmp/prisma-deps/node_modules ./node_modules
 
-# Declare build-time ARGs at end of runner stage so Coolify does not inject them after FROM
-ARG DATABASE_URL
+# Declare public build-time ARGs at end of runner stage so Coolify does not inject them after FROM
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ARG NEXT_PUBLIC_APP_URL
 ARG HOSTNAME
 ARG PORT
-ARG REDIS_URL
 
 # Create backups directory and set permissions
 RUN mkdir -p /app/backups && chown nextjs:nodejs /app/backups

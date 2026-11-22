@@ -7,7 +7,7 @@
  * durationMin, pace, week totalDistanceKm joined the already-escaped
  * siblings), and stamp a restrictive CSP + nosniff on the download.
  */
-import { POST } from '../route';
+import { GET, POST } from '../route';
 import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/rateLimit', () => ({
@@ -136,5 +136,33 @@ describe('POST /api/public/plan/export HTML escaping', () => {
     it('rejects malformed plan payloads with a 400', async () => {
         const res = await POST(buildRequest({ format: 'html', plan: { weeks: 'nope' } }));
         expect(res.status).toBe(400);
+    });
+
+    it('falls back safely to #6b7280 for prototype property names in phase and workout type (RF-33)', async () => {
+        const plan = benignPlan();
+        plan.weeks[0].phase = 'constructor';
+        plan.weeks[0].workouts[0].type = '__proto__';
+
+        const res = await POST(buildRequest({ format: 'html', plan }));
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).not.toContain('function Object');
+        expect(html).toContain('background:#6b7280;');
+    });
+
+    it('rejects out-of-bounds per-week session counts and customDistanceM on GET with 400 (RF-08)', async () => {
+        const futureDate = '2027-06-01';
+        for (const query of [
+            `raceDate=${futureDate}&runsPerWeek=999999`,
+            `raceDate=${futureDate}&ridesPerWeek=100000`,
+            `raceDate=${futureDate}&swimsPerWeek=15`,
+            `raceDate=${futureDate}&strengthPerWeek=5000`,
+            `raceDate=${futureDate}&weeklyVolumeKm=1000`,
+            `raceDate=${futureDate}&customDistanceM=900000`,
+        ]) {
+            const req = new NextRequest(`http://localhost/api/public/plan/export?${query}`);
+            const res = await GET(req);
+            expect(res.status).toBe(400);
+        }
     });
 });

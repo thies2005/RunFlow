@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 async function resolveUserId(request: NextRequest): Promise<string | undefined> {
     return (await auth())?.user?.id ?? (await getAuthenticatedUser(request))?.id;
@@ -32,6 +33,10 @@ export async function POST(request: NextRequest) {
         const userId = await resolveUserId(request);
         if (!userId) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (await healthDataConsentWithdrawn(userId)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const body = await request.json();
@@ -71,6 +76,10 @@ export async function PUT(request: NextRequest) {
         const userId = await resolveUserId(request);
         if (!userId) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (await healthDataConsentWithdrawn(userId)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const body = await request.json();

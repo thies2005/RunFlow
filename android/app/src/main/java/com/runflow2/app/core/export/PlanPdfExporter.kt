@@ -71,12 +71,23 @@ class PlanPdfExporter(private val unit: DistanceUnit = DistanceUnit.METRIC) {
     }
 
     /** Stable file name for the exported plan (mirrors the web export naming). */
-    fun fileName(goal: GoalEntity): String = "runflow-${goal.raceType.lowercase()}-plan.pdf"
+    fun fileName(goal: GoalEntity): String {
+        val slug = goal.raceType
+            .lowercase()
+            .replace(Regex("[^a-z0-9_-]"), "-")
+            .trim('-')
+            .take(40)
+            .ifBlank { "training" }
+        return "runflow-$slug-plan.pdf"
+    }
 
     /** Writes the plan PDF into `cache/exports/` and returns the file, ready to share. */
     fun exportToCache(context: Context, goal: GoalEntity, workouts: List<WorkoutEntity>): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, fileName(goal))
+        require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+            "Export path escapes cache directory"
+        }
         file.outputStream().use { export(goal, workouts, it) }
         return file
     }

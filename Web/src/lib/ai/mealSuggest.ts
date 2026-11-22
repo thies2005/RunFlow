@@ -162,7 +162,7 @@ export async function generateMealSuggestion(
                 userMessage: `Daily limit of ${dailyLimit} meal suggestions reached for your tier.`,
             });
         },
-        fn: async () => {
+        fn: async ({ markSpent }) => {
             const [savedMeals, frequentGroup] = await Promise.all([
                 prisma.savedMeal.findMany({
                     where: { userId },
@@ -211,20 +211,34 @@ export async function generateMealSuggestion(
 
             const messages: ChatMessage[] = [{ role: 'user', content: prompt }];
             const firstExecution = await executeCompletionWithFallback(userId, 'mealSuggest', messages);
+            markSpent();
 
-            const usageRecords: Array<{
-                inputTokens: number;
-                outputTokens: number;
-                providerId?: string;
-                model: string;
-            }> = [
-                {
-                    inputTokens: countTokens(prompt, firstExecution.targetUsed.model),
-                    outputTokens: countTokens(firstExecution.text, firstExecution.targetUsed.model),
-                    providerId: firstExecution.targetUsed.providerId,
-                    model: firstExecution.targetUsed.model,
-                },
-            ];
+            const recordMealSuggestTokens = async (
+                inputContent: string,
+                execution: Awaited<ReturnType<typeof executeCompletionWithFallback>>
+            ) => {
+                try {
+                    await incrementUsage(
+                        userId,
+                        {
+                            inputTokens: countTokens(inputContent, execution.targetUsed.model),
+                            outputTokens: countTokens(execution.text, execution.targetUsed.model),
+                        },
+                        execution.targetUsed.providerId,
+                        {
+                            skipMessageIncrement: true,
+                            model: execution.targetUsed.model,
+                        }
+                    );
+                } catch (usageErr) {
+                    logger.warn(`${logPrefix} Failed to record token usage`, {
+                        userId,
+                        error: usageErr instanceof Error ? usageErr.message : String(usageErr),
+                    });
+                }
+            };
+
+            await recordMealSuggestTokens(prompt, firstExecution);
 
             let parsed: Record<string, unknown>;
             try {
@@ -251,12 +265,7 @@ export async function generateMealSuggestion(
                     strictMessages
                 );
 
-                usageRecords.push({
-                    inputTokens: countTokens(`${strictSystem}\n${strictPrompt}`, strictExecution.targetUsed.model),
-                    outputTokens: countTokens(strictExecution.text, strictExecution.targetUsed.model),
-                    providerId: strictExecution.targetUsed.providerId,
-                    model: strictExecution.targetUsed.model,
-                });
+                await recordMealSuggestTokens(`${strictSystem}\n${strictPrompt}`, strictExecution);
 
                 try {
                     parsed = extractAiJsonObject(strictExecution.text);
@@ -275,25 +284,6 @@ export async function generateMealSuggestion(
                         providerId: strictExecution.targetUsed.providerId,
                         providerSlug: strictExecution.targetUsed.providerSlug,
                         model: strictExecution.targetUsed.model,
-                    });
-                }
-            }
-
-            for (const rec of usageRecords) {
-                try {
-                    await incrementUsage(
-                        userId,
-                        { inputTokens: rec.inputTokens, outputTokens: rec.outputTokens },
-                        rec.providerId,
-                        {
-                            skipMessageIncrement: true,
-                            model: rec.model,
-                        }
-                    );
-                } catch (usageErr) {
-                    logger.warn(`${logPrefix} Failed to record token usage`, {
-                        userId,
-                        error: usageErr instanceof Error ? usageErr.message : String(usageErr),
                     });
                 }
             }

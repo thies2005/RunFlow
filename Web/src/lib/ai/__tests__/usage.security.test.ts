@@ -8,8 +8,10 @@
 import {
     isByokActive,
     ensurePeriodUsageReset,
+    resetDailyUsage,
     checkUsageLimit,
     reserveUsageSlot,
+    withDailyFeatureQuota,
     incrementUsage,
 } from '../usage';
 import { prisma } from '@/lib/db';
@@ -119,11 +121,11 @@ jest.mock('@/lib/db', () => {
                 if (row) applyData(row, data);
                 return row ? { ...row } : null;
             },
-            updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+            updateMany: async (args: { where?: Record<string, unknown>; data: Record<string, unknown> }) => {
                 updateManyCalls.push({ where: args.where, data: args.data });
                 let count = 0;
                 for (const row of rows.values()) {
-                    if (rowMatches(row, args.where)) {
+                    if (!args.where || rowMatches(row, args.where)) {
                         applyData(row, args.data);
                         count++;
                     }
@@ -357,6 +359,91 @@ describe('SEC-2 Security: BYOK Quota Bypass & Unified Daily Reset', () => {
             const provider = DB.__getProvider('prov-1');
             expect(provider.monthlyInputTokensUsed).toBe(600); // Incremented!
             expect(provider.monthlyOutputTokensUsed).toBe(250);
+        });
+    });
+
+    describe('resetDailyUsage and withDailyFeatureQuota token caps & spend semantics (RF-06, RF-31)', () => {
+        it('resetDailyUsage clears all daily feature counters including calorieSnaps, mealSuggests, activityFeedback (RF-31)', async () => {
+            DB.__setRow({
+                userId: 'u-reset',
+                usageTier: 'tier1',
+                messagesUsedToday: 9,
+                inputTokensUsedToday: 5000,
+                outputTokensUsedToday: 2000,
+                calorieSnapsUsedToday: 2,
+                mealSuggestsUsedToday: 3,
+                activityFeedbackUsedToday: 4,
+            });
+
+            await resetDailyUsage();
+
+            const row = DB.__getRow('u-reset');
+            expect(row.messagesUsedToday).toBe(0);
+            expect(row.inputTokensUsedToday).toBe(0);
+            expect(row.outputTokensUsedToday).toBe(0);
+            expect(row.calorieSnapsUsedToday).toBe(0);
+            expect(row.mealSuggestsUsedToday).toBe(0);
+            expect(row.activityFeedbackUsedToday).toBe(0);
+        });
+
+        it('withDailyFeatureQuota blocks managed users once daily token cap is exhausted (RF-06)', async () => {
+            DB.__setRow({
+                userId: 'u-token-cap',
+                usageTier: 'tier1',
+                inputTokensUsedToday: 30000,
+                outputTokensUsedToday: 5000,
+                calorieSnapsUsedToday: 0,
+            });
+
+            await expect(
+                withDailyFeatureQuota({
+                    userId: 'u-token-cap',
+                    feature: 'calorieSnap',
+                    userTier: 'tier1',
+                    isByok: false,
+                    globalSettings: {
+                        tier1DailyTokenLimit: 30000,
+                        tier1MonthlyTokenLimit: 300000,
+                        tier1CalorieSnapLimit: 2,
+                    } as never,
+                    onLimitReached: () => {
+                        throw new Error('LIMIT_REACHED');
+                    },
+                    fn: async () => 'ok',
+                })
+            ).rejects.toThrow('LIMIT_REACHED');
+            expect(DB.__getRow('u-token-cap').calorieSnapsUsedToday).toBe(0);
+        });
+
+        it('withDailyFeatureQuota retains spent slot if callback calls markSpent() before throwing (RF-06)', async () => {
+            DB.__setRow({
+                userId: 'u-mark-spent',
+                usageTier: 'tier1',
+                calorieSnapsUsedToday: 0,
+            });
+
+            await expect(
+                withDailyFeatureQuota({
+                    userId: 'u-mark-spent',
+                    feature: 'calorieSnap',
+                    userTier: 'tier1',
+                    isByok: false,
+                    globalSettings: {
+                        tier1DailyTokenLimit: 50000,
+                        tier1MonthlyTokenLimit: 500000,
+                        tier1CalorieSnapLimit: 2,
+                    } as never,
+                    onLimitReached: () => {
+                        throw new Error('LIMIT_REACHED');
+                    },
+                    fn: async ({ markSpent }) => {
+                        markSpent();
+                        throw new Error('bad json after provider returned');
+                    },
+                })
+            ).rejects.toThrow('bad json after provider returned');
+
+            expect(DB.__getRow('u-mark-spent').calorieSnapsUsedToday).toBe(1);
         });
     });
 });

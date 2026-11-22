@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { generateMealSuggestion, mealSuggestErrorResponse } from '@/lib/ai/mealSuggest';
+import { checkRateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 
 export async function POST(request: Request) {
     try {
@@ -9,9 +11,26 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
+        const rateLimitResult = await checkRateLimitAsync(session.user.id, {
+            limit: 20,
+            windowSeconds: 60,
+            prefix: 'nutrition-suggest',
+        });
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests. Please wait before requesting another meal suggestion.' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
+        const rawBody = await readBodyWithLimit(request);
+        if (rawBody === null) {
+            return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+        }
+
         let body: unknown;
         try {
-            body = await request.json();
+            body = rawBody ? JSON.parse(rawBody) : null;
         } catch {
             return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
         }

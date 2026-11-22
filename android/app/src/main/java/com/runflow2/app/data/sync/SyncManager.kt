@@ -126,6 +126,9 @@ class SyncManager(
 
     /** Stop new traffic before waiting for in-flight reconciliation to leave the mutex. */
     suspend fun disconnect(restore: Boolean = false) {
+        if (!restore && authStore.accessToken() != null) {
+            runCatching { withTimeoutOrNull(2000L) { client.api().logout() } }
+        }
         client.invalidateConnection()
         if (restore) settings.beginRestore() else settings.setConnectionEnabled(false)
         client.awaitConnectionWrites()

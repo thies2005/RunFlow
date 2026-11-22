@@ -51,11 +51,12 @@ export async function POST(request: Request) {
             const existing = await prisma.foodItem.findUnique({
                 where: { barcode: String(foodItem.barcode) },
             });
-            if (existing) {
+            if (existing && (!existing.userId || existing.userId === userId)) {
                 dbFoodItem = existing;
             } else {
                 dbFoodItem = await prisma.foodItem.create({
                     data: {
+                        userId,
                         name: foodItem.name,
                         brand: foodItem.brand,
                         barcode: null,
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
         } else {
             dbFoodItem = await prisma.foodItem.create({
                 data: {
+                    userId,
                     name: foodItem.name,
                     brand: foodItem.brand,
                     barcode: null,

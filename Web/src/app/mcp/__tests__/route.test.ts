@@ -153,7 +153,7 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(data.resource).toBe('https://runflow.schuelken.uk/mcp');
             expect(data.authorization_servers).toContain('https://runflow.schuelken.uk');
             expect(data.bearer_methods_supported).toEqual(['header']);
-            expect(data.scopes_supported).toEqual(['mcp:full']);
+            expect(data.scopes_supported).toEqual(['mcp:full', 'mcp:read']);
         });
 
         it('returns authorization server metadata at /.well-known/oauth-authorization-server', async () => {
@@ -1629,6 +1629,338 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(data.result.isError).toBe(true);
             expect(data.result.content[0].text).toContain('Coaching summary snapshot not found or access denied');
             expect(mockDb.planSnapshot.update).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('6. Security Audit Remediations (RF-01, RF-02, RF-10, RF-11, RF-12, RF-26, RF-27, HN-1, HN-2)', () => {
+        beforeEach(() => {
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-sec-1',
+                userId: 'user-sec-1',
+                clientId: 'cuid-claude-client',
+                scope: 'mcp:full',
+                expiresAt: new Date(Date.now() + 86400000),
+                revokedAt: null,
+                user: {
+                    id: 'user-sec-1',
+                    isAdmin: false,
+                    aiSettings: { usageTier: 'tier3' },
+                },
+            });
+        });
+
+        it('RF-01: rejects foreign params.goalId in modify_workouts_batch, reschedule_workouts_batch, and mark_workouts_status_batch', async () => {
+            mockDb.workout.findMany.mockResolvedValue([
+                { id: 'w-own-1', goalId: 'goal-own-1', goal: { userId: 'user-sec-1', ftpAtCreation: 250 } },
+            ]);
+            mockDb.goal.findFirst.mockResolvedValue(null);
+
+            const batchCases = [
+                {
+                    name: 'modify_workouts_batch',
+                    arguments: {
+                        goalId: 'goal-victim-999',
+                        updates: [{ workoutId: 'w-own-1', description: 'hijack' }],
+                    },
+                },
+                {
+                    name: 'reschedule_workouts_batch',
+                    arguments: {
+                        goalId: 'goal-victim-999',
+                        moves: [{ workoutId: 'w-own-1', scheduledDate: '2026-12-01' }],
+                    },
+                },
+                {
+                    name: 'mark_workouts_status_batch',
+                    arguments: {
+                        goalId: 'goal-victim-999',
+                        items: [{ workoutId: 'w-own-1', isCompleted: true }],
+                    },
+                },
+            ];
+
+            for (const tc of batchCases) {
+                const req = makeRequest(
+                    'https://runflow.schuelken.uk/mcp',
+                    'POST',
+                    { jsonrpc: '2.0', id: 201, method: 'tools/call', params: tc },
+                    { Authorization: 'Bearer rf_mcp_sec_user' }
+                );
+                const res = await mcpPost(req);
+                expect(res.status).toBe(200);
+                const data = await res.json();
+                expect(data.result.isError).toBe(true);
+                expect(data.result.content[0].text).toContain('Goal not found or access denied');
+                expect(mockDb.$transaction).not.toHaveBeenCalled();
+            }
+        });
+
+        it('RF-02: rejects foreign linkedActivityId in modify_workout and allows null unlinking', async () => {
+            mockDb.workout.findUnique.mockResolvedValue({
+                id: 'w-own-1',
+                goalId: 'goal-own-1',
+                goal: { userId: 'user-sec-1', ftpAtCreation: 250 },
+            });
+            mockDb.activity.findFirst.mockResolvedValue(null);
+
+            const reqForeign = makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                {
+                    jsonrpc: '2.0',
+                    id: 202,
+                    method: 'tools/call',
+                    params: {
+                        name: 'modify_workout',
+                        arguments: {
+                            workoutId: 'w-own-1',
+                            linkedActivityId: 'act-victim-secret',
+                        },
+                    },
+                },
+                { Authorization: 'Bearer rf_mcp_sec_user' }
+            );
+            const resForeign = await mcpPost(reqForeign);
+            expect(resForeign.status).toBe(200);
+            const dataForeign = await resForeign.json();
+            expect(dataForeign.result.isError).toBe(true);
+            expect(dataForeign.result.content[0].text).toContain('Linked activity not found or access denied');
+            expect(mockDb.workout.update).not.toHaveBeenCalled();
+
+            mockDb.planSnapshot.create.mockResolvedValue({ id: 'snap-unlink' });
+            mockDb.workout.findMany.mockResolvedValue([]);
+            mockDb.workout.update.mockResolvedValue({ id: 'w-own-1', linkedActivityId: null });
+            const reqNull = makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                {
+                    jsonrpc: '2.0',
+                    id: 203,
+                    method: 'tools/call',
+                    params: {
+                        name: 'modify_workout',
+                        arguments: {
+                            workoutId: 'w-own-1',
+                            linkedActivityId: null,
+                        },
+                    },
+                },
+                { Authorization: 'Bearer rf_mcp_sec_user' }
+            );
+            const resNull = await mcpPost(reqNull);
+            expect(resNull.status).toBe(200);
+            const dataNull = await resNull.json();
+            expect(dataNull.result.isError).toBe(false);
+        });
+
+        it('HN-2: rejects delete_workouts_batch when workoutIds length exceeds 200', async () => {
+            mockDb.goal.findFirst.mockResolvedValue({ id: 'goal-own-1', userId: 'user-sec-1' });
+            const ids = Array.from({ length: 201 }, (_, i) => `w-${i}`);
+            const req = makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                {
+                    jsonrpc: '2.0',
+                    id: 204,
+                    method: 'tools/call',
+                    params: {
+                        name: 'delete_workouts_batch',
+                        arguments: { goalId: 'goal-own-1', workoutIds: ids },
+                    },
+                },
+                { Authorization: 'Bearer rf_mcp_sec_user' }
+            );
+            const res = await mcpPost(req);
+            expect(res.status).toBe(200);
+            const data = await res.json();
+            expect(data.result.isError).toBe(true);
+            expect(data.result.content[0].text).toContain('Maximum 200 workout IDs');
+            expect(mockDb.workout.deleteMany).not.toHaveBeenCalled();
+        });
+
+        it('RF-10: restricts custom redirect URI schemes, URI length <= 2048, and DCR body size/metadata', async () => {
+            expect(isAllowedMcpRedirectUri('ms-msdt:/id%20PCWDiagnostic')).toBe(false);
+            expect(isAllowedMcpRedirectUri('smb://attacker/share')).toBe(false);
+            expect(isAllowedMcpRedirectUri('intent://scan/#Intent;end')).toBe(false);
+            expect(isAllowedMcpRedirectUri(`https://claude.ai/${'a'.repeat(2050)}`)).toBe(false);
+
+            const oversizedBody = JSON.stringify({
+                client_name: 'Huge',
+                redirect_uris: ['https://claude.ai/cb'],
+                padding: 'x'.repeat(17 * 1024),
+            });
+            const reqLarge = makeRequest('https://runflow.schuelken.uk/mcp/oauth/register', 'POST', oversizedBody, {
+                'x-forwarded-for': '203.0.113.50',
+            });
+            const resLarge = await registerClient(reqLarge);
+            expect(resLarge.status).toBe(413);
+
+            const reqBadGrant = makeRequest('https://runflow.schuelken.uk/mcp/oauth/register', 'POST', {
+                client_name: 'Bad Grant',
+                redirect_uris: ['https://claude.ai/cb'],
+                grant_types: ['client_credentials'],
+            }, { 'x-forwarded-for': '203.0.113.51' });
+            expect((await registerClient(reqBadGrant)).status).toBe(400);
+
+            const reqBadAuth = makeRequest('https://runflow.schuelken.uk/mcp/oauth/register', 'POST', {
+                client_name: 'Bad Auth Method',
+                redirect_uris: ['https://claude.ai/cb'],
+                token_endpoint_auth_method: 'private_key_jwt',
+            }, { 'x-forwarded-for': '203.0.113.52' });
+            expect((await registerClient(reqBadAuth)).status).toBe(400);
+        });
+
+        it('RF-11: rejects invalid scopes, tampered scope CSRF token, and write tools on mcp:read tokens', async () => {
+            mockDb.mcpOAuthClient.findUnique.mockResolvedValue({
+                clientId: 'cuid-claude-client',
+                redirectUris: ['https://claude.ai/api/mcp/callback'],
+            });
+            mockDb.user.findUnique.mockResolvedValue({
+                id: 'user-paid-1',
+                isAdmin: false,
+                aiSettings: { usageTier: 'tier3' },
+            });
+
+            const reqBadScopeGet = makeRequest(
+                'https://runflow.schuelken.uk/mcp/oauth/authorize?client_id=cuid-claude-client&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fcallback&scope=admin:all',
+                'GET'
+            );
+            const resBadScopeGet = await authorizeGet(reqBadScopeGet);
+            expect(resBadScopeGet.status).toBe(400);
+            expect((await resBadScopeGet.json()).error).toBe('invalid_scope');
+
+            // Consent token signed for mcp:read cannot be replayed for mcp:full
+            const readCsrf = createConsentCsrfToken({
+                userId: 'user-paid-1',
+                clientId: 'cuid-claude-client',
+                redirectUri: 'https://claude.ai/api/mcp/callback',
+                codeChallenge: 'abc-challenge-123',
+                state: 'st-1',
+                scope: 'mcp:read',
+            });
+            const reqTamperedScope = makeRequest('https://runflow.schuelken.uk/mcp/oauth/authorize', 'POST', {
+                client_id: 'cuid-claude-client',
+                redirect_uri: 'https://claude.ai/api/mcp/callback',
+                code_challenge: 'abc-challenge-123',
+                state: 'st-1',
+                scope: 'mcp:full',
+                consentCsrfToken: readCsrf,
+            });
+            expect((await authorizePost(reqTamperedScope)).status).toBe(403);
+
+            // mcp:read bearer token is blocked from write tools
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-readonly-1',
+                userId: 'user-sec-read-1',
+                clientId: 'cuid-claude-client',
+                scope: 'mcp:read',
+                expiresAt: new Date(Date.now() + 86400000),
+                revokedAt: null,
+                user: { id: 'user-sec-read-1', isAdmin: false, aiSettings: { usageTier: 'tier3' } },
+            });
+            const reqWrite = makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                {
+                    jsonrpc: '2.0',
+                    id: 205,
+                    method: 'tools/call',
+                    params: { name: 'delete_training_plan', arguments: { goalId: 'goal-1' } },
+                },
+                { Authorization: 'Bearer rf_mcp_readonly_token' }
+            );
+            const resWrite = await mcpPost(reqWrite);
+            expect(resWrite.status).toBe(403);
+            expect((await resWrite.json()).error.message).toContain('mcp:read');
+        });
+
+        it('RF-12: rate-limits GET /mcp and closes SSE stream on abort', async () => {
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-get-rl',
+                userId: 'user-get-rl-unique',
+                clientId: 'cuid-claude-client',
+                scope: 'mcp:full',
+                expiresAt: new Date(Date.now() + 86400000),
+                revokedAt: null,
+                user: { id: 'user-get-rl-unique', isAdmin: false, aiSettings: { usageTier: 'tier3' } },
+            });
+
+            const ac = new AbortController();
+            const sseReq = new NextRequest('https://runflow.schuelken.uk/mcp', {
+                method: 'GET',
+                headers: {
+                    Authorization: 'Bearer rf_mcp_get_rl',
+                    Accept: 'text/event-stream',
+                },
+                signal: ac.signal,
+            });
+            const sseRes = await mcpGet(sseReq);
+            expect(sseRes.status).toBe(200);
+            const reader = sseRes.body!.getReader();
+            const first = await reader.read();
+            expect(first.done).toBe(false);
+            ac.abort();
+            const afterAbort = await reader.read();
+            expect(afterAbort.done).toBe(true);
+
+            // Exhaust remaining 59 GET requests for user-get-rl-unique
+            for (let i = 1; i < 60; i++) {
+                const r = await mcpGet(makeRequest('https://runflow.schuelken.uk/mcp', 'GET', undefined, {
+                    Authorization: 'Bearer rf_mcp_get_rl',
+                }));
+                expect(r.status).toBe(200);
+            }
+            const r61 = await mcpGet(makeRequest('https://runflow.schuelken.uk/mcp', 'GET', undefined, {
+                Authorization: 'Bearer rf_mcp_get_rl',
+            }));
+            expect(r61.status).toBe(429);
+        });
+
+        it('RF-26, RF-27, HN-1: masks unexpected DB errors, sends no-store on token responses, and revokes entire family on replay', async () => {
+            mockDb.goal.findFirst.mockRejectedValue(new Error('SELECT * FROM "SecretTable" relation error'));
+            const reqErr = makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                { jsonrpc: '2.0', id: 206, method: 'tools/call', params: { name: 'list_training_plans', arguments: {} } },
+                { Authorization: 'Bearer rf_mcp_sec_user' }
+            );
+            const resErr = await mcpPost(reqErr);
+            const dataErr = await resErr.json();
+            expect(dataErr.result.isError).toBe(true);
+            expect(dataErr.result.content[0].text).toBe('Tool execution failed due to an internal error');
+            expect(dataErr.result.content[0].text).not.toContain('SecretTable');
+
+            // HN-1 + RF-27: replaying already-revoked refresh token revokes whole family and returns no-store
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-revoked-1',
+                familyId: 'fam-compromised-1',
+                clientId: 'cuid-claude-client',
+                userId: 'user-sec-1',
+                scope: 'mcp:full',
+                revokedAt: new Date(Date.now() - 10000),
+                refreshExpiresAt: new Date(Date.now() + 86400000),
+                user: { id: 'user-sec-1', isAdmin: false, aiSettings: { usageTier: 'tier3' } },
+            });
+            mockDb.mcpOAuthToken.updateMany.mockResolvedValue({ count: 2 });
+
+            const reqReplay = makeRequest(
+                'https://runflow.schuelken.uk/mcp/oauth/token',
+                'POST',
+                {
+                    grant_type: 'refresh_token',
+                    client_id: 'cuid-claude-client',
+                    refresh_token: 'rf_mcpr_revokedreplay12345678901234567890',
+                },
+                { 'x-forwarded-for': '203.0.113.77' }
+            );
+            const resReplay = await tokenPost(reqReplay);
+            expect(resReplay.status).toBe(400);
+            expect(resReplay.headers.get('cache-control')).toBe('no-store');
+            expect(mockDb.mcpOAuthToken.updateMany).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    where: { familyId: 'fam-compromised-1', revokedAt: null },
+                })
+            );
         });
     });
 });

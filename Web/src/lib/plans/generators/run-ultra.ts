@@ -79,8 +79,8 @@ export function generateUltraPlan(config: PlanConfig): GeneratedWorkout[] {
     const raceType = config.raceType as RaceType;
     const requestedStartDate = config.startDate || new Date();
     const startDate = requestedStartDate > raceDate ? new Date(raceDate) : requestedStartDate;
-    const runsPerWeek = Math.max(3, config.runsPerWeek ?? 5);
-    const strengthPerWeek = Math.max(0, config.strengthPerWeek ?? 1);
+    const runsPerWeek = Math.min(14, Math.max(3, config.runsPerWeek ?? 5));
+    const strengthPerWeek = Math.min(7, Math.max(0, config.strengthPerWeek ?? 1));
     const longRunDay = config.longRunDay !== undefined ? config.longRunDay : 0;
 
     const isBackyardUltra = raceType === 'BACKYARD_ULTRA';

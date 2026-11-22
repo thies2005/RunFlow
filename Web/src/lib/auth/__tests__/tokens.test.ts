@@ -1,6 +1,6 @@
 import { generateAuthCode, createAuthCode, verifyAuthCode } from '../tokens';
 import { prisma } from '@/lib/db';
-import { checkRateLimit } from '@/lib/rateLimit';
+import { checkRateLimitAsync } from '@/lib/rateLimit';
 import { logger } from '@/lib/logging/logger';
 import { AuthCodeType } from '@/generated/prisma/browser';
 
@@ -17,6 +17,7 @@ jest.mock('@/lib/db', () => ({
 
 jest.mock('@/lib/rateLimit', () => ({
     checkRateLimit: jest.fn(),
+    checkRateLimitAsync: jest.fn(),
     resetRateLimit: jest.fn(),
 }));
 
@@ -82,23 +83,26 @@ describe('tokens', () => {
         const code = 'ABC123';
         const type = AuthCodeType.VERIFY_EMAIL;
 
-        it('should return false and log warning if rate limit is exceeded on invalid code', async () => {
-            const checkRateLimitMock = checkRateLimit as jest.Mock;
-            checkRateLimitMock.mockReturnValue({ allowed: false });
-
-            const findFirstMock = prisma.authCode.findFirst as jest.Mock;
-            findFirstMock.mockResolvedValue(null);
+        it('RF-05: rejects before DB lookup and deletes active codes if rate limit is exceeded', async () => {
+            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
+            checkRateLimitMock.mockResolvedValue({ allowed: false });
 
             const result = await verifyAuthCode(email, code, type);
 
             expect(result).toBe(false);
-            expect(logger.warn).toHaveBeenCalledWith('Rate limit exceeded for failed auth code verification attempts', { email });
-            expect(prisma.authCode.findFirst).toHaveBeenCalled();
+            expect(logger.warn).toHaveBeenCalledWith(
+                'Rate limit exceeded for auth code verification attempts; invalidating active codes',
+                { email, type }
+            );
+            expect(prisma.authCode.findFirst).not.toHaveBeenCalled();
+            expect(prisma.authCode.deleteMany).toHaveBeenCalledWith({
+                where: { email, type },
+            });
         });
 
         it('should return false if record is not found', async () => {
-            const checkRateLimitMock = checkRateLimit as jest.Mock;
-            checkRateLimitMock.mockReturnValue({ allowed: true });
+            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
+            checkRateLimitMock.mockResolvedValue({ allowed: true });
 
             const findFirstMock = prisma.authCode.findFirst as jest.Mock;
             findFirstMock.mockResolvedValue(null);
@@ -118,8 +122,8 @@ describe('tokens', () => {
         });
 
         it('should return true and atomically delete record if valid', async () => {
-            const checkRateLimitMock = checkRateLimit as jest.Mock;
-            checkRateLimitMock.mockReturnValue({ allowed: true });
+            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
+            checkRateLimitMock.mockResolvedValue({ allowed: true });
 
             const findFirstMock = prisma.authCode.findFirst as jest.Mock;
             const deleteManyMock = prisma.authCode.deleteMany as jest.Mock;
@@ -144,8 +148,8 @@ describe('tokens', () => {
         });
 
         it('should handle case-insensitivity of the code', async () => {
-            const checkRateLimitMock = checkRateLimit as jest.Mock;
-            checkRateLimitMock.mockReturnValue({ allowed: true });
+            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
+            checkRateLimitMock.mockResolvedValue({ allowed: true });
 
             const findFirstMock = prisma.authCode.findFirst as jest.Mock;
             const deleteManyMock = prisma.authCode.deleteMany as jest.Mock;
@@ -164,6 +168,28 @@ describe('tokens', () => {
                     code: lowerCaseCode.toUpperCase(),
                     expiresAt: { gt: expect.any(Date) }
                 }
+            });
+        });
+
+        it('RF-05: rejects 11th attempt even with valid code after 10 failures and purges active codes', async () => {
+            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
+            for (let i = 0; i < 10; i++) {
+                checkRateLimitMock.mockResolvedValueOnce({ allowed: true });
+            }
+            checkRateLimitMock.mockResolvedValueOnce({ allowed: false });
+
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue(null);
+
+            for (let i = 0; i < 10; i++) {
+                expect(await verifyAuthCode(email, 'WRONG1', type)).toBe(false);
+            }
+
+            // On 11th attempt, even if DB would have matched 'VALID1', limiter fires first and purges codes
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue({ id: 'valid-record' });
+            expect(await verifyAuthCode(email, 'VALID1', type)).toBe(false);
+            expect(prisma.authCode.findFirst).toHaveBeenCalledTimes(10);
+            expect(prisma.authCode.deleteMany).toHaveBeenCalledWith({
+                where: { email, type },
             });
         });
     });

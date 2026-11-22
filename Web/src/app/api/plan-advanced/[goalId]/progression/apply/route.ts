@@ -180,6 +180,13 @@ export async function POST(req: Request, ctx: RouteContext) {
             );
         }
 
+        if (!Array.isArray(rawWeeks) || rawWeeks.length > 27) {
+            return NextResponse.json(
+                { error: 'Progression weeks cannot exceed 27 entries' },
+                { status: 400 },
+            );
+        }
+
         const weeks = rawWeeks
             .map(asProgressionWeek)
             .filter((week): week is ProgressionWeek => week !== null)

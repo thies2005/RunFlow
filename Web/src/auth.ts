@@ -216,11 +216,11 @@ const authConfig = {
 
                 return true;
             } catch (error) {
-                logger.error('Unexpected sign-in callback error, continuing auth flow', {
+                logger.error('Unexpected sign-in callback error, rejecting sign-in (fail-closed)', {
                     provider: account?.provider,
                     error: error instanceof Error ? error.message : String(error),
                 });
-                return true;
+                return false;
             }
         },
         async jwt({ token, user }) {
@@ -277,8 +277,11 @@ const authConfig = {
                     // and are treated as version 0, so they keep working
                     // unless the user's tokenVersion has been bumped since.
                     const boundVersion = typeof token.tokenVersion === 'number' ? token.tokenVersion : 0;
-                    if (dbUser && dbUser.tokenVersion !== boundVersion) {
-                        logger.warn('Revoking stale web session (tokenVersion mismatch)', { userId: String(userId) });
+                    if (!dbUser || dbUser.tokenVersion !== boundVersion) {
+                        logger.warn('Revoking stale or deleted web session', {
+                            userId: String(userId),
+                            reason: !dbUser ? 'user_not_found' : 'token_version_mismatch',
+                        });
                         // Strip the identity so every `session?.user?.id` guard in
                         // downstream consumers rejects the request.
                         session.user.id = '';
@@ -292,17 +295,21 @@ const authConfig = {
                     }
 
                     (session.user as unknown as Record<string, unknown>).hasStrava = !!stravaAccount;
-                    (session.user as unknown as Record<string, unknown>).authMethod = dbUser?.authMethod || 'strava';
-                    (session.user as unknown as Record<string, unknown>).lastSyncAt = dbUser?.lastSyncAt?.toISOString() ?? null;
+                    (session.user as unknown as Record<string, unknown>).authMethod = dbUser.authMethod || 'strava';
+                    (session.user as unknown as Record<string, unknown>).lastSyncAt = dbUser.lastSyncAt?.toISOString() ?? null;
 
-                    if (dbUser?.image != null) {
+                    if (dbUser.image != null) {
                         session.user.image = dbUser.image;
                     }
-                    if (dbUser?.name != null) {
+                    if (dbUser.name != null) {
                         session.user.name = dbUser.name;
                     }
                 } catch (error) {
-                    logger.error('Error fetching user data for session', { error: error instanceof Error ? error.message : String(error) });
+                    logger.error('Error fetching user data for session, failing closed', { error: error instanceof Error ? error.message : String(error) });
+                    session.user.id = '';
+                    (session.user as unknown as Record<string, unknown>).email = null;
+                    (session.user as unknown as Record<string, unknown>).name = null;
+                    (session.user as unknown as Record<string, unknown>).image = null;
                     (session.user as unknown as Record<string, unknown>).hasStrava = false;
                     (session.user as unknown as Record<string, unknown>).authMethod = 'strava';
                     (session.user as unknown as Record<string, unknown>).lastSyncAt = null;

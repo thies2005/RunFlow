@@ -60,6 +60,17 @@ export const JSON_RPC_ERRORS = {
     INTERNAL_ERROR: -32603,
 };
 
+/**
+ * Explicit user-facing MCP error whose message is safe to expose to tool callers.
+ * Unexpected exceptions are logged server-side and masked behind a generic error.
+ */
+export class McpUserError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'McpUserError';
+    }
+}
+
 export class McpServer {
     public readonly name: string;
     public readonly version: string;
@@ -164,13 +175,15 @@ export class McpServer {
                         return isNotification ? null : { jsonrpc: '2.0', id, result: callResult };
                     }
 
-                    if (context?.authType === 'api_key' && tool.annotations?.readOnlyHint !== true) {
+                    if ((context?.authType === 'api_key' || context?.scope === 'mcp:read') && tool.annotations?.readOnlyHint !== true) {
                         return isNotification ? null : {
                             jsonrpc: '2.0',
                             id,
                             error: {
                                 code: -32003,
-                                message: 'External API keys (rf_*) are read-only; authorize via MCP OAuth 2.1 for write tools',
+                                message: context?.authType === 'api_key'
+                                    ? 'External API keys (rf_*) are read-only; authorize via MCP OAuth 2.1 for write tools'
+                                    : 'OAuth token with mcp:read scope is read-only; re-authorize with mcp:full for write tools',
                             },
                         };
                     }
@@ -191,8 +204,15 @@ export class McpServer {
                         };
                         return isNotification ? null : { jsonrpc: '2.0', id, result: callResult };
                     } catch (err: any) {
+                        const isSafeUserError = err instanceof McpUserError;
+                        if (!isSafeUserError) {
+                            console.error(`MCP tool "${tool.name}" execution error:`, err);
+                        }
+                        const safeMessage = isSafeUserError
+                            ? err.message
+                            : 'Tool execution failed due to an internal error';
                         const callResult = {
-                            content: [{ type: 'text', text: err?.message || String(err) }],
+                            content: [{ type: 'text', text: safeMessage }],
                             isError: true,
                         };
                         return isNotification ? null : { jsonrpc: '2.0', id, result: callResult };
@@ -211,12 +231,13 @@ export class McpServer {
                 }
             }
         } catch (err: any) {
+            console.error('MCP JSON-RPC handler error:', err);
             return isNotification ? null : {
                 jsonrpc: '2.0',
                 id,
                 error: {
                     code: JSON_RPC_ERRORS.INTERNAL_ERROR,
-                    message: err?.message || 'Internal server error',
+                    message: 'Internal server error',
                 },
             };
         }
@@ -279,9 +300,45 @@ export class McpServer {
             if (accept.includes('text/event-stream')) {
                 const encoder = new TextEncoder();
                 const url = new URL(request.url);
+                let cleanupStream: (() => void) | null = null;
                 const stream = new ReadableStream({
                     start(controller) {
-                        controller.enqueue(encoder.encode(`event: endpoint\ndata: ${url.pathname}?sessionId=${sessionId}\n\n`));
+                        let closed = false;
+                        let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+                        const close = () => {
+                            if (closed) return;
+                            closed = true;
+                            if (idleTimer !== null) {
+                                clearTimeout(idleTimer);
+                                idleTimer = null;
+                            }
+                            request.signal?.removeEventListener('abort', close);
+                            try {
+                                controller.close();
+                            } catch {}
+                        };
+                        cleanupStream = close;
+
+                        if (request.signal?.aborted) {
+                            close();
+                            return;
+                        }
+
+                        request.signal?.addEventListener('abort', close, { once: true });
+                        idleTimer = setTimeout(close, 30_000);
+                        if (idleTimer && typeof (idleTimer as { unref?: () => void }).unref === 'function') {
+                            (idleTimer as { unref: () => void }).unref();
+                        }
+
+                        try {
+                            controller.enqueue(encoder.encode(`event: endpoint\ndata: ${url.pathname}?sessionId=${sessionId}\n\n`));
+                        } catch {
+                            close();
+                        }
+                    },
+                    cancel() {
+                        cleanupStream?.();
                     },
                 });
 

@@ -6,6 +6,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
+import { scrubSentryEvent } from "@/lib/monitoring/sentryScrub";
 
 Sentry.init({
     dsn: process.env.SENTRY_DSN || undefined,
@@ -32,9 +33,7 @@ Sentry.init({
     ],
 
     // Before sending event
-    beforeSend(event, hint) {
-        // Sentry already captures error details in the main event.
-        // Only add non-sensitive context here.
-        return event;
+    beforeSend(event) {
+        return scrubSentryEvent(event);
     },
 });

@@ -35,12 +35,19 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
         }
         const body = JSON.parse(rawBody);
-        const { code, redirectUri: providedRedirectUri } = body;
+        const { code, redirectUri: providedRedirectUri, codeVerifier } = body;
 
         // Validate required fields
         if (!code || typeof code !== 'string') {
             return NextResponse.json(
                 { error: 'Missing or invalid authorization code' },
+                { status: 400 }
+            );
+        }
+
+        if (codeVerifier !== undefined && (typeof codeVerifier !== 'string' || !/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier))) {
+            return NextResponse.json(
+                { error: 'Invalid PKCE codeVerifier' },
                 { status: 400 }
             );
         }
@@ -51,7 +58,9 @@ export async function POST(request: NextRequest) {
         }
 
         // Exchange the Strava code for our tokens
-        const result = await exchangeStravaCodeForTokens(code, redirectUri);
+        const result = codeVerifier !== undefined
+            ? await exchangeStravaCodeForTokens(code, redirectUri, codeVerifier)
+            : await exchangeStravaCodeForTokens(code, redirectUri);
 
         if ('error' in result) {
             return NextResponse.json(

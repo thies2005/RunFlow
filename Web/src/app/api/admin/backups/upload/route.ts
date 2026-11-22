@@ -12,9 +12,12 @@ import { validateCsrfToken, csrfValidationErrorResponse } from '@/lib/security/c
 import { adminRateLimit, applyRateLimitHeaders } from '@/lib/rateLimitAdmin';
 import { logger } from '@/lib/logging/logger';
 import { logAdminAction } from '@/lib/admin/auditLog';
+import { assertSafeSqlContent } from '@/lib/backup/scheduler';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as zlib from 'zlib';
+import { Readable, Transform } from 'stream';
+import { pipeline } from 'stream/promises';
+import { createGunzip } from 'zlib';
 
 const BACKUPS_DIR = process.env.BACKUP_DIR || path.join(process.cwd(), 'backups');
 
@@ -101,11 +104,8 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Validate actual content via magic bytes / header sniffing, not just the
-        // file extension. .sql.gz must start with the gzip magic bytes; plain
-        // .sql must start with typical SQL header text in the first 2KB.
-        const sqlHeaderPattern = /^(--|\/\*|CREATE|COPY|INSERT|SET|SELECT|PostgreSQL)/m;
-        const unsafePsqlPattern = /(?:^\s*\\(?![.\r\n])|\b(?:FROM|TO)\s+PROGRAM\b)/im;
+        // Validate actual content via magic bytes / full quote-aware SQL scanning
+        const MAX_DECOMPRESSED_SQL_BYTES = 500 * 1024 * 1024;
         const isGz = sanitizedFilename.toLowerCase().endsWith('.sql.gz');
         if (isGz) {
             if (buffer.length < 2 || buffer[0] !== 0x1f || buffer[1] !== 0x8b) {
@@ -114,20 +114,34 @@ export async function POST(request: NextRequest) {
                     { status: 415 }
                 );
             }
-            let previewText = '';
+            const chunks: Buffer[] = [];
+            let decompressedBytes = 0;
             try {
-                const compressedPrefix = buffer.subarray(0, 65536);
-                previewText = zlib.gunzipSync(compressedPrefix, {
-                    finishFlush: zlib.constants.Z_SYNC_FLUSH,
-                    maxOutputLength: 10 * 1024 * 1024,
-                }).toString('utf8');
-            } catch {
+                const byteLimiter = new Transform({
+                    transform(chunk: Buffer, _encoding, callback) {
+                        decompressedBytes += chunk.length;
+                        if (decompressedBytes > MAX_DECOMPRESSED_SQL_BYTES) {
+                            callback(new Error('Decompressed backup exceeds maximum allowed size (500MB)'));
+                            return;
+                        }
+                        chunks.push(chunk);
+                        callback();
+                    },
+                });
+                await pipeline(Readable.from(buffer), createGunzip(), byteLimiter);
+            } catch (err) {
+                const msg = err instanceof Error && err.message.includes('500MB')
+                    ? err.message
+                    : 'Invalid or corrupted gzip backup archive';
                 return NextResponse.json(
-                    { error: 'Invalid or corrupted gzip backup archive' },
-                    { status: 415 }
+                    { error: msg },
+                    { status: msg.includes('500MB') ? 413 : 415 }
                 );
             }
-            if (!previewText || !sqlHeaderPattern.test(previewText.slice(0, 2048)) || unsafePsqlPattern.test(previewText)) {
+            const fullSqlText = Buffer.concat(chunks).toString('utf8');
+            try {
+                assertSafeSqlContent(fullSqlText);
+            } catch {
                 return NextResponse.json(
                     { error: 'Invalid or unsafe SQL content in compressed backup' },
                     { status: 415 }
@@ -136,8 +150,9 @@ export async function POST(request: NextRequest) {
         } else {
             // Plain .sql
             const fullSqlText = buffer.toString('utf8');
-            const header = fullSqlText.slice(0, 2048);
-            if (!sqlHeaderPattern.test(header) || unsafePsqlPattern.test(fullSqlText)) {
+            try {
+                assertSafeSqlContent(fullSqlText);
+            } catch {
                 return NextResponse.json(
                     { error: 'Invalid or unsafe backup file format' },
                     { status: 415 }

@@ -1494,10 +1494,13 @@ class RunFlowRepository(
             sql.execSQL("UPDATE goals SET isLocalOnly = 1, dirty = 0")
             sql.execSQL("UPDATE workouts SET dirty = 0")
             sql.execSQL("UPDATE profile SET dirty = 0")
+            sql.execSQL("DELETE FROM chat_messages")
             syncQueueDao.clear()
             db.activitySyncCursorDao().clear()
             db.activitySyncCursorDao().clearAllUnseen()
         }
+        runCatching { java.io.File(authStore.context.cacheDir, "exports").deleteRecursively() }
+        runCatching { java.io.File(authStore.context.filesDir, "profile-recovery").deleteRecursively() }
         settings?.setAiSessionId("")
         settings?.clearProfileHydration()
         settings?.clearServerMetrics()
@@ -1505,6 +1508,9 @@ class RunFlowRepository(
     }
 
     suspend fun signOutAndClearUserData() {
+        if (authStore.accessToken() != null) {
+            runCatching { kotlinx.coroutines.withTimeoutOrNull(2000L) { network.api().logout() } }
+        }
         settings?.setConnectionEnabled(false)
         network.okHttp.dispatcher.cancelAll()
         settings?.setUploadActivitiesEnabled(false)

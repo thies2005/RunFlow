@@ -11,9 +11,9 @@ const PUBLIC_MCP_RATE_LIMIT: RateLimitConfig = {
 };
 
 // Operator tier for bulk testing (e.g. plan generation from a local agent):
-// a token matching PUBLIC_MCP_TOKEN (falling back to CRON_SECRET) via
-// Authorization: Bearer or ?token= unlocks a high-volume bucket. Anonymous
-// callers keep the 10/hour public limit.
+// a bearer token matching PUBLIC_MCP_TOKEN via Authorization: Bearer unlocks a
+// high-volume bucket (separate from CRON_SECRET and never accepted in query strings).
+// Anonymous callers keep the 10/hour public limit.
 // Operator hourly cap is configurable: PUBLIC_MCP_OPERATOR_LIMIT = requests per
 // hour (unset or invalid → 600; 0 → unlimited).
 const OPERATOR_HOURLY_LIMIT = (() => {
@@ -34,13 +34,11 @@ function operatorTokenMatches(provided: string, expected: string): boolean {
 
 function isOperatorRequest(request: NextRequest): boolean {
     const authHeader = request.headers.get('authorization');
-    const bearer = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-    const provided = bearer || request.nextUrl.searchParams.get('token');
-    if (!provided) return false;
+    if (!authHeader || !/^Bearer\s+/i.test(authHeader)) return false;
+    const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!bearer) return false;
     const dedicated = process.env.PUBLIC_MCP_TOKEN || '';
-    if (dedicated && operatorTokenMatches(provided, dedicated)) return true;
-    const cronSecret = process.env.CRON_SECRET || '';
-    return cronSecret ? operatorTokenMatches(provided, cronSecret) : false;
+    return dedicated ? operatorTokenMatches(bearer, dedicated) : false;
 }
 
 async function checkPublicMcpRateLimit(request: NextRequest): Promise<RateLimitResult | null> {

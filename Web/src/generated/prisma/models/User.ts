@@ -689,6 +689,8 @@ export type UserWhereInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordListRelationFilter
   weekTemplates?: Prisma.WeekTemplateListRelationFilter
   guidedPlanSessions?: Prisma.GuidedPlanSessionListRelationFilter
+  foodItems?: Prisma.FoodItemListRelationFilter
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -780,6 +782,8 @@ export type UserOrderByWithRelationInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordOrderByRelationAggregateInput
   weekTemplates?: Prisma.WeekTemplateOrderByRelationAggregateInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionOrderByRelationAggregateInput
+  foodItems?: Prisma.FoodItemOrderByRelationAggregateInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -874,6 +878,8 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordListRelationFilter
   weekTemplates?: Prisma.WeekTemplateListRelationFilter
   guidedPlanSessions?: Prisma.GuidedPlanSessionListRelationFilter
+  foodItems?: Prisma.FoodItemListRelationFilter
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenListRelationFilter
 }, "id" | "email" | "stravaId">
 
 export type UserOrderByWithAggregationInput = {
@@ -1081,6 +1087,8 @@ export type UserCreateInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -1172,6 +1180,8 @@ export type UserUncheckedCreateInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserUpdateInput = {
@@ -1263,6 +1273,8 @@ export type UserUpdateInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -1354,6 +1366,8 @@ export type UserUncheckedUpdateInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -1727,6 +1741,11 @@ export type UserScalarRelationFilter = {
   isNot?: Prisma.UserWhereInput
 }
 
+export type UserNullableScalarRelationFilter = {
+  is?: Prisma.UserWhereInput | null
+  isNot?: Prisma.UserWhereInput | null
+}
+
 export type StringFieldUpdateOperationsInput = {
   set?: string
 }
@@ -2035,6 +2054,22 @@ export type UserUpdateOneRequiredWithoutUsageHistoryNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutUsageHistoryInput, Prisma.UserUpdateWithoutUsageHistoryInput>, Prisma.UserUncheckedUpdateWithoutUsageHistoryInput>
 }
 
+export type UserCreateNestedOneWithoutFoodItemsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutFoodItemsInput, Prisma.UserUncheckedCreateWithoutFoodItemsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutFoodItemsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneWithoutFoodItemsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutFoodItemsInput, Prisma.UserUncheckedCreateWithoutFoodItemsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutFoodItemsInput
+  upsert?: Prisma.UserUpsertWithoutFoodItemsInput
+  disconnect?: Prisma.UserWhereInput | boolean
+  delete?: Prisma.UserWhereInput | boolean
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutFoodItemsInput, Prisma.UserUpdateWithoutFoodItemsInput>, Prisma.UserUncheckedUpdateWithoutFoodItemsInput>
+}
+
 export type UserCreateNestedOneWithoutNutritionLogsInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutNutritionLogsInput, Prisma.UserUncheckedCreateWithoutNutritionLogsInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutNutritionLogsInput
@@ -2259,6 +2294,20 @@ export type UserUpdateOneRequiredWithoutMcpOAuthTokensNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutMcpOAuthTokensInput, Prisma.UserUpdateWithoutMcpOAuthTokensInput>, Prisma.UserUncheckedUpdateWithoutMcpOAuthTokensInput>
 }
 
+export type UserCreateNestedOneWithoutMobileRefreshTokensInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutMobileRefreshTokensInput, Prisma.UserUncheckedCreateWithoutMobileRefreshTokensInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutMobileRefreshTokensInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutMobileRefreshTokensNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutMobileRefreshTokensInput, Prisma.UserUncheckedCreateWithoutMobileRefreshTokensInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutMobileRefreshTokensInput
+  upsert?: Prisma.UserUpsertWithoutMobileRefreshTokensInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutMobileRefreshTokensInput, Prisma.UserUpdateWithoutMobileRefreshTokensInput>, Prisma.UserUncheckedUpdateWithoutMobileRefreshTokensInput>
+}
+
 export type UserCreateNestedOneWithoutStravaWebhookJobsInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutStravaWebhookJobsInput, Prisma.UserUncheckedCreateWithoutStravaWebhookJobsInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutStravaWebhookJobsInput
@@ -2389,6 +2438,8 @@ export type UserCreateWithoutConsentsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutConsentsInput = {
@@ -2479,6 +2530,8 @@ export type UserUncheckedCreateWithoutConsentsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutConsentsInput = {
@@ -2585,6 +2638,8 @@ export type UserUpdateWithoutConsentsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConsentsInput = {
@@ -2675,6 +2730,8 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutAiSettingsInput = {
@@ -2765,6 +2822,8 @@ export type UserCreateWithoutAiSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutAiSettingsInput = {
@@ -2855,6 +2914,8 @@ export type UserUncheckedCreateWithoutAiSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutAiSettingsInput = {
@@ -2961,6 +3022,8 @@ export type UserUpdateWithoutAiSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAiSettingsInput = {
@@ -3051,6 +3114,8 @@ export type UserUncheckedUpdateWithoutAiSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFeedbackJobsInput = {
@@ -3141,6 +3206,8 @@ export type UserCreateWithoutFeedbackJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFeedbackJobsInput = {
@@ -3231,6 +3298,8 @@ export type UserUncheckedCreateWithoutFeedbackJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFeedbackJobsInput = {
@@ -3337,6 +3406,8 @@ export type UserUpdateWithoutFeedbackJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
@@ -3427,6 +3498,8 @@ export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutAccountsInput = {
@@ -3517,6 +3590,8 @@ export type UserCreateWithoutAccountsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutAccountsInput = {
@@ -3607,6 +3682,8 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutAccountsInput = {
@@ -3713,6 +3790,8 @@ export type UserUpdateWithoutAccountsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAccountsInput = {
@@ -3803,6 +3882,8 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSessionsInput = {
@@ -3893,6 +3974,8 @@ export type UserCreateWithoutSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -3983,6 +4066,8 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -4089,6 +4174,8 @@ export type UserUpdateWithoutSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -4179,6 +4266,8 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivitiesInput = {
@@ -4269,6 +4358,8 @@ export type UserCreateWithoutActivitiesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivitiesInput = {
@@ -4359,6 +4450,8 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivitiesInput = {
@@ -4465,6 +4558,8 @@ export type UserUpdateWithoutActivitiesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivitiesInput = {
@@ -4555,6 +4650,8 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDailyFitnessInput = {
@@ -4645,6 +4742,8 @@ export type UserCreateWithoutDailyFitnessInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDailyFitnessInput = {
@@ -4735,6 +4834,8 @@ export type UserUncheckedCreateWithoutDailyFitnessInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDailyFitnessInput = {
@@ -4841,6 +4942,8 @@ export type UserUpdateWithoutDailyFitnessInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDailyFitnessInput = {
@@ -4931,6 +5034,8 @@ export type UserUncheckedUpdateWithoutDailyFitnessInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSupplementStacksInput = {
@@ -5021,6 +5126,8 @@ export type UserCreateWithoutSupplementStacksInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSupplementStacksInput = {
@@ -5111,6 +5218,8 @@ export type UserUncheckedCreateWithoutSupplementStacksInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSupplementStacksInput = {
@@ -5217,6 +5326,8 @@ export type UserUpdateWithoutSupplementStacksInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSupplementStacksInput = {
@@ -5307,6 +5418,8 @@ export type UserUncheckedUpdateWithoutSupplementStacksInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSupplementsInput = {
@@ -5397,6 +5510,8 @@ export type UserCreateWithoutSupplementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSupplementsInput = {
@@ -5487,6 +5602,8 @@ export type UserUncheckedCreateWithoutSupplementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSupplementsInput = {
@@ -5593,6 +5710,8 @@ export type UserUpdateWithoutSupplementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSupplementsInput = {
@@ -5683,6 +5802,8 @@ export type UserUncheckedUpdateWithoutSupplementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDailyHealthLogsInput = {
@@ -5773,6 +5894,8 @@ export type UserCreateWithoutDailyHealthLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
@@ -5863,6 +5986,8 @@ export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDailyHealthLogsInput = {
@@ -5969,6 +6094,8 @@ export type UserUpdateWithoutDailyHealthLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
@@ -6059,6 +6186,8 @@ export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutGoalsInput = {
@@ -6149,6 +6278,8 @@ export type UserCreateWithoutGoalsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutGoalsInput = {
@@ -6239,6 +6370,8 @@ export type UserUncheckedCreateWithoutGoalsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutGoalsInput = {
@@ -6345,6 +6478,8 @@ export type UserUpdateWithoutGoalsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutGoalsInput = {
@@ -6435,6 +6570,8 @@ export type UserUncheckedUpdateWithoutGoalsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutNotificationsInput = {
@@ -6525,6 +6662,8 @@ export type UserCreateWithoutNotificationsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutNotificationsInput = {
@@ -6615,6 +6754,8 @@ export type UserUncheckedCreateWithoutNotificationsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutNotificationsInput = {
@@ -6721,6 +6862,8 @@ export type UserUpdateWithoutNotificationsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNotificationsInput = {
@@ -6811,6 +6954,8 @@ export type UserUncheckedUpdateWithoutNotificationsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutPushSubscriptionsInput = {
@@ -6901,6 +7046,8 @@ export type UserCreateWithoutPushSubscriptionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
@@ -6991,6 +7138,8 @@ export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutPushSubscriptionsInput = {
@@ -7097,6 +7246,8 @@ export type UserUpdateWithoutPushSubscriptionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
@@ -7187,6 +7338,8 @@ export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutReminderSettingsInput = {
@@ -7277,6 +7430,8 @@ export type UserCreateWithoutReminderSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReminderSettingsInput = {
@@ -7367,6 +7522,8 @@ export type UserUncheckedCreateWithoutReminderSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReminderSettingsInput = {
@@ -7473,6 +7630,8 @@ export type UserUpdateWithoutReminderSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReminderSettingsInput = {
@@ -7563,6 +7722,8 @@ export type UserUncheckedUpdateWithoutReminderSettingsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutApiKeyInput = {
@@ -7653,6 +7814,8 @@ export type UserCreateWithoutApiKeyInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutApiKeyInput = {
@@ -7743,6 +7906,8 @@ export type UserUncheckedCreateWithoutApiKeyInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutApiKeyInput = {
@@ -7849,6 +8014,8 @@ export type UserUpdateWithoutApiKeyInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutApiKeyInput = {
@@ -7939,6 +8106,8 @@ export type UserUncheckedUpdateWithoutApiKeyInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutChatMessagesInput = {
@@ -8029,6 +8198,8 @@ export type UserCreateWithoutChatMessagesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutChatMessagesInput = {
@@ -8119,6 +8290,8 @@ export type UserUncheckedCreateWithoutChatMessagesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutChatMessagesInput = {
@@ -8225,6 +8398,8 @@ export type UserUpdateWithoutChatMessagesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutChatMessagesInput = {
@@ -8315,6 +8490,8 @@ export type UserUncheckedUpdateWithoutChatMessagesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutChatSessionsInput = {
@@ -8405,6 +8582,8 @@ export type UserCreateWithoutChatSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutChatSessionsInput = {
@@ -8495,6 +8674,8 @@ export type UserUncheckedCreateWithoutChatSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutChatSessionsInput = {
@@ -8601,6 +8782,8 @@ export type UserUpdateWithoutChatSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutChatSessionsInput = {
@@ -8691,6 +8874,8 @@ export type UserUncheckedUpdateWithoutChatSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutUsageHistoryInput = {
@@ -8781,6 +8966,8 @@ export type UserCreateWithoutUsageHistoryInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutUsageHistoryInput = {
@@ -8871,6 +9058,8 @@ export type UserUncheckedCreateWithoutUsageHistoryInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutUsageHistoryInput = {
@@ -8977,6 +9166,8 @@ export type UserUpdateWithoutUsageHistoryInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutUsageHistoryInput = {
@@ -9067,6 +9258,392 @@ export type UserUncheckedUpdateWithoutUsageHistoryInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutFoodItemsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutFoodItemsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyUncheckedCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionUncheckedCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementUncheckedCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackUncheckedCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionUncheckedCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightUncheckedCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutFoodItemsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutFoodItemsInput, Prisma.UserUncheckedCreateWithoutFoodItemsInput>
+}
+
+export type UserUpsertWithoutFoodItemsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutFoodItemsInput, Prisma.UserUncheckedUpdateWithoutFoodItemsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutFoodItemsInput, Prisma.UserUncheckedCreateWithoutFoodItemsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutFoodItemsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutFoodItemsInput, Prisma.UserUncheckedUpdateWithoutFoodItemsInput>
+}
+
+export type UserUpdateWithoutFoodItemsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutFoodItemsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUncheckedUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUncheckedUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUncheckedUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUncheckedUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUncheckedUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUncheckedUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUncheckedUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutNutritionLogsInput = {
@@ -9157,6 +9734,8 @@ export type UserCreateWithoutNutritionLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutNutritionLogsInput = {
@@ -9247,6 +9826,8 @@ export type UserUncheckedCreateWithoutNutritionLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutNutritionLogsInput = {
@@ -9353,6 +9934,8 @@ export type UserUpdateWithoutNutritionLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNutritionLogsInput = {
@@ -9443,6 +10026,8 @@ export type UserUncheckedUpdateWithoutNutritionLogsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutNutritionTargetInput = {
@@ -9533,6 +10118,8 @@ export type UserCreateWithoutNutritionTargetInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutNutritionTargetInput = {
@@ -9623,6 +10210,8 @@ export type UserUncheckedCreateWithoutNutritionTargetInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutNutritionTargetInput = {
@@ -9729,6 +10318,8 @@ export type UserUpdateWithoutNutritionTargetInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNutritionTargetInput = {
@@ -9819,6 +10410,8 @@ export type UserUncheckedUpdateWithoutNutritionTargetInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutBodyMeasurementsInput = {
@@ -9909,6 +10502,8 @@ export type UserCreateWithoutBodyMeasurementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
@@ -9999,6 +10594,8 @@ export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutBodyMeasurementsInput = {
@@ -10105,6 +10702,8 @@ export type UserUpdateWithoutBodyMeasurementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
@@ -10195,6 +10794,8 @@ export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFastingSessionsInput = {
@@ -10285,6 +10886,8 @@ export type UserCreateWithoutFastingSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFastingSessionsInput = {
@@ -10375,6 +10978,8 @@ export type UserUncheckedCreateWithoutFastingSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFastingSessionsInput = {
@@ -10481,6 +11086,8 @@ export type UserUpdateWithoutFastingSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFastingSessionsInput = {
@@ -10571,6 +11178,8 @@ export type UserUncheckedUpdateWithoutFastingSessionsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutHealthInsightsInput = {
@@ -10661,6 +11270,8 @@ export type UserCreateWithoutHealthInsightsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutHealthInsightsInput = {
@@ -10751,6 +11362,8 @@ export type UserUncheckedCreateWithoutHealthInsightsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutHealthInsightsInput = {
@@ -10857,6 +11470,8 @@ export type UserUpdateWithoutHealthInsightsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutHealthInsightsInput = {
@@ -10947,6 +11562,8 @@ export type UserUncheckedUpdateWithoutHealthInsightsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSavedMealsInput = {
@@ -11037,6 +11654,8 @@ export type UserCreateWithoutSavedMealsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSavedMealsInput = {
@@ -11127,6 +11746,8 @@ export type UserUncheckedCreateWithoutSavedMealsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSavedMealsInput = {
@@ -11233,6 +11854,8 @@ export type UserUpdateWithoutSavedMealsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSavedMealsInput = {
@@ -11323,6 +11946,8 @@ export type UserUncheckedUpdateWithoutSavedMealsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFoodFavoritesInput = {
@@ -11413,6 +12038,8 @@ export type UserCreateWithoutFoodFavoritesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFoodFavoritesInput = {
@@ -11503,6 +12130,8 @@ export type UserUncheckedCreateWithoutFoodFavoritesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFoodFavoritesInput = {
@@ -11609,6 +12238,8 @@ export type UserUpdateWithoutFoodFavoritesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
@@ -11699,6 +12330,8 @@ export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDeviceTokensInput = {
@@ -11789,6 +12422,8 @@ export type UserCreateWithoutDeviceTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDeviceTokensInput = {
@@ -11879,6 +12514,8 @@ export type UserUncheckedCreateWithoutDeviceTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDeviceTokensInput = {
@@ -11985,6 +12622,8 @@ export type UserUpdateWithoutDeviceTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDeviceTokensInput = {
@@ -12075,6 +12714,8 @@ export type UserUncheckedUpdateWithoutDeviceTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDailyReadinessRecordsInput = {
@@ -12165,6 +12806,8 @@ export type UserCreateWithoutDailyReadinessRecordsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
@@ -12255,6 +12898,8 @@ export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDailyReadinessRecordsInput = {
@@ -12361,6 +13006,8 @@ export type UserUpdateWithoutDailyReadinessRecordsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
@@ -12451,6 +13098,8 @@ export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutReadinessBaselinesInput = {
@@ -12541,6 +13190,8 @@ export type UserCreateWithoutReadinessBaselinesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
@@ -12631,6 +13282,8 @@ export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReadinessBaselinesInput = {
@@ -12737,6 +13390,8 @@ export type UserUpdateWithoutReadinessBaselinesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
@@ -12827,6 +13482,8 @@ export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutAdaptedWorkoutsInput = {
@@ -12917,6 +13574,8 @@ export type UserCreateWithoutAdaptedWorkoutsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
@@ -13007,6 +13666,8 @@ export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutAdaptedWorkoutsInput = {
@@ -13113,6 +13774,8 @@ export type UserUpdateWithoutAdaptedWorkoutsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
@@ -13203,6 +13866,8 @@ export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
@@ -13293,6 +13958,8 @@ export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
@@ -13383,6 +14050,8 @@ export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutWeeklyReconciliationRecordsInput = {
@@ -13489,6 +14158,8 @@ export type UserUpdateWithoutWeeklyReconciliationRecordsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
@@ -13579,6 +14250,8 @@ export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutWeekTemplatesInput = {
@@ -13669,6 +14342,8 @@ export type UserCreateWithoutWeekTemplatesInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutWeekTemplatesInput = {
@@ -13759,6 +14434,8 @@ export type UserUncheckedCreateWithoutWeekTemplatesInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutWeekTemplatesInput = {
@@ -13865,6 +14542,8 @@ export type UserUpdateWithoutWeekTemplatesInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
@@ -13955,6 +14634,8 @@ export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutGuidedPlanSessionsInput = {
@@ -14045,6 +14726,8 @@ export type UserCreateWithoutGuidedPlanSessionsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
@@ -14135,6 +14818,8 @@ export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutGuidedPlanSessionsInput = {
@@ -14241,6 +14926,8 @@ export type UserUpdateWithoutGuidedPlanSessionsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
@@ -14331,6 +15018,8 @@ export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutMcpOAuthCodesInput = {
@@ -14421,6 +15110,8 @@ export type UserCreateWithoutMcpOAuthCodesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
@@ -14511,6 +15202,8 @@ export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutMcpOAuthCodesInput = {
@@ -14617,6 +15310,8 @@ export type UserUpdateWithoutMcpOAuthCodesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
@@ -14707,6 +15402,8 @@ export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutMcpOAuthTokensInput = {
@@ -14797,6 +15494,8 @@ export type UserCreateWithoutMcpOAuthTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
@@ -14887,6 +15586,8 @@ export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutMcpOAuthTokensInput = {
@@ -14993,6 +15694,8 @@ export type UserUpdateWithoutMcpOAuthTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
@@ -15083,6 +15786,392 @@ export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutMobileRefreshTokensInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutMobileRefreshTokensInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyUncheckedCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionUncheckedCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementUncheckedCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackUncheckedCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionUncheckedCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightUncheckedCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutMobileRefreshTokensInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutMobileRefreshTokensInput, Prisma.UserUncheckedCreateWithoutMobileRefreshTokensInput>
+}
+
+export type UserUpsertWithoutMobileRefreshTokensInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutMobileRefreshTokensInput, Prisma.UserUncheckedUpdateWithoutMobileRefreshTokensInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutMobileRefreshTokensInput, Prisma.UserUncheckedCreateWithoutMobileRefreshTokensInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutMobileRefreshTokensInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutMobileRefreshTokensInput, Prisma.UserUncheckedUpdateWithoutMobileRefreshTokensInput>
+}
+
+export type UserUpdateWithoutMobileRefreshTokensInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutMobileRefreshTokensInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUncheckedUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUncheckedUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUncheckedUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUncheckedUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUncheckedUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUncheckedUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUncheckedUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutStravaWebhookJobsInput = {
@@ -15173,6 +16262,8 @@ export type UserCreateWithoutStravaWebhookJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
@@ -15263,6 +16354,8 @@ export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutStravaWebhookJobsInput = {
@@ -15369,6 +16462,8 @@ export type UserUpdateWithoutStravaWebhookJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
@@ -15459,6 +16554,8 @@ export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivityFeedClockInput = {
@@ -15549,6 +16646,8 @@ export type UserCreateWithoutActivityFeedClockInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivityFeedClockInput = {
@@ -15639,6 +16738,8 @@ export type UserUncheckedCreateWithoutActivityFeedClockInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivityFeedClockInput = {
@@ -15745,6 +16846,8 @@ export type UserUpdateWithoutActivityFeedClockInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
@@ -15835,6 +16938,8 @@ export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivityFeedChangesInput = {
@@ -15925,6 +17030,8 @@ export type UserCreateWithoutActivityFeedChangesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
@@ -16015,6 +17122,8 @@ export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivityFeedChangesInput = {
@@ -16121,6 +17230,8 @@ export type UserUpdateWithoutActivityFeedChangesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
@@ -16211,6 +17322,8 @@ export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
   weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
 }
 
 
@@ -16251,6 +17364,8 @@ export type UserCountOutputType = {
   weeklyReconciliationRecords: number
   weekTemplates: number
   guidedPlanSessions: number
+  foodItems: number
+  mobileRefreshTokens: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -16286,6 +17401,8 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   weeklyReconciliationRecords?: boolean | UserCountOutputTypeCountWeeklyReconciliationRecordsArgs
   weekTemplates?: boolean | UserCountOutputTypeCountWeekTemplatesArgs
   guidedPlanSessions?: boolean | UserCountOutputTypeCountGuidedPlanSessionsArgs
+  foodItems?: boolean | UserCountOutputTypeCountFoodItemsArgs
+  mobileRefreshTokens?: boolean | UserCountOutputTypeCountMobileRefreshTokensArgs
 }
 
 /**
@@ -16522,6 +17639,20 @@ export type UserCountOutputTypeCountGuidedPlanSessionsArgs<ExtArgs extends runti
   where?: Prisma.GuidedPlanSessionWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountFoodItemsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.FoodItemWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountMobileRefreshTokensArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MobileRefreshTokenWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -16612,6 +17743,8 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   weeklyReconciliationRecords?: boolean | Prisma.User$weeklyReconciliationRecordsArgs<ExtArgs>
   weekTemplates?: boolean | Prisma.User$weekTemplatesArgs<ExtArgs>
   guidedPlanSessions?: boolean | Prisma.User$guidedPlanSessionsArgs<ExtArgs>
+  foodItems?: boolean | Prisma.User$foodItemsArgs<ExtArgs>
+  mobileRefreshTokens?: boolean | Prisma.User$mobileRefreshTokensArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -16816,6 +17949,8 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   weeklyReconciliationRecords?: boolean | Prisma.User$weeklyReconciliationRecordsArgs<ExtArgs>
   weekTemplates?: boolean | Prisma.User$weekTemplatesArgs<ExtArgs>
   guidedPlanSessions?: boolean | Prisma.User$guidedPlanSessionsArgs<ExtArgs>
+  foodItems?: boolean | Prisma.User$foodItemsArgs<ExtArgs>
+  mobileRefreshTokens?: boolean | Prisma.User$mobileRefreshTokensArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -16861,6 +17996,8 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     weeklyReconciliationRecords: Prisma.$WeeklyReconciliationRecordPayload<ExtArgs>[]
     weekTemplates: Prisma.$WeekTemplatePayload<ExtArgs>[]
     guidedPlanSessions: Prisma.$GuidedPlanSessionPayload<ExtArgs>[]
+    foodItems: Prisma.$FoodItemPayload<ExtArgs>[]
+    mobileRefreshTokens: Prisma.$MobileRefreshTokenPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -17345,6 +18482,8 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   weeklyReconciliationRecords<T extends Prisma.User$weeklyReconciliationRecordsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$weeklyReconciliationRecordsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WeeklyReconciliationRecordPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   weekTemplates<T extends Prisma.User$weekTemplatesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$weekTemplatesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WeekTemplatePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   guidedPlanSessions<T extends Prisma.User$guidedPlanSessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$guidedPlanSessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GuidedPlanSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  foodItems<T extends Prisma.User$foodItemsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$foodItemsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FoodItemPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  mobileRefreshTokens<T extends Prisma.User$mobileRefreshTokensArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$mobileRefreshTokensArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MobileRefreshTokenPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -18678,6 +19817,54 @@ export type User$guidedPlanSessionsArgs<ExtArgs extends runtime.Types.Extensions
   take?: number
   skip?: number
   distinct?: Prisma.GuidedPlanSessionScalarFieldEnum | Prisma.GuidedPlanSessionScalarFieldEnum[]
+}
+
+/**
+ * User.foodItems
+ */
+export type User$foodItemsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the FoodItem
+   */
+  select?: Prisma.FoodItemSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the FoodItem
+   */
+  omit?: Prisma.FoodItemOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FoodItemInclude<ExtArgs> | null
+  where?: Prisma.FoodItemWhereInput
+  orderBy?: Prisma.FoodItemOrderByWithRelationInput | Prisma.FoodItemOrderByWithRelationInput[]
+  cursor?: Prisma.FoodItemWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.FoodItemScalarFieldEnum | Prisma.FoodItemScalarFieldEnum[]
+}
+
+/**
+ * User.mobileRefreshTokens
+ */
+export type User$mobileRefreshTokensArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MobileRefreshToken
+   */
+  select?: Prisma.MobileRefreshTokenSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MobileRefreshToken
+   */
+  omit?: Prisma.MobileRefreshTokenOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MobileRefreshTokenInclude<ExtArgs> | null
+  where?: Prisma.MobileRefreshTokenWhereInput
+  orderBy?: Prisma.MobileRefreshTokenOrderByWithRelationInput | Prisma.MobileRefreshTokenOrderByWithRelationInput[]
+  cursor?: Prisma.MobileRefreshTokenWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MobileRefreshTokenScalarFieldEnum | Prisma.MobileRefreshTokenScalarFieldEnum[]
 }
 
 /**

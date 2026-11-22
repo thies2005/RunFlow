@@ -172,11 +172,19 @@ async function parseFiles(files: File[]): Promise<{ workouts: ImportedWorkout[];
         const text = await file.text();
         try {
             if (isZwoXml(file.name, text)) {
+                if (workouts.length >= MAX_WORKOUTS) {
+                    throw ApiError.payloadTooLarge(
+                        `Import exceeds the ${MAX_WORKOUTS}-workout limit`,
+                    );
+                }
                 workouts.push(importZwo(file.name, text));
             } else {
-                workouts.push(...importMyWhooshJson(file.name, text));
+                workouts.push(...importMyWhooshJson(file.name, text, MAX_WORKOUTS - workouts.length));
             }
         } catch (error) {
+            if (error instanceof ApiError && error.statusCode === 413) {
+                throw error;
+            }
             rejectedFiles.push({
                 file: file.name,
                 reason: error instanceof Error ? error.message : 'Unrecognized file content',
@@ -215,9 +223,14 @@ function importZwo(fileName: string, xml: string): ImportedWorkout {
     });
 }
 
-function importMyWhooshJson(fileName: string, text: string): ImportedWorkout[] {
+function importMyWhooshJson(fileName: string, text: string, remaining: number): ImportedWorkout[] {
     const json: unknown = JSON.parse(text);
     const entries: unknown[] = Array.isArray(json) ? json : [json];
+    if (entries.length > remaining) {
+        throw ApiError.payloadTooLarge(
+            `Import contains more than ${MAX_WORKOUTS} workouts; the limit is ${MAX_WORKOUTS}`,
+        );
+    }
     const fallbackName = fileName.replace(/\.[^.]+$/, '');
     return entries.map((entry) => {
         const wf = parseMyWhooshWorkoutFile(entry, fallbackName);

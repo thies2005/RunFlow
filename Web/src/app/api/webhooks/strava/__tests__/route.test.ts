@@ -45,13 +45,17 @@ jest.mock('@/lib/logging/logger', () => ({
 }));
 
 // Mock crypto for signature verification
-jest.mock('crypto', () => ({
-  createHmac: jest.fn().mockReturnValue({
-    update: jest.fn().mockReturnValue({
-      digest: jest.fn().mockReturnValue('mock-signature'),
+jest.mock('crypto', () => {
+  const actual = jest.requireActual('crypto');
+  return {
+    ...actual,
+    createHmac: jest.fn().mockReturnValue({
+      update: jest.fn().mockReturnValue({
+        digest: jest.fn().mockReturnValue('mock-signature'),
+      }),
     }),
-  }),
-}));
+  };
+});
 
 describe('Strava Webhook Route', () => {
   const originalEnv = process.env;

@@ -74,6 +74,7 @@ export type FoodItemMinAggregateOutputType = {
   cholesterol: number | null
   calcium: number | null
   iron: number | null
+  userId: string | null
 }
 
 export type FoodItemMaxAggregateOutputType = {
@@ -94,6 +95,7 @@ export type FoodItemMaxAggregateOutputType = {
   cholesterol: number | null
   calcium: number | null
   iron: number | null
+  userId: string | null
 }
 
 export type FoodItemCountAggregateOutputType = {
@@ -114,6 +116,7 @@ export type FoodItemCountAggregateOutputType = {
   cholesterol: number
   calcium: number
   iron: number
+  userId: number
   _all: number
 }
 
@@ -166,6 +169,7 @@ export type FoodItemMinAggregateInputType = {
   cholesterol?: true
   calcium?: true
   iron?: true
+  userId?: true
 }
 
 export type FoodItemMaxAggregateInputType = {
@@ -186,6 +190,7 @@ export type FoodItemMaxAggregateInputType = {
   cholesterol?: true
   calcium?: true
   iron?: true
+  userId?: true
 }
 
 export type FoodItemCountAggregateInputType = {
@@ -206,6 +211,7 @@ export type FoodItemCountAggregateInputType = {
   cholesterol?: true
   calcium?: true
   iron?: true
+  userId?: true
   _all?: true
 }
 
@@ -313,6 +319,7 @@ export type FoodItemGroupByOutputType = {
   cholesterol: number | null
   calcium: number | null
   iron: number | null
+  userId: string | null
   _count: FoodItemCountAggregateOutputType | null
   _avg: FoodItemAvgAggregateOutputType | null
   _sum: FoodItemSumAggregateOutputType | null
@@ -356,6 +363,8 @@ export type FoodItemWhereInput = {
   cholesterol?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
   calcium?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
   iron?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  userId?: Prisma.StringNullableFilter<"FoodItem"> | string | null
+  user?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   logs?: Prisma.NutritionLogListRelationFilter
 }
 
@@ -377,6 +386,8 @@ export type FoodItemOrderByWithRelationInput = {
   cholesterol?: Prisma.SortOrderInput | Prisma.SortOrder
   calcium?: Prisma.SortOrderInput | Prisma.SortOrder
   iron?: Prisma.SortOrderInput | Prisma.SortOrder
+  userId?: Prisma.SortOrderInput | Prisma.SortOrder
+  user?: Prisma.UserOrderByWithRelationInput
   logs?: Prisma.NutritionLogOrderByRelationAggregateInput
 }
 
@@ -401,6 +412,8 @@ export type FoodItemWhereUniqueInput = Prisma.AtLeast<{
   cholesterol?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
   calcium?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
   iron?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  userId?: Prisma.StringNullableFilter<"FoodItem"> | string | null
+  user?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   logs?: Prisma.NutritionLogListRelationFilter
 }, "id" | "barcode">
 
@@ -422,6 +435,7 @@ export type FoodItemOrderByWithAggregationInput = {
   cholesterol?: Prisma.SortOrderInput | Prisma.SortOrder
   calcium?: Prisma.SortOrderInput | Prisma.SortOrder
   iron?: Prisma.SortOrderInput | Prisma.SortOrder
+  userId?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.FoodItemCountOrderByAggregateInput
   _avg?: Prisma.FoodItemAvgOrderByAggregateInput
   _max?: Prisma.FoodItemMaxOrderByAggregateInput
@@ -450,6 +464,7 @@ export type FoodItemScalarWhereWithAggregatesInput = {
   cholesterol?: Prisma.FloatNullableWithAggregatesFilter<"FoodItem"> | number | null
   calcium?: Prisma.FloatNullableWithAggregatesFilter<"FoodItem"> | number | null
   iron?: Prisma.FloatNullableWithAggregatesFilter<"FoodItem"> | number | null
+  userId?: Prisma.StringNullableWithAggregatesFilter<"FoodItem"> | string | null
 }
 
 export type FoodItemCreateInput = {
@@ -470,6 +485,7 @@ export type FoodItemCreateInput = {
   cholesterol?: number | null
   calcium?: number | null
   iron?: number | null
+  user?: Prisma.UserCreateNestedOneWithoutFoodItemsInput
   logs?: Prisma.NutritionLogCreateNestedManyWithoutFoodItemInput
 }
 
@@ -491,6 +507,7 @@ export type FoodItemUncheckedCreateInput = {
   cholesterol?: number | null
   calcium?: number | null
   iron?: number | null
+  userId?: string | null
   logs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutFoodItemInput
 }
 
@@ -512,6 +529,7 @@ export type FoodItemUpdateInput = {
   cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  user?: Prisma.UserUpdateOneWithoutFoodItemsNestedInput
   logs?: Prisma.NutritionLogUpdateManyWithoutFoodItemNestedInput
 }
 
@@ -533,6 +551,7 @@ export type FoodItemUncheckedUpdateInput = {
   cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   logs?: Prisma.NutritionLogUncheckedUpdateManyWithoutFoodItemNestedInput
 }
 
@@ -554,6 +573,7 @@ export type FoodItemCreateManyInput = {
   cholesterol?: number | null
   calcium?: number | null
   iron?: number | null
+  userId?: string | null
 }
 
 export type FoodItemUpdateManyMutationInput = {
@@ -594,6 +614,17 @@ export type FoodItemUncheckedUpdateManyInput = {
   cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type FoodItemListRelationFilter = {
+  every?: Prisma.FoodItemWhereInput
+  some?: Prisma.FoodItemWhereInput
+  none?: Prisma.FoodItemWhereInput
+}
+
+export type FoodItemOrderByRelationAggregateInput = {
+  _count?: Prisma.SortOrder
 }
 
 export type FoodItemCountOrderByAggregateInput = {
@@ -614,6 +645,7 @@ export type FoodItemCountOrderByAggregateInput = {
   cholesterol?: Prisma.SortOrder
   calcium?: Prisma.SortOrder
   iron?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
 }
 
 export type FoodItemAvgOrderByAggregateInput = {
@@ -649,6 +681,7 @@ export type FoodItemMaxOrderByAggregateInput = {
   cholesterol?: Prisma.SortOrder
   calcium?: Prisma.SortOrder
   iron?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
 }
 
 export type FoodItemMinOrderByAggregateInput = {
@@ -669,6 +702,7 @@ export type FoodItemMinOrderByAggregateInput = {
   cholesterol?: Prisma.SortOrder
   calcium?: Prisma.SortOrder
   iron?: Prisma.SortOrder
+  userId?: Prisma.SortOrder
 }
 
 export type FoodItemSumOrderByAggregateInput = {
@@ -691,6 +725,48 @@ export type FoodItemScalarRelationFilter = {
   isNot?: Prisma.FoodItemWhereInput
 }
 
+export type FoodItemCreateNestedManyWithoutUserInput = {
+  create?: Prisma.XOR<Prisma.FoodItemCreateWithoutUserInput, Prisma.FoodItemUncheckedCreateWithoutUserInput> | Prisma.FoodItemCreateWithoutUserInput[] | Prisma.FoodItemUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.FoodItemCreateOrConnectWithoutUserInput | Prisma.FoodItemCreateOrConnectWithoutUserInput[]
+  createMany?: Prisma.FoodItemCreateManyUserInputEnvelope
+  connect?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+}
+
+export type FoodItemUncheckedCreateNestedManyWithoutUserInput = {
+  create?: Prisma.XOR<Prisma.FoodItemCreateWithoutUserInput, Prisma.FoodItemUncheckedCreateWithoutUserInput> | Prisma.FoodItemCreateWithoutUserInput[] | Prisma.FoodItemUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.FoodItemCreateOrConnectWithoutUserInput | Prisma.FoodItemCreateOrConnectWithoutUserInput[]
+  createMany?: Prisma.FoodItemCreateManyUserInputEnvelope
+  connect?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+}
+
+export type FoodItemUpdateManyWithoutUserNestedInput = {
+  create?: Prisma.XOR<Prisma.FoodItemCreateWithoutUserInput, Prisma.FoodItemUncheckedCreateWithoutUserInput> | Prisma.FoodItemCreateWithoutUserInput[] | Prisma.FoodItemUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.FoodItemCreateOrConnectWithoutUserInput | Prisma.FoodItemCreateOrConnectWithoutUserInput[]
+  upsert?: Prisma.FoodItemUpsertWithWhereUniqueWithoutUserInput | Prisma.FoodItemUpsertWithWhereUniqueWithoutUserInput[]
+  createMany?: Prisma.FoodItemCreateManyUserInputEnvelope
+  set?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  disconnect?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  delete?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  connect?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  update?: Prisma.FoodItemUpdateWithWhereUniqueWithoutUserInput | Prisma.FoodItemUpdateWithWhereUniqueWithoutUserInput[]
+  updateMany?: Prisma.FoodItemUpdateManyWithWhereWithoutUserInput | Prisma.FoodItemUpdateManyWithWhereWithoutUserInput[]
+  deleteMany?: Prisma.FoodItemScalarWhereInput | Prisma.FoodItemScalarWhereInput[]
+}
+
+export type FoodItemUncheckedUpdateManyWithoutUserNestedInput = {
+  create?: Prisma.XOR<Prisma.FoodItemCreateWithoutUserInput, Prisma.FoodItemUncheckedCreateWithoutUserInput> | Prisma.FoodItemCreateWithoutUserInput[] | Prisma.FoodItemUncheckedCreateWithoutUserInput[]
+  connectOrCreate?: Prisma.FoodItemCreateOrConnectWithoutUserInput | Prisma.FoodItemCreateOrConnectWithoutUserInput[]
+  upsert?: Prisma.FoodItemUpsertWithWhereUniqueWithoutUserInput | Prisma.FoodItemUpsertWithWhereUniqueWithoutUserInput[]
+  createMany?: Prisma.FoodItemCreateManyUserInputEnvelope
+  set?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  disconnect?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  delete?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  connect?: Prisma.FoodItemWhereUniqueInput | Prisma.FoodItemWhereUniqueInput[]
+  update?: Prisma.FoodItemUpdateWithWhereUniqueWithoutUserInput | Prisma.FoodItemUpdateWithWhereUniqueWithoutUserInput[]
+  updateMany?: Prisma.FoodItemUpdateManyWithWhereWithoutUserInput | Prisma.FoodItemUpdateManyWithWhereWithoutUserInput[]
+  deleteMany?: Prisma.FoodItemScalarWhereInput | Prisma.FoodItemScalarWhereInput[]
+}
+
 export type FoodItemCreateNestedOneWithoutLogsInput = {
   create?: Prisma.XOR<Prisma.FoodItemCreateWithoutLogsInput, Prisma.FoodItemUncheckedCreateWithoutLogsInput>
   connectOrCreate?: Prisma.FoodItemCreateOrConnectWithoutLogsInput
@@ -703,6 +779,98 @@ export type FoodItemUpdateOneRequiredWithoutLogsNestedInput = {
   upsert?: Prisma.FoodItemUpsertWithoutLogsInput
   connect?: Prisma.FoodItemWhereUniqueInput
   update?: Prisma.XOR<Prisma.XOR<Prisma.FoodItemUpdateToOneWithWhereWithoutLogsInput, Prisma.FoodItemUpdateWithoutLogsInput>, Prisma.FoodItemUncheckedUpdateWithoutLogsInput>
+}
+
+export type FoodItemCreateWithoutUserInput = {
+  id?: string
+  name: string
+  brand?: string | null
+  barcode?: string | null
+  calories: number
+  protein: number
+  carbs: number
+  fats: number
+  servingSize?: string | null
+  fiber?: number | null
+  sugar?: number | null
+  saturatedFat?: number | null
+  sodium?: number | null
+  potassium?: number | null
+  cholesterol?: number | null
+  calcium?: number | null
+  iron?: number | null
+  logs?: Prisma.NutritionLogCreateNestedManyWithoutFoodItemInput
+}
+
+export type FoodItemUncheckedCreateWithoutUserInput = {
+  id?: string
+  name: string
+  brand?: string | null
+  barcode?: string | null
+  calories: number
+  protein: number
+  carbs: number
+  fats: number
+  servingSize?: string | null
+  fiber?: number | null
+  sugar?: number | null
+  saturatedFat?: number | null
+  sodium?: number | null
+  potassium?: number | null
+  cholesterol?: number | null
+  calcium?: number | null
+  iron?: number | null
+  logs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutFoodItemInput
+}
+
+export type FoodItemCreateOrConnectWithoutUserInput = {
+  where: Prisma.FoodItemWhereUniqueInput
+  create: Prisma.XOR<Prisma.FoodItemCreateWithoutUserInput, Prisma.FoodItemUncheckedCreateWithoutUserInput>
+}
+
+export type FoodItemCreateManyUserInputEnvelope = {
+  data: Prisma.FoodItemCreateManyUserInput | Prisma.FoodItemCreateManyUserInput[]
+  skipDuplicates?: boolean
+}
+
+export type FoodItemUpsertWithWhereUniqueWithoutUserInput = {
+  where: Prisma.FoodItemWhereUniqueInput
+  update: Prisma.XOR<Prisma.FoodItemUpdateWithoutUserInput, Prisma.FoodItemUncheckedUpdateWithoutUserInput>
+  create: Prisma.XOR<Prisma.FoodItemCreateWithoutUserInput, Prisma.FoodItemUncheckedCreateWithoutUserInput>
+}
+
+export type FoodItemUpdateWithWhereUniqueWithoutUserInput = {
+  where: Prisma.FoodItemWhereUniqueInput
+  data: Prisma.XOR<Prisma.FoodItemUpdateWithoutUserInput, Prisma.FoodItemUncheckedUpdateWithoutUserInput>
+}
+
+export type FoodItemUpdateManyWithWhereWithoutUserInput = {
+  where: Prisma.FoodItemScalarWhereInput
+  data: Prisma.XOR<Prisma.FoodItemUpdateManyMutationInput, Prisma.FoodItemUncheckedUpdateManyWithoutUserInput>
+}
+
+export type FoodItemScalarWhereInput = {
+  AND?: Prisma.FoodItemScalarWhereInput | Prisma.FoodItemScalarWhereInput[]
+  OR?: Prisma.FoodItemScalarWhereInput[]
+  NOT?: Prisma.FoodItemScalarWhereInput | Prisma.FoodItemScalarWhereInput[]
+  id?: Prisma.StringFilter<"FoodItem"> | string
+  name?: Prisma.StringFilter<"FoodItem"> | string
+  brand?: Prisma.StringNullableFilter<"FoodItem"> | string | null
+  barcode?: Prisma.StringNullableFilter<"FoodItem"> | string | null
+  calories?: Prisma.FloatFilter<"FoodItem"> | number
+  protein?: Prisma.FloatFilter<"FoodItem"> | number
+  carbs?: Prisma.FloatFilter<"FoodItem"> | number
+  fats?: Prisma.FloatFilter<"FoodItem"> | number
+  servingSize?: Prisma.StringNullableFilter<"FoodItem"> | string | null
+  fiber?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  sugar?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  saturatedFat?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  sodium?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  potassium?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  cholesterol?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  calcium?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  iron?: Prisma.FloatNullableFilter<"FoodItem"> | number | null
+  userId?: Prisma.StringNullableFilter<"FoodItem"> | string | null
 }
 
 export type FoodItemCreateWithoutLogsInput = {
@@ -723,6 +891,7 @@ export type FoodItemCreateWithoutLogsInput = {
   cholesterol?: number | null
   calcium?: number | null
   iron?: number | null
+  user?: Prisma.UserCreateNestedOneWithoutFoodItemsInput
 }
 
 export type FoodItemUncheckedCreateWithoutLogsInput = {
@@ -743,6 +912,7 @@ export type FoodItemUncheckedCreateWithoutLogsInput = {
   cholesterol?: number | null
   calcium?: number | null
   iron?: number | null
+  userId?: string | null
 }
 
 export type FoodItemCreateOrConnectWithoutLogsInput = {
@@ -779,9 +949,93 @@ export type FoodItemUpdateWithoutLogsInput = {
   cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  user?: Prisma.UserUpdateOneWithoutFoodItemsNestedInput
 }
 
 export type FoodItemUncheckedUpdateWithoutLogsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  barcode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calories?: Prisma.FloatFieldUpdateOperationsInput | number
+  protein?: Prisma.FloatFieldUpdateOperationsInput | number
+  carbs?: Prisma.FloatFieldUpdateOperationsInput | number
+  fats?: Prisma.FloatFieldUpdateOperationsInput | number
+  servingSize?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fiber?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  sugar?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  saturatedFat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  sodium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  potassium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+}
+
+export type FoodItemCreateManyUserInput = {
+  id?: string
+  name: string
+  brand?: string | null
+  barcode?: string | null
+  calories: number
+  protein: number
+  carbs: number
+  fats: number
+  servingSize?: string | null
+  fiber?: number | null
+  sugar?: number | null
+  saturatedFat?: number | null
+  sodium?: number | null
+  potassium?: number | null
+  cholesterol?: number | null
+  calcium?: number | null
+  iron?: number | null
+}
+
+export type FoodItemUpdateWithoutUserInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  barcode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calories?: Prisma.FloatFieldUpdateOperationsInput | number
+  protein?: Prisma.FloatFieldUpdateOperationsInput | number
+  carbs?: Prisma.FloatFieldUpdateOperationsInput | number
+  fats?: Prisma.FloatFieldUpdateOperationsInput | number
+  servingSize?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fiber?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  sugar?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  saturatedFat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  sodium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  potassium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  logs?: Prisma.NutritionLogUpdateManyWithoutFoodItemNestedInput
+}
+
+export type FoodItemUncheckedUpdateWithoutUserInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  barcode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  calories?: Prisma.FloatFieldUpdateOperationsInput | number
+  protein?: Prisma.FloatFieldUpdateOperationsInput | number
+  carbs?: Prisma.FloatFieldUpdateOperationsInput | number
+  fats?: Prisma.FloatFieldUpdateOperationsInput | number
+  servingSize?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fiber?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  sugar?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  saturatedFat?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  sodium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  potassium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  cholesterol?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calcium?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  iron?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  logs?: Prisma.NutritionLogUncheckedUpdateManyWithoutFoodItemNestedInput
+}
+
+export type FoodItemUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -850,6 +1104,8 @@ export type FoodItemSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   cholesterol?: boolean
   calcium?: boolean
   iron?: boolean
+  userId?: boolean
+  user?: boolean | Prisma.FoodItem$userArgs<ExtArgs>
   logs?: boolean | Prisma.FoodItem$logsArgs<ExtArgs>
   _count?: boolean | Prisma.FoodItemCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["foodItem"]>
@@ -872,6 +1128,8 @@ export type FoodItemSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   cholesterol?: boolean
   calcium?: boolean
   iron?: boolean
+  userId?: boolean
+  user?: boolean | Prisma.FoodItem$userArgs<ExtArgs>
 }, ExtArgs["result"]["foodItem"]>
 
 export type FoodItemSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -892,6 +1150,8 @@ export type FoodItemSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   cholesterol?: boolean
   calcium?: boolean
   iron?: boolean
+  userId?: boolean
+  user?: boolean | Prisma.FoodItem$userArgs<ExtArgs>
 }, ExtArgs["result"]["foodItem"]>
 
 export type FoodItemSelectScalar = {
@@ -912,19 +1172,26 @@ export type FoodItemSelectScalar = {
   cholesterol?: boolean
   calcium?: boolean
   iron?: boolean
+  userId?: boolean
 }
 
-export type FoodItemOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "brand" | "barcode" | "calories" | "protein" | "carbs" | "fats" | "servingSize" | "fiber" | "sugar" | "saturatedFat" | "sodium" | "potassium" | "cholesterol" | "calcium" | "iron", ExtArgs["result"]["foodItem"]>
+export type FoodItemOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "brand" | "barcode" | "calories" | "protein" | "carbs" | "fats" | "servingSize" | "fiber" | "sugar" | "saturatedFat" | "sodium" | "potassium" | "cholesterol" | "calcium" | "iron" | "userId", ExtArgs["result"]["foodItem"]>
 export type FoodItemInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.FoodItem$userArgs<ExtArgs>
   logs?: boolean | Prisma.FoodItem$logsArgs<ExtArgs>
   _count?: boolean | Prisma.FoodItemCountOutputTypeDefaultArgs<ExtArgs>
 }
-export type FoodItemIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
-export type FoodItemIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
+export type FoodItemIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.FoodItem$userArgs<ExtArgs>
+}
+export type FoodItemIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  user?: boolean | Prisma.FoodItem$userArgs<ExtArgs>
+}
 
 export type $FoodItemPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "FoodItem"
   objects: {
+    user: Prisma.$UserPayload<ExtArgs> | null
     logs: Prisma.$NutritionLogPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
@@ -945,6 +1212,7 @@ export type $FoodItemPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     cholesterol: number | null
     calcium: number | null
     iron: number | null
+    userId: string | null
   }, ExtArgs["result"]["foodItem"]>
   composites: {}
 }
@@ -1339,6 +1607,7 @@ readonly fields: FoodItemFieldRefs;
  */
 export interface Prisma__FoodItemClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  user<T extends Prisma.FoodItem$userArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.FoodItem$userArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   logs<T extends Prisma.FoodItem$logsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.FoodItem$logsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$NutritionLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -1386,6 +1655,7 @@ export interface FoodItemFieldRefs {
   readonly cholesterol: Prisma.FieldRef<"FoodItem", 'Float'>
   readonly calcium: Prisma.FieldRef<"FoodItem", 'Float'>
   readonly iron: Prisma.FieldRef<"FoodItem", 'Float'>
+  readonly userId: Prisma.FieldRef<"FoodItem", 'String'>
 }
     
 
@@ -1640,6 +1910,10 @@ export type FoodItemCreateManyAndReturnArgs<ExtArgs extends runtime.Types.Extens
    */
   data: Prisma.FoodItemCreateManyInput | Prisma.FoodItemCreateManyInput[]
   skipDuplicates?: boolean
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FoodItemIncludeCreateManyAndReturn<ExtArgs> | null
 }
 
 /**
@@ -1710,6 +1984,10 @@ export type FoodItemUpdateManyAndReturnArgs<ExtArgs extends runtime.Types.Extens
    * Limit how many FoodItems to update.
    */
   limit?: number
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FoodItemIncludeUpdateManyAndReturn<ExtArgs> | null
 }
 
 /**
@@ -1776,6 +2054,25 @@ export type FoodItemDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Inte
    * Limit how many FoodItems to delete.
    */
   limit?: number
+}
+
+/**
+ * FoodItem.user
+ */
+export type FoodItem$userArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the User
+   */
+  select?: Prisma.UserSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the User
+   */
+  omit?: Prisma.UserOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.UserInclude<ExtArgs> | null
+  where?: Prisma.UserWhereInput
 }
 
 /**

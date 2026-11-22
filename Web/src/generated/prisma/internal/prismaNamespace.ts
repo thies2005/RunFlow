@@ -459,6 +459,7 @@ export const ModelName = {
   McpOAuthClient: 'McpOAuthClient',
   McpOAuthCode: 'McpOAuthCode',
   McpOAuthToken: 'McpOAuthToken',
+  MobileRefreshToken: 'MobileRefreshToken',
   StravaWebhookJob: 'StravaWebhookJob',
   ActivityFeedClock: 'ActivityFeedClock',
   ActivityFeedChange: 'ActivityFeedChange'
@@ -477,7 +478,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "userConsent" | "adminAuditLog" | "globalAiSettings" | "aiProvider" | "userAiSettings" | "activityAiFeedback" | "feedbackJob" | "account" | "session" | "verificationToken" | "authCode" | "activity" | "lap" | "split" | "dailyFitness" | "supplementStack" | "supplement" | "supplementLog" | "dailyHealthLog" | "goal" | "raceResult" | "workout" | "notification" | "pushSubscription" | "reminderSettings" | "apiKey" | "chatMessage" | "chatSession" | "aiDailyTokenUsage" | "aiUsageHistory" | "foodItem" | "nutritionLog" | "userNutritionTarget" | "bodyMeasurement" | "fastingSession" | "healthInsight" | "savedMeal" | "savedMealItem" | "offFoodCache" | "fatSecretFoodCache" | "foodFavorite" | "apiRouteMetric" | "errorLog" | "performanceSummary" | "sessionReplay" | "deviceToken" | "release" | "dailyReadinessRecord" | "readinessBaseline" | "adaptedWorkout" | "weeklyReconciliationRecord" | "planSnapshot" | "weekTemplate" | "workoutTemplate" | "intervalProgression" | "aiPlanAnalysis" | "planPaceProfile" | "guidedPlanSession" | "mcpOAuthClient" | "mcpOAuthCode" | "mcpOAuthToken" | "stravaWebhookJob" | "activityFeedClock" | "activityFeedChange"
+    modelProps: "user" | "userConsent" | "adminAuditLog" | "globalAiSettings" | "aiProvider" | "userAiSettings" | "activityAiFeedback" | "feedbackJob" | "account" | "session" | "verificationToken" | "authCode" | "activity" | "lap" | "split" | "dailyFitness" | "supplementStack" | "supplement" | "supplementLog" | "dailyHealthLog" | "goal" | "raceResult" | "workout" | "notification" | "pushSubscription" | "reminderSettings" | "apiKey" | "chatMessage" | "chatSession" | "aiDailyTokenUsage" | "aiUsageHistory" | "foodItem" | "nutritionLog" | "userNutritionTarget" | "bodyMeasurement" | "fastingSession" | "healthInsight" | "savedMeal" | "savedMealItem" | "offFoodCache" | "fatSecretFoodCache" | "foodFavorite" | "apiRouteMetric" | "errorLog" | "performanceSummary" | "sessionReplay" | "deviceToken" | "release" | "dailyReadinessRecord" | "readinessBaseline" | "adaptedWorkout" | "weeklyReconciliationRecord" | "planSnapshot" | "weekTemplate" | "workoutTemplate" | "intervalProgression" | "aiPlanAnalysis" | "planPaceProfile" | "guidedPlanSession" | "mcpOAuthClient" | "mcpOAuthCode" | "mcpOAuthToken" | "mobileRefreshToken" | "stravaWebhookJob" | "activityFeedClock" | "activityFeedChange"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -5069,6 +5070,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    MobileRefreshToken: {
+      payload: Prisma.$MobileRefreshTokenPayload<ExtArgs>
+      fields: Prisma.MobileRefreshTokenFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MobileRefreshTokenFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MobileRefreshTokenFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>
+        }
+        findFirst: {
+          args: Prisma.MobileRefreshTokenFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MobileRefreshTokenFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>
+        }
+        findMany: {
+          args: Prisma.MobileRefreshTokenFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>[]
+        }
+        create: {
+          args: Prisma.MobileRefreshTokenCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>
+        }
+        createMany: {
+          args: Prisma.MobileRefreshTokenCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MobileRefreshTokenCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>[]
+        }
+        delete: {
+          args: Prisma.MobileRefreshTokenDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>
+        }
+        update: {
+          args: Prisma.MobileRefreshTokenUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>
+        }
+        deleteMany: {
+          args: Prisma.MobileRefreshTokenDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MobileRefreshTokenUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MobileRefreshTokenUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>[]
+        }
+        upsert: {
+          args: Prisma.MobileRefreshTokenUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileRefreshTokenPayload>
+        }
+        aggregate: {
+          args: Prisma.MobileRefreshTokenAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMobileRefreshToken>
+        }
+        groupBy: {
+          args: Prisma.MobileRefreshTokenGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MobileRefreshTokenGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MobileRefreshTokenCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MobileRefreshTokenCountAggregateOutputType> | number
+        }
+      }
+    }
     StravaWebhookJob: {
       payload: Prisma.$StravaWebhookJobPayload<ExtArgs>
       fields: Prisma.StravaWebhookJobFieldRefs
@@ -6028,7 +6103,8 @@ export const FoodItemScalarFieldEnum = {
   potassium: 'potassium',
   cholesterol: 'cholesterol',
   calcium: 'calcium',
-  iron: 'iron'
+  iron: 'iron',
+  userId: 'userId'
 } as const
 
 export type FoodItemScalarFieldEnum = (typeof FoodItemScalarFieldEnum)[keyof typeof FoodItemScalarFieldEnum]
@@ -6516,6 +6592,7 @@ export const McpOAuthTokenScalarFieldEnum = {
   id: 'id',
   accessTokenHash: 'accessTokenHash',
   refreshTokenHash: 'refreshTokenHash',
+  familyId: 'familyId',
   clientId: 'clientId',
   userId: 'userId',
   scope: 'scope',
@@ -6527,6 +6604,20 @@ export const McpOAuthTokenScalarFieldEnum = {
 } as const
 
 export type McpOAuthTokenScalarFieldEnum = (typeof McpOAuthTokenScalarFieldEnum)[keyof typeof McpOAuthTokenScalarFieldEnum]
+
+
+export const MobileRefreshTokenScalarFieldEnum = {
+  id: 'id',
+  tokenHash: 'tokenHash',
+  familyId: 'familyId',
+  userId: 'userId',
+  expiresAt: 'expiresAt',
+  consumedAt: 'consumedAt',
+  revokedAt: 'revokedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type MobileRefreshTokenScalarFieldEnum = (typeof MobileRefreshTokenScalarFieldEnum)[keyof typeof MobileRefreshTokenScalarFieldEnum]
 
 
 export const StravaWebhookJobScalarFieldEnum = {
@@ -7063,6 +7154,7 @@ export type GlobalOmitConfig = {
   mcpOAuthClient?: Prisma.McpOAuthClientOmit
   mcpOAuthCode?: Prisma.McpOAuthCodeOmit
   mcpOAuthToken?: Prisma.McpOAuthTokenOmit
+  mobileRefreshToken?: Prisma.MobileRefreshTokenOmit
   stravaWebhookJob?: Prisma.StravaWebhookJobOmit
   activityFeedClock?: Prisma.ActivityFeedClockOmit
   activityFeedChange?: Prisma.ActivityFeedChangeOmit

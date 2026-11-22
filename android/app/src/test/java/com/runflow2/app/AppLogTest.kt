@@ -81,4 +81,16 @@ class AppLogTest {
         assertEquals(5, Level.WARN)
         assertEquals(6, Level.ERROR)
     }
+
+    @Test
+    fun `redacts emails, bearer tokens, and JWTs on record (RF-35)`() {
+        AppLog.i("Auth", "signed in as athlete@example.com with Bearer secret-token-123 and eyJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOiJ1MSJ9.c2lnbmF0dXJlMTIzNDU2")
+        val msg = AppLog.recent().single().message
+        assertFalse(msg.contains("athlete@example.com"))
+        assertFalse(msg.contains("secret-token-123"))
+        assertFalse(msg.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertTrue(msg.contains("[REDACTED_EMAIL]"))
+        assertTrue(msg.contains("Bearer [REDACTED]"))
+        assertTrue(msg.contains("[REDACTED_JWT]"))
+    }
 }

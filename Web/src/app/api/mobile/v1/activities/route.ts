@@ -12,6 +12,7 @@ import { enrichActivityMetrics, type MetricsInput } from '@/lib/strava/transform
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { MINUTE_MS } from '@/lib/constants';
 import { mobileActivitySelect, serializeMobileActivity } from '@/lib/mobile/activityList';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 type ActivityWhereClause = {
     userId: string;
@@ -148,6 +149,10 @@ export async function POST(request: NextRequest) {
         const user = await getAuthenticatedUser(request);
         if (!user) {
             return errorResponses.unauthorized();
+        }
+
+        if (await healthDataConsentWithdrawn(user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const body = await request.json();

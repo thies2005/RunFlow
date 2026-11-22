@@ -40,7 +40,14 @@ self.addEventListener('notificationclick', function (event) {
 
     if (event.action === 'dismiss') return;
 
-    const url = event.notification.data?.url || '/';
+    const rawUrl = event.notification.data?.url || '/';
+    let safeUrl = '/';
+    try {
+        const targetUrl = new URL(rawUrl, self.location.origin);
+        safeUrl = targetUrl.origin === self.location.origin ? targetUrl.href : '/';
+    } catch (e) {
+        safeUrl = '/';
+    }
 
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
@@ -48,13 +55,13 @@ self.addEventListener('notificationclick', function (event) {
             for (let i = 0; i < clientList.length; i++) {
                 const client = clientList[i];
                 if (client.url.includes(self.location.origin) && 'focus' in client) {
-                    client.navigate(url);
+                    client.navigate(safeUrl);
                     return client.focus();
                 }
             }
             // Open a new window if none exists
             if (clients.openWindow) {
-                return clients.openWindow(url);
+                return clients.openWindow(safeUrl);
             }
         })
     );

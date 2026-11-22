@@ -9,6 +9,11 @@ jest.mock('@/auth', () => ({
     auth: jest.fn(),
 }));
 
+jest.mock('@/lib/health/consent-gate', () => ({
+    healthDataConsentWithdrawn: jest.fn(async () => false),
+    HEALTH_DATA_WITHDRAWN_MESSAGE: 'Health data consent has been withdrawn',
+}));
+
 jest.mock('@/lib/db', () => ({
     prisma: {
         savedMeal: {
@@ -22,6 +27,7 @@ jest.mock('@/lib/db', () => ({
 
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 
 const MEALS_URL = 'http://localhost:3000/api/health/nutrition/meals';
 
@@ -106,6 +112,25 @@ describe('/api/health/nutrition/meals', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(prisma.savedMeal.create).not.toHaveBeenCalled();
+        });
+
+        it('should return 403 when HEALTH_DATA consent is withdrawn (RF-20)', async () => {
+            (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
+            (healthDataConsentWithdrawn as jest.Mock).mockResolvedValueOnce(true);
+
+            const request = new NextRequest(MEALS_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: 'My Meal',
+                    items: [{ name: 'Rice', calories: 200 }],
+                }),
+            });
+
+            const response = await POST(request);
+
+            expect(response.status).toBe(403);
             expect(prisma.savedMeal.create).not.toHaveBeenCalled();
         });
     });

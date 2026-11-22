@@ -16,6 +16,35 @@ import java.io.File
  */
 class PlanCsvExporter {
 
+    companion object {
+        private val FORMULA_LEADING = Regex("^[\\s\\u0000-\\u001F]*[=+\\-@\\t\\r]")
+
+        /** Neutralizes CSV formula injection and quotes text cells when needed (RF-35). */
+        fun csvCell(value: String, alwaysQuote: Boolean = false): String {
+            val safe = if (FORMULA_LEADING.containsMatchIn(value)) "'$value" else value
+            val needsQuoting = alwaysQuote ||
+                safe.contains('"') ||
+                safe.contains(',') ||
+                safe.contains('\n') ||
+                safe.contains('\r')
+            return if (needsQuoting) {
+                "\"${safe.replace("\"", "\"\"")}\""
+            } else {
+                safe
+            }
+        }
+
+        fun fileName(goal: GoalEntity): String {
+            val slug = goal.raceType
+                .lowercase()
+                .replace(Regex("[^a-z0-9_-]"), "-")
+                .trim('-')
+                .take(40)
+                .ifBlank { "training" }
+            return "runflow-$slug-plan.csv"
+        }
+    }
+
     fun build(workouts: List<WorkoutEntity>): String {
         val headers = listOf("Date", "Day", "Type", "Description", "Distance (km)", "Duration", "Pace", "Phase", "Intensity Zone")
         val lines = mutableListOf(headers.joinToString(","))
@@ -25,14 +54,14 @@ class PlanCsvExporter {
             // from LONG_RIDE etc.) — prefer it so the CSV matches the web
             val rawType = w.webWorkoutType?.takeIf { it.isNotBlank() } ?: w.workoutType
             val row = listOf(
-                w.date().toString(),
-                Format.dayShort(w.date().dayOfWeek),
-                rawType.replace('_', ' '),
-                "\"${displayTitle(w).replace("\"", "\"\"")}\"",
+                csvCell(w.date().toString()),
+                csvCell(Format.dayShort(w.date().dayOfWeek)),
+                csvCell(rawType.replace('_', ' ')),
+                csvCell(displayTitle(w), alwaysQuote = true),
                 w.targetDistanceKm?.let { String.format(java.util.Locale.ENGLISH, "%.1f", it) } ?: "-",
                 w.targetDurationSec?.let { Format.duration(it) } ?: "-",
                 w.targetPaceSecPerKm?.let { Format.pace(it.toDouble()) } ?: "-",
-                w.phase.replace('_', ' '),
+                csvCell(w.phase.replace('_', ' ')),
                 "", // intensity zone: not stored locally
             )
             lines += row.joinToString(",")
@@ -47,7 +76,10 @@ class PlanCsvExporter {
 /** Writes the plan CSV into `cache/exports/` (same naming as the PDF export). */
 fun exportCsvToCache(context: Context, goal: GoalEntity, workouts: List<WorkoutEntity>): File {
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val file = File(dir, "runflow-${goal.raceType.lowercase()}-plan.csv")
+    val file = File(dir, PlanCsvExporter.fileName(goal))
+    require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+        "Export path escapes cache directory"
+    }
     file.writeText(PlanCsvExporter().build(workouts), Charsets.UTF_8)
     return file
 }

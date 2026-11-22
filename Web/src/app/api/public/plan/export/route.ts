@@ -91,9 +91,9 @@ function generateHtml(plan: z.infer<typeof exportRequestSchema>['plan']): string
     };
 
     const weeksHtml = plan.weeks.map(week => {
-        const phaseColor = phaseColors[week.phase] || '#6b7280';
+        const phaseColor = Object.hasOwn(phaseColors, week.phase) ? phaseColors[week.phase] : '#6b7280';
         const workoutsHtml = week.workouts.map(w => {
-            const typeColor = typeColors[w.type] || '#6b7280';
+            const typeColor = Object.hasOwn(typeColors, w.type) ? typeColors[w.type] : '#6b7280';
             return `<tr>
                 <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:14px;">${escapeHtml(w.date)}</td>
                 <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:14px;">${escapeHtml(w.dayOfWeek)}</td>
@@ -224,20 +224,50 @@ export async function GET(request: NextRequest) {
             return isNaN(parsed) ? undefined : parsed;
         };
 
+        const runsPerWeek = parseOptionalInt('runsPerWeek');
+        const ridesPerWeek = parseOptionalInt('ridesPerWeek');
+        const swimsPerWeek = parseOptionalInt('swimsPerWeek');
+        const strengthPerWeek = parseOptionalInt('strengthPerWeek');
+        const weeklyVolumeKm = parseOptionalFloat('weeklyVolumeKm');
+        const taperWeeks = parseOptionalInt('taperWeeks');
+        const peakWeeks = parseOptionalInt('peakWeeks');
+        const buildWeeks = parseOptionalInt('buildWeeks');
+        const longRunDay = parseOptionalInt('longRunDay');
+        const workoutDay = parseOptionalInt('workoutDay');
+        const swimDay = parseOptionalInt('swimDay');
+        const customDistanceM = parseOptionalFloat('customDistanceM');
+
+        if (
+            (runsPerWeek !== undefined && (runsPerWeek < 0 || runsPerWeek > 14)) ||
+            (ridesPerWeek !== undefined && (ridesPerWeek < 0 || ridesPerWeek > 14)) ||
+            (swimsPerWeek !== undefined && (swimsPerWeek < 0 || swimsPerWeek > 14)) ||
+            (strengthPerWeek !== undefined && (strengthPerWeek < 0 || strengthPerWeek > 7)) ||
+            (weeklyVolumeKm !== undefined && (weeklyVolumeKm < 1 || weeklyVolumeKm > 500)) ||
+            (taperWeeks !== undefined && (taperWeeks < 0 || taperWeeks > 52)) ||
+            (peakWeeks !== undefined && (peakWeeks < 0 || peakWeeks > 52)) ||
+            (buildWeeks !== undefined && (buildWeeks < 0 || buildWeeks > 52)) ||
+            (customDistanceM !== undefined && (customDistanceM <= 0 || customDistanceM > 500_000))
+        ) {
+            return NextResponse.json(
+                { error: 'Plan parameters out of allowed bounds' },
+                { status: 400, headers }
+            );
+        }
+
         const resolvedDefaults = applyPlanDefaults({
             raceType,
             vdot,
-            runsPerWeek: parseOptionalInt('runsPerWeek'),
-            ridesPerWeek: parseOptionalInt('ridesPerWeek'),
-            swimsPerWeek: parseOptionalInt('swimsPerWeek'),
-            strengthPerWeek: parseOptionalInt('strengthPerWeek'),
-            weeklyVolumeKm: parseOptionalFloat('weeklyVolumeKm'),
-            taperWeeks: parseOptionalInt('taperWeeks'),
-            peakWeeks: parseOptionalInt('peakWeeks'),
-            buildWeeks: parseOptionalInt('buildWeeks'),
-            longRunDay: parseOptionalInt('longRunDay'),
-            workoutDay: parseOptionalInt('workoutDay'),
-            swimDay: parseOptionalInt('swimDay'),
+            runsPerWeek,
+            ridesPerWeek,
+            swimsPerWeek,
+            strengthPerWeek,
+            weeklyVolumeKm,
+            taperWeeks,
+            peakWeeks,
+            buildWeeks,
+            longRunDay,
+            workoutDay,
+            swimDay,
         });
 
         const config: PlanConfig = {
@@ -255,7 +285,7 @@ export async function GET(request: NextRequest) {
             longRunDay: resolvedDefaults.longRunDay,
             workoutDay: resolvedDefaults.workoutDay,
             swimDay: resolvedDefaults.swimDay,
-            customDistanceM: parseOptionalFloat('customDistanceM'),
+            customDistanceM,
         };
 
         const rawWorkouts = generateTrainingPlan(config);

@@ -17,6 +17,8 @@ internal fun redactDiagnostics(value: String): String {
     var text = value
     text = text.replace(Regex("""(?im)(authorization\s*[:=]\s*)[^\r\n]+"""), "$1[REDACTED]")
     text = text.replace(Regex("""(?i)\bBearer\s+[^\s,;"']+"""), "Bearer [REDACTED]")
+    text = text.replace(Regex("""\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"""), "[REDACTED_JWT]")
+    text = text.replace(Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"""), "[REDACTED_EMAIL]")
     val key = "(?:authorization|access[_-]?token|refresh[_-]?token|password|client[_-]?secret|code)"
     text = text.replace(Regex("""(?i)(["']?$key["']?\s*[:=]\s*)"[^"]*""""), "$1[REDACTED]")
     text = text.replace(Regex("""(?i)(["']?$key["']?\s*[:=]\s*)'[^']*'"""), "$1[REDACTED]")

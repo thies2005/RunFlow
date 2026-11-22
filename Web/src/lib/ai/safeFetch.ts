@@ -1,3 +1,6 @@
+import { Agent } from 'undici';
+import type { LookupOptions } from 'node:dns';
+import type { LookupFunction } from 'node:net';
 import { resolveHostAddresses } from '@/lib/net/dnsResolve';
 
 const WELL_KNOWN_BASE_URLS = [
@@ -32,25 +35,83 @@ function isHostnameAllowed(hostname: string, allowedHostnames: Set<string>): boo
     return false;
 }
 
-function isPrivateIP(hostname: string): boolean {
-    const privatePatterns = [
-        /^127\./,
-        /^10\./,
-        /^172\.(1[6-9]|2[0-9]|3[0-1])\./,
-        /^192\.168\./,
-        /^::1$/,
-        /^localhost$/,
-        /^0\.0\.0\.0$/,
-        /^::$/,
-        /^fc00:/i,
-        /^fe80:/i,
-        /^169\.254\./,       // Link-local / AWS metadata service
-        /^100\.64\./,        // Shared Address Space (RFC 6598)
-        /^198\.51\.100\./,   // TEST-NET-2
-        /^203\.0\.113\./,    // TEST-NET-3
-    ];
+function isPrivateIPv4Words(hi: number, lo: number): boolean {
+    const a = (hi >>> 8) & 0xff;
+    const b = hi & 0xff;
+    const c = (lo >>> 8) & 0xff;
+    const d = lo & 0xff;
+    return isPrivateResolvedAddress(`${a}.${b}.${c}.${d}`);
+}
 
-    return privatePatterns.some(pattern => pattern.test(hostname));
+/**
+ * Parse an IPv6 address (with optional `::` compression and optional dotted IPv4 tail)
+ * into an 8-element Uint16Array. Returns null on any malformed syntax (fail-closed).
+ */
+function parseIPv6(raw: string): Uint16Array | null {
+    const v6 = raw.split('%')[0].trim().toLowerCase();
+    if (!v6 || !v6.includes(':')) return null;
+
+    const doubleColonIdx = v6.indexOf('::');
+    if (doubleColonIdx !== v6.lastIndexOf('::')) {
+        return null; // at most one :: allowed
+    }
+
+    const parseSide = (side: string, allowIpv4Tail: boolean): number[] | null => {
+        if (!side) return [];
+        const parts = side.split(':');
+        const words: number[] = [];
+        for (let i = 0; i < parts.length; i++) {
+            const part = parts[i];
+            if (!part) return null;
+            if (part.includes('.')) {
+                if (!allowIpv4Tail || i !== parts.length - 1) return null;
+                const octets = part.split('.');
+                if (octets.length !== 4) return null;
+                const parsed = octets.map((o) => {
+                    if (!/^\d{1,3}$/.test(o)) return -1;
+                    const n = Number(o);
+                    return n >= 0 && n <= 255 ? n : -1;
+                });
+                if (parsed.some((n) => n < 0)) return null;
+                words.push((parsed[0] << 8) | parsed[1], (parsed[2] << 8) | parsed[3]);
+            } else {
+                if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+                words.push(parseInt(part, 16));
+            }
+        }
+        return words;
+    };
+
+    let head: number[] | null;
+    let tail: number[] | null = [];
+    if (doubleColonIdx === -1) {
+        head = parseSide(v6, true);
+        if (!head || head.length !== 8) return null;
+    } else {
+        const left = v6.slice(0, doubleColonIdx);
+        const right = v6.slice(doubleColonIdx + 2);
+        head = parseSide(left, right === '');
+        tail = parseSide(right, true);
+        if (!head || !tail || head.length + tail.length >= 8) return null;
+    }
+
+    const out = new Uint16Array(8);
+    out.set(head, 0);
+    if (tail && tail.length > 0) {
+        out.set(tail, 8 - tail.length);
+    }
+    return out;
+}
+
+function isPrivateIP(hostname: string): boolean {
+    const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+    if (clean === 'localhost' || clean === '0.0.0.0') {
+        return true;
+    }
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(clean) || clean.includes(':')) {
+        return isPrivateResolvedAddress(clean);
+    }
+    return false;
 }
 
 export function validateUrl(url: string, allowedUrls: readonly string[] = DEFAULT_ALLOWED_BASE_URLS): boolean {
@@ -119,30 +180,79 @@ function isPrivateResolvedAddress(address: string): boolean {
         return false;
     }
 
-    // IPv6 (scope/zone ids stripped)
-    const v6 = ip.split('%')[0];
-    if (v6 === '::' || v6 === '::1') return true;                          // unspecified / loopback
-    if (v6.startsWith('::ffff:')) {
-        // IPv4-mapped address, dotted or hex form
-        const rest = v6.slice('::ffff:'.length);
-        if (rest.includes('.')) return isPrivateResolvedAddress(rest);
-        const hex = rest.replace(/:/g, '');
-        if (hex.length === 8 && /^[0-9a-f]+$/.test(hex)) {
-            const bytes = hex.match(/.{2}/g)!.map((h) => parseInt(h, 16));
-            return isPrivateResolvedAddress(bytes.join('.'));
-        }
-        return true; // unparseable mapped form -> fail closed
+    // IPv6 (canonical numeric expansion + CIDR & embedded IPv4 checks)
+    const h = parseIPv6(ip);
+    if (!h) {
+        return true; // malformed IPv6 -> fail closed
     }
-    if (/^f[cd][0-9a-f]{2}:/.test(v6)) return true;                        // ULA fc00::/7
-    if (/^fe[89ab][0-9a-f]:/.test(v6)) return true;                        // link-local fe80::/10
-    if (/^ff[0-9a-f]{2}:/.test(v6)) return true;                           // multicast ff00::/8
-    if (/^2001:db8:/.test(v6)) return true;                                // documentation 2001:db8::/32
-    if (/^64:ff9b:/.test(v6)) return true;                                 // NAT64 well-known prefix (embeds IPv4 space)
-    if (/^100::/.test(v6)) return true;                                    // discard-only 100::/64
+
+    // ::/96 covers ::/128 (unspecified), ::1/128 (loopback), and deprecated IPv4-compatible ::a.b.c.d
+    if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) {
+        return true;
+    }
+
+    // ::ffff:0:0/96 (IPv4-mapped) -> validate embedded IPv4
+    if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0xffff) {
+        return isPrivateIPv4Words(h[6], h[7]);
+    }
+
+    // ::ffff:0:0:0/96 (RFC 2765 IPv4-translated / SIIT: ::ffff:0:a.b.c.d) -> validate embedded IPv4
+    if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0xffff && h[5] === 0) {
+        return isPrivateIPv4Words(h[6], h[7]);
+    }
+
+    // Any other 0000::/16 address (unspecified, loopback, IPv4-compatible, reserved) is non-public
+    if (h[0] === 0) {
+        return true;
+    }
+
+    // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64)
+    if (h[0] === 0x0064 && h[1] === 0xff9b && (
+        (h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) ||
+        h[2] === 0x0001
+    )) {
+        return true;
+    }
+
+    // 100::/64 (discard-only)
+    if (h[0] === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) {
+        return true;
+    }
+
+    // 2001::/32 (Teredo), 2001:db8::/32 (documentation), 2001:10::/28 (ORCHID), 2001:20::/28 (ORCHIDv2)
+    if (h[0] === 0x2001 && (
+        h[1] === 0x0000 ||
+        h[1] === 0x0db8 ||
+        (h[1] & 0xfff0) === 0x0010 ||
+        (h[1] & 0xfff0) === 0x0020
+    )) {
+        return true;
+    }
+
+    // 2002::/16 (6to4 tunneling)
+    if (h[0] === 0x2002) {
+        return true;
+    }
+
+    // fc00::/7 (ULA)
+    if ((h[0] & 0xfe00) === 0xfc00) {
+        return true;
+    }
+
+    // fe80::/10 (link-local) and fec0::/10 (deprecated site-local)
+    if ((h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0) {
+        return true;
+    }
+
+    // ff00::/8 (multicast)
+    if ((h[0] & 0xff00) === 0xff00) {
+        return true;
+    }
+
     return false;
 }
 
-async function assertResolvesToPublicHost(hostname: string): Promise<void> {
+async function assertResolvesToPublicHost(hostname: string): Promise<string[]> {
     let addresses: string[];
     try {
         addresses = await resolveHostAddresses(hostname);
@@ -159,6 +269,53 @@ async function assertResolvesToPublicHost(hostname: string): Promise<void> {
             );
         }
     }
+    return addresses;
+}
+
+function createPinnedDispatcher(expectedHostname: string, resolvedAddresses: string[]): Agent {
+    const cleanExpected = expectedHostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+    const normalized = resolvedAddresses.map((raw) => {
+        const address = raw.trim().replace(/^\[|\]$/g, '');
+        const family = address.includes(':') ? 6 : 4;
+        return { address, family };
+    });
+
+    const pinnedLookup: LookupFunction = ((
+        hostname: string,
+        optionsOrCb: LookupOptions | ((err: NodeJS.ErrnoException | null, address: string, family: number) => void),
+        maybeCb?: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void
+    ) => {
+        const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
+        const opts = typeof optionsOrCb === 'object' && optionsOrCb !== null ? optionsOrCb : undefined;
+        if (!cb) return;
+
+        const cleanHost = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+        if (cleanHost !== cleanExpected) {
+            cb(new Error(`SSRF Protection: Unexpected hostname lookup during pinned fetch: ${hostname}`), '', 4);
+            return;
+        }
+
+        let candidates = normalized;
+        if (opts?.family === 4 || opts?.family === 6) {
+            const byFamily = normalized.filter((entry) => entry.family === opts.family);
+            if (byFamily.length > 0) {
+                candidates = byFamily;
+            }
+        }
+
+        if (opts?.all) {
+            (cb as unknown as (err: null, addresses: Array<{ address: string; family: number }>) => void)(null, candidates);
+            return;
+        }
+        const primary = candidates[0];
+        cb(null, primary.address, primary.family);
+    }) as LookupFunction;
+
+    return new Agent({
+        connect: {
+            lookup: pinnedLookup,
+        },
+    });
 }
 
 export async function safeFetch(input: RequestInfo | URL, init?: RequestInit & { allowedUrls?: string[] }): Promise<Response> {
@@ -171,14 +328,24 @@ export async function safeFetch(input: RequestInfo | URL, init?: RequestInit & {
     const initialOrigin = new URL(initialUrl).origin;
 
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-        const parsedCurrent = new URL(currentUrl);
-        await assertResolvesToPublicHost(parsedCurrent.hostname);
-
         if (!validateUrl(currentUrl, allowedList)) {
             throw new Error(`SSRF Protection: Blocked request to disallowed URL: ${currentUrl}`);
         }
 
-        const response = await fetch(hop === 0 ? input : currentUrl, currentInit);
+        const parsedCurrent = new URL(currentUrl);
+        const resolvedAddresses = await assertResolvesToPublicHost(parsedCurrent.hostname);
+        const dispatcher = createPinnedDispatcher(parsedCurrent.hostname, resolvedAddresses);
+
+        let response: Response;
+        try {
+            const hopInit = {
+                ...currentInit,
+                dispatcher,
+            } as RequestInit;
+            response = await fetch(hop === 0 ? input : currentUrl, hopInit);
+        } finally {
+            await dispatcher.close().catch(() => {});
+        }
 
         if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get('location');
@@ -199,6 +366,9 @@ export async function safeFetch(input: RequestInfo | URL, init?: RequestInit & {
                 const sanitizedHeaders = new Headers(currentInit.headers);
                 sanitizedHeaders.delete('authorization');
                 sanitizedHeaders.delete('x-api-key');
+                sanitizedHeaders.delete('x-goog-api-key');
+                sanitizedHeaders.delete('cookie');
+                sanitizedHeaders.delete('proxy-authorization');
                 currentInit = { ...currentInit, headers: sanitizedHeaders };
             }
             if (response.status === 301 || response.status === 302 || response.status === 303) {

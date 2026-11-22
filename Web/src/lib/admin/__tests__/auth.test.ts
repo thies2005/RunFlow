@@ -91,6 +91,7 @@ describe('Admin Auth', () => {
                 'valid.token.here',
                 expect.anything(),
                 {
+                    algorithms: ['HS256'],
                     issuer: 'runflow-admin',
                     audience: 'runflow-admin',
                 }

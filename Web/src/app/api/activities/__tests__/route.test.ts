@@ -45,6 +45,11 @@ jest.mock('@/lib/validation/validator', () => ({
 
 jest.mock('@/lib/metrics/fitnessCache', () => ({ updateFitnessCache: jest.fn() }));
 
+jest.mock('@/lib/health/consent-gate', () => ({
+    healthDataConsentWithdrawn: jest.fn(async () => false),
+    HEALTH_DATA_WITHDRAWN_MESSAGE: 'Health data consent has been withdrawn',
+}));
+
 jest.mock('@/lib/errors/handler', () => ({
     handleError: jest.fn(),
 }));
@@ -55,6 +60,7 @@ import { checkRateLimitAsync, getClientIdentifier } from '@/lib/rateLimit';
 import { cachedResponse } from '@/lib/api/apiResponse';
 import { validateBody } from '@/lib/validation/validator';
 import { handleError } from '@/lib/errors/handler';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 
 describe('GET /api/activities', () => {
     beforeEach(() => {
@@ -293,6 +299,20 @@ describe('POST /api/activities', () => {
         const response = await POST(mockRequest);
 
         expect(handleError).toHaveBeenCalled();
+    });
+
+    it('rejects POST when HEALTH_DATA consent is withdrawn (RF-20)', async () => {
+        (healthDataConsentWithdrawn as jest.Mock).mockResolvedValueOnce(true);
+
+        const mockRequest = new NextRequest('http://localhost:3000/api/activities', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+        });
+
+        const response = await POST(mockRequest);
+        expect(response.status).toBe(403);
+        expect(prisma.activity.create).not.toHaveBeenCalled();
     });
 });
 

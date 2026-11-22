@@ -1,4 +1,4 @@
-import { type McpTool } from '@/lib/mcp/server';
+import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
 import { createSnapshot, restoreFromSnapshot } from '@/lib/plans/snapshot';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
@@ -252,10 +252,10 @@ export const createTrainingPlanTool: McpTool = {
         if (params.raceDate) {
             const raceDate = new Date(params.raceDate);
             if (isNaN(raceDate.getTime())) {
-                throw new Error('Invalid raceDate format');
+                throw new McpUserError('Invalid raceDate format');
             }
             if (Math.abs(raceDate.getTime() - Date.now()) > 104 * 7 * 24 * 60 * 60 * 1000) {
-                throw new Error('Race date must be within 104 weeks from today');
+                throw new McpUserError('Race date must be within 104 weeks from today');
             }
         }
 
@@ -404,10 +404,10 @@ export const createCustomTrainingPlanTool: McpTool = {
         const startDate = new Date(params.planStartDate);
         const raceDate = new Date(params.raceDate);
         if (isNaN(startDate.getTime()) || isNaN(raceDate.getTime())) {
-            throw new Error('Invalid planStartDate or raceDate format');
+            throw new McpUserError('Invalid planStartDate or raceDate format');
         }
         if (Array.isArray(params.workouts) && params.workouts.length > 200) {
-            throw new Error('Maximum 200 initial workouts per create_custom_training_plan call');
+            throw new McpUserError('Maximum 200 initial workouts per create_custom_training_plan call');
         }
         if (params.parentGoalId) {
             const ownedParent = await prisma.goal.findFirst({
@@ -415,7 +415,7 @@ export const createCustomTrainingPlanTool: McpTool = {
                 select: { id: true },
             });
             if (!ownedParent) {
-                throw new Error('parentGoalId not found or access denied');
+                throw new McpUserError('parentGoalId not found or access denied');
             }
         }
 
@@ -528,7 +528,7 @@ export const updateTrainingPlanPhasesTool: McpTool = {
             where: { id: params.goalId, userId, deletedAt: null },
         });
 
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         await createSnapshot(goal.id, 'Update plan phases and targets via MCP', 'ai_mcp_mutation');
 
@@ -648,7 +648,7 @@ export const setActiveTrainingPlanTool: McpTool = {
         const goal = await prisma.goal.findFirst({
             where: { id: params.goalId, userId },
         });
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         const updated = await prisma.$transaction(async tx => {
             if (typeof tx.goal.updateMany === 'function') {
@@ -689,7 +689,7 @@ export const deleteTrainingPlanTool: McpTool = {
         const goal = await prisma.goal.findFirst({
             where: { id: params.goalId, userId },
         });
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         if (params.permanent) {
             await prisma.goal.delete({ where: { id: goal.id } });
@@ -742,7 +742,7 @@ export const listPlanSnapshotsTool: McpTool = {
             ? await prisma.goal.findFirst({ where: { id: params.goalId, userId, deletedAt: null } })
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null }, orderBy: { createdAt: 'desc' } });
 
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         const limit = Math.min(Math.max(params.limit || 20, 1), 50);
         const snapshots = await prisma.planSnapshot.findMany({
@@ -786,11 +786,11 @@ export const restorePlanSnapshotTool: McpTool = {
             ? await prisma.goal.findFirst({ where: { id: params.goalId, userId, deletedAt: null } })
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null }, orderBy: { createdAt: 'desc' } });
 
-        if (!goal) throw new Error('Goal not found or access denied');
+        if (!goal) throw new McpUserError('Goal not found or access denied');
 
         const restored = await restoreFromSnapshot(goal.id, params.snapshotId, true);
         if (!restored) {
-            throw new Error('Snapshot could not be restored');
+            throw new McpUserError('Snapshot could not be restored');
         }
 
         const safetyAdvisory = await evaluatePlanSafety(goal.id);
@@ -985,7 +985,7 @@ export const saveWeeklyCoachingSummaryTool: McpTool = {
             ? await prisma.goal.findFirst({ where: { id: params.goalId, userId, deletedAt: null } })
             : await prisma.goal.findFirst({ where: { userId, isActive: true, deletedAt: null }, orderBy: { createdAt: 'desc' } });
 
-        if (!targetGoal) throw new Error('Goal not found or access denied');
+        if (!targetGoal) throw new McpUserError('Goal not found or access denied');
 
         if (params.snapshotId && params.delete) {
             await prisma.planSnapshot.deleteMany({
@@ -1007,7 +1007,7 @@ export const saveWeeklyCoachingSummaryTool: McpTool = {
                 },
             });
             if (!existingSummary) {
-                throw new Error('Coaching summary snapshot not found or access denied');
+                throw new McpUserError('Coaching summary snapshot not found or access denied');
             }
             const updated = await prisma.planSnapshot.update({
                 where: { id: existingSummary.id },

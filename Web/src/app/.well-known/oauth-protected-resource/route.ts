@@ -1,17 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-function getOrigin(request: Request): string {
-    const configured = process.env.NEXTAUTH_URL || process.env.AUTH_URL;
-    if (configured) {
-        try {
-            return new URL(configured).origin;
-        } catch {
-            // Fall through to request.url origin
-        }
-    }
-    const url = new URL(request.url);
-    return url.origin;
-}
+import { getPublicOrigin, ALLOWED_MCP_SCOPES } from '@/lib/mcp/oauth';
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -27,14 +15,14 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-    const origin = getOrigin(request);
+    const origin = getPublicOrigin(request);
 
     return NextResponse.json(
         {
             resource: `${origin}/mcp`,
             authorization_servers: [origin],
             bearer_methods_supported: ['header'],
-            scopes_supported: ['mcp:full'],
+            scopes_supported: [...ALLOWED_MCP_SCOPES],
         },
         {
             headers: CORS_HEADERS,

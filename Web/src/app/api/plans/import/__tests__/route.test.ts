@@ -355,4 +355,16 @@ describe('POST /api/plans/import', () => {
         expect(res.status).toBe(201);
         expect(prisma.goal.create).toHaveBeenCalled();
     });
+
+    it('computes distinct importKey hashes for two different users with identical localIds (RF-21)', async () => {
+        (getAuthenticatedUser as jest.Mock).mockResolvedValueOnce({ id: 'user-1', authMethod: 'jwt' });
+        await POST(buildRequest(validBody()));
+        const key1 = (prisma.goal.create as jest.Mock).mock.calls[0][0].data.importKey;
+
+        (getAuthenticatedUser as jest.Mock).mockResolvedValueOnce({ id: 'user-2', authMethod: 'jwt' });
+        await POST(buildRequest(validBody()));
+        const key2 = (prisma.goal.create as jest.Mock).mock.calls[1][0].data.importKey;
+
+        expect(key1).not.toBe(key2);
+    });
 });

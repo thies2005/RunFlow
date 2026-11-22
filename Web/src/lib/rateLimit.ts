@@ -251,9 +251,7 @@ export function getClientIdentifier(request: Request): string {
     }
 
     if (!ipAddress) {
-        const sessionCookie = headers.get('cookie') || '';
-        const sessionMatch = sessionCookie.match(/sessionId=([^;]+)/);
-        ipAddress = sessionMatch ? sessionMatch[1] : 'anonymous';
+        ipAddress = 'anonymous';
     }
 
     // Hash the IP alone. The User-Agent is client-controlled and previously

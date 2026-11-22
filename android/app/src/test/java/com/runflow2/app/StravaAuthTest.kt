@@ -40,10 +40,10 @@ class StravaAuthTest {
             "https%3A%2F%2Frunflow.schuelken.uk%2Fapi%2Fauth%2Fstrava%2Fcallback",
             q["redirect_uri"],
         )
-        // state must be flutter_<millis>_<nonce> — the server picks the
+        // state must be flutter_<millis>_<nonce>_<codeChallenge> — the server picks the
         // runflow2 scheme and validates the timestamp; the app binds the
-        // eventual deep link back to the nonce
-        assertEquals("flutter_1700000000000_${flow.nonce}", q["state"])
+        // eventual deep link back to the nonce and PKCE verifier
+        assertEquals("flutter_1700000000000_${flow.nonce}_${flow.codeChallenge}", q["state"])
         // profile:read_all makes Strava return athlete.email so the account gets a real email
         assertEquals("read%2Cactivity%3Aread_all%2Cprofile%3Aread_all", q["scope"])
     }
@@ -70,11 +70,11 @@ class StravaAuthTest {
     @Test
     fun `parses error deep links`() {
         assertEquals(
-            StravaAuth.Callback.Failed("access_denied"),
+            StravaAuth.Callback.Failed("access_denied", null),
             StravaAuth.parseCallback("runflow2://auth/callback?error=access_denied"),
         )
         assertEquals(
-            StravaAuth.Callback.Failed("missing_code"),
+            StravaAuth.Callback.Failed("missing_code", "flutter_1"),
             StravaAuth.parseCallback("runflow2://auth/callback?state=flutter_1"),
         )
     }
@@ -107,7 +107,7 @@ class StravaAuthTest {
     @Test
     fun `app link error and foreign https paths are handled`() {
         assertEquals(
-            StravaAuth.Callback.Failed("access_denied"),
+            StravaAuth.Callback.Failed("access_denied", null),
             StravaAuth.parseCallback("https://runflow.schuelken.uk/auth/app-callback?error=access_denied"),
         )
         assertEquals(
@@ -250,5 +250,17 @@ class StravaAuthTest {
         val parsed = StravaAuth.parseCallback(link) as StravaAuth.Callback.Authorized
         assertEquals(stateParam, parsed.state)
         assertTrue(StravaAuth.validateAndConsumeCallbackState(parsed.state, nowMillis = 1_000_100))
+    }
+
+    @Test
+    fun `PKCE challenge and OAuth error code sanitization work as expected (RF-24, RF-34)`() {
+        val flow = StravaAuth.beginFlow(nowMillis = 1_000_000)
+        assertEquals(StravaAuth.computeCodeChallenge(flow.codeVerifier), flow.codeChallenge)
+        assertTrue(flow.codeVerifier.length >= 43)
+
+        assertEquals("access_denied", StravaAuth.sanitizeOAuthErrorCode("access_denied"))
+        assertEquals("invalid_state", StravaAuth.sanitizeOAuthErrorCode("invalid_state"))
+        assertEquals("missing_code", StravaAuth.sanitizeOAuthErrorCode("missing_code"))
+        assertEquals("oauth_failed", StravaAuth.sanitizeOAuthErrorCode("Phishing Message: Visit evil.com"))
     }
 }

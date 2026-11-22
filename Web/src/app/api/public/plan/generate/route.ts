@@ -29,8 +29,12 @@ const planRequestSchema = z.object({
     raceType: z.enum(RACE_TYPE_OPTIONS),
     raceDate: z.string().min(1),
     fitnessLevel: z.enum(['beginner', 'intermediate', 'advanced']),
-    runsPerWeek: z.number().int().min(2).max(7).optional(),
-    weeklyVolumeKm: z.number().min(10).max(200).optional(),
+    runsPerWeek: z.number().int().min(2).max(14).optional(),
+    ridesPerWeek: z.number().int().min(0).max(14).optional(),
+    swimsPerWeek: z.number().int().min(0).max(14).optional(),
+    strengthPerWeek: z.number().int().min(0).max(7).optional(),
+    weeklyVolumeKm: z.number().min(1).max(500).optional(),
+    customDistanceM: z.number().positive().max(500_000).optional(),
 });
 
 export async function POST(request: NextRequest) {

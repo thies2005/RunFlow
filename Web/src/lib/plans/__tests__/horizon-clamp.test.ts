@@ -1,4 +1,5 @@
 import { generateTrainingPlan, PLAN_CONSTANTS } from '../index';
+import { applyPlanDefaults } from '../defaults';
 import { calculateTrainingPaces } from '../../metrics/vdot';
 
 jest.mock('../../metrics/vdot', () => ({
@@ -114,5 +115,54 @@ describe('plan horizon clamp', () => {
         // actually cover the requested horizon rather than being truncated.
         expect(workouts.length).toBeGreaterThan(28);
         expect(workouts.length).toBeLessThanOrEqual(weeksToWorkoutBound(4));
+    });
+
+    it('clamps extreme per-week session counts in applyPlanDefaults and generators (RF-08)', () => {
+        const defaults = applyPlanDefaults({
+            raceType: 'OLYMPIC_TRI',
+            runsPerWeek: 999999,
+            ridesPerWeek: 100000,
+            swimsPerWeek: 50000,
+            strengthPerWeek: 5000,
+            weeklyVolumeKm: 99999,
+            taperWeeks: 500,
+            peakWeeks: 500,
+            buildWeeks: 500,
+        });
+        expect(defaults.runsPerWeek).toBe(14);
+        expect(defaults.ridesPerWeek).toBe(14);
+        expect(defaults.swimsPerWeek).toBe(14);
+        expect(defaults.strengthPerWeek).toBe(7);
+        expect(defaults.weeklyVolumeKm).toBe(500);
+        expect(defaults.taperWeeks).toBe(52);
+        expect(defaults.peakWeeks).toBe(52);
+        expect(defaults.buildWeeks).toBe(52);
+
+        const raceDate = new Date('2026-03-01');
+        const stdWorkouts = generateTrainingPlan({
+            vdot: 40,
+            raceType: 'MARATHON',
+            raceDate,
+            startDate: START_DATE,
+            runsPerWeek: 999999,
+            ridesPerWeek: 999999,
+            swimsPerWeek: 999999,
+            strengthPerWeek: 999999,
+            weeklyMileageGoal: 50000,
+        });
+        expect(stdWorkouts.length).toBeLessThan(600);
+
+        const triWorkouts = generateTrainingPlan({
+            vdot: 40,
+            raceType: 'OLYMPIC_TRI',
+            raceDate,
+            startDate: START_DATE,
+            runsPerWeek: 999999,
+            ridesPerWeek: 999999,
+            swimsPerWeek: 999999,
+            strengthPerWeek: 999999,
+            weeklyMileageGoal: 50000,
+        });
+        expect(triWorkouts.length).toBeLessThan(600);
     });
 });

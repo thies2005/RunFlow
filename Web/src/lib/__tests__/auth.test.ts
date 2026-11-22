@@ -332,6 +332,32 @@ describe('auth.ts security regressions', () => {
 
             expect(session.user.id).toBe('');
         });
+
+        it('RF-18: revokes session immediately when the user no longer exists in the DB (deleted user)', async () => {
+            mockAccountFindFirst.mockResolvedValue(null);
+            mockUserFindUnique.mockResolvedValue(null);
+
+            const session = await callbacks.session({
+                session: { user: { id: 'user-deleted', email: VICTIM_EMAIL, name: 'Deleted' } },
+                token: { id: 'user-deleted', tokenVersion: 0 },
+            });
+
+            expect(session.user.id).toBe('');
+            expect(session.user.email).toBeNull();
+            expect(session.user.name).toBeNull();
+        });
+
+        it('RF-18: fails closed and revokes session when DB lookup throws in session callback', async () => {
+            mockAccountFindFirst.mockRejectedValue(new Error('DB down'));
+
+            const session = await callbacks.session({
+                session: { user: { id: 'user-1', email: VICTIM_EMAIL, name: 'User' } },
+                token: { id: 'user-1', tokenVersion: 0 },
+            });
+
+            expect(session.user.id).toBe('');
+            expect(session.user.email).toBeNull();
+        });
     });
 
     // -----------------------------------------------------------------------
@@ -423,6 +449,29 @@ describe('auth.ts security regressions', () => {
 
             expect(result).toBe(true);
             expect(mockAccountUpdate).toHaveBeenCalled();
+        });
+
+        it('RF-28: signIn fails closed when an unexpected error is thrown', async () => {
+            process.env.ENCRYPTION_KEY = randomBytes(32).toString('base64');
+            mockAccountFindUnique.mockResolvedValue({ id: 'account-1', userId: 'user-1' });
+            let accessTokenReads = 0;
+            const account: Record<string, unknown> = {
+                provider: 'strava',
+                providerAccountId: '42',
+                refresh_token: null,
+            };
+            Object.defineProperty(account, 'access_token', {
+                get() {
+                    accessTokenReads += 1;
+                    if (accessTokenReads > 1) {
+                        throw new Error('unexpected error inside try');
+                    }
+                    return null;
+                },
+            });
+
+            const result = await callbacks.signIn({ account });
+            expect(result).toBe(false);
         });
     });
 });

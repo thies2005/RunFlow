@@ -71,4 +71,41 @@ class LocalBackupManagerTest {
         val result = manager.importFrom(corrupt)
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun `importFrom rejects backup streams exceeding 25 MB and sanitizes raceType (RF-24, RF-35)`() = runTest {
+        val fakeDb = object : AppDatabase() {
+            override fun activityDao() = throw UnsupportedOperationException()
+            override fun activitySyncCursorDao() = throw UnsupportedOperationException()
+            override fun goalDao() = throw UnsupportedOperationException()
+            override fun workoutDao() = throw UnsupportedOperationException()
+            override fun profileDao() = throw UnsupportedOperationException()
+            override fun syncQueueDao() = throw UnsupportedOperationException()
+            override fun chatDao() = throw UnsupportedOperationException()
+            override fun planSnapshotDao() = throw UnsupportedOperationException()
+            override fun dailyEntryDao() = throw UnsupportedOperationException()
+            override fun clearAllTables() = throw UnsupportedOperationException()
+            override fun createInvalidationTracker() = throw UnsupportedOperationException()
+            override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = throw UnsupportedOperationException()
+        }
+
+        val manager = LocalBackupManager(fakeDb)
+        val oversizedStream = object : java.io.InputStream() {
+            private var remaining = LocalBackupManager.MAX_BACKUP_BYTES + 1024
+            override fun read(): Int = if (remaining-- > 0) 'a'.code else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (remaining <= 0) return -1
+                val toRead = minOf(len, remaining)
+                java.util.Arrays.fill(b, off, off + toRead, 'a'.code.toByte())
+                remaining -= toRead
+                return toRead
+            }
+        }
+        val result = manager.importFrom(oversizedStream)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("too large") == true)
+
+        assertEquals("MARATHON", LocalBackupManager.sanitizeRaceType("MARATHON"))
+        assertEquals("NONE", LocalBackupManager.sanitizeRaceType("../../evil"))
+    }
 }

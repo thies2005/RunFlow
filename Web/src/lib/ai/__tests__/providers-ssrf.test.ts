@@ -1,3 +1,6 @@
+/**
+ * @jest-environment node
+ */
 import { validateBaseUrl, safeFetch, testAiConfig } from '../providers';
 import { resolveHostAddresses } from '@/lib/net/dnsResolve';
 
@@ -134,12 +137,42 @@ describe('SSRF Protection - DNS resolution guard (safeFetch)', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects non-HTTPS URLs before performing any DNS resolution (RF-13)', async () => {
+    await expect(
+      safeFetch('http://my-llm.example.test/v1/chat/completions', {
+        allowedUrls: ['http://my-llm.example.test'],
+      })
+    ).rejects.toThrow('SSRF Protection: Blocked request to disallowed URL');
+
+    expect(resolveHostAddresses).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('pins the resolved IP via an undici dispatcher on safeFetch (RF-13)', async () => {
+    (resolveHostAddresses as jest.Mock).mockResolvedValue(['93.184.216.34']);
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      url: 'https://my-llm.example.test/v1/chat/completions',
+      body: null,
+    });
+
+    await safeFetch('https://my-llm.example.test/v1/chat/completions', {
+      allowedUrls: ['https://my-llm.example.test'],
+    });
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [, fetchInit] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(fetchInit.redirect).toBe('manual');
+    expect(fetchInit.dispatcher).toBeDefined();
+  });
+
   it('blocks a self-allowlisted hostname that resolves to a private IPv4 (docker-bridge rebinding)', async () => {
     (resolveHostAddresses as jest.Mock).mockResolvedValue(['172.17.0.2']);
 
     await expect(
-      safeFetch('http://rebind.attacker-example.test:6379/chat/completions', {
-        allowedUrls: ['http://rebind.attacker-example.test:6379'],
+      safeFetch('https://rebind.attacker-example.test:6379/chat/completions', {
+        allowedUrls: ['https://rebind.attacker-example.test:6379'],
       })
     ).rejects.toThrow('SSRF Protection: Blocked request to host resolving to a private/reserved address');
 
@@ -150,8 +183,8 @@ describe('SSRF Protection - DNS resolution guard (safeFetch)', () => {
     (resolveHostAddresses as jest.Mock).mockResolvedValue(['169.254.169.254']);
 
     await expect(
-      safeFetch('http://metadata.google.internal/v1beta/models/gemini', {
-        allowedUrls: ['http://metadata.google.internal'],
+      safeFetch('https://metadata.google.internal/v1beta/models/gemini', {
+        allowedUrls: ['https://metadata.google.internal'],
       })
     ).rejects.toThrow('SSRF Protection: Blocked request to host resolving to a private/reserved address');
 
@@ -159,11 +192,25 @@ describe('SSRF Protection - DNS resolution guard (safeFetch)', () => {
   });
 
   it.each([
+    ['::'],
     ['::1'],
     ['fe80::1'],
+    ['fe80::1%eth0'],
+    ['fec0::1'],
+    ['fc00::1'],
     ['fd12:3456:789a:1::1'],
+    ['fdff::1'],
+    ['ff02::1'],
+    ['100::1'],
+    ['2001:db8::1'],
+    ['2002:7f00:1::1'],
     ['::ffff:10.0.0.8'],
     ['::ffff:7f00:1'],
+    ['0:0:0:0:0:ffff:7f00:1'],
+    ['::ffff:0:127.0.0.1'],
+    ['::ffff:0:0:127.0.0.1'],
+    ['64:ff9b::127.0.0.1'],
+    ['64:ff9b:1::1'],
   ])('blocks IPv6 target %s', async (address) => {
     (resolveHostAddresses as jest.Mock).mockResolvedValue([address]);
 
@@ -318,12 +365,53 @@ describe('SSRF Protection - bounded error-body echo (testAiConfig)', () => {
     expect(result.model).toBe('gpt-4o-mini');
   });
 
+  it('strips sensitive auth/cookie/proxy headers on cross-origin allowlisted redirect (RF-30)', async () => {
+    (resolveHostAddresses as jest.Mock).mockResolvedValue(['93.184.216.34']);
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 302,
+        url: 'https://my-llm.example.test/v1/chat/completions',
+        headers: new Headers({ location: 'https://second-llm.example.test/v1/chat/completions' }),
+        body: { cancel: jest.fn() },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: 'https://second-llm.example.test/v1/chat/completions',
+        headers: new Headers(),
+        body: null,
+      });
+
+    const res = await safeFetch('https://my-llm.example.test/v1/chat/completions', {
+      allowedUrls: ['https://my-llm.example.test', 'https://second-llm.example.test'],
+      headers: {
+        Authorization: 'Bearer secret',
+        'x-api-key': 'secret-key',
+        'x-goog-api-key': 'goog-key',
+        Cookie: 'session=abc',
+        'Proxy-Authorization': 'Basic xyz',
+        'Content-Type': 'application/json',
+      },
+    });
+
+    expect(res.ok).toBe(true);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    const secondHeaders = new Headers((global.fetch as jest.Mock).mock.calls[1][1].headers);
+    expect(secondHeaders.get('authorization')).toBeNull();
+    expect(secondHeaders.get('x-api-key')).toBeNull();
+    expect(secondHeaders.get('x-goog-api-key')).toBeNull();
+    expect(secondHeaders.get('cookie')).toBeNull();
+    expect(secondHeaders.get('proxy-authorization')).toBeNull();
+    expect(secondHeaders.get('content-type')).toBe('application/json');
+  });
+
   it('surfaces the DNS guard rejection through the route-shaped error field', async () => {
     (resolveHostAddresses as jest.Mock).mockResolvedValue(['10.0.0.99']);
 
     const result = await testAiConfig({
       ...baseConfig,
-      baseUrl: 'http://rebind.attacker-example.test:6379',
+      baseUrl: 'https://rebind.attacker-example.test:6379',
     });
 
     expect(result.success).toBe(false);

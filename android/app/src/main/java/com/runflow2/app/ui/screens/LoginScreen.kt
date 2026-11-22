@@ -101,6 +101,7 @@ fun LoginScreen(
         container.authStore.pendingOAuthCode.collect { code ->
             if (code == null) return@collect
             container.authStore.consumeOAuthCode()
+            val codeVerifier = container.authStore.consumeOAuthCodeVerifier()
             if (!connected) { error = "Enable a server connection in Settings first."; return@collect }
             busy = true
             error = null
@@ -110,6 +111,7 @@ fun LoginScreen(
                     StravaLoginRequest(
                         code = code,
                         redirectUri = StravaAuth.callbackUriFor(container.network.baseUrl),
+                        codeVerifier = codeVerifier,
                     )
                 )
                 completeSession(resp, generation)
@@ -138,11 +140,11 @@ fun LoginScreen(
         container.authStore.pendingOAuthError.collect { err ->
             if (err == null) return@collect
             container.authStore.clearOAuthError()
-            error = when (err) {
+            error = when (StravaAuth.sanitizeOAuthErrorCode(err)) {
                 "access_denied" -> "Strava sign-in was cancelled."
                 "invalid_state" -> "The sign-in request expired — try again."
                 "missing_code" -> "Strava did not return an authorization code."
-                else -> "Strava sign-in failed: $err"
+                else -> "Sign-in failed."
             }
         }
     }

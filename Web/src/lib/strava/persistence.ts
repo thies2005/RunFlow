@@ -29,10 +29,10 @@ export async function saveActivitiesToDatabase(
     let updated = 0;
 
     await prisma.$transaction(async (tx) => {
-        // Batch fetch all existing activities by stravaId to avoid N+1
+        // Batch fetch all existing activities by stravaId scoped to userId to avoid N+1
         const stravaIds = activities.map(a => safeBigInt(a.activityId));
         const existingActivities = await tx.activity.findMany({
-            where: { stravaId: { in: stravaIds } },
+            where: { userId, stravaId: { in: stravaIds } },
             select: { id: true, stravaId: true }
         });
         const existingMap = new Map(existingActivities.map(a => [a.stravaId.toString(), a]));
@@ -104,11 +104,12 @@ export async function saveActivitiesToDatabase(
 }
 
 export async function updateExistingActivity(
+    userId: string,
     activityId: number,
     data: ActivityData
 ): Promise<void> {
-    const existing = await prisma.activity.findUnique({
-        where: { stravaId: safeBigInt(activityId) },
+    const existing = await prisma.activity.findFirst({
+        where: { userId, stravaId: safeBigInt(activityId) },
         select: { id: true }
     });
 
@@ -246,7 +247,7 @@ export async function updateSyncStatus(
     }
 }
 
-export async function fetchExistingActivities(stravaIds: bigint[], userId?: string): Promise<Map<string, any>> {
+export async function fetchExistingActivities(stravaIds: bigint[], userId: string): Promise<Map<string, any>> {
     const existingActivities = await prisma.activity.findMany({
         where: { stravaId: { in: stravaIds }, userId },
     });

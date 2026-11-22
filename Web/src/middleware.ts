@@ -1,38 +1,116 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger, generateRequestId } from '@/lib/logging/logger';
 import { recordTrackedRequest } from '@/lib/monitoring/request-tracker';
+import { serverOrigin } from '@/lib/server-origin';
+
+const ADMIN_JWT_ISSUER = 'runflow-admin';
+const ADMIN_JWT_AUDIENCE = 'runflow-admin';
+
+function decodeBase64UrlBytes(input: string): Uint8Array | null {
+    if (!/^[A-Za-z0-9\-_]+$/.test(input)) return null;
+    const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (input.length % 4)) % 4);
+    try {
+        const binary = atob(padded);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+    } catch {
+        return null;
+    }
+}
+
+async function verifyAdminCookieJwt(token: string): Promise<boolean> {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+        return false;
+    }
+    const parts = token.split('.');
+    if (parts.length !== 3) {
+        return false;
+    }
+    const [encodedHeader, encodedPayload, encodedSig] = parts;
+    const headerBytes = decodeBase64UrlBytes(encodedHeader);
+    const payloadBytes = decodeBase64UrlBytes(encodedPayload);
+    const sigBytes = decodeBase64UrlBytes(encodedSig);
+    if (!headerBytes || !payloadBytes || !sigBytes || sigBytes.length === 0) {
+        return false;
+    }
+
+    try {
+        const decoder = new TextDecoder();
+        const header = JSON.parse(decoder.decode(headerBytes)) as { alg?: string };
+        if (header.alg !== 'HS256') {
+            return false;
+        }
+
+        const encoder = new TextEncoder();
+        const key = await crypto.subtle.importKey(
+            'raw',
+            encoder.encode(secret),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['verify']
+        );
+        const signingInput = encoder.encode(`${encodedHeader}.${encodedPayload}`);
+        const validSig = await crypto.subtle.verify('HMAC', key, sigBytes as BufferSource, signingInput);
+        if (!validSig) {
+            return false;
+        }
+
+        const payload = JSON.parse(decoder.decode(payloadBytes)) as {
+            type?: string;
+            iss?: string;
+            aud?: string | string[];
+            exp?: number;
+        };
+        const audOk = Array.isArray(payload.aud)
+            ? payload.aud.includes(ADMIN_JWT_AUDIENCE)
+            : payload.aud === ADMIN_JWT_AUDIENCE;
+        const expOk = typeof payload.exp === 'number' && payload.exp * 1000 > Date.now();
+        return payload.type === 'admin' && payload.iss === ADMIN_JWT_ISSUER && audOk && expOk;
+    } catch {
+        return false;
+    }
+}
 
 /**
  * CORS Configuration
  * 
  * Defines allowed origins for cross-origin requests.
- * In production, this should match your deployed domain(s).
+ * In production, this should match your deployed domain(s) over HTTPS without synthesizing http://.
  */
 const computeAllowedOrigins = (): string[] => {
     const origins: string[] = [];
+    const isProd = process.env.NODE_ENV === 'production';
 
-    // Production domains are handled below via NEXT_PUBLIC_APP_URL
-    // removed hardcoded runflow.schuelken.uk
+    const addConfiguredOrigin = (raw?: string) => {
+        if (!raw) return;
+        try {
+            const parsed = new URL(raw);
+            if (isProd && parsed.protocol === 'http:') {
+                origins.push(`https://${parsed.host}`);
+                return;
+            }
+            origins.push(parsed.origin);
+            if (!isProd) {
+                if (parsed.protocol === 'http:') {
+                    origins.push(`https://${parsed.host}`);
+                } else if (parsed.protocol === 'https:') {
+                    origins.push(`http://${parsed.host}`);
+                }
+            }
+        } catch {
+            origins.push(raw);
+        }
+    };
 
     // Add the app URL from environment
-    if (process.env.NEXT_PUBLIC_APP_URL) {
-        origins.push(process.env.NEXT_PUBLIC_APP_URL);
-        if (process.env.NEXT_PUBLIC_APP_URL.startsWith('http://')) {
-            origins.push(process.env.NEXT_PUBLIC_APP_URL.replace('http://', 'https://'));
-        } else if (process.env.NEXT_PUBLIC_APP_URL.startsWith('https://')) {
-            origins.push(process.env.NEXT_PUBLIC_APP_URL.replace('https://', 'http://'));
-        }
-    }
+    addConfiguredOrigin(process.env.NEXT_PUBLIC_APP_URL);
 
     // Fallback: NEXTAUTH_URL is always available at runtime (even in Docker)
-    if (process.env.NEXTAUTH_URL) {
-        origins.push(process.env.NEXTAUTH_URL);
-        if (process.env.NEXTAUTH_URL.startsWith('http://')) {
-            origins.push(process.env.NEXTAUTH_URL.replace('http://', 'https://'));
-        } else if (process.env.NEXTAUTH_URL.startsWith('https://')) {
-            origins.push(process.env.NEXTAUTH_URL.replace('https://', 'http://'));
-        }
-    }
+    addConfiguredOrigin(process.env.NEXTAUTH_URL);
 
     // Add localhost for development
     if (process.env.NODE_ENV === 'development') {
@@ -45,6 +123,15 @@ const computeAllowedOrigins = (): string[] => {
 };
 
 const ALLOWED_ORIGINS = computeAllowedOrigins();
+
+function resolveCanonicalOrigin(request: NextRequest): string {
+    if (process.env.NODE_ENV === 'production') {
+        try {
+            return serverOrigin();
+        } catch {}
+    }
+    return request.nextUrl.origin;
+}
 
 /**
  * Pre-auth request-body size gate (p4: `missing-preauth-body-size-gate`).
@@ -131,9 +218,11 @@ function isMcpCorsPath(pathname: string): boolean {
  */
 function handleCors(request: NextRequest): NextResponse | null {
     const origin = request.headers.get('origin');
-    const allowedOrigins = ALLOWED_ORIGINS;
-    const requestOrigin = request.nextUrl.origin;
-    const isSameOrigin = origin === requestOrigin;
+    const allowedOrigins = computeAllowedOrigins();
+    const requestOrigin = resolveCanonicalOrigin(request);
+    const isSameOrigin = process.env.NODE_ENV === 'production'
+        ? (allowedOrigins.length > 0 ? allowedOrigins.includes(origin || '') : origin === requestOrigin)
+        : origin === requestOrigin;
     const pathname = request.nextUrl.pathname;
 
     // Handle preflight OPTIONS requests
@@ -187,8 +276,8 @@ function handleCors(request: NextRequest): NextResponse | null {
  */
 function addCorsHeaders(response: NextResponse, request: NextRequest): NextResponse {
     const origin = request.headers.get('origin');
-    const allowedOrigins = ALLOWED_ORIGINS;
-    const requestOrigin = request.nextUrl.origin;
+    const allowedOrigins = computeAllowedOrigins();
+    const requestOrigin = resolveCanonicalOrigin(request);
     const pathname = request.nextUrl.pathname;
 
     if (isMcpCorsPath(pathname)) {
@@ -198,7 +287,11 @@ function addCorsHeaders(response: NextResponse, request: NextRequest): NextRespo
         return response;
     }
 
-    if (origin && (allowedOrigins.includes(origin) || origin === requestOrigin)) {
+    const isAllowedOrigin = origin && (
+        allowedOrigins.includes(origin) ||
+        (process.env.NODE_ENV !== 'production' && origin === requestOrigin)
+    );
+    if (isAllowedOrigin) {
         response.headers.set('Access-Control-Allow-Origin', origin);
         response.headers.set('Access-Control-Allow-Credentials', 'true');
     }
@@ -224,14 +317,15 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl;
 
     // Server-side gate on /admin pages (except /admin/login): prevent rendering the
-    // admin shell HTML when the HttpOnly admin session cookie is absent.
+    // admin shell HTML unless a cryptographically valid admin JWT cookie is present.
     if (
         (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) &&
         url.pathname !== '/admin/login'
     ) {
         const adminCookie = request.cookies.get('runflow_admin_token')?.value;
-        if (!adminCookie) {
-            return NextResponse.redirect(new URL('/admin/login', request.url));
+        const validAdminJwt = adminCookie ? await verifyAdminCookieJwt(adminCookie) : false;
+        if (!validAdminJwt) {
+            return NextResponse.redirect(new URL('/admin/login', resolveCanonicalOrigin(request)));
         }
     }
 
@@ -254,7 +348,7 @@ export async function middleware(request: NextRequest) {
 
     const requestHeaders = new Headers(request.headers)
 
-    // Override CSP (allow inline scripts to avoid blank page with Next.js inline chunks)
+    // Override CSP (retains script-src 'unsafe-inline' for Next.js 15 static/PWA hydration & next-themes)
     const csp = [
         `default-src 'self'`,
         `script-src 'self' 'unsafe-inline' https://cdn.sentry.io https://*.sentry.io`,
@@ -263,9 +357,10 @@ export async function middleware(request: NextRequest) {
         `font-src 'self' data:`,
         `connect-src 'self' https://www.strava.com https://api.openai.com https://api.anthropic.com https://generativelanguage.googleapis.com https://openrouter.ai https://*.sentry.io https://*.ingest.sentry.io`,
         `frame-src 'none'`,
+        `frame-ancestors 'none'`,
         `object-src 'none'`,
         `base-uri 'self'`,
-        `form-action 'self' https: http:`,
+        `form-action 'self' https://www.strava.com`,
         `manifest-src 'self'`,
         `upgrade-insecure-requests`
     ].join('; ')
@@ -320,11 +415,9 @@ export const config = {
     matcher: [
         /*
          * Match all request paths except for the ones starting with:
-         * - login (login page)
-         * - register (register page)
          * - _next/static (static files)
          * - _next/image (image optimization files)
-          * - favicon.ico (favicon file)
+         * - favicon.ico (favicon file)
          * - icons (public icons folder)
          * - manifest.json (PWA manifest)
          * - sw.js (Service Worker)
@@ -332,15 +425,10 @@ export const config = {
          * - workbox (Service Worker Libraries)
          * - api/health (health check endpoints — must be lightweight)
          * - api/monitoring (monitoring endpoints)
-         * - .well-known (Android App Links / iOS Universal Links)
          *
-         * api/auth and api/webhooks are deliberately NOT excluded anymore so
-         * the pre-auth body-size gate above can cover the anonymous intake
-         * surface (auth + webhook bodies are small JSON; the CORS origin block
-         * and the self-tracking call below already skip these prefixes, so the
-         * only new middleware behavior for them is the 413 gate, CSP headers
-         * and request logging).
+         * /login and /register are deliberately included so CSP and security headers
+         * protect credential entry pages.
          */
-        '/((?!api/health$|api/monitoring(?:/|$)|login|register|_next/static|_next/image|favicon.ico|icons|manifest.json|sw.js|swe-worker|workbox).*)',
+        '/((?!api/health$|api/monitoring(?:/|$)|_next/static|_next/image|favicon.ico|icons|manifest.json|sw.js|swe-worker|workbox).*)',
     ],
 }

@@ -9,6 +9,7 @@ import { checkPlanBuilderEligibility } from '@/lib/ai/routing';
 import { executeCompletionWithFallback } from '@/lib/ai/executor';
 import { AiProviderError, toSafeUserError } from '@/lib/ai/errors';
 import { fenceUntrusted } from '@/lib/ai/prompts';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { logger } from '@/lib/logging/logger';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
@@ -116,7 +117,7 @@ function buildSystemPrompt(analysisType: string, targetWeekIndex?: number): stri
 
     switch (analysisType) {
         case 'week':
-            return `${base} Focus your analysis specifically on week ${targetWeekIndex || 'the specified week'}. Provide detailed analysis for that week only. Include specific workout adjustments.`;
+            return `${base} Focus your analysis specifically on week ${targetWeekIndex ?? 'the specified week'}. Provide detailed analysis for that week only. Include specific workout adjustments.`;
         case 'risks':
             return `${base} Focus primarily on identifying injury risks, overtraining risks, and recovery concerns. Be specific about which workouts pose risks and how to mitigate them.`;
         case 'readiness':
@@ -301,10 +302,18 @@ export async function POST(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'Cannot analyze an empty plan. Add workouts first.' }, { status: 400 });
         }
 
-        let body: { analysisType?: string; targetWeekIndex?: number; context?: string };
+        let body: { analysisType?: string; targetWeekIndex?: unknown; context?: string };
         try {
-            body = await req.json();
+            const rawBody = await readBodyWithLimit(req, 64 * 1024);
+            if (rawBody === null) {
+                return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+            }
+            body = JSON.parse(rawBody);
         } catch {
+            return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+        }
+
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
             return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
         }
 
@@ -313,6 +322,22 @@ export async function POST(req: Request, ctx: RouteContext) {
 
         if (analysisType && !validTypes.includes(analysisType)) {
             return NextResponse.json({ error: `Invalid analysisType. Must be one of: ${validTypes.join(', ')}` }, { status: 400 });
+        }
+
+        let safeTargetWeekIndex: number | undefined;
+        if (targetWeekIndex !== undefined && targetWeekIndex !== null) {
+            if (
+                typeof targetWeekIndex !== 'number' ||
+                !Number.isInteger(targetWeekIndex) ||
+                targetWeekIndex < 1 ||
+                targetWeekIndex > 104
+            ) {
+                return NextResponse.json(
+                    { error: 'Invalid targetWeekIndex. Must be an integer between 1 and 104.' },
+                    { status: 400 }
+                );
+            }
+            safeTargetWeekIndex = targetWeekIndex;
         }
 
         const globalSettings = await prisma.globalAiSettings.findUnique({
@@ -327,7 +352,7 @@ export async function POST(req: Request, ctx: RouteContext) {
         if (effectiveSport === 'CYCLING') {
             switch (analysisType) {
                 case 'week':
-                    systemPrompt = `${CYCLING_SYSTEM_PROMPT} Focus your analysis specifically on week ${targetWeekIndex || 'the specified week'}. Provide detailed analysis for that week only. Include specific workout adjustments.`;
+                    systemPrompt = `${CYCLING_SYSTEM_PROMPT} Focus your analysis specifically on week ${safeTargetWeekIndex ?? 'the specified week'}. Provide detailed analysis for that week only. Include specific workout adjustments.`;
                     break;
                 case 'risks':
                     systemPrompt = `${CYCLING_SYSTEM_PROMPT} Focus primarily on identifying injury and overtraining risks, interval spacing, recovery weeks, and balancing heavy strength workouts with high-power rides.`;
@@ -342,7 +367,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                     systemPrompt = CYCLING_SYSTEM_PROMPT;
             }
         } else {
-            systemPrompt = buildSystemPrompt(analysisType || 'full', targetWeekIndex);
+            systemPrompt = buildSystemPrompt(analysisType || 'full', safeTargetWeekIndex);
         }
 
         const userPrompt = buildUserPrompt(goal, workouts, effectiveSport, context);

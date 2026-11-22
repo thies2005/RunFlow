@@ -126,6 +126,7 @@ export async function signAdminToken(username: string): Promise<string> {
 export async function verifyAdminToken(token: string): Promise<AdminJWTPayload | null> {
     try {
         const { payload } = await jwtVerify(token, getJwtSecret(), {
+            algorithms: ['HS256'],
             issuer: JWT_ISSUER,
             audience: JWT_AUDIENCE,
         });

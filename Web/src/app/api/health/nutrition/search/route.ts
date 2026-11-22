@@ -42,10 +42,20 @@ export async function GET(request: Request) {
             // 1. Local DB (Prisma) — instant
             prisma.foodItem.findMany({
                 where: {
-                    name: {
-                        contains: query,
-                        mode: 'insensitive'
-                    }
+                    AND: [
+                        {
+                            name: {
+                                contains: query,
+                                mode: 'insensitive'
+                            }
+                        },
+                        {
+                            OR: [
+                                { userId: null },
+                                { userId: session.user.id }
+                            ]
+                        }
+                    ]
                 },
                 take: 10
             }),

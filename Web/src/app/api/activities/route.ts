@@ -13,6 +13,7 @@ import { recordMetric } from '@/lib/monitoring/metrics';
 import { MINUTE_MS } from '@/lib/constants';
 import { calculateAge, calculateCalories } from '@/lib/metrics/calories';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 // Type for Prisma where clause with optional filters
 type ActivityWhereClause = {
@@ -172,6 +173,10 @@ export async function POST(request: NextRequest) {
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const validation = await validateBody(activitySchema, request);

@@ -127,10 +127,10 @@ export function generateTriathlonPlan(config: PlanConfig): GeneratedWorkout[] {
 
     const startDate = requestedStartDate > raceDate ? new Date(raceDate) : requestedStartDate;
 
-    const runsPerWeek = Math.max(1, config.runsPerWeek ?? 3);
-    const ridesPerWeek = Math.max(1, config.ridesPerWeek ?? 3);
-    const swimsPerWeek = Math.max(1, config.swimsPerWeek ?? 2);
-    const strengthPerWeek = Math.max(0, config.strengthPerWeek ?? 1);
+    const runsPerWeek = Math.min(14, Math.max(1, config.runsPerWeek ?? 3));
+    const ridesPerWeek = Math.min(14, Math.max(1, config.ridesPerWeek ?? 3));
+    const swimsPerWeek = Math.min(14, Math.max(1, config.swimsPerWeek ?? 2));
+    const strengthPerWeek = Math.min(7, Math.max(0, config.strengthPerWeek ?? 1));
     const longRunDay = config.longRunDay !== undefined ? config.longRunDay : 0;
     const swimDay = config.swimDay !== undefined ? config.swimDay : 1;
     const workoutDay = config.workoutDay !== undefined ? config.workoutDay : 3;

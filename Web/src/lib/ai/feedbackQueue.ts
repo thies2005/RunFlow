@@ -6,6 +6,14 @@ const CONCURRENCY = 5;
 const TIMEOUT_MS = 90_000;
 const BACKOFF_MINUTES = [5, 30, 180];
 
+interface ClaimedFeedbackJob {
+    id: string;
+    userId: string;
+    activityId: string;
+    retryCount: number;
+    maxRetries: number;
+}
+
 export async function processPendingFeedbackJobs() {
     const staleThreshold = new Date(Date.now() - 120_000);
     await prisma.feedbackJob.updateMany({
@@ -20,32 +28,24 @@ export async function processPendingFeedbackJobs() {
         }
     });
 
+    const now = new Date();
     const jobs = await prisma.$transaction(async (tx) => {
-        const pending = await tx.feedbackJob.findMany({
-            where: {
-                status: 'PENDING',
-                nextRunAt: { lte: new Date() }
-            },
-            orderBy: [
-                { priority: 'asc' },
-                { createdAt: 'asc' }
-            ],
-            take: CONCURRENCY
-        });
-
-        if (pending.length === 0) {
-            return [];
-        }
-
-        await tx.feedbackJob.updateMany({
-            where: { id: { in: pending.map((job) => job.id) } },
-            data: {
-                status: 'PROCESSING',
-                startedAt: new Date()
-            }
-        });
-
-        return pending;
+        return tx.$queryRaw<ClaimedFeedbackJob[]>`
+            UPDATE "FeedbackJob"
+            SET "status" = 'PROCESSING'::"FeedbackJobStatus",
+                "startedAt" = ${now},
+                "updatedAt" = ${now}
+            WHERE "id" IN (
+                SELECT "id"
+                FROM "FeedbackJob"
+                WHERE "status" = 'PENDING'::"FeedbackJobStatus"
+                  AND "nextRunAt" <= ${now}
+                ORDER BY "priority" ASC, "createdAt" ASC
+                LIMIT ${CONCURRENCY}
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING "id", "userId", "activityId", "retryCount", "maxRetries"
+        `;
     });
 
     if (jobs.length === 0) {

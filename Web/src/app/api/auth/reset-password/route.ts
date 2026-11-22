@@ -65,6 +65,12 @@ export async function POST(request: NextRequest) {
                     emailVerified: new Date(),
                 },
             });
+            if (tx.mobileRefreshToken?.updateMany) {
+                await tx.mobileRefreshToken.updateMany({
+                    where: { userId: updatedUser.id, revokedAt: null },
+                    data: { revokedAt: new Date() },
+                });
+            }
             if (tx.mcpOAuthToken?.updateMany) {
                 await tx.mcpOAuthToken.updateMany({
                     where: { userId: updatedUser.id, revokedAt: null },

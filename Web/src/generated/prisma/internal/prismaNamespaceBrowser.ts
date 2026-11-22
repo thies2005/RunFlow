@@ -113,6 +113,7 @@ export const ModelName = {
   McpOAuthClient: 'McpOAuthClient',
   McpOAuthCode: 'McpOAuthCode',
   McpOAuthToken: 'McpOAuthToken',
+  MobileRefreshToken: 'MobileRefreshToken',
   StravaWebhookJob: 'StravaWebhookJob',
   ActivityFeedClock: 'ActivityFeedClock',
   ActivityFeedChange: 'ActivityFeedChange'
@@ -832,7 +833,8 @@ export const FoodItemScalarFieldEnum = {
   potassium: 'potassium',
   cholesterol: 'cholesterol',
   calcium: 'calcium',
-  iron: 'iron'
+  iron: 'iron',
+  userId: 'userId'
 } as const
 
 export type FoodItemScalarFieldEnum = (typeof FoodItemScalarFieldEnum)[keyof typeof FoodItemScalarFieldEnum]
@@ -1320,6 +1322,7 @@ export const McpOAuthTokenScalarFieldEnum = {
   id: 'id',
   accessTokenHash: 'accessTokenHash',
   refreshTokenHash: 'refreshTokenHash',
+  familyId: 'familyId',
   clientId: 'clientId',
   userId: 'userId',
   scope: 'scope',
@@ -1331,6 +1334,20 @@ export const McpOAuthTokenScalarFieldEnum = {
 } as const
 
 export type McpOAuthTokenScalarFieldEnum = (typeof McpOAuthTokenScalarFieldEnum)[keyof typeof McpOAuthTokenScalarFieldEnum]
+
+
+export const MobileRefreshTokenScalarFieldEnum = {
+  id: 'id',
+  tokenHash: 'tokenHash',
+  familyId: 'familyId',
+  userId: 'userId',
+  expiresAt: 'expiresAt',
+  consumedAt: 'consumedAt',
+  revokedAt: 'revokedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type MobileRefreshTokenScalarFieldEnum = (typeof MobileRefreshTokenScalarFieldEnum)[keyof typeof MobileRefreshTokenScalarFieldEnum]
 
 
 export const StravaWebhookJobScalarFieldEnum = {

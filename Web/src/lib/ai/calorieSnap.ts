@@ -10,6 +10,7 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logging/logger';
 import { AiProviderError, toSafeUserError } from './errors';
 import { executeCompletionWithFallback, executeVisionWithFallback } from './executor';
+import { fenceUntrusted } from './prompts';
 import type { AiImageInput } from './providers';
 import { countTokens } from './tokenCounter';
 import {
@@ -92,12 +93,12 @@ Return ONLY valid JSON in this exact format, no markdown, no explanation:
 
 Confidence should be "high", "medium", or "low" based on ${hasImage ? 'image clarity' : 'description detail'} and how identifiable the food is.`;
 
-    const trimmedCaption = caption?.trim();
+    const trimmedCaption = caption?.trim()?.slice(0, 1000);
     if (!trimmedCaption) {
         return basePrompt;
     }
 
-    return `${basePrompt}\n\nUSER ${hasImage ? 'CAPTION' : 'DESCRIPTION'}: "${trimmedCaption}"`;
+    return `${basePrompt}\n\nUSER ${hasImage ? 'CAPTION' : 'DESCRIPTION'}: ${fenceUntrusted(trimmedCaption)}`;
 }
 
 export function parseCalorieSnapJson(rawText: string): {
@@ -189,7 +190,7 @@ export async function analyzeFoodWithCalorieSnap(params: {
         onLimitReached: (limit) => {
             throw new CalorieSnapLimitError(limit);
         },
-        fn: async ({ dailyLimit }) => {
+        fn: async ({ dailyLimit, markSpent }) => {
             const fullPrompt = buildCalorieSnapPrompt(Boolean(image), caption);
 
             logger.info(`${logPrefix} Initiating AI analysis`, {
@@ -215,6 +216,32 @@ export async function analyzeFoodWithCalorieSnap(params: {
                           temperature: 0.3,
                       }
                   );
+
+            // Upstream spend has already occurred once a response returns: lock quota
+            // and meter tokens immediately BEFORE JSON parsing so invalid output cannot
+            // be used to farm free refunded LLM calls.
+            markSpent();
+
+            const inputTokens =
+                countTokens(fullPrompt, execution.targetUsed.model) + (image ? IMAGE_TOKEN_ESTIMATE : 0);
+            const outputTokens = countTokens(execution.text, execution.targetUsed.model);
+
+            try {
+                await incrementUsage(
+                    userId,
+                    { inputTokens, outputTokens },
+                    execution.targetUsed.providerId,
+                    {
+                        skipMessageIncrement: true,
+                        model: execution.targetUsed.model,
+                    }
+                );
+            } catch (usageErr) {
+                logger.warn(`${logPrefix} Failed to record token usage`, {
+                    userId,
+                    error: usageErr instanceof Error ? usageErr.message : String(usageErr),
+                });
+            }
 
             logger.info(`${logPrefix} AI request successful`, {
                 model: execution.targetUsed.model,
@@ -248,27 +275,6 @@ export async function analyzeFoodWithCalorieSnap(params: {
                     fats: Math.round((Number(record.fats) || 0) * 10) / 10,
                 };
             });
-
-            const inputTokens =
-                countTokens(fullPrompt, execution.targetUsed.model) + (image ? IMAGE_TOKEN_ESTIMATE : 0);
-            const outputTokens = countTokens(execution.text, execution.targetUsed.model);
-
-            try {
-                await incrementUsage(
-                    userId,
-                    { inputTokens, outputTokens },
-                    execution.targetUsed.providerId,
-                    {
-                        skipMessageIncrement: true,
-                        model: execution.targetUsed.model,
-                    }
-                );
-            } catch (usageErr) {
-                logger.warn(`${logPrefix} Failed to record token usage`, {
-                    userId,
-                    error: usageErr instanceof Error ? usageErr.message : String(usageErr),
-                });
-            }
 
             const newScansUsed = currentScans + 1;
             const remaining = isManagedTier ? Math.max(0, dailyLimit - newScansUsed) : -1;

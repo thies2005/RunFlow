@@ -795,6 +795,9 @@ export async function resetDailyUsage(): Promise<number> {
             messagesUsedToday: 0,
             inputTokensUsedToday: 0,
             outputTokensUsedToday: 0,
+            calorieSnapsUsedToday: 0,
+            mealSuggestsUsedToday: 0,
+            activityFeedbackUsedToday: 0,
             lastUsageReset: new Date(),
         },
     });
@@ -930,7 +933,7 @@ export async function withDailyFeatureQuota<T>(params: {
     globalSettings?: FeatureLimitSettings | null;
     currentCountFromSnapshot?: number;
     onLimitReached: (dailyLimit: number) => never;
-    fn: (ctx: { dailyLimit: number }) => Promise<T>;
+    fn: (ctx: { dailyLimit: number; markSpent: () => void }) => Promise<T>;
 }): Promise<T> {
     const {
         userId,
@@ -944,7 +947,7 @@ export async function withDailyFeatureQuota<T>(params: {
     } = params;
 
     if (userTier === 'none' || isByok) {
-        return fn({ dailyLimit: 0 });
+        return fn({ dailyLimit: 0, markSpent: () => undefined });
     }
 
     const counterField = FEATURE_COUNTER_FIELD[feature];
@@ -964,6 +967,17 @@ export async function withDailyFeatureQuota<T>(params: {
         });
     } else {
         await ensurePeriodUsageReset(userId);
+    }
+
+    // Enforce global daily/monthly token limits alongside per-feature count quotas
+    const settingsSnapshot = await prisma.userAiSettings.findUnique({ where: { userId } });
+    if (settingsSnapshot) {
+        const tierLimits = getTierLimits(userTier, globalSettings);
+        const tokensToday = (settingsSnapshot.inputTokensUsedToday || 0) + (settingsSnapshot.outputTokensUsedToday || 0);
+        const tokensMonth = (settingsSnapshot.inputTokensUsedThisMonth || 0) + (settingsSnapshot.outputTokensUsedThisMonth || 0);
+        if (tokensToday >= tierLimits.dailyTokens || tokensMonth >= tierLimits.monthlyTokens) {
+            onLimitReached(dailyLimit);
+        }
     }
 
     if (
@@ -988,20 +1002,27 @@ export async function withDailyFeatureQuota<T>(params: {
         onLimitReached(dailyLimit);
     }
 
+    let spent = false;
+    const markSpent = () => {
+        spent = true;
+    };
+
     try {
-        return await fn({ dailyLimit });
+        return await fn({ dailyLimit, markSpent });
     } catch (error) {
-        await prisma.userAiSettings
-            .updateMany({
-                where: {
-                    userId,
-                    [counterField]: { gt: 0 },
-                },
-                data: {
-                    [counterField]: { decrement: 1 },
-                },
-            })
-            .catch(() => undefined);
+        if (!spent) {
+            await prisma.userAiSettings
+                .updateMany({
+                    where: {
+                        userId,
+                        [counterField]: { gt: 0 },
+                    },
+                    data: {
+                        [counterField]: { decrement: 1 },
+                    },
+                })
+                .catch(() => undefined);
+        }
         throw error;
     }
 }

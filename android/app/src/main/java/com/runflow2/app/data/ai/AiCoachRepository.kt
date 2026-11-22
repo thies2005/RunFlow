@@ -29,6 +29,7 @@ import java.io.IOException
 import java.util.UUID
 
 private const val MAX_ERROR_BODY_BYTES = 16_384L
+internal const val MAX_ASSISTANT_REPLY_CHARS = 512 * 1024
 private val LEADING_ERROR_PREFIX = Regex("^(?:[A-Za-z]*Error:\\s*)+", RegexOption.IGNORE_CASE)
 
 internal fun cleanErrorMessage(raw: String?): String? {
@@ -246,7 +247,7 @@ class AiCoachRepository(
             }
             val userId = UUID.randomUUID().toString()
             val assistantId = UUID.randomUUID().toString()
-            var assistantText = ""
+            val assistantBuffer = StringBuilder()
             db.chatDao().upsert(
                 ChatMessageEntity(
                     id = userId, sessionId = sessionId, role = "user",
@@ -264,13 +265,18 @@ class AiCoachRepository(
             try {
                 var lastDbFlushMs = 0L
                 val sseError = streamReply(sessionId, message, activityId) { delta ->
-                    assistantText += delta
+                    val remaining = MAX_ASSISTANT_REPLY_CHARS - assistantBuffer.length
+                    if (remaining > 0) {
+                        assistantBuffer.append(if (delta.length <= remaining) delta else delta.substring(0, remaining))
+                    }
                     val now = System.currentTimeMillis()
                     if (now - lastDbFlushMs >= 80L) {
                         lastDbFlushMs = now
-                        client.withConnectionFence(generation) { db.chatDao().updateContent(assistantId, assistantText) }
+                        val snapshot = assistantBuffer.toString()
+                        client.withConnectionFence(generation) { db.chatDao().updateContent(assistantId, snapshot) }
                     }
                 }
+                val assistantText = assistantBuffer.toString()
                 when {
                     sseError != null -> {
                         // Server rejected the request (e.g. AI access not
@@ -284,7 +290,8 @@ class AiCoachRepository(
                     else -> db.chatDao().updateContent(assistantId, assistantText)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                db.chatDao().updateContent(assistantId, assistantText.ifBlank { "(cancelled)" })
+                val partial = assistantBuffer.toString()
+                db.chatDao().updateContent(assistantId, partial.ifBlank { "(cancelled)" })
                 throw e
             } catch (e: IOException) {
                 db.chatDao().delete(userId)

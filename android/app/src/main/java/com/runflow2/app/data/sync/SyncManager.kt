@@ -776,38 +776,28 @@ class SyncManager(
             }
             TYPE_WORKOUT_CREATE -> {
                 val payload = json.decodeFromString(WorkoutCreatePayload.serializer(), payloadJson)
+                if (db.syncQueueDao().markAttemptStarted(queueId, System.currentTimeMillis()) == 0) return
                 try {
-                    val dto = api.createWorkout(payload.goalId, payload.workout).workout
-                    val local = db.workoutDao().byId(localId)
-                    if (local == null) {
-                        // The row vanished mid-drain (deleted while the create
-                        // was in flight): remove the just-created server row so
-                        // the server doesn't keep an orphan the user deleted.
-                        runCatching { api.deleteWorkout(payload.goalId, dto.id) }
-                            .onFailure { if (it is CancellationException) throw it }
-                    } else {
+                    val dto = api.createWorkout(payload.goalId, localId, payload.workout).workout
+                    val reconciled = db.withTransaction {
+                        val fresh = db.workoutDao().byId(localId) ?: return@withTransaction false
                         val server = dto.toWorkoutEntity(payload.goalId)
-                        val dup = db.workoutDao().byId(dto.id)
-                        if (server == null || (dup != null && dup.id != local.id)) {
-                            // Unusable response, or a pull already brought this
-                            // server row in: drop the temp row, server wins.
-                            db.workoutDao().delete(local.id)
-                        } else {
-                            val remapped = db.withTransaction {
-                                val fresh = db.workoutDao().byId(local.id) ?: return@withTransaction false
-                                val updates = db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, local.id)
-                                db.workoutDao().upsert(reconcileCreatedWorkout(fresh, server).copy(dirty = updates.isNotEmpty()))
-                                db.workoutDao().delete(local.id)
-                                // Keep queued edits on the real server ID and
-                                // protect them from a pull until acknowledged.
-                                updates.forEach { item ->
-                                    db.syncQueueDao().insert(item.copy(id = 0, localId = dto.id))
-                                    db.syncQueueDao().markCompleted(item.id)
-                                }
-                                true
-                            }
-                            if (!remapped) runCatching { api.deleteWorkout(payload.goalId, dto.id) }
+                            ?: throw IOException("Could not read created workout ${dto.id}")
+                        val updates = db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, localId)
+                        db.workoutDao().upsert(reconcileCreatedWorkout(fresh, server).copy(dirty = updates.isNotEmpty()))
+                        if (dto.id != localId) db.workoutDao().delete(localId)
+                        // Keep queued edits on the server ID and acknowledge the create atomically.
+                        updates.forEach { item ->
+                            db.syncQueueDao().insert(item.copy(id = 0, localId = dto.id))
+                            db.syncQueueDao().markCompleted(item.id)
                         }
+                        db.syncQueueDao().markCompleted(queueId)
+                        true
+                    }
+                    if (!reconciled) {
+                        val response = api.deleteWorkout(payload.goalId, dto.id)
+                        if (!response.isSuccessful && response.code() != 404) throw HttpException(response)
+                        db.workoutDao().delete(dto.id)
                     }
                 } catch (e: HttpException) {
                     if (e.code() in 400..499 && e.code() != 408 && e.code() != 429) {

@@ -400,7 +400,7 @@ export async function POST(req: Request, ctx: RouteContext) {
             targetUsed = execution.targetUsed;
         } catch (genError) {
             if (reservation.claimed) {
-                await releaseUsageReservation(session.user.id).catch(() => undefined);
+                await releaseUsageReservation(session.user.id, reservation.claimedAt).catch(() => undefined);
             }
             throw genError;
         }

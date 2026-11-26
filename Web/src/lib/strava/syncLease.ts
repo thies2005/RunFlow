@@ -31,8 +31,10 @@ export async function acquireStravaSync(
 
 export async function runWithStravaSyncLease<T>(
     userId: string, token: string, work: (assertLease: () => void) => Promise<T>,
+    retryOnFailure?: (_error: unknown) => boolean,
 ): Promise<T> {
     let lost = false;
+    let keepRequest = false;
     let stopped = false;
     let expiresAt = Date.now() + LEASE_MS;
     let heartbeat: Promise<void> | undefined;
@@ -53,6 +55,9 @@ export async function runWithStravaSyncLease<T>(
         return await work(() => {
             if (lost || Date.now() >= expiresAt) throw new Error('Strava sync lease expired');
         });
+    } catch (error) {
+        keepRequest = retryOnFailure?.(error) ?? false;
+        throw error;
     } finally {
         stopped = true;
         clearInterval(timer);
@@ -62,7 +67,12 @@ export async function runWithStravaSyncLease<T>(
         if (!lost && Date.now() < expiresAt) await invalidateUserDashboardCache(userId);
         const released = await prisma.user.updateMany({
             where: { id: userId, stravaSyncToken: token, stravaSyncExpiresAt: { gt: new Date() } },
-            data: { stravaSyncToken: null, stravaSyncExpiresAt: null, stravaSyncRange: null, syncInProgress: false },
+            data: {
+                stravaSyncToken: null,
+                stravaSyncExpiresAt: null,
+                stravaSyncRange: keepRequest ? undefined : null,
+                syncInProgress: false,
+            },
         });
         if (released.count > 0) await invalidateUserDashboardCache(userId);
     }

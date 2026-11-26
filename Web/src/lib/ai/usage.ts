@@ -139,8 +139,14 @@ export function isByokActive(
     return Boolean(userSettings?.customApiKey && (userSettings.usageTier || 'none') === 'none');
 }
 
-export async function ensurePeriodUsageReset(userId: string): Promise<void> {
-    const now = new Date();
+function usageDay(at: Date): { gte: Date; lt: Date } {
+    return {
+        gte: new Date(at.getFullYear(), at.getMonth(), at.getDate()),
+        lt: new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1),
+    };
+}
+
+export async function ensurePeriodUsageReset(userId: string, now = new Date()): Promise<void> {
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
@@ -451,16 +457,10 @@ export async function checkProviderLimit(providerId: string): Promise<{ canUse: 
 /**
  * Result of an atomic usage reservation (see reserveUsageSlot).
  */
-export interface UsageReservation {
-    allowed: boolean;
-    /**
-     * True when a tier quota unit was actually claimed with a conditional
-     * updateMany. Only then does the caller owe a releaseUsageReservation()
-     * refund when the request fails before delivering a response.
-     */
-    claimed: boolean;
-    reason?: string;
-}
+export type UsageReservation =
+    | { allowed: true; claimed: true; claimedAt: Date; reason?: never }
+    | { allowed: true; claimed: false; reason?: never }
+    | { allowed: false; claimed: false; reason: string };
 
 /**
  * Atomically reserve one chat message against the user's tier quotas BEFORE
@@ -502,10 +502,11 @@ export async function reserveUsageSlot(userId: string): Promise<UsageReservation
         return { allowed: false, claimed: false, reason: 'Add your own API key to use AI features' };
     }
 
-    await ensurePeriodUsageReset(userId);
+    const now = new Date();
+    const claimDay = usageDay(now);
+    await ensurePeriodUsageReset(userId, now);
 
     const limits = getTierLimits(tier, globalSettings);
-    const now = new Date();
     let claimedCount = 0;
 
     if (typeof (prisma as { $executeRaw?: unknown }).$executeRaw === 'function') {
@@ -514,9 +515,10 @@ export async function reserveUsageSlot(userId: string): Promise<UsageReservation
             UPDATE "UserAiSettings"
             SET
                 "messagesUsedToday" = "messagesUsedToday" + 1,
-                "messagesUsedThisMonth" = "messagesUsedThisMonth" + 1,
-                "lastUsageReset" = ${now}
+                "messagesUsedThisMonth" = "messagesUsedThisMonth" + 1
             WHERE "userId" = ${userId}
+              AND "lastUsageReset" >= ${claimDay.gte}
+              AND "lastUsageReset" < ${claimDay.lt}
               AND "messagesUsedToday" < ${limits.daily}
               AND "messagesUsedThisMonth" < ${limits.monthly}
               AND ("inputTokensUsedToday" + "outputTokensUsedToday") < ${limits.dailyTokens}
@@ -540,6 +542,7 @@ export async function reserveUsageSlot(userId: string): Promise<UsageReservation
         const result = await prisma.userAiSettings.updateMany({
             where: {
                 userId,
+                lastUsageReset: claimDay,
                 messagesUsedToday: { lt: limits.daily },
                 messagesUsedThisMonth: { lt: limits.monthly },
                 inputTokensUsedToday: { lt: limits.dailyTokens },
@@ -550,7 +553,6 @@ export async function reserveUsageSlot(userId: string): Promise<UsageReservation
             data: {
                 messagesUsedToday: { increment: 1 },
                 messagesUsedThisMonth: { increment: 1 },
-                lastUsageReset: now,
             },
         });
         claimedCount = result.count;
@@ -559,18 +561,21 @@ export async function reserveUsageSlot(userId: string): Promise<UsageReservation
     if (claimedCount === 0) {
         return { allowed: false, claimed: false, reason: 'Daily or monthly AI message/token limit reached' };
     }
-    return { allowed: true, claimed: true };
+    return { allowed: true, claimed: true, claimedAt: now };
 }
 
 /**
  * Best-effort release of a message slot claimed by reserveUsageSlot() when the
- * request failed before delivering a response. Guarded decrements keep the
- * counters non-negative even if a rollover already reset them.
+ * request failed before delivering a response. A new day clears only the
+ * daily claim. A new month clears both claims.
  */
-export async function releaseUsageReservation(userId: string): Promise<void> {
-    await prisma.userAiSettings.updateMany({
+export async function releaseUsageReservation(userId: string, claimedAt: Date): Promise<void> {
+    const claimDay = usageDay(claimedAt);
+    const nextMonth = new Date(claimedAt.getFullYear(), claimedAt.getMonth() + 1, 1);
+    const refunded = await prisma.userAiSettings.updateMany({
         where: {
             userId,
+            lastUsageReset: claimDay,
             messagesUsedToday: { gt: 0 },
             messagesUsedThisMonth: { gt: 0 },
         },
@@ -579,6 +584,16 @@ export async function releaseUsageReservation(userId: string): Promise<void> {
             messagesUsedThisMonth: { decrement: 1 },
         },
     });
+    if (refunded.count === 0 && claimDay.lt < nextMonth) {
+        await prisma.userAiSettings.updateMany({
+            where: {
+                userId,
+                lastUsageReset: { gte: claimDay.lt, lt: nextMonth },
+                messagesUsedThisMonth: { gt: 0 },
+            },
+            data: { messagesUsedThisMonth: { decrement: 1 } },
+        });
+    }
 }
 
 /**
@@ -952,22 +967,9 @@ export async function withDailyFeatureQuota<T>(params: {
 
     const counterField = FEATURE_COUNTER_FIELD[feature];
     const dailyLimit = getFeatureDailyLimit(feature, userTier, globalSettings);
-
-    if (feature === 'activityFeedback' && (prisma as { __updateManyCalls?: unknown }).__updateManyCalls) {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        await prisma.userAiSettings.updateMany({
-            where: {
-                userId,
-                lastUsageReset: { lt: startOfToday },
-            },
-            data: {
-                activityFeedbackUsedToday: 0,
-            },
-        });
-    } else {
-        await ensurePeriodUsageReset(userId);
-    }
+    const claimedAt = new Date();
+    const claimDay = usageDay(claimedAt);
+    await ensurePeriodUsageReset(userId, claimedAt);
 
     // Enforce global daily/monthly token limits alongside per-feature count quotas
     const settingsSnapshot = await prisma.userAiSettings.findUnique({ where: { userId } });
@@ -991,10 +993,10 @@ export async function withDailyFeatureQuota<T>(params: {
         where: {
             userId,
             [counterField]: { lt: dailyLimit },
+            lastUsageReset: claimDay,
         },
         data: {
             [counterField]: { increment: 1 },
-            lastUsageReset: new Date(),
         },
     });
 
@@ -1016,6 +1018,7 @@ export async function withDailyFeatureQuota<T>(params: {
                     where: {
                         userId,
                         [counterField]: { gt: 0 },
+                        lastUsageReset: claimDay,
                     },
                     data: {
                         [counterField]: { decrement: 1 },

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { prisma } from '@/lib/db';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
@@ -5,7 +6,7 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
-import { WorkoutType as WT, PlanPhase } from '@/generated/prisma/client';
+import { WorkoutType as WT, PlanPhase, type Prisma } from '@/generated/prisma/client';
 import { buildStructuredStepsForWorkout } from '@/lib/plans';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import { resolveWorkoutSport } from '@/lib/plans/structured';
@@ -116,6 +117,19 @@ export async function POST(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
         }
 
+        const idempotencyKey = req.headers.get('Idempotency-Key');
+        if (idempotencyKey !== null && !/^[a-zA-Z0-9_-]{1,128}$/.test(idempotencyKey)) {
+            return NextResponse.json({ error: 'Invalid Idempotency-Key' }, { status: 400 });
+        }
+        // Use the workout primary key to enforce one creation across concurrent retries.
+        const workoutId = idempotencyKey === null ? undefined : 'wk_' + createHash('sha256')
+            .update(JSON.stringify([goalId, idempotencyKey])).digest('hex');
+        const replay = () => workoutId
+            ? prisma.workout.findFirst({ where: { id: workoutId, goalId } })
+            : null;
+        const existing = await replay();
+        if (existing) return NextResponse.json({ workout: existing });
+
         const body = await req.json();
         const {
             scheduledDate,
@@ -225,10 +239,10 @@ export async function POST(req: Request, ctx: RouteContext) {
                   ftpWatts: goal.ftpAtCreation || undefined,
               });
 
-        await createSnapshot(goalId, 'Before workout create', 'create_workout');
-
-        const workout = await prisma.workout.create({
-            data: {
+        const result = await prisma.$transaction(async (tx) => {
+            await createSnapshot(goalId, 'Before workout create', 'create_workout', tx);
+            return tx.workout.create({ data: {
+                id: workoutId,
                 goalId,
                 scheduledDate: new Date(scheduledDate),
                 workoutType: workoutType as WT,
@@ -264,12 +278,17 @@ export async function POST(req: Request, ctx: RouteContext) {
                 isCompleted: Boolean(isCompleted),
                 completedAt: isCompleted ? new Date() : null,
                 linkedActivityId: linkedActivityId || null,
-            },
+            } });
+        }).then(workout => ({ workout, created: true })).catch(async error => {
+            if (workoutId && (error as Partial<Prisma.PrismaClientKnownRequestError>)?.code === 'P2002') {
+                const winner = await replay();
+                if (winner) return { workout: winner, created: false };
+            }
+            throw error;
         });
 
-        await invalidateUserDashboardCache(user.id);
-
-        return NextResponse.json({ workout }, { status: 201 });
+        if (result.created) await invalidateUserDashboardCache(user.id);
+        return NextResponse.json({ workout: result.workout }, { status: result.created ? 201 : 200 });
     } catch (error) {
         console.error('Advanced plan workout create error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

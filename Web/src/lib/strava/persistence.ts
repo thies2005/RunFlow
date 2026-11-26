@@ -14,6 +14,7 @@ import { safeBigInt } from '@/lib/utils/bigint';
 import type { ActivityData } from './transform';
 import { logger } from '@/lib/logging/logger';
 import { ActivityType } from '@/generated/prisma/browser';
+import type { StravaWebhookJob } from '@/generated/prisma/client';
 
 export function validateActivityType(type: string): ActivityType {
     const valid: ActivityType[] = ['RUN', 'RIDE', 'VIRTUAL_RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -125,68 +126,56 @@ export async function updateExistingActivity(
     }
 }
 
-export async function upsertActivity(
-    userId: string,
-    activityId: number,
-    data: ActivityData
-): Promise<{ created: boolean; id: string }> {
-    const existing = await prisma.activity.findUnique({
-        where: { stravaId: safeBigInt(activityId) },
-        select: { id: true, userId: true }
-    });
+export type WebhookActivityJob = Pick<StravaWebhookJob, 'userId' | 'activityId' | 'version' | 'fitnessFrom'>;
 
-    if (existing) {
-        if (existing.userId !== userId) throw new Error("Strava activity belongs to another user");
-        await prisma.activity.update({
-            where: { id: existing.id },
-            data: {
-                ...data,
-                type: validateActivityType(data.type),
-                updatedAt: new Date()
-            }
+export async function upsertWebhookActivity(
+    job: WebhookActivityJob,
+    data: ActivityData
+): Promise<{ created: boolean; id: string; startDate: Date } | null> {
+    const { userId, activityId, version, fitnessFrom } = job;
+    const type = validateActivityType(data.type);
+    return prisma.$transaction(async tx => {
+        const existing = await tx.activity.findUnique({
+            where: { stravaId: activityId },
+            select: { id: true, userId: true, startDate: true },
         });
-        return { created: false, id: existing.id };
-    } else {
+        if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
+
         // Deduplicate against manual/Health Connect activities (stravaId < 0)
         const fiveMinutes = 5 * 60 * 1000;
         const activityTimestamp = data.startDate.getTime();
-
-        const duplicate = await prisma.activity.findFirst({
+        const previous = existing ?? await tx.activity.findFirst({
             where: {
                 userId,
-                stravaId: { lt: BigInt(0) },
-                type: validateActivityType(data.type),
+                stravaId: { lt: 0n },
+                type,
                 startDate: {
                     gte: new Date(activityTimestamp - fiveMinutes),
                     lte: new Date(activityTimestamp + fiveMinutes),
                 }
             },
-            select: { id: true }
+            select: { id: true, startDate: true },
         });
+        const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? data.startDate),
+            +(fitnessFrom ?? data.startDate)));
+        // Keep the original day even if the worker crashes after the activity moves.
+        const marked = await tx.stravaWebhookJob.updateMany({
+            where: { userId, activityId, version }, data: { fitnessFrom: startDate },
+        });
+        if (marked.count === 0) return null;
 
-        if (duplicate) {
-            await prisma.activity.update({
-                where: { id: duplicate.id },
-                data: {
-                    stravaId: safeBigInt(activityId),
-                    ...data,
-                    type: validateActivityType(data.type),
-                    updatedAt: new Date()
-                }
+        if (previous) {
+            await tx.activity.update({
+                where: { id: previous.id },
+                data: { ...data, stravaId: activityId, type, updatedAt: new Date() },
             });
-            return { created: false, id: duplicate.id };
-        } else {
-            const activity = await prisma.activity.create({
-                data: {
-                    userId,
-                    stravaId: safeBigInt(activityId),
-                    ...data,
-                    type: validateActivityType(data.type),
-                }
-            });
-            return { created: true, id: activity.id };
+            return { created: false, id: previous.id, startDate };
         }
-    }
+        const activity = await tx.activity.create({
+            data: { ...data, userId, stravaId: activityId, type },
+        });
+        return { created: true, id: activity.id, startDate };
+    });
 }
 
 export async function createNewActivityNotification(

@@ -973,19 +973,18 @@ class RunFlowRepository(
     /**
      * Deletes a workout. Local-only plans (or signed-out users) hard-delete as
      * before; synced plans enqueue a workout_delete outbox item and delete the
-     * local row (the next pull confirms). A workout whose create is still
-     * queued never reached the server — its create item is cancelled instead.
+     * local row (the next pull confirms). Cancel unsent creates and retain
+     * attempted creates so sync can delete a workout whose response was lost.
      */
     suspend fun deleteWorkout(id: String) {
         val w = workoutDao.byId(id) ?: return
         snapshotGoal(w.goalId)
         val goal = goalDao.byId(w.goalId)
         if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) {
-            val pendingCreate = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, id)
             db.withTransaction {
+                val pendingCreate = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, id)
+                syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, id)
                 if (pendingCreate.isEmpty()) {
-                    // superseded: drop any queued edit, then enqueue the delete
-                    syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, id)
                     syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_DELETE, id)
                     syncQueueDao.insert(
                         SyncQueueEntity(
@@ -998,8 +997,7 @@ class RunFlowRepository(
                         )
                     )
                 } else {
-                    // the server never saw this workout: cancel the create
-                    pendingCreate.forEach { syncQueueDao.markCompleted(it.id) }
+                    pendingCreate.filter { it.lastAttemptAt == null }.forEach { syncQueueDao.markCompleted(it.id) }
                 }
                 workoutDao.delete(id)
             }

@@ -28,8 +28,9 @@ jest.mock('@/lib/db', () => {
         return Object.entries(where).every(([key, filter]) => {
             const actual = row[key];
             if (actual instanceof Date) {
-                const dateFilter = filter as { lt?: Date };
-                return dateFilter.lt !== undefined && actual.getTime() < dateFilter.lt.getTime();
+                const dateFilter = filter as { gte?: Date; lt?: Date };
+                return (dateFilter.gte === undefined || actual >= dateFilter.gte) &&
+                    (dateFilter.lt === undefined || actual < dateFilter.lt);
             }
             if (typeof actual === 'number') {
                 const numFilter = filter as NumberFilter;
@@ -228,16 +229,17 @@ describe('generateAndSaveActivityFeedback daily quota reservation', () => {
     it('claims the slot with a conditional update guarded by the tier limit', async () => {
         await generateAndSaveActivityFeedback('act-1', 'u1', true);
 
-        // updateMany call order: [0] lazy day rollover, [1] claim, then no
+        // updateMany call order: [0,1] lazy period rollovers, [2] claim, then no
         // further writes on the success path (the old post-call read-then-set
         // block is gone).
-        const claim = ENGINE.__updateManyCalls[1];
+        const claim = ENGINE.__updateManyCalls[2];
         expect(claim.where).toEqual({
             userId: 'u1',
             activityFeedbackUsedToday: { lt: 1 },
+            lastUsageReset: { gte: expect.any(Date), lt: expect.any(Date) },
         });
         expect(claim.data.activityFeedbackUsedToday).toEqual({ increment: 1 });
-        expect(ENGINE.__updateManyCalls).toHaveLength(2);
+        expect(ENGINE.__updateManyCalls).toHaveLength(3);
     });
 
     it('releases the reservation when the provider call fails', async () => {
@@ -247,8 +249,12 @@ describe('generateAndSaveActivityFeedback daily quota reservation', () => {
 
         // Claim incremented to 1, then the guarded decrement refunded it.
         expect(ENGINE.__getRow('u1').activityFeedbackUsedToday).toBe(0);
-        const refund = ENGINE.__updateManyCalls[2];
-        expect(refund.where).toEqual({ userId: 'u1', activityFeedbackUsedToday: { gt: 0 } });
+        const refund = ENGINE.__updateManyCalls[3];
+        expect(refund.where).toEqual({
+            userId: 'u1',
+            activityFeedbackUsedToday: { gt: 0 },
+            lastUsageReset: ENGINE.__updateManyCalls[2].where.lastUsageReset,
+        });
         expect(refund.data.activityFeedbackUsedToday).toEqual({ decrement: 1 });
 
         // The released slot is claimable again.
@@ -304,11 +310,38 @@ describe('generateAndSaveActivityFeedback daily quota reservation', () => {
         expect(result.cached).toBe(false);
         expect(ENGINE.__getRow('u1').activityFeedbackUsedToday).toBe(1); // 0 after rollover + 1 claim
 
-        const rollover = ENGINE.__updateManyCalls[0];
+        const rollover = ENGINE.__updateManyCalls[1];
         expect(rollover.where).toEqual({
             userId: 'u1',
-            lastUsageReset: { lt: expect.any(Date) },
+            lastUsageReset: { gte: expect.any(Date), lt: expect.any(Date) },
         });
-        expect(rollover.data).toEqual({ activityFeedbackUsedToday: 0 });
+        expect(rollover.data).toMatchObject({ activityFeedbackUsedToday: 0 });
+    });
+
+    it('keeps the new day’s usage when an earlier request fails after rollover', async () => {
+        jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+        try {
+            jest.setSystemTime(new Date(2026, 10, 25, 23, 59));
+            ENGINE.__setRow({ userId: 'u1', usageTier: 'tier1' });
+            const started = Promise.withResolvers<void>();
+            const pending = Promise.withResolvers<never>();
+            (executeCompletionWithFallback as jest.Mock).mockImplementationOnce(async () => {
+                started.resolve();
+                return pending.promise;
+            });
+
+            const oldRequest = generateAndSaveActivityFeedback('act-1', 'u1', true);
+            const failed = expect(oldRequest).rejects.toThrow('old request failed');
+            await started.promise;
+
+            jest.setSystemTime(new Date(2026, 10, 26, 0, 1));
+            await generateAndSaveActivityFeedback('act-1', 'u1', true);
+            pending.reject(new Error('old request failed'));
+            await failed;
+
+            expect(ENGINE.__getRow('u1').activityFeedbackUsedToday).toBe(1);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });

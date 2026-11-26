@@ -86,6 +86,23 @@ class ProfileRecoveryIntegrationTest {
     }
     private fun assertNoExtraRequest() { assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS)) }
 
+    @Test fun profileSettingsEditsPreserveQueuedProfileFields() = runBlocking {
+        repo.saveProfile(original)
+        // The API can be unreachable while local settings are changed.
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(503)) }
+        repo.setPrimaryLoadMetric("DUAL")
+        repo.updateCyclingFtp(270, false)
+
+        val queued = db.syncQueueDao().pendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
+        val patch = com.runflow2.app.data.net.Api.json.decodeFromString(
+            com.runflow2.app.data.net.UpdateProfileRequest.serializer(), queued.single().payloadJson,
+        )
+        assertEquals("Local", patch.name)
+        assertEquals("DUAL", patch.primaryLoadMetric)
+        assertEquals(270, patch.ftpWatts)
+        assertEquals(false, patch.autoEstimateFtp)
+    }
+
     @Test fun rateLimitedGetLeavesEverythingUntouched() = runBlocking {
         val entries = seed()
         server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "120"))

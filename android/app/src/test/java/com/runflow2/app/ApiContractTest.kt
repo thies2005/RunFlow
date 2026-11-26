@@ -269,6 +269,7 @@ class ApiContractTest {
         ))
         val resp = api.createWorkout(
             "g1",
+            "queued-workout-1",
             CreateWorkoutRequest(
                 scheduledDate = "2026-09-10",
                 workoutType = "INTERVALS",
@@ -283,6 +284,7 @@ class ApiContractTest {
         )
         var recorded = server.takeRequest()
         assertEquals("/api/plan-advanced/g1/workouts", recorded.path)
+        assertEquals("queued-workout-1", recorded.getHeader("Idempotency-Key"))
         assertEquals("POST", recorded.method)
         val body = recorded.body.readUtf8()
         assertTrue(body.contains("\"scheduledDate\":\"2026-09-10\""))

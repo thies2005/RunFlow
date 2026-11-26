@@ -20,7 +20,7 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { upsertActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate } from './persistence';
+import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate, type WebhookActivityJob } from './persistence';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -43,6 +43,12 @@ function getRangeStartTimestamp(range?: string): number | undefined {
         case '1_YEAR': return Math.floor((now - 365 * day) / 1000);
         case '2_YEARS': return Math.floor((now - 730 * day) / 1000);
         default: return undefined;
+    }
+}
+
+export class StravaFitnessRebuildError extends Error {
+    constructor(cause: unknown) {
+        super('Strava activities were saved, but fitness metrics could not be rebuilt', { cause });
     }
 }
 
@@ -362,7 +368,11 @@ export async function syncUserActivities(
         assertLease();
         if (earliestRecoveredActivity) modifiedActivities.push({ startDate: earliestRecoveredActivity });
         if (modifiedActivities.length > 0) {
-            await recomputeStravaFitness(userId, modifiedActivities);
+            try {
+                await recomputeStravaFitness(userId, modifiedActivities, true);
+            } catch (error) {
+                throw new StravaFitnessRebuildError(error);
+            }
         }
         assertLease();
         // Publish completion after dependent metrics are ready. Failed pages
@@ -457,7 +467,8 @@ export async function getSyncStatus(userId: string) {
     };
 }
 
-export async function syncActivityById(userId: string, activityId: number, assertLease: () => void) {
+export async function syncActivityById(job: WebhookActivityJob, assertLease: () => void) {
+    const { userId, activityId } = job;
     const accessToken = await refreshStravaToken(userId);
     if (!accessToken) {
         throw new Error('Strava access token unavailable');
@@ -487,7 +498,7 @@ export async function syncActivityById(userId: string, activityId: number, asser
         throw new Error('Strava user unavailable');
     }
 
-    const activity = await fetchSingleActivity(accessToken, activityId);
+    const activity = await fetchSingleActivity(accessToken, Number(activityId));
 
     let streams = null;
 
@@ -534,7 +545,9 @@ export async function syncActivityById(userId: string, activityId: number, asser
     }
 
     assertLease();
-    const { created, id } = await upsertActivity(userId, activity.id, activityData);
+    const result = await upsertWebhookActivity(job, activityData);
+    if (!result) return null;
+    const { created, id, startDate } = result;
     if (created) await createNewActivityNotification(userId, activityData.name);
-    return { id, startDate: activityData.startDate };
+    return { id, startDate };
 }

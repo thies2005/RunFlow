@@ -141,7 +141,7 @@ Write directly to me (e.g., "You did a great job..."). Use markdown formatting. 
             ]);
         } catch (genError) {
             if (reservation.claimed) {
-                await releaseUsageReservation(userId).catch(() => undefined);
+                await releaseUsageReservation(userId, reservation.claimedAt).catch(() => undefined);
             }
             throw genError;
         }

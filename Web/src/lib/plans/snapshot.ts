@@ -1,8 +1,10 @@
 import { prisma } from '@/lib/db';
-import { PlanPhase, WorkoutType } from '@/generated/prisma/client';
+import { PlanPhase, WorkoutType, type Prisma } from '@/generated/prisma/client';
 
-export async function createSnapshot(goalId: string, description?: string, operation?: string) {
-    const workouts = await prisma.workout.findMany({
+export async function createSnapshot(
+    goalId: string, description?: string, operation?: string, db: Prisma.TransactionClient = prisma,
+) {
+    const workouts = await db.workout.findMany({
         where: { goalId },
         orderBy: { scheduledDate: 'asc' },
         select: {
@@ -46,7 +48,7 @@ export async function createSnapshot(goalId: string, description?: string, opera
         },
     });
 
-    const snapshot = await prisma.planSnapshot.create({
+    const snapshot = await db.planSnapshot.create({
         data: {
             goalId,
             snapshot: workouts as unknown as object[],
@@ -55,7 +57,7 @@ export async function createSnapshot(goalId: string, description?: string, opera
         },
     });
 
-    const count = await prisma.planSnapshot.count({
+    const count = await db.planSnapshot.count({
         where: {
             goalId,
             OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
@@ -63,7 +65,7 @@ export async function createSnapshot(goalId: string, description?: string, opera
     });
 
     if (count > 50) {
-        const oldest = await prisma.planSnapshot.findMany({
+        const oldest = await db.planSnapshot.findMany({
             where: {
                 goalId,
                 OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
@@ -74,7 +76,7 @@ export async function createSnapshot(goalId: string, description?: string, opera
         });
 
         if (oldest.length > 0) {
-            await prisma.planSnapshot.deleteMany({
+            await db.planSnapshot.deleteMany({
                 where: { id: { in: oldest.map(s => s.id) } },
             });
         }

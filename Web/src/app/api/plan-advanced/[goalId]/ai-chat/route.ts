@@ -124,8 +124,7 @@ ${workoutSummary || '  (No workouts yet)'}`;
 }
 
 export async function POST(req: NextRequest, ctx: RouteContext) {
-    let reservedUserId: string | undefined;
-    let reservationClaimed = false;
+    let reservationToRefund: { userId: string; claimedAt: Date } | undefined;
 
     try {
         const session = await auth();
@@ -251,8 +250,9 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
                 headers: { 'Content-Type': 'application/json' },
             });
         }
-        reservedUserId = userId;
-        reservationClaimed = reservation.claimed;
+        if (reservation.claimed) {
+            reservationToRefund = { userId, claimedAt: reservation.claimedAt };
+        }
 
         const workouts = await prisma.workout.findMany({
             where: { goalId },
@@ -290,7 +290,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
                 { maxTokens, signal: req.signal },
             );
             const extractedSchedule = visionExecution.text;
-            reservationClaimed = false;
+            reservationToRefund = undefined;
             const visionInputTokens = 1200 + countTokens(visionPrompt, visionExecution.targetUsed.model);
             const visionOutputTokens = countTokens(extractedSchedule, visionExecution.targetUsed.model);
 
@@ -369,9 +369,10 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
                         });
                     }
                 } catch (error) {
-                    if (reservationClaimed && !hasStreamedToken) {
-                        reservationClaimed = false;
-                        await releaseUsageReservation(userId).catch(() => undefined);
+                    if (reservationToRefund && !hasStreamedToken) {
+                        const { claimedAt } = reservationToRefund;
+                        reservationToRefund = undefined;
+                        await releaseUsageReservation(userId, claimedAt).catch(() => undefined);
                     } else if (hasStreamedToken) {
                         try {
                             const partialOutputTokens = countTokens(fullResponse, targetUsed.model);
@@ -418,9 +419,9 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
             },
         });
     } catch (error) {
-        if (reservationClaimed && reservedUserId) {
-            reservationClaimed = false;
-            await releaseUsageReservation(reservedUserId).catch(() => undefined);
+        if (reservationToRefund) {
+            const { userId, claimedAt } = reservationToRefund;
+            await releaseUsageReservation(userId, claimedAt).catch(() => undefined);
         }
         const safe = toSafeUserError(error);
         logger.error('AI plan chat error', {

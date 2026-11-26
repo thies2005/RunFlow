@@ -8,6 +8,7 @@ import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -914,7 +915,11 @@ interface RunFlowApi {
     // workout create/delete on existing plans (goal-scoped web routes that
     // accept the mobile JWT; create snapshots, returns 201 + { workout })
     @POST("/api/plan-advanced/{goalId}/workouts")
-    suspend fun createWorkout(@Path("goalId") goalId: String, @Body body: CreateWorkoutRequest): WorkoutWrapper
+    suspend fun createWorkout(
+        @Path("goalId") goalId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body body: CreateWorkoutRequest,
+    ): WorkoutWrapper
 
     @DELETE("/api/plan-advanced/{goalId}/workouts/{workoutId}")
     suspend fun deleteWorkout(

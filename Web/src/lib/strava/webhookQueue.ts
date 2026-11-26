@@ -102,11 +102,7 @@ async function processJob(job: StravaWebhookJob, assertLease: () => void) {
     }
 
     try {
-        const result = await syncActivityById(job.userId, Number(job.activityId), assertLease);
-        return {
-            id: result.id,
-            startDate: job.fitnessFrom ? new Date(Math.min(+job.fitnessFrom, +result.startDate)) : result.startDate,
-        };
+        return await syncActivityById(job, assertLease);
     } catch (error) {
         // Allow Strava's activity to become readable just after upload.
         // An activity that's still unavailable may have become private.
@@ -165,13 +161,9 @@ export async function drainStravaWebhooks(userId: string) {
             try {
                 if (owners.has(job.ownerId)) {
                     const result = await processJob(job, assertLease);
+                    if (!result) continue; // Superseded while fetching upstream data.
                     if (result.id) feedbackIds.push(result.id);
-                    if (result.startDate) {
-                        modified.push({ startDate: result.startDate });
-                        await prisma.stravaWebhookJob.updateMany({
-                            where: jobVersion(job), data: { fitnessFrom: result.startDate },
-                        });
-                    }
+                    if (result.startDate) modified.push({ startDate: result.startDate });
                 }
                 done.push(job);
             } catch (error) {

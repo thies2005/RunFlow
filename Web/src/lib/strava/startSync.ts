@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logging/logger';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { runBackgroundTask } from '@/lib/utils/backgroundTask';
-import { getSyncProgress, syncUserActivities } from './sync';
+import { getSyncProgress, StravaFitnessRebuildError, syncUserActivities } from './sync';
 import { AUTO_SYNC_THRESHOLD_MS } from './autoSync';
 import { acquireStravaSync, runWithStravaSyncLease } from './syncLease';
 
@@ -58,12 +58,11 @@ async function runSyncRequest(userId: string, range: string, token: string, reco
                 logger.error('Failed to enqueue feedback after Strava sync', { userId, error: String(error) });
             }
         }
-    });
+    }, error => error instanceof StravaFitnessRebuildError);
 }
 
-// An accepted request is stored alongside its lease. The cron worker can
-// replay requests interrupted by process restarts, without accepting a second
-// manual request or competing with an active webhook worker.
+// The cron worker replays requests interrupted by a restart or left with an
+// incomplete fitness rebuild, under the same lease used by manual and webhook sync.
 export async function recoverStravaSyncRequests() {
     const expired = await prisma.user.findMany({
         where: {

@@ -366,22 +366,21 @@ export async function executeAiChatPipeline({
     let sessionId: string | undefined;
     let createdNewSession = false;
     let createdUserMessageId: string | null = null;
-    let usageReserved = false;
+    let usageReservedAt: Date | undefined;
     let upstreamLlmSpent = false;
 
     const cleanupPreFirstToken = async () => {
-        if (usageReserved && !upstreamLlmSpent) {
-            usageReserved = false;
+        const claimedAt = usageReservedAt;
+        usageReservedAt = undefined;
+        if (claimedAt && !upstreamLlmSpent) {
             try {
-                await releaseUsageReservation(userId);
+                await releaseUsageReservation(userId, claimedAt);
             } catch (refundError) {
                 logger.warn('Failed to release usage reservation', {
                     sessionId,
                     error: refundError instanceof Error ? refundError.message : String(refundError),
                 });
             }
-        } else if (usageReserved && upstreamLlmSpent) {
-            usageReserved = false;
         }
 
         if (createdNewSession && sessionId) {
@@ -463,7 +462,7 @@ export async function executeAiChatPipeline({
         if (!reservation.allowed) {
             return safeJsonErrorResponse(buildReservationError(reservation.reason), applyHeaders);
         }
-        usageReserved = reservation.claimed;
+        usageReservedAt = reservation.claimed ? reservation.claimedAt : undefined;
 
         sessionId = requestedSessionId;
         let isExistingUserSession = false;
@@ -669,7 +668,7 @@ export async function executeAiChatPipeline({
                             userId,
                             { inputTokens, outputTokens },
                             targetUsed.providerId,
-                            { messagesAlreadyCounted: usageReserved, model: targetUsed.model }
+                            { messagesAlreadyCounted: !!usageReservedAt, model: targetUsed.model }
                         );
                         logger.debug('Saved AI response to database', { sessionId, responseLength: fullResponse.length });
                     } catch (dbError) {
@@ -699,7 +698,7 @@ export async function executeAiChatPipeline({
                                 userId,
                                 { inputTokens, outputTokens },
                                 targetUsed.providerId,
-                                { messagesAlreadyCounted: usageReserved, model: targetUsed.model }
+                                { messagesAlreadyCounted: !!usageReservedAt, model: targetUsed.model }
                             );
                         } catch (usageError) {
                             logger.error('Failed to finalize usage after mid-stream error', {

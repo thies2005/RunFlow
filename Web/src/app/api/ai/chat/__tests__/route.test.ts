@@ -128,7 +128,7 @@ describe('POST /api/ai/chat', () => {
             model: 'gpt-4',
             providerId: 'provider-1',
         });
-        (reserveUsageSlot as jest.Mock).mockResolvedValue({ allowed: true, claimed: true });
+        (reserveUsageSlot as jest.Mock).mockResolvedValue({ allowed: true, claimed: true, claimedAt: new Date() });
         (releaseUsageReservation as jest.Mock).mockResolvedValue(undefined);
         (incrementUsage as jest.Mock).mockResolvedValue(undefined);
         (prisma.chatSession.create as jest.Mock).mockResolvedValue({
@@ -310,7 +310,7 @@ describe('POST /api/ai/chat', () => {
         const response = await POST(mockRequest);
         expect(response.status).toBe(500);
 
-        expect(releaseUsageReservation).toHaveBeenCalledWith('user-1');
+        expect(releaseUsageReservation).toHaveBeenCalledWith('user-1', expect.any(Date));
         // The failed stream never settles usage.
         expect(incrementUsage).not.toHaveBeenCalled();
     });
@@ -542,7 +542,7 @@ describe('POST /api/ai/chat', () => {
         (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'user-1', authMethod: 'session' });
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (getAiConfig as jest.Mock).mockResolvedValue({ model: 'gpt-4', providerId: 'provider-1' });
-        (reserveUsageSlot as jest.Mock).mockResolvedValue({ allowed: true, claimed: true });
+        (reserveUsageSlot as jest.Mock).mockResolvedValue({ allowed: true, claimed: true, claimedAt: new Date() });
         (prisma.chatSession.create as jest.Mock).mockResolvedValue({ id: 'session-2', title: 'Test' });
         (prisma.globalAiSettings.findUnique as jest.Mock).mockResolvedValue({ systemPrompt: 'System' });
         (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue(null);

@@ -464,6 +464,9 @@ interface SyncQueueDao {
     @Query("UPDATE sync_queue SET retryCount = retryCount + 1, lastAttemptAt = :now WHERE id = :id")
     suspend fun incrementRetry(id: Long, now: Long)
 
+    @Query("UPDATE sync_queue SET lastAttemptAt = :now WHERE id = :id AND dead = 0")
+    suspend fun markAttemptStarted(id: Long, now: Long): Int
+
     @Query("UPDATE sync_queue SET dead = 1, lastAttemptAt = :now WHERE id = :id")
     suspend fun markDead(id: Long, now: Long)
 

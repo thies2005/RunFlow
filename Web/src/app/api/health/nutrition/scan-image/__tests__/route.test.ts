@@ -209,12 +209,6 @@ function deferred<T>() {
     return { promise, resolve };
 }
 
-async function waitFor(condition: () => boolean, ticks = 50): Promise<void> {
-    for (let i = 0; i < ticks && !condition(); i++) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-}
-
 describe('POST /api/health/nutrition/scan-image CalorieSnap quota reservation', () => {
     beforeEach(() => {
         jest.clearAllMocks();
@@ -249,17 +243,19 @@ describe('POST /api/health/nutrition/scan-image CalorieSnap quota reservation', 
         // The audit race: several concurrent requests while the winner sits
         // inside the multi-second Gemini call. The reservation must reject
         // the others BEFORE any provider spend.
+        const providerStarted = deferred<void>();
         const inFlight = deferred<ReturnType<typeof visionOk>>();
-        (executeVisionWithFallback as jest.Mock).mockImplementation(() => inFlight.promise);
+        (executeVisionWithFallback as jest.Mock).mockImplementation(() => {
+            providerStarted.resolve();
+            return inFlight.promise;
+        });
 
         const requests = [POST(buildRequest()), POST(buildRequest()), POST(buildRequest())];
-
-        await waitFor(() => (executeVisionWithFallback as jest.Mock).mock.calls.length === 1);
+        await providerStarted.promise;
         inFlight.resolve(visionOk(VALID_SCAN));
 
-        const results = await Promise.all(requests);
-        const statuses = results.map((r) => r.status).sort();
-        expect(statuses).toEqual([200, 429, 429]);
+        const responses = await Promise.all(requests);
+        expect(responses.map((response) => response.status).sort()).toEqual([200, 429, 429]);
 
         expect(executeVisionWithFallback).toHaveBeenCalledTimes(1);
         // The lost update is gone: three attempts advanced the counter by one.
@@ -276,6 +272,7 @@ describe('POST /api/health/nutrition/scan-image CalorieSnap quota reservation', 
         expect(claim.where).toEqual({
             userId: 'u1',
             calorieSnapsUsedToday: { lt: 1 },
+            lastUsageReset: { gte: expect.any(Date), lt: expect.any(Date) },
         });
         expect(claim.data.calorieSnapsUsedToday).toEqual({ increment: 1 });
     });
@@ -299,7 +296,11 @@ describe('POST /api/health/nutrition/scan-image CalorieSnap quota reservation', 
         );
         expect(counterWrites).toHaveLength(2); // claim + refund
         const refund = counterWrites[1];
-        expect(refund.where).toEqual({ userId: 'u1', calorieSnapsUsedToday: { gt: 0 } });
+        expect(refund.where).toEqual({
+            userId: 'u1',
+            calorieSnapsUsedToday: { gt: 0 },
+            lastUsageReset: counterWrites[0].where.lastUsageReset,
+        });
         expect(refund.data.calorieSnapsUsedToday).toEqual({ decrement: 1 });
 
         // The released slot is claimable again.

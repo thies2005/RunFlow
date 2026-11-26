@@ -27,9 +27,10 @@ jest.mock('@/lib/db', () => {
         return Object.entries(where).every(([key, filter]) => {
             const actual = row[key];
             if (actual instanceof Date) {
-                const dateFilter = filter as { lt?: Date; gt?: Date };
+                const dateFilter = filter as { lt?: Date; gt?: Date; gte?: Date };
                 if (dateFilter.lt !== undefined && !(actual.getTime() < dateFilter.lt.getTime())) return false;
                 if (dateFilter.gt !== undefined && !(actual.getTime() > dateFilter.gt.getTime())) return false;
+                if (dateFilter.gte !== undefined && actual < dateFilter.gte) return false;
                 return true;
             }
             if (typeof actual === 'number') {
@@ -141,7 +142,7 @@ describe('reserveUsageSlot (atomic chat quota reservation)', () => {
 
         const reservation = await reserveUsageSlot('u1');
 
-        expect(reservation).toEqual({ allowed: true, claimed: true });
+        expect(reservation).toEqual({ allowed: true, claimed: true, claimedAt: expect.any(Date) });
 
         // The first two updateMany calls are the lazy rollovers (no match);
         // the third is the claim. The WHERE clause IS the quota gate, so it
@@ -150,6 +151,7 @@ describe('reserveUsageSlot (atomic chat quota reservation)', () => {
         expect(claim).toBeDefined();
         expect(claim.where).toEqual({
             userId: 'u1',
+            lastUsageReset: { gte: expect.any(Date), lt: expect.any(Date) },
             messagesUsedToday: { lt: 10 },           // tier1 default daily
             messagesUsedThisMonth: { lt: 100 },      // tier1 default monthly
             inputTokensUsedToday: { lt: 50000 },     // tier1 default daily tokens
@@ -160,7 +162,6 @@ describe('reserveUsageSlot (atomic chat quota reservation)', () => {
         expect(claim.data).toEqual({
             messagesUsedToday: { increment: 1 },
             messagesUsedThisMonth: { increment: 1 },
-            lastUsageReset: expect.any(Date),
         });
         expect(ENGINE.__getRow('u1').messagesUsedToday).toBe(1);
     });
@@ -346,7 +347,7 @@ describe('releaseUsageReservation (refund on failure)', () => {
     it('decrements the claimed message counters', async () => {
         ENGINE.__setRow({ userId: 'u1', usageTier: 'tier1', messagesUsedToday: 4, messagesUsedThisMonth: 40 });
 
-        await releaseUsageReservation('u1');
+        await releaseUsageReservation('u1', new Date());
 
         const row = ENGINE.__getRow('u1');
         expect(row.messagesUsedToday).toBe(3);
@@ -354,6 +355,7 @@ describe('releaseUsageReservation (refund on failure)', () => {
         const refund = ENGINE.__updateManyCalls[0];
         expect(refund.where).toEqual({
             userId: 'u1',
+            lastUsageReset: { gte: expect.any(Date), lt: expect.any(Date) },
             messagesUsedToday: { gt: 0 },
             messagesUsedThisMonth: { gt: 0 },
         });
@@ -362,13 +364,39 @@ describe('releaseUsageReservation (refund on failure)', () => {
     it('never drives the counters negative (guarded decrement)', async () => {
         ENGINE.__setRow({ userId: 'u1', usageTier: 'tier1', messagesUsedToday: 0, messagesUsedThisMonth: 0 });
 
-        await releaseUsageReservation('u1');
+        await releaseUsageReservation('u1', new Date());
 
-        // The statement ran but matched nothing (both guards are gt: 0).
-        expect(ENGINE.__updateManyCalls).toHaveLength(1);
         const row = ENGINE.__getRow('u1');
         expect(row.messagesUsedToday).toBe(0);
         expect(row.messagesUsedThisMonth).toBe(0);
+    });
+
+    it('refunds only the retained monthly claim after a daily reset', async () => {
+        const claim = new Date(2026, 10, 25, 23, 59);
+        ENGINE.__setRow({
+            userId: 'u1',
+            lastUsageReset: new Date(2026, 10, 26),
+            messagesUsedToday: 1,
+            messagesUsedThisMonth: 2,
+        });
+
+        await releaseUsageReservation('u1', claim);
+
+        expect(ENGINE.__getRow('u1')).toMatchObject({ messagesUsedToday: 1, messagesUsedThisMonth: 1 });
+    });
+
+    it('leaves both current counters alone after a monthly reset', async () => {
+        const claim = new Date(2026, 10, 30, 23, 59);
+        ENGINE.__setRow({
+            userId: 'u1',
+            lastUsageReset: new Date(2026, 11, 1),
+            messagesUsedToday: 1,
+            messagesUsedThisMonth: 1,
+        });
+
+        await releaseUsageReservation('u1', claim);
+
+        expect(ENGINE.__getRow('u1')).toMatchObject({ messagesUsedToday: 1, messagesUsedThisMonth: 1 });
     });
 });
 
@@ -419,7 +447,9 @@ describe('incrementUsage settlement after a reservation', () => {
                 });
                 return true;
             } catch (error) {
-                await releaseUsageReservation('u1');
+                if (reservation.claimed) {
+                    await releaseUsageReservation('u1', reservation.claimedAt);
+                }
                 throw error;
             }
         };

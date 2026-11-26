@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { GET } from '../route';
+import { GET, POST } from '../route';
 
 jest.mock('@/generated/prisma/client', () => ({
     WorkoutType: { EASY: 'EASY', LONG_RUN: 'LONG_RUN', TEMPO: 'TEMPO' },
@@ -20,7 +20,10 @@ jest.mock('@/lib/db', () => ({
         },
         workout: {
             findMany: jest.fn(),
+            findFirst: jest.fn(),
+            create: jest.fn(),
         },
+        $transaction: jest.fn(),
     },
 }));
 
@@ -37,6 +40,8 @@ jest.mock('@/lib/plans/snapshot', () => ({
 
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
+import { checkRateLimitAsync } from '@/lib/rateLimit';
+import { createSnapshot } from '@/lib/plans/snapshot';
 
 function buildRequest(goalId = 'goal-1'): Request {
     return new Request(`http://localhost/api/plan-advanced/${goalId}/workouts`, {
@@ -106,5 +111,72 @@ describe('GET /api/plan-advanced/[goalId]/workouts', () => {
 
         const res = await GET(buildRequest('goal-x'), routeContext('goal-x'));
         expect(res.status).toBe(404); // authenticated, but not the owner
+    });
+});
+
+describe('POST /api/plan-advanced/[goalId]/workouts', () => {
+    function createRequest(goalId: string, key?: string) {
+        return new Request(`http://localhost/api/plan-advanced/${goalId}/workouts`, {
+            method: 'POST',
+            headers: key ? { 'Idempotency-Key': key } : undefined,
+            body: JSON.stringify({
+                scheduledDate: '2026-11-25',
+                workoutType: 'EASY',
+                description: 'Easy run',
+                structuredSteps: {},
+                plannedTss: 30,
+            }),
+        });
+    }
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'user-1', authMethod: 'jwt' });
+        (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
+        (prisma.goal.findFirst as jest.Mock).mockImplementation(async ({ where }) => ({ id: where.id }));
+        const rows = new Map();
+        (prisma.workout.findFirst as jest.Mock).mockImplementation(async ({ where }) => {
+            const row = rows.get(where.id);
+            return row?.goalId === where.goalId ? row : null;
+        });
+        (prisma.workout.create as jest.Mock).mockImplementation(async ({ data }) => {
+            const row = { ...data, id: data.id ?? `generated-${rows.size}` };
+            if (rows.has(row.id)) throw Object.assign(new Error('Duplicate workout ID'), { code: 'P2002' });
+            rows.set(row.id, row);
+            return row;
+        });
+        (prisma.$transaction as jest.Mock).mockImplementation(async work => work(prisma));
+    });
+
+    it('replays a committed create after the response is lost and scopes the key to the goal', async () => {
+        const original = await POST(createRequest('goal-1', 'offline-workout'), routeContext('goal-1'));
+        const retry = await POST(createRequest('goal-1', 'offline-workout'), routeContext('goal-1'));
+        const anotherGoal = await POST(createRequest('goal-2', 'offline-workout'), routeContext('goal-2'));
+
+        expect(original.status).toBe(201);
+        expect(retry.status).toBe(200);
+        expect(await retry.json()).toEqual(await original.clone().json());
+        expect((await anotherGoal.json()).workout.id).not.toBe((await original.json()).workout.id);
+        expect(prisma.workout.create).toHaveBeenCalledTimes(2);
+        expect(createSnapshot).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns the winning workout when two deliveries race', async () => {
+        const responses = await Promise.all([
+            POST(createRequest('goal-1', 'same-workout'), routeContext('goal-1')),
+            POST(createRequest('goal-1', 'same-workout'), routeContext('goal-1')),
+        ]);
+
+        expect(responses.map(response => response.status).sort()).toEqual([200, 201]);
+        expect(await responses[0].json()).toEqual(await responses[1].json());
+    });
+
+    it('creates separate workouts for legacy requests without a key', async () => {
+        const first = await POST(createRequest('goal-1'), routeContext('goal-1'));
+        const second = await POST(createRequest('goal-1'), routeContext('goal-1'));
+
+        expect(first.status).toBe(201);
+        expect(second.status).toBe(201);
+        expect((await first.json()).workout.id).not.toBe((await second.json()).workout.id);
     });
 });

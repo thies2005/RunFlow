@@ -72,6 +72,7 @@ export const ModelName = {
   SupplementLog: 'SupplementLog',
   DailyHealthLog: 'DailyHealthLog',
   Goal: 'Goal',
+  PlanImportRequest: 'PlanImportRequest',
   RaceResult: 'RaceResult',
   Workout: 'Workout',
   Notification: 'Notification',
@@ -177,6 +178,7 @@ export const UserScalarFieldEnum = {
   swimCssSecPer100m: 'swimCssSecPer100m',
   primaryLoadMetric: 'primaryLoadMetric',
   uiPreferences: 'uiPreferences',
+  trainingTimezone: 'trainingTimezone',
   lastSyncAt: 'lastSyncAt',
   syncInProgress: 'syncInProgress',
   stravaSyncToken: 'stravaSyncToken',
@@ -578,7 +580,11 @@ export const GoalScalarFieldEnum = {
   name: 'name',
   raceType: 'raceType',
   raceDate: 'raceDate',
+  raceDateLocal: 'raceDateLocal',
   planStartDate: 'planStartDate',
+  planStartDateLocal: 'planStartDateLocal',
+  planRevision: 'planRevision',
+  requireWorkoutRevisions: 'requireWorkoutRevisions',
   targetTime: 'targetTime',
   currentVdot: 'currentVdot',
   predictedTime: 'predictedTime',
@@ -628,6 +634,16 @@ export const GoalScalarFieldEnum = {
 export type GoalScalarFieldEnum = (typeof GoalScalarFieldEnum)[keyof typeof GoalScalarFieldEnum]
 
 
+export const PlanImportRequestScalarFieldEnum = {
+  userId: 'userId',
+  key: 'key',
+  payloadHash: 'payloadHash',
+  goalId: 'goalId'
+} as const
+
+export type PlanImportRequestScalarFieldEnum = (typeof PlanImportRequestScalarFieldEnum)[keyof typeof PlanImportRequestScalarFieldEnum]
+
+
 export const RaceResultScalarFieldEnum = {
   id: 'id',
   goalId: 'goalId',
@@ -653,6 +669,8 @@ export const WorkoutScalarFieldEnum = {
   id: 'id',
   goalId: 'goalId',
   scheduledDate: 'scheduledDate',
+  scheduledDateLocal: 'scheduledDateLocal',
+  revision: 'revision',
   workoutType: 'workoutType',
   description: 'description',
   phase: 'phase',
@@ -689,6 +707,7 @@ export const WorkoutScalarFieldEnum = {
   sport: 'sport',
   displayDesc: 'displayDesc',
   intensityZone: 'intensityZone',
+  adaptationType: 'adaptationType',
   plannedTss: 'plannedTss'
 } as const
 
@@ -1183,6 +1202,12 @@ export const PlanSnapshotScalarFieldEnum = {
   snapshot: 'snapshot',
   description: 'description',
   operation: 'operation',
+  scope: 'scope',
+  actorId: 'actorId',
+  requestKey: 'requestKey',
+  requestHash: 'requestHash',
+  editMetadata: 'editMetadata',
+  result: 'result',
   createdAt: 'createdAt'
 } as const
 

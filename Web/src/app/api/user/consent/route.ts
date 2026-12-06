@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
@@ -83,7 +85,15 @@ export async function POST(req: Request) {
         const userAgent = req.headers.get('user-agent') || 'unknown';
 
         // Prepare database operations
-        const operations = [];
+        const operations: Prisma.PrismaPromise<unknown>[] = [];
+
+        // Health-data intake takes the same per-user lock and re-reads the
+        // consent under it (lib/readiness/write.ts), so a concurrent intake
+        // either finishes before these deletes or refuses its write after
+        // them. The lock has to be the first statement of the transaction.
+        if (updates.some((update) => update.consentType === 'HEALTH_DATA' && update.action === 'WITHDRAWN')) {
+            operations.push(lockHealthDataUser(prisma, session.user.id));
+        }
 
         for (const update of updates) {
              operations.push(prisma.userConsent.create({

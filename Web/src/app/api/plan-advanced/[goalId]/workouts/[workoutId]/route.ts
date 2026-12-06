@@ -5,9 +5,8 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { applyRevisionedWorkoutEdit, isRevisionedWorkoutEdit, revisionRequired } from '@/lib/plans/revisioned-move';
 import { checkFieldConsistency, deriveMissingField } from '@/lib/plans/validate-workout';
-import { adaptPlanAfterCompletion } from '@/lib/plans/adapt';
-import { logger } from '@/lib/logging/logger';
 
 type RouteContext = { params: Promise<{ goalId: string; workoutId: string }> };
 
@@ -28,9 +27,27 @@ export async function PATCH(req: Request, ctx: RouteContext) {
         }
 
         const { goalId, workoutId } = await ctx.params;
+        const body = await req.json();
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ error: 'Invalid workout edit' }, { status: 400 });
+        }
+        if (isRevisionedWorkoutEdit(body)) {
+            const { status, body: result } = await applyRevisionedWorkoutEdit({
+                actorId: user.id,
+                workoutId,
+                goalId,
+                requestKey: req.headers.get('Idempotency-Key'),
+                body,
+            });
+            if (status === 200) await invalidateUserDashboardCache(user.id);
+            return NextResponse.json(status === 200 ? { workout: result } : result, {
+                status,
+                headers: rateLimitHeaders(rateLimitResult),
+            });
+        }
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: user.id },
+            where: { id: goalId, userId: user.id, deletedAt: null },
         });
 
         if (!goal) {
@@ -44,8 +61,10 @@ export async function PATCH(req: Request, ctx: RouteContext) {
         if (!workout) {
             return NextResponse.json({ error: 'Workout not found' }, { status: 404 });
         }
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
 
-        const body = await req.json();
         const allowedFields = [
             'scheduledDate', 'workoutType', 'description', 'displayDesc', 'phase', 'order', 'notes',
             'targetDistance', 'targetDuration', 'targetPace', 'targetPaceMinSecondsPerKm', 'targetPaceMaxSecondsPerKm',
@@ -132,22 +151,6 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             where: { id: workoutId },
             data: updateData,
         });
-
-        // When a workout is being marked complete, adapt the plan in the
-        // background (fire-and-forget). Adaptivity is conservative: it only
-        // re-derives paces for future, incomplete workouts when the runner's
-        // effective VDOT has shifted meaningfully. Failures are logged but
-        // never break the update response.
-        const justCompleted = body.isCompleted === true && !workout.isCompleted;
-        if (justCompleted) {
-            void adaptPlanAfterCompletion(workout.goalId, user.id).catch((err) => {
-                logger.error('Plan adaptivity failed after workout completion', {
-                    goalId: workout.goalId,
-                    workoutId: workout.id,
-                    error: err instanceof Error ? err.message : String(err),
-                });
-            });
-        }
 
         await invalidateUserDashboardCache(user.id);
 

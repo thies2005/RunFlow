@@ -1,7 +1,6 @@
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
 import { createSnapshot } from '@/lib/plans/snapshot';
-import { adaptPlanAfterCompletion } from '@/lib/plans/adapt';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import {
     parseStructuredWorkout,
@@ -1337,6 +1336,12 @@ export const deleteWorkoutsBatchTool: McpTool = {
     },
 };
 
+const completionAdaptationAdvice = {
+    adapted: false,
+    available: true,
+    reason: 'To update future workout targets, request an explicit threshold recalculation.',
+};
+
 export const markWorkoutStatusTool: McpTool = {
     name: 'mark_workout_status',
     description:
@@ -1392,20 +1397,12 @@ export const markWorkoutStatusTool: McpTool = {
             },
         });
 
-        let adaptationResult: any = null;
-        if (params.isCompleted) {
-            adaptationResult = await adaptPlanAfterCompletion(workout.goalId, userId).catch(err => {
-                console.warn('Adaptation after completion error:', err);
-                return null;
-            });
-        }
-
         const safetyAdvisory = await evaluatePlanSafety(workout.goalId);
 
         return {
             success: true,
             workout: updated,
-            adaptationResult,
+            adaptationResult: params.isCompleted ? completionAdaptationAdvice : null,
             safetyAdvisory,
         };
     },
@@ -1490,11 +1487,6 @@ export const markWorkoutsStatusBatchTool: McpTool = {
             )
         );
 
-        let adaptationResult: any = null;
-        if (params.items.some((i: any) => i.isCompleted)) {
-            adaptationResult = await adaptPlanAfterCompletion(goalId, userId).catch(() => null);
-        }
-
         const safetyAdvisory = await evaluatePlanSafety(goalId);
 
         return {
@@ -1503,7 +1495,7 @@ export const markWorkoutsStatusBatchTool: McpTool = {
             snapshotId: snapshot?.id ?? null,
             updatedCount: updatedWorkouts.length,
             workouts: updatedWorkouts,
-            adaptationResult,
+            adaptationResult: updatedWorkouts.some(workout => workout.isCompleted) ? completionAdaptationAdvice : null,
             safetyAdvisory,
         };
     },

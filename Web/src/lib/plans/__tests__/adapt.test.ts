@@ -1,4 +1,4 @@
-import { adaptPlanAfterCompletion } from '../adapt';
+import { adaptPlanFromRecentActivities } from '../adapt';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
 import { prisma } from '@/lib/db';
@@ -34,12 +34,13 @@ const mockRecalculate = recalculateWorkoutPaces as jest.Mock;
 const mockBestEffortVdot = bestEffortVdot as jest.Mock;
 
 const GOAL_ID = 'goal-1';
+const transactionClient = { workout: { updateMany: jest.fn() } };
 const USER_ID = 'user-1';
 
-describe('adaptPlanAfterCompletion', () => {
+describe('adaptPlanFromRecentActivities', () => {
     beforeEach(() => {
         // Freeze the clock: fixtures use `new Date()` for "future" workouts while
-        // adaptPlanAfterCompletion defaults its `asOf` cutoff to a fresh `new Date()`.
+        // adaptPlanFromRecentActivities defaults its `asOf` cutoff to a fresh `new Date()`.
         // With a live clock the two reads can straddle a millisecond and the
         // `scheduledDate >= asOf` future check (adapt.ts) fails intermittently.
         jest.useFakeTimers();
@@ -47,8 +48,7 @@ describe('adaptPlanAfterCompletion', () => {
 
         jest.clearAllMocks();
 
-        // Default $transaction just runs the callback with no arg (module uses prisma internally).
-        mockPrisma.$transaction.mockImplementation(async (cb: any) => cb());
+        mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(transactionClient));
 
         // Default user with a valid max HR + zones.
         mockPrisma.user.findUnique.mockResolvedValue({
@@ -72,7 +72,7 @@ describe('adaptPlanAfterCompletion', () => {
     it('returns not-adapted when the goal is not found', async () => {
         mockPrisma.goal.findFirst.mockResolvedValue(null);
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result).toEqual({
             adapted: false,
@@ -95,7 +95,7 @@ describe('adaptPlanAfterCompletion', () => {
             { id: 'w2', isCompleted: true, scheduledDate: new Date() },
         ]);
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(false);
         expect(result.reason).toBe('No future workouts to adapt');
@@ -117,7 +117,7 @@ describe('adaptPlanAfterCompletion', () => {
         ]);
         mockPrisma.activity.findMany.mockResolvedValue([]);
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(false);
         expect(result.reason).toBe('No completed activities to estimate VDOT');
@@ -141,7 +141,7 @@ describe('adaptPlanAfterCompletion', () => {
         // Only +1 VDOT point -> below threshold.
         mockBestEffortVdot.mockReturnValue(51);
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(false);
         expect(result.reason).toContain('threshold');
@@ -169,7 +169,7 @@ describe('adaptPlanAfterCompletion', () => {
         mockBestEffortVdot.mockReturnValue(50);
         mockRecalculate.mockResolvedValue({ updatedCount: 2, skippedCount: 0, warnings: [] });
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(true);
         expect(result.workoutsUpdated).toBe(2);
@@ -179,7 +179,7 @@ describe('adaptPlanAfterCompletion', () => {
         // recalculateWorkoutPaces runs inside a transaction.
         expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
         expect(mockRecalculate).toHaveBeenCalledTimes(1);
-        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50, expect.any(Object));
+        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50, expect.any(Object), transactionClient, new Date());
     });
 
     it('does not modify completed workouts (recalculateWorkoutPaces skip behavior)', async () => {
@@ -204,10 +204,10 @@ describe('adaptPlanAfterCompletion', () => {
         mockBestEffortVdot.mockReturnValue(50); // +10
         mockRecalculate.mockResolvedValue({ updatedCount: 1, skippedCount: 1, warnings: [] });
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(true);
-        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50, expect.any(Object));
+        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50, expect.any(Object), transactionClient, new Date());
         // adapt.ts itself performs no workout writes — prisma.workout has no
         // update mock and none is required for the flow to complete.
         expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
@@ -238,11 +238,11 @@ describe('adaptPlanAfterCompletion', () => {
         mockBestEffortVdot.mockReturnValue(50); // +5
         mockRecalculate.mockResolvedValue({ updatedCount: 1, skippedCount: 0, warnings: [] });
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(true);
         expect(result.newVdot).toBe(50);
-        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50, expect.any(Object));
+        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50, expect.any(Object), transactionClient, new Date());
     });
 
     it('returns not-adapted when no run qualifies for a best-effort VDOT', async () => {
@@ -260,7 +260,7 @@ describe('adaptPlanAfterCompletion', () => {
         ]);
         mockBestEffortVdot.mockReturnValue(0);
 
-        const result = await adaptPlanAfterCompletion(GOAL_ID, USER_ID);
+        const result = await adaptPlanFromRecentActivities(GOAL_ID, USER_ID);
 
         expect(result.adapted).toBe(false);
         expect(result.reason).toBe('Could not estimate VDOT from activities');

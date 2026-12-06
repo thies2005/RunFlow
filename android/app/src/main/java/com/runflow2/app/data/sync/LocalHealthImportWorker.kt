@@ -14,12 +14,15 @@ import kotlinx.coroutines.CancellationException
 /** Local-only import; WorkManager must not impose a network constraint. */
 class LocalHealthImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val health = (applicationContext as RunFlowApp).container.healthConnect
+        val container = (applicationContext as RunFlowApp).activeWorkspace.value ?: return Result.retry()
+        val health = container.healthConnect
         return try {
-            if (!health.canReadInBackground()) return Result.success()
-            when (health.importIfEnabled()) {
-                is HealthConnectManager.ImportResult.Failed -> Result.retry()
-                else -> Result.success()
+            container.runWorkspaceTask {
+                if (!health.canReadInBackground()) return@runWorkspaceTask Result.success()
+                when (health.importIfEnabled()) {
+                    is HealthConnectManager.ImportResult.Failed -> Result.retry()
+                    else -> Result.success()
+                }
             }
         } catch (e: CancellationException) {
             throw e

@@ -1,9 +1,10 @@
 import { prisma } from '@/lib/db';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 
@@ -11,8 +12,8 @@ const VALID_OPERATIONS = ['DELETE', 'MOVE', 'CHANGE_TYPE', 'SCALE', 'SHIFT', 'CH
 
 export async function PATCH(req: Request, ctx: RouteContext) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(req);
+        if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -28,11 +29,17 @@ export async function PATCH(req: Request, ctx: RouteContext) {
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: session.user.id },
+            where: { id: goalId, userId: user.id, deletedAt: null },
         });
 
         if (!goal) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+
+        // Enrolled plans only accept the revisioned editing contract. Refuse
+        // before any workout is read, snapshotted or mutated.
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
         }
 
         const body = await req.json();
@@ -50,7 +57,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
         }
 
         const workouts = await prisma.workout.findMany({
-            where: { id: { in: workoutIds }, goalId },
+            where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null } },
         });
 
         if (workouts.length !== workoutIds.length) {
@@ -59,13 +66,19 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: `${missing.length} workout(s) not found in this plan` }, { status: 404 });
         }
 
-        await createSnapshot(goalId, `Before bulk ${operation}`, `bulk_${operation.toLowerCase()}`);
-
         const result = await prisma.$transaction(async (tx) => {
+            // Re-check under the Goal row lock (the revisioned-move lock
+            // order): the plan can be enrolled between the ownership read
+            // above and this transaction.
+            const locked = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
+            if (!locked) return { rejected: 404 as const };
+            if (locked.requireWorkoutRevisions) return { rejected: 428 as const };
+
+            await createSnapshot(goalId, `Before bulk ${operation}`, `bulk_${operation.toLowerCase()}`, tx);
             switch (operation) {
                 case 'DELETE': {
                     const count = await tx.workout.deleteMany({
-                        where: { id: { in: workoutIds }, goalId },
+                        where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null } },
                     });
                     return { deleted: count.count };
                 }
@@ -95,7 +108,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                                 date.setDate(date.getDate() + dayOffset);
                             }
                             return tx.workout.update({
-                                where: { id: w.id },
+                                where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
                                 data: { scheduledDate: date },
                             });
                         }),
@@ -109,7 +122,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                         throw new Error('params.newType is required for CHANGE_TYPE');
                     }
                     const updated = await tx.workout.updateMany({
-                        where: { id: { in: workoutIds }, goalId },
+                        where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null } },
                         data: { workoutType: newType },
                     });
                     return { updated: updated.count };
@@ -136,7 +149,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                                 updateData.targetDuration = Math.min(86400, Math.round(w.targetDuration * Math.sqrt(volumeFactor)));
                             }
                             return tx.workout.update({
-                                where: { id: w.id },
+                                where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
                                 data: updateData,
                             });
                         }),
@@ -154,7 +167,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                             const date = new Date(w.scheduledDate);
                             date.setDate(date.getDate() + days);
                             return tx.workout.update({
-                                where: { id: w.id },
+                                where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
                                 data: { scheduledDate: date },
                             });
                         }),
@@ -168,7 +181,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                         throw new Error('params.paceAdjustment is required for CHANGE_INTENSITY');
                     }
                     const updated = await tx.workout.updateMany({
-                        where: { id: { in: workoutIds }, goalId, targetPace: { not: null } },
+                        where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null }, targetPace: { not: null } },
                         data: { targetPace: { increment: paceAdjustment } },
                     });
                     return { updated: updated.count };
@@ -178,6 +191,12 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                     throw new Error('Unhandled operation');
             }
         });
+
+        if ('rejected' in result) {
+            return result.rejected === 428
+                ? NextResponse.json(revisionRequired, { status: 428 })
+                : NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
 
         return NextResponse.json({ success: true, ...result });
     } catch (error) {

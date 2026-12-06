@@ -9,6 +9,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+ksp {
+    arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path)
+}
+
 // key.properties lives in android/ (gitignored). See README for details.
 val keystoreProperties = Properties().apply {
     val f = rootProject.file("key.properties")
@@ -57,6 +61,7 @@ android {
     }
 
     testOptions { unitTests.isIncludeAndroidResources = true }
+    sourceSets.getByName("test").resources.srcDir("schemas")
 
     buildFeatures {
         compose = true

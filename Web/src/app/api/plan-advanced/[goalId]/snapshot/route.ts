@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
-import { createSnapshot } from '@/lib/plans/snapshot';
+import { createSnapshot, wholePlanSnapshotFilter } from '@/lib/plans/snapshot';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 
@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: RouteContext) {
         const snapshots = await prisma.planSnapshot.findMany({
             where: {
                 goalId,
-                OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
+                ...wholePlanSnapshotFilter,
             },
             orderBy: { createdAt: 'desc' },
             take: 50,

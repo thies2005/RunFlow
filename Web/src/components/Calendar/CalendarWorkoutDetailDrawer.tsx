@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { X, CheckCircle2, Circle, ArrowUpRight, Flame, Target as TargetIcon, Clock, MapPin, Download } from 'lucide-react';
@@ -9,13 +9,20 @@ import { parseStructuredWorkout, type StructuredWorkoutV2, type StepNode, type S
 import { generateMyWhooshZwoXml } from '@/lib/plans/zwoExporter';
 import { fmtDuration, fmtKm, fmtPace } from './metrics';
 import type { MockWorkout } from './mockData';
+import { calendarDate } from '@/lib/plans/calendar-date';
+import { calendarMoveButton } from './CalendarMoveNotice';
 
 export interface CalendarWorkoutDetailDrawerProps {
     workout: MockWorkout | null;
     goalId?: string | null;
     isOpen: boolean;
     onClose: () => void;
+    fallbackFocus?: RefObject<HTMLElement | null>;
     onToggleComplete?: (_workoutId: string, _currentCompleted: boolean) => void;
+    onMove?: (_workoutId: string, _day: string) => void;
+    moveUnavailable?: boolean;
+    moveDisabled?: boolean;
+    moveNotice?: ReactNode;
 }
 
 export function CalendarWorkoutDetailDrawer({
@@ -23,18 +30,48 @@ export function CalendarWorkoutDetailDrawer({
     goalId,
     isOpen,
     onClose,
+    fallbackFocus,
     onToggleComplete,
+    onMove,
+    moveUnavailable,
+    moveDisabled = false,
+    moveNotice,
 }: CalendarWorkoutDetailDrawerProps) {
     const parsedV2: StructuredWorkoutV2 | null = useMemo(() => {
         if (!workout?.structuredSteps) return null;
         return parseStructuredWorkout(workout.structuredSteps, workout.type);
     }, [workout]);
 
-    if (!isOpen || !workout) return null;
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const showDrawer = isOpen && !!workout;
+    useEffect(() => {
+        if (!showDrawer) return;
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const trigger = document.activeElement;
+        const fallback = fallbackFocus?.current;
+        if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+        } else {
+            dialog.setAttribute('open', '');
+            dialog.querySelector('button')?.focus();
+        }
+        return () => {
+            if (typeof dialog.close === 'function') dialog.close();
+            else dialog.removeAttribute('open');
+            if (trigger instanceof HTMLElement && trigger.isConnected && trigger !== document.body) {
+                trigger.focus();
+            } else {
+                fallback?.focus();
+            }
+        };
+    }, [showDrawer, fallbackFocus]);
+
+    if (!showDrawer || !workout) return null;
 
     const colors = colorsFor(workout.type);
     const dateFormatted = workout.scheduledDate
-        ? format(new Date(workout.scheduledDate), 'EEEE, MMMM d, yyyy')
+        ? format(calendarDate(workout.scheduledDate), 'EEEE, MMMM d, yyyy')
         : '';
 
     const isBike = workout.type === 'RIDE' || workout.sport === 'BIKE';
@@ -64,13 +101,17 @@ export function CalendarWorkoutDetailDrawer({
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 animate-fade-in">
-            <div
-                className="w-full max-w-md h-full bg-background-secondary border-l border-line flex flex-col animate-slide-left overflow-hidden"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Planned Workout Details"
-            >
+        <dialog
+            ref={dialogRef}
+            className="fixed inset-y-0 right-0 left-auto z-50 m-0 h-full max-h-none w-full max-w-md bg-background-secondary border-l border-line animate-slide-left overflow-hidden"
+            aria-modal="true"
+            aria-label="Planned Workout Details"
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
+        >
+            <div className="h-full flex flex-col">
                 {/* Header */}
                 <div className="p-4 border-b border-line flex items-start justify-between bg-background-tertiary">
                     <div>
@@ -99,7 +140,8 @@ export function CalendarWorkoutDetailDrawer({
                     {/* Completion Status Toggle */}
                     <button
                         onClick={() => onToggleComplete?.(workout.id, workout.completed)}
-                        className={`w-full flex items-center justify-between p-3 rounded-md border text-sm font-medium transition-colors ${
+                        disabled={!onToggleComplete}
+                        className={`disabled:opacity-70 w-full flex items-center justify-between p-3 rounded-md border text-sm font-medium transition-colors ${
                             workout.completed
                                 ? 'bg-positive/10 border-positive/30 text-positive'
                                 : 'bg-background-tertiary border-line text-foreground hover:bg-background'
@@ -114,9 +156,20 @@ export function CalendarWorkoutDetailDrawer({
                             {workout.completed ? 'Completed' : 'Mark as Complete'}
                         </span>
                         <span className="text-xs text-foreground-muted font-normal">
-                            {workout.completed ? 'Click to uncomplete' : 'Click to complete'}
+                            {onToggleComplete ? (workout.completed ? 'Click to uncomplete' : 'Click to complete') : 'Completion editing unavailable'}
                         </span>
                     </button>
+
+                    {onMove && (
+                        <WorkoutMoveForm
+                            key={workout.id}
+                            day={format(calendarDate(workout.scheduledDate), 'yyyy-MM-dd')}
+                            disabled={moveDisabled}
+                            onMove={(day) => onMove(workout.id, day)}
+                        />
+                    )}
+                    {moveUnavailable && <p className="text-sm text-foreground-muted">Move is unavailable for this workout.</p>}
+                    {moveNotice}
 
                     {/* Target Strip */}
                     <div className="grid grid-cols-2 gap-2.5">
@@ -235,7 +288,49 @@ export function CalendarWorkoutDetailDrawer({
                     )}
                 </div>
             </div>
-        </div>
+        </dialog>
+    );
+}
+
+function WorkoutMoveForm({
+    day,
+    disabled,
+    onMove,
+}: {
+    day: string;
+    disabled: boolean;
+    onMove: (_day: string) => void;
+}) {
+    const inputId = useId();
+    const [draft, setDraft] = useState<string | null>(null);
+    const chosenDay = draft ?? day;
+
+    return (
+        <form className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-background-tertiary p-3"
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (disabled || !chosenDay || chosenDay === day) return;
+                onMove(chosenDay);
+                setDraft(null);
+            }}>
+            <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor={inputId} className="text-xs font-medium text-foreground">Move to date</label>
+                <input
+                    id={inputId}
+                    type="date"
+                    required
+                    value={chosenDay}
+                    onChange={(event) => setDraft(event.target.value)}
+                    disabled={disabled}
+                    className="min-h-9 rounded-md border border-line bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-orange"
+                />
+            </div>
+            <button type="submit"
+                className={`${calendarMoveButton} border border-accent-orange/40 text-accent-orange`}
+                disabled={disabled || !chosenDay || chosenDay === day}>
+                Move workout
+            </button>
+        </form>
     );
 }
 

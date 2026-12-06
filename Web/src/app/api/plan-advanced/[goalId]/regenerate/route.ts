@@ -15,6 +15,7 @@ import {
 import { regenerateGoalPlan } from '@/lib/services/plan-creation';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { replacementStart } from '@/lib/plans/replacement-scope';
+import { revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 const MAX_REGENERATE_WEEKS = 104;
@@ -210,13 +211,32 @@ export async function POST(req: Request, ctx: RouteContext) {
 
             // Calendar schedules are stored as UTC dates. Keep past and linked history.
             const cutoff = replacementStart();
-            await createSnapshot(goalId, 'Before plan regeneration', 'engine_regenerate');
 
-            const { insertedCount } = await regenerateGoalPlan({
-                goalId,
-                planConfig,
-                preserveAfterCutoff: cutoff,
-            });
+            // Enrolled plans only accept the revisioned editing contract. The
+            // snapshot shares the replacement's transaction, so a refusal
+            // (also the one under the Goal lock) leaves neither behind.
+            if (goal.requireWorkoutRevisions) {
+                return NextResponse.json(revisionRequired, { status: 428 });
+            }
+
+            let insertedCount: number;
+            try {
+                insertedCount = (await prisma.$transaction(async (tx) => {
+                    await createSnapshot(goalId, 'Before plan regeneration', 'engine_regenerate', tx);
+
+                    return regenerateGoalPlan({
+                        goalId,
+                        planConfig,
+                        preserveAfterCutoff: cutoff,
+                        db: tx,
+                    });
+                }, { timeout: 30_000 })).insertedCount;
+            } catch (error) {
+                if (error instanceof WorkoutRevisionRequiredError) {
+                    return NextResponse.json(revisionRequired, { status: 428 });
+                }
+                throw error;
+            }
 
             return NextResponse.json({
                 success: true,

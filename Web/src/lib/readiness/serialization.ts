@@ -8,6 +8,12 @@ export function toDateOnlyKey(date: Date): string {
   return toUtcDayKey(date);
 }
 
+export const READINESS_WRITE_CONTRACT_HEADER = 'Readiness-Conditional-Writes';
+
+export function readinessEtag(record: { id: string; updatedAt: Date }): string {
+  return `"${record.id}:${record.updatedAt.toISOString()}"`;
+}
+
 export function serializeDailyRecord(record: {
   id: string;
   userId: string;
@@ -32,6 +38,7 @@ export function serializeDailyRecord(record: {
 }) {
   return {
     id: record.id,
+    etag: readinessEtag(record),
     date: toDateOnlyKey(record.date),
     compositeScore: record.compositeScore,
     state: record.state,

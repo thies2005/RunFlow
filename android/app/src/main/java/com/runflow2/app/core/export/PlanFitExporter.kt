@@ -536,8 +536,8 @@ object PlanFitExporter {
         return result
     }
 
-    fun exportToCache(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0): File {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    fun exportToCache(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0, workspaceStorageKey: String? = null): File {
+        val dir = exportDirectory(context, workspaceStorageKey)
         val slug = (workout.customName ?: workout.workoutType)
             .lowercase(Locale.ENGLISH)
             .replace(Regex("[^a-z0-9]+"), "-")
@@ -548,8 +548,8 @@ object PlanFitExporter {
         return file
     }
 
-    fun createShareIntent(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0): Intent {
-        val file = exportToCache(context, workout, ftpWatts, vdot)
+    fun createShareIntent(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0, workspaceStorageKey: String? = null): Intent {
+        val file = exportToCache(context, workout, ftpWatts, vdot, workspaceStorageKey)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -564,8 +564,8 @@ object PlanFitExporter {
         return Intent.createChooser(send, "Export .fit workout")
     }
 
-    fun share(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0) {
-        val intent = createShareIntent(context, workout, ftpWatts, vdot)
+    fun share(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0, workspaceStorageKey: String? = null) {
+        val intent = createShareIntent(context, workout, ftpWatts, vdot, workspaceStorageKey)
         context.startActivity(intent)
     }
 }

@@ -3,50 +3,52 @@
 import { useState, useCallback } from 'react';
 import {
     Calendar, ChevronRight, ChevronLeft, Download, FileText, FileSpreadsheet,
-    Loader2, Zap, Award, ArrowRight, Activity, Timer
+    Loader2, Zap, Award, ArrowRight, Activity, Timer,
+    Footprints, Gauge, Medal, Target, Mountain, Waves, Bike, Trophy, Sprout, Flame, Crown,
+    type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 
 type RaceOption = {
     value: string;
     label: string;
-    icon: string;
+    Icon: LucideIcon;
     category: string;
 };
 
 const RACE_OPTIONS: RaceOption[] = [
-    { value: 'FIVE_K', label: '5K', icon: '🏃', category: 'Running' },
-    { value: 'TEN_K', label: '10K', icon: '🏃‍♂️', category: 'Running' },
-    { value: 'HALF_MARATHON', label: 'Half Marathon', icon: '🏅', category: 'Running' },
-    { value: 'MARATHON', label: 'Marathon', icon: '🎯', category: 'Running' },
-    { value: 'FIFTY_K', label: '50K Ultra', icon: '⛰️', category: 'Ultra' },
-    { value: 'SPRINT_TRI', label: 'Sprint Tri', icon: '🏊', category: 'Triathlon' },
-    { value: 'OLYMPIC_TRI', label: 'Olympic Tri', icon: '🏊‍♂️', category: 'Triathlon' },
-    { value: 'HALF_IRONMAN', label: 'Middle Distance', icon: '🚴', category: 'Triathlon' },
-    { value: 'FULL_IRONMAN', label: 'Long Distance', icon: '🧑‍🚀', category: 'Triathlon' },
+    { value: 'FIVE_K', label: '5K', Icon: Footprints, category: 'Running' },
+    { value: 'TEN_K', label: '10K', Icon: Gauge, category: 'Running' },
+    { value: 'HALF_MARATHON', label: 'Half Marathon', Icon: Medal, category: 'Running' },
+    { value: 'MARATHON', label: 'Marathon', Icon: Target, category: 'Running' },
+    { value: 'FIFTY_K', label: '50K Ultra', Icon: Mountain, category: 'Ultra' },
+    { value: 'SPRINT_TRI', label: 'Sprint Tri', Icon: Waves, category: 'Triathlon' },
+    { value: 'OLYMPIC_TRI', label: 'Olympic Tri', Icon: Activity, category: 'Triathlon' },
+    { value: 'HALF_IRONMAN', label: 'Middle Distance', Icon: Bike, category: 'Triathlon' },
+    { value: 'FULL_IRONMAN', label: 'Long Distance', Icon: Trophy, category: 'Triathlon' },
 ];
 
-const FITNESS_LEVELS = [
+const FITNESS_LEVELS: { value: string; label: string; desc: string; vdot: string; Icon: LucideIcon }[] = [
     {
         value: 'beginner',
         label: 'Beginner',
         desc: 'New to running or <1 year',
         vdot: '30',
-        icon: '🌱',
+        Icon: Sprout,
     },
     {
         value: 'intermediate',
         label: 'Intermediate',
         desc: '1-3 years, regular training',
         vdot: '40',
-        icon: '💪',
+        Icon: Flame,
     },
     {
         value: 'advanced',
         label: 'Advanced',
         desc: '3+ years, competitive',
         vdot: '50',
-        icon: '🏆',
+        Icon: Crown,
     },
 ];
 
@@ -239,21 +241,27 @@ export default function PlanGeneratorPage() {
                                 What are you training for?
                             </h2>
                             <div className="grid grid-cols-3 gap-2">
-                                {RACE_OPTIONS.map(race => (
-                                    <button
-                                        key={race.value}
-                                        onClick={() => setRaceType(race.value)}
-                                        className={`p-3 sm:p-4 rounded-md border text-center transition-all ${
-                                            raceType === race.value
-                                                ? 'border-accent-orange bg-accent-orange/10 text-foreground'
-                                                : 'border-glass-border bg-surface hover:bg-surface-hover text-foreground-secondary'
-                                        }`}
-                                    >
-                                        <div className="text-xl sm:text-2xl mb-1">{race.icon}</div>
-                                        <div className="text-xs sm:text-sm font-medium leading-tight">{race.label}</div>
-                                        <div className="text-[10px] sm:text-xs text-foreground-muted mt-0.5">{race.category}</div>
-                                    </button>
-                                ))}
+                                {RACE_OPTIONS.map(race => {
+                                    const RaceIcon = race.Icon;
+                                    const selected = raceType === race.value;
+                                    return (
+                                        <button
+                                            key={race.value}
+                                            onClick={() => setRaceType(race.value)}
+                                            className={`p-3 sm:p-4 rounded-md border text-center transition-colors ${
+                                                selected
+                                                    ? 'border-accent-orange bg-accent-orange/10 text-foreground'
+                                                    : 'border-glass-border bg-surface hover:bg-surface-hover text-foreground-secondary'
+                                            }`}
+                                        >
+                                            <div className="flex justify-center mb-1.5">
+                                                <RaceIcon className={`w-5 h-5 sm:w-6 sm:h-6 ${selected ? 'text-accent-orange' : 'text-foreground-muted'}`} />
+                                            </div>
+                                            <div className="text-xs sm:text-sm font-medium leading-tight">{race.label}</div>
+                                            <div className="text-[11px] sm:text-xs text-foreground-muted mt-0.5">{race.category}</div>
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
 
@@ -281,7 +289,11 @@ export default function PlanGeneratorPage() {
                         </button>
 
                         <div className="text-center mb-6">
-                            <div className="text-3xl mb-2">{selectedRace?.icon}</div>
+                            {selectedRace && (
+                                <div className="inline-flex items-center justify-center w-11 h-11 rounded-md border border-accent-orange/30 bg-accent-orange/10 text-accent-orange mb-2">
+                                    <selectedRace.Icon className="w-5 h-5" />
+                                </div>
+                            )}
                             <h2 className="text-xl font-bold text-foreground">{selectedRace?.label} Plan</h2>
                         </div>
 
@@ -306,21 +318,27 @@ export default function PlanGeneratorPage() {
                                     Fitness Level
                                 </label>
                                 <div className="grid grid-cols-3 gap-2">
-                                    {FITNESS_LEVELS.map(level => (
-                                        <button
-                                            key={level.value}
-                                            onClick={() => setFitnessLevel(level.value)}
-                                            className={`p-3 rounded-md border text-center transition-all ${
-                                                fitnessLevel === level.value
-                                                    ? 'border-accent-orange bg-accent-orange/10'
-                                                    : 'border-glass-border bg-surface hover:bg-surface-hover'
-                                            }`}
-                                        >
-                                            <div className="text-2xl mb-1">{level.icon}</div>
-                                            <div className="text-sm font-medium text-foreground">{level.label}</div>
-                                            <div className="text-[11px] text-foreground-muted mt-0.5">{level.desc}</div>
-                                        </button>
-                                    ))}
+                                    {FITNESS_LEVELS.map(level => {
+                                        const LevelIcon = level.Icon;
+                                        const selected = fitnessLevel === level.value;
+                                        return (
+                                            <button
+                                                key={level.value}
+                                                onClick={() => setFitnessLevel(level.value)}
+                                                className={`p-3 rounded-md border text-center transition-colors ${
+                                                    selected
+                                                        ? 'border-accent-orange bg-accent-orange/10'
+                                                        : 'border-glass-border bg-surface hover:bg-surface-hover'
+                                                }`}
+                                            >
+                                                <div className="flex justify-center mb-1.5">
+                                                    <LevelIcon className={`w-5 h-5 ${selected ? 'text-accent-orange' : 'text-foreground-muted'}`} />
+                                                </div>
+                                                <div className="text-sm font-medium text-foreground">{level.label}</div>
+                                                <div className="text-[11px] text-foreground-muted mt-0.5">{level.desc}</div>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 

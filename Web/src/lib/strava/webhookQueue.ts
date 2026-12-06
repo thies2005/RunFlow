@@ -162,7 +162,7 @@ export async function drainStravaWebhooks(userId: string) {
                 if (owners.has(job.ownerId)) {
                     const result = await processJob(job, assertLease);
                     if (!result) continue; // Superseded while fetching upstream data.
-                    if (result.id) feedbackIds.push(result.id);
+                    if ('id' in result && result.id) feedbackIds.push(result.id);
                     if (result.startDate) modified.push({ startDate: result.startDate });
                 }
                 done.push(job);

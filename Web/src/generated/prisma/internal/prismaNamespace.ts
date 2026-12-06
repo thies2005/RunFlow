@@ -418,6 +418,7 @@ export const ModelName = {
   SupplementLog: 'SupplementLog',
   DailyHealthLog: 'DailyHealthLog',
   Goal: 'Goal',
+  PlanImportRequest: 'PlanImportRequest',
   RaceResult: 'RaceResult',
   Workout: 'Workout',
   Notification: 'Notification',
@@ -478,7 +479,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "userConsent" | "adminAuditLog" | "globalAiSettings" | "aiProvider" | "userAiSettings" | "activityAiFeedback" | "feedbackJob" | "account" | "session" | "verificationToken" | "authCode" | "activity" | "lap" | "split" | "dailyFitness" | "supplementStack" | "supplement" | "supplementLog" | "dailyHealthLog" | "goal" | "raceResult" | "workout" | "notification" | "pushSubscription" | "reminderSettings" | "apiKey" | "chatMessage" | "chatSession" | "aiDailyTokenUsage" | "aiUsageHistory" | "foodItem" | "nutritionLog" | "userNutritionTarget" | "bodyMeasurement" | "fastingSession" | "healthInsight" | "savedMeal" | "savedMealItem" | "offFoodCache" | "fatSecretFoodCache" | "foodFavorite" | "apiRouteMetric" | "errorLog" | "performanceSummary" | "sessionReplay" | "deviceToken" | "release" | "dailyReadinessRecord" | "readinessBaseline" | "adaptedWorkout" | "weeklyReconciliationRecord" | "planSnapshot" | "weekTemplate" | "workoutTemplate" | "intervalProgression" | "aiPlanAnalysis" | "planPaceProfile" | "guidedPlanSession" | "mcpOAuthClient" | "mcpOAuthCode" | "mcpOAuthToken" | "mobileRefreshToken" | "stravaWebhookJob" | "activityFeedClock" | "activityFeedChange"
+    modelProps: "user" | "userConsent" | "adminAuditLog" | "globalAiSettings" | "aiProvider" | "userAiSettings" | "activityAiFeedback" | "feedbackJob" | "account" | "session" | "verificationToken" | "authCode" | "activity" | "lap" | "split" | "dailyFitness" | "supplementStack" | "supplement" | "supplementLog" | "dailyHealthLog" | "goal" | "planImportRequest" | "raceResult" | "workout" | "notification" | "pushSubscription" | "reminderSettings" | "apiKey" | "chatMessage" | "chatSession" | "aiDailyTokenUsage" | "aiUsageHistory" | "foodItem" | "nutritionLog" | "userNutritionTarget" | "bodyMeasurement" | "fastingSession" | "healthInsight" | "savedMeal" | "savedMealItem" | "offFoodCache" | "fatSecretFoodCache" | "foodFavorite" | "apiRouteMetric" | "errorLog" | "performanceSummary" | "sessionReplay" | "deviceToken" | "release" | "dailyReadinessRecord" | "readinessBaseline" | "adaptedWorkout" | "weeklyReconciliationRecord" | "planSnapshot" | "weekTemplate" | "workoutTemplate" | "intervalProgression" | "aiPlanAnalysis" | "planPaceProfile" | "guidedPlanSession" | "mcpOAuthClient" | "mcpOAuthCode" | "mcpOAuthToken" | "mobileRefreshToken" | "stravaWebhookJob" | "activityFeedClock" | "activityFeedChange"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2033,6 +2034,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.GoalCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.GoalCountAggregateOutputType> | number
+        }
+      }
+    }
+    PlanImportRequest: {
+      payload: Prisma.$PlanImportRequestPayload<ExtArgs>
+      fields: Prisma.PlanImportRequestFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PlanImportRequestFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PlanImportRequestFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>
+        }
+        findFirst: {
+          args: Prisma.PlanImportRequestFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PlanImportRequestFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>
+        }
+        findMany: {
+          args: Prisma.PlanImportRequestFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>[]
+        }
+        create: {
+          args: Prisma.PlanImportRequestCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>
+        }
+        createMany: {
+          args: Prisma.PlanImportRequestCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PlanImportRequestCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>[]
+        }
+        delete: {
+          args: Prisma.PlanImportRequestDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>
+        }
+        update: {
+          args: Prisma.PlanImportRequestUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>
+        }
+        deleteMany: {
+          args: Prisma.PlanImportRequestDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PlanImportRequestUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PlanImportRequestUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>[]
+        }
+        upsert: {
+          args: Prisma.PlanImportRequestUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PlanImportRequestPayload>
+        }
+        aggregate: {
+          args: Prisma.PlanImportRequestAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePlanImportRequest>
+        }
+        groupBy: {
+          args: Prisma.PlanImportRequestGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PlanImportRequestGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PlanImportRequestCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PlanImportRequestCountAggregateOutputType> | number
         }
       }
     }
@@ -5447,6 +5522,7 @@ export const UserScalarFieldEnum = {
   swimCssSecPer100m: 'swimCssSecPer100m',
   primaryLoadMetric: 'primaryLoadMetric',
   uiPreferences: 'uiPreferences',
+  trainingTimezone: 'trainingTimezone',
   lastSyncAt: 'lastSyncAt',
   syncInProgress: 'syncInProgress',
   stravaSyncToken: 'stravaSyncToken',
@@ -5848,7 +5924,11 @@ export const GoalScalarFieldEnum = {
   name: 'name',
   raceType: 'raceType',
   raceDate: 'raceDate',
+  raceDateLocal: 'raceDateLocal',
   planStartDate: 'planStartDate',
+  planStartDateLocal: 'planStartDateLocal',
+  planRevision: 'planRevision',
+  requireWorkoutRevisions: 'requireWorkoutRevisions',
   targetTime: 'targetTime',
   currentVdot: 'currentVdot',
   predictedTime: 'predictedTime',
@@ -5898,6 +5978,16 @@ export const GoalScalarFieldEnum = {
 export type GoalScalarFieldEnum = (typeof GoalScalarFieldEnum)[keyof typeof GoalScalarFieldEnum]
 
 
+export const PlanImportRequestScalarFieldEnum = {
+  userId: 'userId',
+  key: 'key',
+  payloadHash: 'payloadHash',
+  goalId: 'goalId'
+} as const
+
+export type PlanImportRequestScalarFieldEnum = (typeof PlanImportRequestScalarFieldEnum)[keyof typeof PlanImportRequestScalarFieldEnum]
+
+
 export const RaceResultScalarFieldEnum = {
   id: 'id',
   goalId: 'goalId',
@@ -5923,6 +6013,8 @@ export const WorkoutScalarFieldEnum = {
   id: 'id',
   goalId: 'goalId',
   scheduledDate: 'scheduledDate',
+  scheduledDateLocal: 'scheduledDateLocal',
+  revision: 'revision',
   workoutType: 'workoutType',
   description: 'description',
   phase: 'phase',
@@ -5959,6 +6051,7 @@ export const WorkoutScalarFieldEnum = {
   sport: 'sport',
   displayDesc: 'displayDesc',
   intensityZone: 'intensityZone',
+  adaptationType: 'adaptationType',
   plannedTss: 'plannedTss'
 } as const
 
@@ -6453,6 +6546,12 @@ export const PlanSnapshotScalarFieldEnum = {
   snapshot: 'snapshot',
   description: 'description',
   operation: 'operation',
+  scope: 'scope',
+  actorId: 'actorId',
+  requestKey: 'requestKey',
+  requestHash: 'requestHash',
+  editMetadata: 'editMetadata',
+  result: 'result',
   createdAt: 'createdAt'
 } as const
 
@@ -7113,6 +7212,7 @@ export type GlobalOmitConfig = {
   supplementLog?: Prisma.SupplementLogOmit
   dailyHealthLog?: Prisma.DailyHealthLogOmit
   goal?: Prisma.GoalOmit
+  planImportRequest?: Prisma.PlanImportRequestOmit
   raceResult?: Prisma.RaceResultOmit
   workout?: Prisma.WorkoutOmit
   notification?: Prisma.NotificationOmit

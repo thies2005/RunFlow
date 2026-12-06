@@ -1,5 +1,9 @@
 package com.runflow2.app
 
+import com.runflow2.app.data.planStartDay
+import com.runflow2.app.data.raceDay
+import com.runflow2.app.data.resolveLegacyPlanDate
+import com.runflow2.app.data.scheduledDay
 import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.PlanGoalDto
@@ -28,6 +32,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +47,94 @@ import java.time.ZoneId
  * 1..7, epoch millis, CSV restDays).
  */
 class PlanMappersTest {
+
+    @Test
+    fun `canonical read dates are independent of timezone and preserve legacy fields`() {
+        val dto = Api.json.decodeFromString<PlanGoalDto>(
+            """{"id":"g","planRevision":12,"requireWorkoutRevisions":true,"revisionedMoveAvailable":true,
+                "raceDate":"2026-12-31T00:00:00Z","raceDateLocal":"2027-01-01",
+                "planStartDateLocal":"2026-11-29","createdAt":"2026-11-29T00:00:00Z",
+                "workouts":[{"id":"w","revision":0,"scheduledDateLocal":"2026-12-06",
+                    "scheduledDate":"2026-12-05T00:00:00Z","completedAt":"2026-12-08T00:00:00Z"}]}""",
+        )
+        val (goal, workouts) = dto.toEntities()!!
+        val workout = workouts.single()
+        assertEquals(12, goal.planRevision)
+        assertEquals(0, workout.revision)
+        assertTrue(goal.requireWorkoutRevisions)
+        assertTrue(goal.revisionedMoveAvailable)
+        assertEquals("server", workout.scheduledDateSource)
+        assertEquals(serverDateToEpochMillis(dto.raceDate), goal.raceDate)
+        assertEquals(serverDateToEpochMillis(dto.workouts.single().scheduledDate), workout.scheduledDate)
+        assertEquals(Instant.parse("2026-11-29T00:00:00Z").toEpochMilli(), goal.createdAt)
+        assertEquals(Instant.parse("2026-12-08T00:00:00Z").toEpochMilli(), workout.completedAt)
+        for (zone in listOf(ZoneId.of("Etc/GMT+12"), ZoneId.of("Pacific/Kiritimati"))) {
+            assertEquals(LocalDate.of(2027, 1, 1), goal.raceDay(zone))
+            assertEquals(LocalDate.of(2026, 11, 29), goal.planStartDay(zone))
+            assertEquals(LocalDate.of(2026, 12, 6), workout.scheduledDay(zone))
+        }
+        val canonicalOnly = dto.workouts.single().copy(scheduledDate = null).toWorkoutEntity("g")!!
+        assertEquals(serverDateToEpochMillis("2026-12-06"), canonicalOnly.scheduledDate)
+        val emptyPlan = PlanGoalDto(id = "empty", planStartDateLocal = "2026-11-29").toEntities()!!.first
+        assertNull(emptyPlan.raceDateLocal)
+        assertEquals(serverDateToEpochMillis("2026-11-29"), emptyPlan.raceDate)
+    }
+
+    @Test
+    fun `legacy reads and invalid canonical values retain fallback without enabling Move`() {
+        val dto = Api.json.decodeFromString<PlanGoalDto>(
+            """{"id":"g","workouts":[{"id":"w","scheduledDate":"2026-02-28T00:00:00Z",
+                "scheduledDateLocal":"2026-02-30","revision":-1}]}""",
+        )
+        val (goal, workouts) = dto.toEntities()!!
+        val workout = workouts.single()
+        assertFalse(goal.requireWorkoutRevisions)
+        assertFalse(goal.revisionedMoveAvailable)
+        assertNull(goal.planRevision)
+        assertNull(goal.raceDateLocal)
+        assertNull(workout.scheduledDateLocal)
+        assertNull(workout.scheduledDateSource)
+        assertNull(workout.revision)
+        assertEquals(workout.scheduledDate, goal.raceDate)
+        assertEquals(LocalDate.of(2026, 2, 28), workout.scheduledDay())
+        val pending = workout.copy(dirty = true, scheduledDate = 1774762200000L)
+        val refreshed = workout.copy(scheduledDateLocal = "2026-03-29", revision = 2)
+        assertEquals(pending, mergeServerWorkouts(listOf(pending), listOf(refreshed)).single())
+    }
+
+    @Test
+    fun `backfill follows source evidence for all eight legacy date fixtures`() {
+        val berlin = "Europe/Berlin"
+        val cases = listOf(
+            Triple(1774742400000L, null, "2026-03-29"),
+            Triple(1774738800000L, berlin, null),
+            Triple(1774762200000L, berlin, null),
+            Triple(1774767600000L, berlin, null),
+            Triple(1792888200000L, berlin, null),
+            Triple(1792891800000L, berlin, null),
+            Triple(1774738800000L, null, null),
+            Triple(1774848600000L, berlin, "2026-03-29"),
+        )
+        val expected = listOf(
+            "2026-03-29" to "server",
+            "2026-03-29" to "known_zone",
+            "2026-03-29" to "known_zone",
+            "2026-03-29" to "known_zone",
+            "2026-10-25" to "known_zone",
+            "2026-10-25" to "known_zone",
+            null to "unknown",
+            "2026-03-30" to "known_zone",
+        )
+        cases.forEachIndexed { index, (millis, zone, serverDay) ->
+            val result = resolveLegacyPlanDate(millis, zone, serverDay, dirty = index != 0)
+            val (day, source) = expected[index]
+            assertEquals(day, result.date?.toString())
+            assertEquals(source, result.source)
+            assertEquals(day == null, result.needsReview)
+        }
+        assertTrue(resolveLegacyPlanDate(1774738800000L, null, "2026-03-29", dirty = true).needsReview)
+        assertTrue(resolveLegacyPlanDate(1774738800000L, "bad/zone", null, dirty = true).needsReview)
+    }
 
     private fun workout(id: String, dirty: Boolean, desc: String, date: String = "2026-09-01") =
         WorkoutEntity(

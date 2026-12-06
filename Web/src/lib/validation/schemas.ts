@@ -1,3 +1,4 @@
+import { BIOMETRIC_RANGES } from '@/lib/units/biometrics';
 import { z } from 'zod'
 import { RaceType } from '@/generated/prisma/browser'
 import { PASSWORD_POLICY } from '@/lib/constants'
@@ -80,8 +81,10 @@ export const uiPreferencesSchema = z.object({
 }).passthrough();
 
 export const userSettingsSchema = z.object({
-  weight: z.number().positive().optional(),
-  height: z.number().positive().optional(),
+  // Wire/storage units are always kg and cm, regardless of useImperial.
+  // Validate supplied fields only; unrelated partial saves remain supported.
+  weight: z.number().min(BIOMETRIC_RANGES.weight.min).max(BIOMETRIC_RANGES.weight.max).optional(),
+  height: z.number().min(BIOMETRIC_RANGES.height.min).max(BIOMETRIC_RANGES.height.max).optional(),
   thresholdHeartRate: z.number().int().positive().optional(),
   thresholdPace: z.number().int().positive().optional(),
   hrZone1Max: z.number().int().positive().optional(),

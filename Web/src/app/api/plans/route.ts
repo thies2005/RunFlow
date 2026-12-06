@@ -6,6 +6,7 @@ import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { createPlanWithWorkouts, PlanCreateInputSchema, normalizePlanInput } from '@/lib/services/plan-creation';
 import { enrichWorkoutForResponse } from '@/lib/api/workoutSerializer';
+import { goalScheduleFields } from '@/lib/plans/revisioned-move';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 
 async function authenticate(request: NextRequest): Promise<string | null> {
@@ -37,18 +38,17 @@ export async function GET(request: NextRequest) {
         const planSource = url.searchParams.get('planSource');
         const parentOnly = url.searchParams.get('parentOnly') === 'true';
 
-        const goals = await prisma.goal.findMany({
+        const goals = await prisma.$transaction(tx => tx.goal.findMany({
             where: {
                 userId,
                 ...(includeDeleted ? {} : { deletedAt: null }),
                 ...(planSource && { planSource }),
                 ...(parentOnly && { parentGoalId: null }),
             },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
             include: {
                 workouts: {
-                    orderBy: { scheduledDate: 'asc' },
-                    take: 400,
+                    orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
                 },
                 subGoals: {
                     where: { deletedAt: null },
@@ -58,11 +58,13 @@ export async function GET(request: NextRequest) {
                     select: { workouts: true, snapshots: true },
                 },
             },
-        });
+        }), { isolationLevel: 'RepeatableRead' });
 
         const enrichedGoals = goals.map(goal => ({
             ...goal,
+            ...goalScheduleFields(goal),
             workouts: goal.workouts.map(enrichWorkoutForResponse),
+            workoutCoverage: { complete: true, returned: goal.workouts.length, total: goal._count.workouts },
         }));
 
         return NextResponse.json({ goals: enrichedGoals }, { headers: rateLimitHeaders(rateLimitResult) });

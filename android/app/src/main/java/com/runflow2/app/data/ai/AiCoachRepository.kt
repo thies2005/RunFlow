@@ -4,7 +4,6 @@ import androidx.room.withTransaction
 import com.runflow2.app.data.db.AppDatabase
 import com.runflow2.app.data.db.ChatMessageEntity
 import com.runflow2.app.data.net.Api
-import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.net.SendChatRequest
 import com.runflow2.app.data.repo.SettingsRepository
@@ -106,10 +105,9 @@ private fun extractHttpErrorMessage(e: HttpException, fallback: String? = null):
 class AiCoachRepository(
     private val db: AppDatabase,
     private val client: NetworkClient,
-    private val authStore: AuthStore,
     private val settings: SettingsRepository,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _streaming = MutableStateFlow(false)
     val streaming: StateFlow<Boolean> = _streaming
@@ -327,7 +325,6 @@ class AiCoachRepository(
             val request = Request.Builder()
                 .url("${client.baseUrl}/api/ai/chat")
                 .header("Accept", "text/event-stream")
-                .apply { authStore.accessToken()?.let { header("Authorization", "Bearer $it") } }
                 .post(body)
                 .build()
 

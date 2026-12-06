@@ -1,38 +1,9 @@
-/**
- * Plan Adaptivity (audit G2)
- * ==========================
- *
- * When a workout is completed (or done differently), re-derive the runner's
- * best-effort VDOT from their recent activities and, if it has shifted
- * meaningfully, re-derive the paces of the remaining (future, not-yet-completed)
- * workouts in the plan.
- *
- * SCOPE — v1 (conservative and safe):
- *   - Recompute VDOT from completed activities (performance-based best
- *     effort over the last ~13 weeks, see effectiveVdot.ts — the same metric
- *     that drives plan creation; NEVER the HR-based aerobic-fitness trend).
- *   - ONLY re-derive paces for future, incomplete workouts. We reuse the
- *     existing `recalculateWorkoutPaces` helper, which already skips
- *     `isCompleted === true` workouts, so completed workouts are never
- *     modified.
- *   - Apply a conservative threshold (>= VDOT_ADAPTIVITY_THRESHOLD points)
- *     so we do NOT churn the plan on every single workout completion.
- *
- * OUT OF SCOPE for v1 (deliberately deferred to avoid destabilising plans):
- *   - Redistributing training volume across the plan.
- *   - Rebuilding plan structure (adding/removing/restacking workouts).
- *   - Changing the goal's race date or race distance.
- *
- * These larger features require their own design, validation and rollout.
- * v1 is an incremental, genuinely useful first step.
- */
-
 import { prisma } from '@/lib/db';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
 import type { HrZoneInput } from '@/lib/metrics/hr-zones';
 
-/** Minimum VDOT delta (vs. the goal's current VDOT) required to trigger a pace re-derivation. */
+/** Minimum VDOT delta (vs. the goal's current VDOT) required to apply an explicit pace recalculation. */
 export const VDOT_ADAPTIVITY_THRESHOLD = 2;
 
 /** Look back window used to estimate the best-effort VDOT after a completion. */
@@ -46,19 +17,8 @@ export interface AdaptResult {
     previousVdot?: number;
 }
 
-/**
- * Re-derive future workout paces after a workout completion (or on demand).
- *
- * Pure DB-touching function: takes ids, does its own prisma work. Unit-testable
- * with a prisma mock (see `__tests__/adapt.test.ts`).
- *
- * @param goalId   The plan/goal to adapt.
- * @param userId   Owner of the plan (authorization / scoping).
- * @param asOfDate Optional cutoff (defaults to now); activities on or after this
- *                 date are excluded from the VDOT estimate, and workouts
- *                 scheduled after it are eligible for pace updates.
- */
-export async function adaptPlanAfterCompletion(
+/** Explicitly apply a meaningful performance-based VDOT change to future workouts. */
+export async function adaptPlanFromRecentActivities(
     goalId: string,
     userId: string,
     asOfDate?: Date,
@@ -174,9 +134,7 @@ export async function adaptPlanAfterCompletion(
           }
         : undefined;
 
-    const result = await prisma.$transaction(async () => {
-        return recalculateWorkoutPaces(goalId, newVdot, hrInput);
-    });
+    const result = await prisma.$transaction(tx => recalculateWorkoutPaces(goalId, newVdot, hrInput, tx, asOf), { timeout: 30_000 });
 
     return {
         adapted: true,

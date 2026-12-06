@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/db';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { NextResponse } from 'next/server';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS } from '@/lib/rateLimit';
+import { errorResponses } from '@/lib/api/apiResponse';
 export const dynamic = 'force-dynamic';
 
 import {
@@ -33,15 +35,20 @@ type RouteContext = { params: Promise<{ goalId: string }> };
  */
 export async function GET(req: Request, ctx: RouteContext) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(req);
+        if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        const rateLimit = await checkRateLimitAsync(getClientIdentifier(req), RATE_LIMITS.general);
+        if (!rateLimit.allowed) {
+            return errorResponses.rateLimited(rateLimit.retryAfter);
         }
 
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: session.user.id, deletedAt: null },
+            where: { id: goalId, userId: user.id, deletedAt: null },
         });
 
         if (!goal) {
@@ -73,7 +80,7 @@ export async function GET(req: Request, ctx: RouteContext) {
         const plannedDateRange = deriveDateRange(workouts, goal.raceDate);
         const dailyFitnessRecords = await prisma.dailyFitness.findMany({
             where: {
-                userId: session.user.id,
+                userId: user.id,
                 ...(plannedDateRange
                     ? { date: { gte: plannedDateRange.start, lte: plannedDateRange.end } }
                     : {}),
@@ -151,13 +158,13 @@ export async function GET(req: Request, ctx: RouteContext) {
         const firstProjectedDay = new Date(sortedKeys[0] + 'T00:00:00.000Z');
         const lastActual = await prisma.dailyFitness.findFirst({
             where: {
-                userId: session.user.id,
+                userId: user.id,
                 date: { lte: firstProjectedDay },
             },
             orderBy: { date: 'desc' },
             select: { ctl: true, atl: true, ctlBike: true, atlBike: true },
         }) ?? await prisma.dailyFitness.findFirst({
-            where: { userId: session.user.id },
+            where: { userId: user.id },
             orderBy: { date: 'desc' },
             select: { ctl: true, atl: true, ctlBike: true, atlBike: true },
         });

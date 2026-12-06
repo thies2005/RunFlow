@@ -5,8 +5,15 @@ import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { checkFieldConsistency, deriveMissingField } from '@/lib/plans/validate-workout';
-import { adaptPlanAfterCompletion } from '@/lib/plans/adapt';
-import { logger } from '@/lib/logging/logger';
+import { serializeWorkoutDates } from '@/lib/api/workoutSerializer';
+import { applyRevisionedWorkoutEdit, isRevisionedWorkoutEdit, revisionRequired } from '@/lib/plans/revisioned-move';
+import { WorkoutType } from '@/generated/prisma/enums';
+import { z } from 'zod';
+
+const adaptationPatchSchema = z.object({
+  adaptationType: z.enum(['REDUCE', 'RESCHEDULE']).nullish(),
+  originalType: z.enum(WorkoutType).nullish(),
+});
 
 export async function PATCH(
   request: NextRequest,
@@ -27,14 +34,32 @@ export async function PATCH(
     }
 
     const body = await request.json();
+    if (body && typeof body === 'object' && isRevisionedWorkoutEdit(body)) {
+      const { status, body: result } = await applyRevisionedWorkoutEdit({
+        actorId: user.id,
+        workoutId: id,
+        requestKey: request.headers.get('Idempotency-Key'),
+        body,
+      });
+      if (status === 200) await invalidateUserDashboardCache(user.id);
+      return NextResponse.json(result, { status, headers: rateLimitHeaders(rateLimitResult) });
+    }
+    const adaptation = adaptationPatchSchema.safeParse(body);
+    if (!adaptation.success) {
+      return errorResponses.validation('Invalid workout adaptation', adaptation.error.flatten());
+    }
+    const { adaptationType, originalType } = adaptation.data;
 
     const workout = await prisma.workout.findUnique({
       where: { id },
       include: { goal: true },
     });
 
-    if (!workout || workout.goal.userId !== user.id) {
+    if (!workout || workout.goal.userId !== user.id || workout.goal.deletedAt) {
       return errorResponses.notFound('Workout');
+    }
+    if (workout.goal.requireWorkoutRevisions) {
+      return NextResponse.json(revisionRequired, { status: 428 });
     }
 
     const workoutType = body.workoutType ?? workout.workoutType;
@@ -91,7 +116,7 @@ export async function PATCH(
 
     if (typeof body.subGoalId === 'string' && body.subGoalId.trim() !== '') {
       const subGoal = await prisma.goal.findFirst({
-        where: { id: String(body.subGoalId), userId: user.id, parentGoalId: workout.goalId },
+        where: { id: String(body.subGoalId), userId: user.id, parentGoalId: workout.goalId, deletedAt: null },
         select: { id: true },
       });
       if (!subGoal) return NextResponse.json({ error: 'Sub-goal not found' }, { status: 404 });
@@ -138,64 +163,48 @@ export async function PATCH(
       }
     }
 
-    if (body.adaptationType && typeof body.adaptationType === 'string' && (prisma as any).adaptedWorkout) {
-      try {
-        await (prisma as any).adaptedWorkout.upsert({
-          where: {
-            userId_originalWorkoutId: {
-              userId: user.id,
-              originalWorkoutId: workout.id,
-            },
-          },
-          create: {
-            userId: user.id,
-            originalWorkoutId: workout.id,
-            date: workout.scheduledDate,
-            originalType: body.originalType || workout.workoutType,
-            adaptedType: (body.workoutType ?? workout.workoutType) as string,
-            adaptationType: body.adaptationType,
-            isAccepted: true,
-          },
-          update: {
-            adaptedType: (body.workoutType ?? workout.workoutType) as string,
-            adaptationType: body.adaptationType,
-            isAccepted: true,
-          },
+    const updated = adaptationType === undefined
+      ? await prisma.workout.update({ where: { id }, data: updateData })
+      : await prisma.$transaction(async (tx) => {
+        const saved = await tx.workout.update({
+          where: { id, goal: { userId: user.id, deletedAt: null } },
+          data: { ...updateData, adaptationType },
         });
-      } catch (err) {
-        logger.warn('Failed to record adaptedWorkout from patch', { err });
-      }
-    }
+        const identity = { userId: user.id, originalWorkoutId: saved.id };
 
-    const updated = await prisma.workout.update({
-      where: { id },
-      data: updateData,
-    });
+        if (adaptationType === null) {
+          await tx.adaptedWorkout.updateMany({ where: identity, data: { isAccepted: false } });
+        } else {
+          const applied = {
+            adaptedType: saved.workoutType,
+            adaptationType,
+            adaptedTargetDistance: saved.targetDistance,
+            adaptedTargetDuration: saved.targetDuration,
+            adaptedTargetPace: saved.targetPace,
+            isAccepted: true,
+          };
+
+          await tx.adaptedWorkout.upsert({
+            where: { userId_originalWorkoutId: identity },
+            create: {
+              ...identity,
+              date: workout.scheduledDate,
+              originalType: originalType ?? workout.workoutType,
+              originalTargetDistance: workout.targetDistance ?? 0,
+              originalTargetDuration: workout.targetDuration ?? 0,
+              originalTargetPace: workout.targetPace ?? 0,
+              ...applied,
+            },
+            update: applied,
+          });
+        }
+
+        return saved;
+      });
 
     await invalidateUserDashboardCache(user.id);
 
-    const justCompleted = body.isCompleted === true && !workout.isCompleted;
-    if (justCompleted) {
-      void adaptPlanAfterCompletion(workout.goalId, user.id).catch((err) => {
-        logger.error('Plan adaptivity failed after workout completion', {
-          goalId: workout.goalId,
-          workoutId: workout.id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-    }
-
-    const serialized = {
-      ...updated,
-      scheduledDate: updated.scheduledDate.toISOString(),
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-      completedAt: updated.completedAt?.toISOString() || null,
-      ...(body.adaptationType !== undefined && { adaptationType: body.adaptationType }),
-      ...(body.originalType !== undefined && { originalType: body.originalType }),
-    };
-
-    return NextResponse.json({ ...serialized, warnings }, { headers: rateLimitHeaders(rateLimitResult) });
+    return NextResponse.json({ ...serializeWorkoutDates(updated), warnings }, { headers: rateLimitHeaders(rateLimitResult) });
   } catch (error) {
     return handleApiError(error, {
       path: `/api/mobile/v1/workouts/${id}`,

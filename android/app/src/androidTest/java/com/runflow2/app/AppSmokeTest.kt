@@ -8,6 +8,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +28,8 @@ class AppSmokeTest {
         val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
             .targetContext.applicationContext as RunFlowApp
         kotlinx.coroutines.runBlocking {
-            val settings = app.container.settings.settingsOnce()
+            val workspace = withTimeout(30_000) { app.activeWorkspace.filterNotNull().first() }
+            val settings = workspace.settings.settingsOnce()
             org.junit.Assert.assertTrue("Fresh install must not select a server", settings.serverUrl.isBlank())
             org.junit.Assert.assertFalse(settings.connectionEnabled)
             org.junit.Assert.assertFalse(settings.uploadActivitiesEnabled)

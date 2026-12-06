@@ -3,8 +3,7 @@ import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { NextResponse } from 'next/server';
 import { WorkoutType } from '@/generated/prisma/browser';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
-import { adaptPlanAfterCompletion } from '@/lib/plans/adapt';
-import { logger } from '@/lib/logging/logger';
+import { lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
 
 // Valid workout type enum values for validation
 const VALID_WORKOUT_TYPES: WorkoutType[] = [
@@ -72,6 +71,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
         }
 
+        // Enrolled plans only accept the revisioned editing contract; refuse
+        // before any field is written.
+        if (workout.goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
+
         if (typeof body.subGoalId === 'string' && body.subGoalId.trim() !== '') {
             const subGoal = await prisma.goal.findFirst({
                 where: { id: String(body.subGoalId), userId: user.id, parentGoalId: workout.goalId },
@@ -119,23 +124,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             }
         }
 
-        const updated = await prisma.workout.update({
-            where: { id },
-            data: updateData,
-        });
-
-        const justCompleted = body.isCompleted === true && !workout.isCompleted;
-        if (justCompleted) {
-            void adaptPlanAfterCompletion(workout.goalId, user.id).catch((err) => {
-                logger.error('Plan adaptivity failed after workout completion', {
-                    goalId: workout.goalId,
-                    workoutId: workout.id,
-                    error: err instanceof Error ? err.message : String(err),
-                });
+        return await prisma.$transaction(async (tx) => {
+            const goal = await lockGoalForWorkoutWrite(tx, workout.goalId, {
+                userId: user.id,
+                includeDeleted: true,
             });
-        }
+            if (!goal) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+            if (goal.requireWorkoutRevisions) {
+                return NextResponse.json(revisionRequired, { status: 428 });
+            }
 
-        return NextResponse.json(updated);
+            const updated = await tx.workout.update({ where: { id }, data: updateData });
+            return NextResponse.json(updated);
+        });
     } catch (error) {
         console.error('Update workout error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

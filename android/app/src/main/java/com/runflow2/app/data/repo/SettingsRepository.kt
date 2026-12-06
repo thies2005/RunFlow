@@ -1,6 +1,7 @@
 package com.runflow2.app.data.repo
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -93,7 +94,6 @@ data class AppSettings(
     val uploadExistingHealthEnabled: Boolean = false,
     val healthMetricsConsentSince: Long = 0L,
     val offlineModeChosen: Boolean = true,
-    val readinessLastPushAt: Long = 0L,
     // ---- body auto-refresh (hrRest/hrMax/zones from recorded data) ----
     val bodyAutoRefreshDay: Long = 0L, // epoch day of the last refresh; 0 = never
     // ---- cycling FTP settings ----
@@ -109,7 +109,7 @@ data class AppSettings(
     val customization: DashboardCustomization = DashboardCustomization(),
 )
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(private val context: Context, internal val workspaceStorageKey: String? = null) {
 
     companion object {
         @Volatile
@@ -124,69 +124,119 @@ class SettingsRepository(private val context: Context) {
         instance = this
     }
 
-    private object Keys {
+    private inner class PreferenceKeys {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
-        val SEEDED = booleanPreferencesKey("seeded")
+        val SEEDED = booleanPreferencesKey(workspacePreference("seeded"))
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
-        val USE_IMPERIAL = booleanPreferencesKey("use_imperial")
+        val USE_IMPERIAL = booleanPreferencesKey(workspacePreference("use_imperial"))
         val VOICE_COACH = booleanPreferencesKey("voice_coach")
         val AUTO_PAUSE = booleanPreferencesKey("auto_pause")
         val GPS_SMOOTHING = booleanPreferencesKey("gps_smoothing")
         val SERVER_URL = stringPreferencesKey("server_url")
         val CONNECTION_ENABLED = booleanPreferencesKey("connection_enabled")
-        val RESTORE_IN_PROGRESS = booleanPreferencesKey("restore_in_progress")
-        val UPLOAD_ACTIVITIES = booleanPreferencesKey("upload_activities_enabled")
-        val UPLOAD_EXISTING_ACTIVITIES = booleanPreferencesKey("upload_existing_activities_enabled")
-        val UPLOAD_ACTIVITIES_CONSENT_SINCE = longPreferencesKey("upload_activities_consent_since")
-        val UPLOAD_EXISTING_HEALTH = booleanPreferencesKey("upload_existing_health_enabled")
-        val HEALTH_METRICS_CONSENT_SINCE = longPreferencesKey("health_metrics_consent_since")
-        val UPLOAD_PLANS = booleanPreferencesKey("upload_plans_enabled")
-        val UPLOAD_EXISTING_PLANS = booleanPreferencesKey("upload_existing_plans_enabled")
-        val UPLOAD_PLANS_CONSENT_SINCE = longPreferencesKey("upload_plans_consent_since")
-        val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
-        val LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
-        val DEMO_CLEANED = booleanPreferencesKey("demo_cleaned")
-        val LAST_STRAVA_TRIGGER = longPreferencesKey("last_strava_trigger")
-        val UPLOAD_COOLDOWN_UNTIL = longPreferencesKey("upload_cooldown_until")
-        val GENERAL_READ_COOLDOWN_UNTIL = longPreferencesKey("general_read_cooldown_until")
-        val PROFILE_HYDRATION_KEY = stringPreferencesKey("profile_hydration_key")
-        val PROFILE_HYDRATED_AT = longPreferencesKey("profile_hydrated_at")
-        val AI_SESSION_ID = stringPreferencesKey("ai_session_id")
-        val LOGIN_PROMPT_DISMISSED = booleanPreferencesKey("login_prompt_dismissed")
-        val LOGIN_PROMPT_REMIND_AT = longPreferencesKey("login_prompt_remind_at")
-        val HC_IMPORT_ENABLED = booleanPreferencesKey("health_connect_import_enabled")
-        val HC_LAST_IMPORT_AT = longPreferencesKey("health_connect_last_import_at")
-        val HC_FIRST_GRANT_OBSERVED_AT = longPreferencesKey("hc_first_grant_observed_at")
-        val HC_LAST_IMPORT_SUMMARY = stringPreferencesKey("health_connect_last_import_summary")
-        val HC_RESTING_HR_ENABLED = booleanPreferencesKey("hc_resting_hr_enabled")
-        val HC_HRV_ENABLED = booleanPreferencesKey("hc_hrv_enabled")
-        val HC_SLEEP_ENABLED = booleanPreferencesKey("hc_sleep_enabled")
-        val HEALTH_METRICS_SYNC_ENABLED = booleanPreferencesKey("health_metrics_upload_consent_v2")
-        val OFFLINE_MODE_CHOSEN = booleanPreferencesKey("offline_mode_chosen")
-        val READINESS_LAST_PUSH_AT = longPreferencesKey("readiness_last_push_at")
-        val READINESS_SCORE_ENGINE = intPreferencesKey("readiness_score_engine")
-        val BODY_AUTO_REFRESH_DAY = longPreferencesKey("body_auto_refresh_day")
+        val RESTORE_IN_PROGRESS = booleanPreferencesKey(workspacePreference("restore_in_progress"))
+        val UPLOAD_ACTIVITIES = booleanPreferencesKey(workspacePreference("upload_activities_enabled"))
+        val UPLOAD_EXISTING_ACTIVITIES = booleanPreferencesKey(workspacePreference("upload_existing_activities_enabled"))
+        val UPLOAD_ACTIVITIES_CONSENT_SINCE = longPreferencesKey(workspacePreference("upload_activities_consent_since"))
+        val UPLOAD_EXISTING_HEALTH = booleanPreferencesKey(workspacePreference("upload_existing_health_enabled"))
+        val HEALTH_METRICS_CONSENT_SINCE = longPreferencesKey(workspacePreference("health_metrics_consent_since"))
+        val UPLOAD_PLANS = booleanPreferencesKey(workspacePreference("upload_plans_enabled"))
+        val UPLOAD_EXISTING_PLANS = booleanPreferencesKey(workspacePreference("upload_existing_plans_enabled"))
+        val UPLOAD_PLANS_CONSENT_SINCE = longPreferencesKey(workspacePreference("upload_plans_consent_since"))
+        val LAST_SYNC_AT = longPreferencesKey(workspacePreference("last_sync_at"))
+        val LAST_SYNC_SUMMARY = stringPreferencesKey(workspacePreference("last_sync_summary"))
+        val DEMO_CLEANED = booleanPreferencesKey(workspacePreference("demo_cleaned"))
+        val LAST_STRAVA_TRIGGER = longPreferencesKey(workspacePreference("last_strava_trigger"))
+        val UPLOAD_COOLDOWN_UNTIL = longPreferencesKey(workspacePreference("upload_cooldown_until"))
+        val GENERAL_READ_COOLDOWN_UNTIL = longPreferencesKey(workspacePreference("general_read_cooldown_until"))
+        val PROFILE_HYDRATION_KEY = stringPreferencesKey(workspacePreference("profile_hydration_key"))
+        val PROFILE_HYDRATED_AT = longPreferencesKey(workspacePreference("profile_hydrated_at"))
+        val AI_SESSION_ID = stringPreferencesKey(workspacePreference("ai_session_id"))
+        val LOGIN_PROMPT_DISMISSED = booleanPreferencesKey(workspacePreference("login_prompt_dismissed"))
+        val LOGIN_PROMPT_REMIND_AT = longPreferencesKey(workspacePreference("login_prompt_remind_at"))
+        val HC_IMPORT_ENABLED = booleanPreferencesKey(workspacePreference("health_connect_import_enabled"))
+        val HC_LAST_IMPORT_AT = longPreferencesKey(workspacePreference("health_connect_last_import_at"))
+        val HC_FIRST_GRANT_OBSERVED_AT = longPreferencesKey(workspacePreference("hc_first_grant_observed_at"))
+        val HC_LAST_IMPORT_SUMMARY = stringPreferencesKey(workspacePreference("health_connect_last_import_summary"))
+        val HC_RESTING_HR_ENABLED = booleanPreferencesKey(workspacePreference("hc_resting_hr_enabled"))
+        val HC_HRV_ENABLED = booleanPreferencesKey(workspacePreference("hc_hrv_enabled"))
+        val HC_SLEEP_ENABLED = booleanPreferencesKey(workspacePreference("hc_sleep_enabled"))
+        val HEALTH_METRICS_SYNC_ENABLED = booleanPreferencesKey(workspacePreference("health_metrics_upload_consent_v2"))
+        val OFFLINE_MODE_CHOSEN = booleanPreferencesKey(workspacePreference("offline_mode_chosen"))
+        val READINESS_SCORE_ENGINE = intPreferencesKey(workspacePreference("readiness_score_engine"))
+        val BODY_AUTO_REFRESH_DAY = longPreferencesKey(workspacePreference("body_auto_refresh_day"))
         // ---- cycling FTP settings ----
-        val FTP_WATTS = intPreferencesKey("ftp_watts")
-        val AUTO_ESTIMATE_FTP = booleanPreferencesKey("auto_estimate_ftp")
+        val FTP_WATTS = intPreferencesKey(workspacePreference("ftp_watts"))
+        val AUTO_ESTIMATE_FTP = booleanPreferencesKey(workspacePreference("auto_estimate_ftp"))
         // ---- analytics: marathon shape, MyWhoosh matching & VO2max calibration ----
-        val INCLUDE_CROSS_TRAINING = booleanPreferencesKey("include_cross_training")
-        val MATCH_TO_MY_WHOOSH = booleanPreferencesKey("match_to_my_whoosh")
-        val EFFECTIVE_VO2MAX_CORRECTION = doublePreferencesKey("effective_vo2max_correction")
+        val INCLUDE_CROSS_TRAINING = booleanPreferencesKey(workspacePreference("include_cross_training"))
+        val MATCH_TO_MY_WHOOSH = booleanPreferencesKey(workspacePreference("match_to_my_whoosh"))
+        val EFFECTIVE_VO2MAX_CORRECTION = doublePreferencesKey(workspacePreference("effective_vo2max_correction"))
         // ---- server two-metric snapshot (VDOT + aerobic VO2max) ----
-        val SERVER_METRICS_VDOT = doublePreferencesKey("server_metrics_best_effort_vdot")
-        val SERVER_METRICS_AEROBIC_VO2MAX = doublePreferencesKey("server_metrics_aerobic_vo2max")
-        val SERVER_METRICS_COMPUTED_AT = longPreferencesKey("server_metrics_computed_at")
+        val SERVER_METRICS_VDOT = doublePreferencesKey(workspacePreference("server_metrics_best_effort_vdot"))
+        val SERVER_METRICS_AEROBIC_VO2MAX = doublePreferencesKey(workspacePreference("server_metrics_aerobic_vo2max"))
+        val SERVER_METRICS_COMPUTED_AT = longPreferencesKey(workspacePreference("server_metrics_computed_at"))
         // ---- load & UI preference sync ----
-        val PRIMARY_LOAD_METRIC = stringPreferencesKey("primary_load_metric")
-        val EFFORT_CARD_MODE = stringPreferencesKey("effort_card_mode")
-        val DASHBOARD_LAYOUT = stringPreferencesKey("dashboard_layout")
-        val WORKOUT_STYLE = stringPreferencesKey("dashboard_workout_style")
-        val COUNTDOWN_STYLE = stringPreferencesKey("dashboard_countdown_style")
-        val DASHBOARD_METRICS = stringSetPreferencesKey("dashboard_metrics")
-        val DASHBOARD_WIDGETS = stringSetPreferencesKey("dashboard_widgets")
+        val PRIMARY_LOAD_METRIC = stringPreferencesKey(workspacePreference("primary_load_metric"))
+        val EFFORT_CARD_MODE = stringPreferencesKey(workspacePreference("effort_card_mode"))
+        val DASHBOARD_LAYOUT = stringPreferencesKey(workspacePreference("dashboard_layout"))
+        val WORKOUT_STYLE = stringPreferencesKey(workspacePreference("dashboard_workout_style"))
+        val COUNTDOWN_STYLE = stringPreferencesKey(workspacePreference("dashboard_countdown_style"))
+        val DASHBOARD_METRICS = stringSetPreferencesKey(workspacePreference("dashboard_metrics"))
+        val DASHBOARD_WIDGETS = stringSetPreferencesKey(workspacePreference("dashboard_widgets"))
+    }
+
+    private fun workspacePreference(name: String): String =
+        workspaceStorageKey?.let { "workspace.$it.$name" } ?: name
+
+    private val Keys = PreferenceKeys()
+
+    internal suspend fun configureConnection(origin: String, enabled: Boolean) {
+        context.dataStore.edit {
+            it[Keys.SERVER_URL] = origin
+            it[Keys.CONNECTION_ENABLED] = enabled
+        }
+    }
+
+    internal suspend fun restoreConnectionOrigin(): String {
+        val stored = settingsOnce().serverUrl
+        return try {
+            com.runflow2.app.data.net.Api.normalizeServerUrl(stored)
+        } catch (_: IllegalArgumentException) {
+            configureConnection("", enabled = false)
+            ""
+        }
+    }
+
+    internal suspend fun migrateGuestPresentationPreferences() {
+        check(workspaceStorageKey == "guest")
+        val migrated = booleanPreferencesKey(workspacePreference("presentation_migrated"))
+        context.dataStore.edit { preferences ->
+            if (preferences[migrated] == true) return@edit
+            fun <T> copy(source: Preferences.Key<T>, target: Preferences.Key<T>) {
+                if (preferences[target] == null) preferences[source]?.let { preferences[target] = it }
+            }
+            copy(booleanPreferencesKey("use_imperial"), Keys.USE_IMPERIAL)
+            copy(stringPreferencesKey("effort_card_mode"), Keys.EFFORT_CARD_MODE)
+            copy(stringPreferencesKey("dashboard_layout"), Keys.DASHBOARD_LAYOUT)
+            copy(stringPreferencesKey("dashboard_workout_style"), Keys.WORKOUT_STYLE)
+            copy(stringPreferencesKey("dashboard_countdown_style"), Keys.COUNTDOWN_STYLE)
+            copy(stringSetPreferencesKey("dashboard_metrics"), Keys.DASHBOARD_METRICS)
+            copy(stringSetPreferencesKey("dashboard_widgets"), Keys.DASHBOARD_WIDGETS)
+            preferences[migrated] = true
+        }
+    }
+
+    internal suspend fun registerWorkspace(storageKey: String, hasLegacyDatabase: Boolean) {
+        context.dataStore.edit {
+            it[stringPreferencesKey("workspace_manifest.$storageKey")] =
+                if (storageKey == "guest") "guest" else "account"
+            if (hasLegacyDatabase) {
+                it[stringPreferencesKey("workspace_manifest.legacy")] = "quarantined_in_place"
+            }
+        }
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -232,7 +282,6 @@ class SettingsRepository(private val context: Context) {
             uploadExistingHealthEnabled = p[Keys.UPLOAD_EXISTING_HEALTH] ?: false,
             healthMetricsConsentSince = p[Keys.HEALTH_METRICS_CONSENT_SINCE] ?: 0L,
             offlineModeChosen = p[Keys.OFFLINE_MODE_CHOSEN] ?: true,
-            readinessLastPushAt = p[Keys.READINESS_LAST_PUSH_AT] ?: 0L,
             bodyAutoRefreshDay = p[Keys.BODY_AUTO_REFRESH_DAY] ?: 0L,
             ftpWatts = p[Keys.FTP_WATTS] ?: 0,
             autoEstimateFtp = p[Keys.AUTO_ESTIMATE_FTP] ?: true,
@@ -278,13 +327,13 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.GPS_SMOOTHING] = enabled }
 
     /** Stores an explicit origin; an empty value means no server. */
-    suspend fun setServerUrl(url: String) = context.dataStore.edit {
+    internal suspend fun setServerUrl(url: String) = context.dataStore.edit {
         val normalized = com.runflow2.app.data.net.Api.normalizeServerUrl(url)
         it[Keys.SERVER_URL] = normalized
         it[Keys.CONNECTION_ENABLED] = false
     }
 
-    suspend fun setConnectionEnabled(enabled: Boolean) = context.dataStore.edit {
+    internal suspend fun setConnectionEnabled(enabled: Boolean) = context.dataStore.edit {
         require(!enabled || (it[Keys.RESTORE_IN_PROGRESS] != true && !it[Keys.SERVER_URL].isNullOrBlank())) { "Configure a server first" }
         it[Keys.CONNECTION_ENABLED] = enabled
     }
@@ -420,8 +469,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOfflineModeChosen(chosen: Boolean) =
         context.dataStore.edit { it[Keys.OFFLINE_MODE_CHOSEN] = chosen }
 
-    suspend fun setReadinessLastPushAt(at: Long) =
-        context.dataStore.edit { it[Keys.READINESS_LAST_PUSH_AT] = at }
+    suspend fun markReadinessPushed(scope: String, at: Long) =
+        context.dataStore.edit { it[longPreferencesKey(workspacePreference("readiness_last_push_at_$scope"))] = at }
+
+    suspend fun markReadinessHistoryPulled(scope: String, at: Long) =
+        context.dataStore.edit { it[longPreferencesKey(workspacePreference("readiness_last_pull_at_$scope"))] = at }
 
     /** Epoch day of the last body auto-refresh (hrRest/hrMax/zones); 0 = never. */
     val bodyAutoRefreshDay: Flow<Long> =

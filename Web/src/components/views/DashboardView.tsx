@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { RefreshCw, AlertCircle, Hand, Target, LinkIcon } from 'lucide-react';
+import { RefreshCw, AlertCircle, Target, LinkIcon } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Session } from 'next-auth';
 import { signIn } from 'next-auth/react';
@@ -142,15 +142,25 @@ export function DashboardView({
                     );
                 })()}
 
-                <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                    <div className="mb-8">
-                        <div className="flex items-center justify-between">
-                            <h1 className="text-3xl font-bold text-foreground mb-2 flex items-center gap-2">
-                                <span className="hidden sm:inline">Welcome back, {session?.user?.name?.split(' ')[0] || 'Runner'}!</span>
-                                <span className="sm:hidden">Welcome back!</span>
-                                <Hand className="w-8 h-8 text-accent-orange" />
-                            </h1>
-                            <div className="sm:hidden">
+                <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+                    <div className="mb-6 pb-4 border-b border-line">
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                                <div className="flex items-baseline gap-3 flex-wrap">
+                                    <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight truncate">
+                                        {activeGoal?.name || 'Training cockpit'}
+                                    </h1>
+                                    <span className="text-xs sm:text-sm font-mono tabular-nums text-foreground-muted">
+                                        {new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                                    </span>
+                                </div>
+                                <p className="text-sm text-foreground-muted mt-1 font-mono tabular-nums">
+                                    {syncStatus?.totalActivities
+                                        ? `${syncStatus.totalActivities} synced activities`
+                                        : 'Sync Strava or log a session to populate your training load'}
+                                </p>
+                            </div>
+                            <div className="sm:hidden shrink-0">
                                 <MinimalistPillsMenu
                                     trigger={
                                         <div className="rounded-full border border-line">
@@ -164,9 +174,6 @@ export function DashboardView({
                                 />
                             </div>
                         </div>
-                        <p className="text-foreground-muted">
-                            {syncStatus?.totalActivities ? `${syncStatus.totalActivities} activities synced` : 'Sync your Strava activities to get started'}
-                        </p>
                     </div>
 
                     {(() => {

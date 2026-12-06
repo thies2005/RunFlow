@@ -23,13 +23,23 @@ import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.AiFeedbackDto
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.GenerateFeedbackRequest
+import com.runflow2.app.data.net.ImportPlanRequest
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.health.HcSleepAggregate
+import com.runflow2.app.data.health.HealthConnectMapping
+import com.runflow2.app.data.sync.ReadinessChoice
+import com.runflow2.app.data.sync.readinessSyncState
+import com.runflow2.app.data.sync.rebaseManualEdit
+import com.runflow2.app.data.sync.reconcileReadiness
+import com.runflow2.app.data.workspace.WorkspaceKey
 import com.runflow2.app.data.sync.SyncManager
 import com.runflow2.app.data.sync.MAX_PLAN_SNAPSHOTS_PER_GOAL
+import com.runflow2.app.data.sync.clearsAdaptationType
 import com.runflow2.app.data.sync.parseSnapshotJson
 import com.runflow2.app.data.sync.remapSnapshotJson
 import com.runflow2.app.data.sync.remapUploadedPlan
 import com.runflow2.app.data.sync.restoreDiff
+import com.runflow2.app.data.sync.revisionRequiredRequest
 import com.runflow2.app.data.sync.toJsonOrNull
 import com.runflow2.app.data.sync.toCreatePlanRequest
 import com.runflow2.app.data.sync.toCreateRequest
@@ -63,9 +73,13 @@ import com.runflow2.app.domain.person.Personalization
 import com.runflow2.app.domain.readiness.ReadinessComposer
 import com.runflow2.app.domain.readiness.ReadinessPayload
 import androidx.room.withTransaction
+import com.runflow2.app.data.hasVerifiedDate
+import com.runflow2.app.data.scheduledDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -73,6 +87,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import retrofit2.HttpException
 import java.io.IOException
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -96,6 +111,70 @@ class RunFlowRepository(
     // refresh itself still runs — it is read-only unless something changed).
     private val settings: SettingsRepository? = null,
 ) {
+    internal val workoutMoves = WorkoutMoves(db, authStore, network, settings)
+
+    fun workoutMoveStates(goalId: String): Flow<List<WorkoutMoveState>> = workoutMoves.states(goalId)
+
+    suspend fun moveWorkout(workoutId: String, date: LocalDate): WorkoutMoveResult =
+        workoutMoves.move(workoutId, date).also { notifyWorkoutMove(it) }
+
+    /**
+     * Records the day the user confirmed for a workout whose legacy date was
+     * only a device-zone reading (see `WorkoutEntity.hasVerifiedDate`). A
+     * Move on such a row is refused until this has happened.
+     */
+    suspend fun confirmWorkoutDate(workoutId: String, date: LocalDate): WorkoutMoveResult =
+        workoutMoves.confirmDate(workoutId, date).also { notifyWorkoutMove(it) }
+
+    /** Plan writes of this goal that the server set aside until they carry revisions (HTTP 428). */
+    fun revisionRequiredEdits(goalId: String): Flow<List<RevisionRequiredEdit>> =
+        db.invalidationTracker.createFlow("sync_queue", "workouts", "goals").map {
+            db.withTransaction {
+                syncQueueDao.allForType(SyncManager.TYPE_REVISION_REQUIRED).mapNotNull { row ->
+                    val request = row.revisionRequiredRequest() ?: return@mapNotNull null
+                    if (request.originalType == SyncManager.TYPE_GOAL_UPDATE || request.originalType == SyncManager.TYPE_GOAL_DELETE) {
+                        if (row.localId != goalId) return@mapNotNull null
+                        RevisionRequiredEdit(row.id, request.originalType, goalDao.byId(goalId)?.name ?: "This plan")
+                    } else {
+                        // A refused deletion has no local row until the next pull brings the workout back.
+                        val workout = workoutDao.byId(row.localId)?.takeIf { it.goalId == goalId } ?: return@mapNotNull null
+                        RevisionRequiredEdit(row.id, request.originalType, workout.customName ?: workout.description)
+                    }
+                }
+            }
+        }
+
+    suspend fun undoWorkoutMove(goalId: String, workoutId: String, snapshotId: Long): WorkoutMoveResult =
+        workoutMoves.undo(goalId, workoutId, snapshotId).also { notifyWorkoutMove(it) }
+
+    suspend fun resolveWorkoutMoveConflict(
+        conflict: WorkoutMoveConflict,
+        choice: WorkoutMoveChoice,
+    ): WorkoutMoveResult = workoutMoves.resolve(conflict, choice).also { notifyWorkoutMove(it) }
+
+    private fun notifyWorkoutMove(result: WorkoutMoveResult) {
+        if (result is WorkoutMoveResult.Saved) onMutationCommitted?.invoke("workout_move")
+    }
+
+    /** A plan write kept for review because the server requires revision-checked edits (HTTP 428). */
+    data class RevisionRequiredEdit(
+        /** Queue row id — a stable identity for list keys. */
+        internal val rowId: Long,
+        /** The outbox type the request had before it was set aside. */
+        val originalType: String,
+        /** What the request was about: a workout's name, or the plan's. */
+        val subject: String,
+    ) {
+        val action: String
+            get() = when (originalType) {
+                SyncManager.TYPE_WORKOUT_DELETE -> "Deleted workout"
+                SyncManager.TYPE_WORKOUT_CREATE -> "Added workout"
+                SyncManager.TYPE_GOAL_DELETE -> "Deleted plan"
+                SyncManager.TYPE_GOAL_UPDATE -> "Plan change"
+                else -> "Workout edit"
+            }
+    }
+
     @Volatile
     var onMutationCommitted: ((String) -> Unit)? = null
 
@@ -106,60 +185,38 @@ class RunFlowRepository(
 
     /** Saves locally immediately; queues an upload when logged in. */
     suspend fun saveProfile(profile: ProfileEntity) {
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.let { it.connectionEnabled && it.uploadPlansEnabled } == true) {
-            val s = settings?.settingsOnce()
-            val payload = Api.json.encodeToString(
-                com.runflow2.app.data.net.UpdateProfileRequest.serializer(),
-                profile.toUpdateRequest(
-                    ftpWatts = s?.ftpWatts,
-                    autoEstimateFtp = s?.autoEstimateFtp,
-                    includeCrossTraining = s?.includeCrossTraining,
-                ).copy(primaryLoadMetric = s?.primaryLoadMetric),
-            )
-            db.withTransaction {
-                profileDao.upsert(profile.copy(dirty = true))
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
-                syncQueueDao.insert(
-                    SyncQueueEntity(
-                        entityType = SyncManager.TYPE_PROFILE_UPDATE,
-                        localId = "1",
-                        payloadJson = payload,
-                    )
-                )
-            }
-        } else {
-            profileDao.upsert(profile)
-        }
+        if (!queueProfileUpdate(profile)) profileDao.upsert(profile)
         onMutationCommitted?.invoke("save_profile")
+    }
+
+    private suspend fun queueProfileUpdate(profile: ProfileEntity? = null): Boolean = db.withTransaction {
+        val s = settings?.settingsOnce() ?: return@withTransaction false
+        if (!authStore.state.value.loggedIn || !s.connectionEnabled || !s.uploadPlansEnabled) return@withTransaction false
+        val updated = profile ?: profileOnce()
+        val payload = Api.json.encodeToString(
+            com.runflow2.app.data.net.UpdateProfileRequest.serializer(),
+            updated.toUpdateRequest(
+                ftpWatts = s.ftpWatts,
+                autoEstimateFtp = s.autoEstimateFtp,
+                includeCrossTraining = s.includeCrossTraining,
+            ).copy(primaryLoadMetric = s.primaryLoadMetric),
+        )
+        profileDao.upsert(updated.copy(dirty = true))
+        syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                entityType = SyncManager.TYPE_PROFILE_UPDATE,
+                localId = "1",
+                payloadJson = payload,
+            )
+        )
+        true
     }
 
     /** Sets the primary load metric and syncs to server if logged in (Decision U1). */
     suspend fun setPrimaryLoadMetric(metric: String) {
         settings?.setPrimaryLoadMetric(metric)
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.let { it.connectionEnabled && it.uploadPlansEnabled } == true) {
-            val payload = Api.json.encodeToString(
-                com.runflow2.app.data.net.UpdateProfileRequest.serializer(),
-                com.runflow2.app.data.net.UpdateProfileRequest(primaryLoadMetric = metric),
-            )
-            db.withTransaction {
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
-                syncQueueDao.insert(
-                    SyncQueueEntity(
-                        entityType = SyncManager.TYPE_PROFILE_UPDATE,
-                        localId = "1",
-                        payloadJson = payload,
-                    )
-                )
-            }
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    network.api().updateProfile(
-                        com.runflow2.app.data.net.UpdateProfileRequest(primaryLoadMetric = metric)
-                    )
-                }
-            }
-        }
-        onMutationCommitted?.invoke("set_primary_load_metric")
+        if (queueProfileUpdate()) onMutationCommitted?.invoke("set_primary_load_metric")
     }
 
     /**
@@ -595,28 +652,19 @@ class RunFlowRepository(
         val goal = goalDao.byId(goalId)
         val synced = goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn
         val stats = db.withTransaction {
-            val plan = restoreDiff(workoutDao.forGoal(goalId), snap)
+            val live = workoutDao.forGoal(goalId)
+            if (live.any { workoutMoves.hasActiveEdit(it.id) }) return@withTransaction null
+            val liveById = live.associateBy { it.id }
+            val plan = restoreDiff(live, snap)
             // rows changed since the snapshot: put their snapshot state back
             for (s in plan.updates) {
                 // goalId is forced: a snapshot taken before a plan upload still
                 // carries the old local goal id inside its workout entries.
                 val entity = s.toEntity().copy(goalId = goalId)
                 if (synced) {
-                    val payload = Api.json.encodeToString(
-                        com.runflow2.app.data.net.PatchWorkoutRequest.serializer(),
-                        entity.toPatchRequest(),
-                    )
-                    workoutDao.upsert(entity.copy(dirty = true))
-                    syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, entity.id)
-                    syncQueueDao.insert(
-                        SyncQueueEntity(
-                            entityType = SyncManager.TYPE_WORKOUT_UPDATE,
-                            localId = entity.id,
-                            payloadJson = payload,
-                        )
-                    )
+                    queueWorkoutUpdate(entity, liveById[entity.id])
                 } else {
-                    workoutDao.upsert(entity)
+                    workoutDao.upsert(entity.copy(revision = nextRevision(liveById[entity.id]?.revision)))
                 }
             }
             // rows deleted since the snapshot: bring them back
@@ -649,20 +697,7 @@ class RunFlowRepository(
                     // overwrite the restore on the next pull.
                     pendingDelete.forEach { syncQueueDao.markCompleted(it.id) }
                     if (synced) {
-                        val entity = s.toEntity().copy(goalId = goalId, dirty = true)
-                        val payload = Api.json.encodeToString(
-                            com.runflow2.app.data.net.PatchWorkoutRequest.serializer(),
-                            entity.toPatchRequest(),
-                        )
-                        workoutDao.upsert(entity)
-                        syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, entity.id)
-                        syncQueueDao.insert(
-                            SyncQueueEntity(
-                                entityType = SyncManager.TYPE_WORKOUT_UPDATE,
-                                localId = entity.id,
-                                payloadJson = payload,
-                            )
-                        )
+                        queueWorkoutUpdate(s.toEntity().copy(goalId = goalId), previous = null)
                     } else {
                         workoutDao.upsert(s.toEntity())
                     }
@@ -671,32 +706,13 @@ class RunFlowRepository(
             // rows created since the snapshot: remove them again (same
             // outbox conventions as deleteWorkout)
             for (w in plan.removals) {
-                if (synced) {
-                    val pendingCreate = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, w.id)
-                    if (pendingCreate.isEmpty()) {
-                        syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, w.id)
-                        syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_DELETE, w.id)
-                        syncQueueDao.insert(
-                            SyncQueueEntity(
-                                entityType = SyncManager.TYPE_WORKOUT_DELETE,
-                                localId = w.id,
-                                payloadJson = Api.json.encodeToString(
-                                    com.runflow2.app.data.net.WorkoutDeletePayload.serializer(),
-                                    com.runflow2.app.data.net.WorkoutDeletePayload(goalId = goalId),
-                                ),
-                            )
-                        )
-                    } else {
-                        // the server never saw this workout: cancel the create
-                        pendingCreate.forEach { syncQueueDao.markCompleted(it.id) }
-                    }
-                }
+                if (synced) queueWorkoutRemoval(w)
                 workoutDao.delete(w.id)
             }
             // consume the snapshot so the next undo goes one step further back
             planSnapshotDao.delete(snapshot.id)
             Triple(plan.updates.size, plan.reinstates.size, plan.removals.size)
-        }
+        } ?: return false
         AppLog.i("Plan", "undo on goal $goalId: ${stats.first} update(s), ${stats.second} reinstated, ${stats.third} removed")
         onMutationCommitted?.invoke("undo_last_edit")
         return true
@@ -704,43 +720,97 @@ class RunFlowRepository(
 
     /**
      * Persists a workout edit. For plans that sync with the server, the edit
-     * is flagged dirty and a full-state PATCH is queued in the outbox (the
-     * outbox keeps the newest payload per workout); local-only plans write
-     * straight to Room as before.
+     * is flagged dirty and a PATCH is queued in the outbox. Local-only plans write
+     * straight to Room as before. A stored adaptation the edit drops (see
+     * [clearsAdaptationType]) is cleared on the server as well.
      */
     private suspend fun persistWorkoutEdit(
         w: WorkoutEntity,
         linkedServerActivityId: String? = null,
+        changeSchedule: Boolean = false,
     ) {
-        val goal = goalDao.byId(w.goalId)
-        if (goal == null || goal.isLocalOnly || !authStore.state.value.loggedIn) {
-            workoutDao.upsert(w)
-            onMutationCommitted?.invoke("workout_edit")
-            return
-        }
-        val resolvedLinkedId = linkedServerActivityId ?: w.activityId?.let { actId ->
-            activityDao.byId(actId)?.serverId ?: actId
-        }
-        val patchReq = w.toPatchRequest().copy(
-            linkedActivityId = resolvedLinkedId,
-            adaptationType = w.adaptationType,
-        )
-        val payload = Api.json.encodeToString(
-            com.runflow2.app.data.net.PatchWorkoutRequest.serializer(),
-            patchReq,
-        )
         db.withTransaction {
-            workoutDao.upsert(w.copy(dirty = true))
-            syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, w.id)
-            syncQueueDao.insert(
-                SyncQueueEntity(
-                    entityType = SyncManager.TYPE_WORKOUT_UPDATE,
-                    localId = w.id,
-                    payloadJson = payload,
+            val current = workoutDao.byId(w.id) ?: return@withTransaction
+            val goal = goalDao.byId(current.goalId)
+            val hasActiveMove = workoutMoves.hasActiveEdit(w.id)
+            if (changeSchedule && hasActiveMove) return@withTransaction
+            val edit = if (changeSchedule) {
+                w.copy(
+                    scheduledDateLocal = Format.localDate(w.scheduledDate).toString(),
+                    scheduledDateSource = "local",
+                    revision = current.revision,
                 )
-            )
+            } else {
+                w.copy(
+                    scheduledDate = current.scheduledDate,
+                    scheduledDateLocal = current.scheduledDateLocal,
+                    scheduledDateSource = current.scheduledDateSource,
+                    revision = current.revision,
+                )
+            }
+            if (goal?.isLocalOnly == true) {
+                val revision = nextRevision(current.revision) ?: return@withTransaction
+                val planRevision = nextRevision(goal.planRevision) ?: return@withTransaction
+                workoutDao.upsert(edit.copy(revision = revision))
+                goalDao.upsert(goal.copy(planRevision = planRevision))
+            } else if (goal == null || !authStore.state.value.loggedIn) {
+                workoutDao.upsert(edit)
+            } else {
+                val linkedId = linkedServerActivityId ?: edit.activityId?.let { actId ->
+                    activityDao.byId(actId)?.serverId ?: actId
+                }
+                queueWorkoutUpdate(edit, current, linkedId, includeSchedule = changeSchedule)
+            }
         }
         onMutationCommitted?.invoke("workout_edit")
+    }
+
+    /**
+     * Saves the legacy payload without rewriting earlier requests of unknown
+     * base. Runs inside the transaction that persists the edit.
+     *
+     * The request is an unlink whenever it carries no activity (its wire body
+     * then says `linkedActivityId: null`). An unlink supersedes the
+     * never-attempted update rows of the same workout, in this transaction: a
+     * queued link to an activity the user has not consented to upload can never
+     * leave the device, and every later edit of that workout would otherwise
+     * wait behind it. What only those rows knew travels on — an adaptation
+     * clear with no server acknowledgment, and a schedule change. A row that
+     * already reached the server stays: its outcome must settle before the
+     * unlink is applied.
+     */
+    private suspend fun queueWorkoutUpdate(
+        workout: WorkoutEntity,
+        previous: WorkoutEntity?,
+        linkedActivityId: String? = workout.activityId,
+        includeSchedule: Boolean = true,
+    ) {
+        val serializer = com.runflow2.app.data.net.PatchWorkoutRequest.serializer()
+        val pending = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_UPDATE, workout.id).map { row ->
+            row to runCatching { Api.json.decodeFromString(serializer, row.payloadJson) }.getOrNull()
+        }
+        // A later edit must carry a clear that still has no server acknowledgment.
+        val clear = clearsAdaptationType(previous, workout) || (workout.adaptationType == null &&
+            pending.any { it.second?.clearAdaptationType == true })
+        val superseded = if (linkedActivityId == null) pending.filter { it.first.lastAttemptAt == null } else emptyList()
+        // A pending Move owns the schedule; that day is not a legacy PATCH's to send.
+        val carriesSchedule = superseded.any { it.second?.scheduledDate != null } &&
+            !workoutMoves.hasActiveEdit(workout.id)
+        val request = workout.toPatchRequest(linkedActivityId, clearAdaptationType = clear).let {
+            if (includeSchedule || carriesSchedule) it else it.copy(scheduledDate = null)
+        }
+        workoutDao.upsert(workout.copy(dirty = true))
+        if (superseded.isNotEmpty()) {
+            syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_WORKOUT_UPDATE, workout.id)
+            AppLog.i("Plan", "unlink replaces ${superseded.size} unsent workout edit(s) for ${workout.id}")
+        }
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                entityType = SyncManager.TYPE_WORKOUT_UPDATE,
+                localId = workout.id,
+                payloadJson = Api.json.encodeToString(serializer, request),
+            )
+        )
     }
 
     suspend fun saveWorkout(w: WorkoutEntity) {
@@ -856,7 +926,7 @@ class RunFlowRepository(
                     description = updatedDesc,
                     adaptationType = "RESCHEDULE",
                 )
-                persistWorkoutEdit(adapted)
+                persistWorkoutEdit(adapted, changeSchedule = true)
             }
         }
     }
@@ -911,8 +981,11 @@ class RunFlowRepository(
         }
 
         val updated = WorkoutMatcher.matchWorkouts(pending, activities, claimedActivityIds)
-        for (w in updated) {
-            workoutDao.upsert(w)
+        db.withTransaction {
+            for (w in updated) {
+                val current = workoutDao.byId(w.id) ?: continue
+                if (current == pending.firstOrNull { it.id == w.id }) workoutDao.upsert(w)
+            }
         }
     }
 
@@ -939,6 +1012,8 @@ class RunFlowRepository(
             id = id,
             goalId = goalId,
             scheduledDate = Format.epochMillis(date),
+            scheduledDateLocal = date.toString(),
+            scheduledDateSource = "local",
             workoutType = workoutType.name,
             phase = phase.name,
             description = name?.takeIf { it.isNotBlank() } ?: workoutType.label,
@@ -977,46 +1052,51 @@ class RunFlowRepository(
      * attempted creates so sync can delete a workout whose response was lost.
      */
     suspend fun deleteWorkout(id: String) {
-        val w = workoutDao.byId(id) ?: return
-        snapshotGoal(w.goalId)
-        val goal = goalDao.byId(w.goalId)
-        if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) {
-            db.withTransaction {
-                val pendingCreate = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, id)
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, id)
-                if (pendingCreate.isEmpty()) {
-                    syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_DELETE, id)
-                    syncQueueDao.insert(
-                        SyncQueueEntity(
-                            entityType = SyncManager.TYPE_WORKOUT_DELETE,
-                            localId = id,
-                            payloadJson = Api.json.encodeToString(
-                                com.runflow2.app.data.net.WorkoutDeletePayload.serializer(),
-                                com.runflow2.app.data.net.WorkoutDeletePayload(goalId = w.goalId),
-                            ),
-                        )
-                    )
-                } else {
-                    pendingCreate.filter { it.lastAttemptAt == null }.forEach { syncQueueDao.markCompleted(it.id) }
-                }
-                workoutDao.delete(id)
-            }
-        } else {
+        val removed = db.withTransaction {
+            val w = workoutDao.byId(id) ?: return@withTransaction false
+            if (workoutMoves.hasActiveEdit(id)) return@withTransaction false
+            snapshotGoal(w.goalId)
+            val goal = goalDao.byId(w.goalId)
+            if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) queueWorkoutRemoval(w)
             workoutDao.delete(id)
+            true
         }
-        onMutationCommitted?.invoke("delete_workout")
+        if (removed) onMutationCommitted?.invoke("delete_workout")
+    }
+
+    /** Called inside the same transaction that removes the local workout. */
+    private suspend fun queueWorkoutRemoval(w: WorkoutEntity) {
+        val pendingCreate = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, w.id)
+        syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_WORKOUT_UPDATE, w.id)
+        if (pendingCreate.isEmpty()) {
+            syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_DELETE, w.id)
+            syncQueueDao.insert(
+                SyncQueueEntity(
+                    entityType = SyncManager.TYPE_WORKOUT_DELETE,
+                    localId = w.id,
+                    payloadJson = Api.json.encodeToString(
+                        com.runflow2.app.data.net.WorkoutDeletePayload.serializer(),
+                        com.runflow2.app.data.net.WorkoutDeletePayload(goalId = w.goalId),
+                    ),
+                )
+            )
+        } else {
+            pendingCreate.filter { it.lastAttemptAt == null }.forEach { syncQueueDao.markCompleted(it.id) }
+        }
     }
 
     suspend fun shiftWorkoutDate(id: String, days: Int) {
         val w = workoutDao.byId(id) ?: return
         snapshotGoal(w.goalId)
-        persistWorkoutEdit(w.copy(scheduledDate = Format.epochMillis(Format.localDate(w.scheduledDate).plusDays(days.toLong()))))
+        val date = w.scheduledDay().plusDays(days.toLong())
+        persistWorkoutEdit(w.copy(scheduledDate = Format.epochMillis(date)), changeSchedule = true)
     }
 
     suspend fun deleteGoalWithWorkouts(id: String) {
-        val goal = goalDao.byId(id)
-        if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) {
-            db.withTransaction {
+        val deleted = db.withTransaction {
+            val goal = goalDao.byId(id)
+            if (workoutDao.forGoal(id).any { workoutMoves.hasActiveEdit(it.id) }) return@withTransaction false
+            if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) {
                 syncQueueDao.deletePendingFor(SyncManager.TYPE_GOAL_DELETE, id)
                 syncQueueDao.insert(
                     SyncQueueEntity(
@@ -1026,11 +1106,12 @@ class RunFlowRepository(
                     )
                 )
             }
+            workoutDao.deleteForGoal(id)
+            goalDao.delete(id)
+            planSnapshotDao.deleteAllForGoal(id)
+            true
         }
-        workoutDao.deleteForGoal(id)
-        goalDao.delete(id)
-        planSnapshotDao.deleteAllForGoal(id)
-        onMutationCommitted?.invoke("delete_goal")
+        if (deleted) onMutationCommitted?.invoke("delete_goal")
     }
 
     suspend fun completeGoal(id: String) {
@@ -1066,6 +1147,7 @@ class RunFlowRepository(
     suspend fun createPlanOffline(spec: PlanSpec): String = withContext(Dispatchers.IO) {
         val goalId = UUID.randomUUID().toString()
         val weeks = PlanMath.planWeeks(spec)
+        val startMonday = spec.startDate.with(java.time.DayOfWeek.MONDAY)
         val goal = GoalEntity(
             id = goalId,
             name = spec.name,
@@ -1084,15 +1166,23 @@ class RunFlowRepository(
             isActive = true,
             createdAt = System.currentTimeMillis(),
             customDistanceKm = spec.customDistanceKm,
-            planStartDate = Format.epochMillis(spec.startDate.with(java.time.DayOfWeek.MONDAY), LocalTime.MIDNIGHT),
+            planStartDate = Format.epochMillis(startMonday, LocalTime.MIDNIGHT),
             isLocalOnly = true,
+            // The calendar days themselves, next to the legacy millis. A day
+            // read back from millis depends on the zone the device is in at
+            // that moment; these do not (the workouts below carry theirs too).
+            raceDateLocal = spec.raceDate.toString(),
+            raceDateSource = "local",
+            planStartDateLocal = startMonday.toString(),
+            planStartDateSource = "local",
         )
-        // deactivate previous active goals
-        val all = goalDao.observeAll().first()
-        all.filter { it.isActive }.forEach { goalDao.upsert(it.copy(isActive = false)) }
-        goalDao.upsert(goal)
-
         val generated = WebPlanEngine.generateTrainingPlan(WebPlanEngine.configFromSpec(spec))
+        require(generated.isNotEmpty()) { "Plan generation produced no workouts" }
+        require(generated.all { w ->
+            w.totalDistance.isFinite() && w.totalDistance >= 0 &&
+                (w.targetDuration == null || (w.targetDuration.isFinite() && w.targetDuration >= 0)) &&
+                (w.targetPace == null || (w.targetPace.isFinite() && w.targetPace >= 0))
+        }) { "Plan generation produced invalid targets" }
         val workouts = generated.mapIndexed { i, w ->
             // webWorkoutType/webPhase keep the RAW web enum values (BRICK,
             // TRANSITION_PRACTICE, ENDURANCE, …); workoutType/phase store the
@@ -1103,6 +1193,8 @@ class RunFlowRepository(
                 id = UUID.randomUUID().toString(),
                 goalId = goalId,
                 scheduledDate = Format.epochMillis(w.date, LocalTime.of(7, 30)),
+                scheduledDateLocal = w.date.toString(),
+                scheduledDateSource = "local",
                 workoutType = WebPlanEngine.toDomainWorkoutType(w.type).name,
                 phase = WebPlanEngine.toDomainPhase(w.phase).name,
                 webWorkoutType = w.type,
@@ -1129,7 +1221,13 @@ class RunFlowRepository(
                 plannedTss = w.plannedTss,
             )
         }
-        workoutDao.upsertAll(workouts)
+        db.withTransaction {
+            goalDao.observeAll().first().filter { it.isActive }.forEach {
+                goalDao.upsert(it.copy(isActive = false))
+            }
+            goalDao.upsert(goal)
+            workoutDao.upsertAll(workouts)
+        }
         goalId
     }
 
@@ -1186,11 +1284,19 @@ class RunFlowRepository(
         if (!goal.isLocalOnly) return@withContext UploadResult.Skipped
         val workouts = workoutDao.forGoal(goalId)
         if (workouts.isEmpty()) return@withContext UploadResult.Skipped // server rejects empty plans
+        // Rows written before canonical days existed still travel as the
+        // device-zone reading of their legacy millis. Say so instead of
+        // letting a shifted day pass for a confirmed one.
+        val unverifiedDates = workouts.count { !it.hasVerifiedDate }
+        if (unverifiedDates > 0) {
+            AppLog.w("Plan", "plan $goalId upload derives $unverifiedDates unconfirmed legacy workout date(s)" +
+                " in the current time zone; confirm them on this device")
+        }
 
         val request = goal.toImportPlanRequest(workouts.mapIndexed { i, w -> w.toImportWorkoutRequest(i) })
 
         val response = try {
-            network.api().importPlan(request)
+            network.api().importPlan(request, planImportIdempotencyKey(goal.id, request))
         } catch (e: IOException) {
             AppLog.w("Plan", "plan upload offline (${e.message ?: "io error"}) — stays local, retried next sync", e)
             return@withContext UploadResult.Retryable
@@ -1283,7 +1389,45 @@ class RunFlowRepository(
     fun dailyEntryRangeFlow(start: LocalDate, end: LocalDate): Flow<List<DailyEntryEntity>> =
         dailyEntryDao.rangeFlow(start.toString(), end.toString())
 
-    suspend fun saveDailyEntry(entry: DailyEntryEntity) = dailyEntryDao.upsert(entry)
+    suspend fun importDailyHealthMetrics(day: LocalDate, rhr: Double?, hrv: Double?, sleep: HcSleepAggregate?): Boolean =
+        db.withTransaction {
+            val current = dailyEntryDao.byDate(day.toString())
+            val merged = HealthConnectMapping.mergeIntoEntry(current, day, rhr, hrv, sleep)
+            if (merged == current) return@withTransaction false
+            dailyEntryDao.upsert(merged.copy(score = null, state = null, confidence = null, componentScoresJson = null))
+            true
+        }
+
+    internal val readinessConflicts: Flow<List<DailyEntryEntity>> = if (settings == null) {
+        kotlinx.coroutines.flow.flowOf(emptyList())
+    } else {
+        combine(dailyEntryDao.observeReadinessEdits(), settings.settings, authStore.state) { rows, policy, auth ->
+            val userId = auth.userId?.takeIf { it.isNotBlank() }
+            if (!policy.connectionEnabled || !policy.healthMetricsSyncEnabled || policy.serverUrl.isBlank() || userId == null) {
+                emptyList()
+            } else {
+                val key = WorkspaceKey.Account(policy.serverUrl, userId).storageKey
+                rows.filter { it.readinessSyncState()?.let { state -> state.scope == key && state.conflict } == true }
+            }
+        }
+    }
+
+    internal suspend fun resolveReadinessConflict(expected: DailyEntryEntity, choice: ReadinessChoice) {
+        val scope = expected.readinessSyncState()?.takeIf { it.conflict } ?: return
+        val policy = settings?.settingsOnce() ?: return
+        val userId = authStore.state.value.userId ?: return
+        if (!policy.connectionEnabled || !policy.healthMetricsSyncEnabled || policy.serverUrl.isBlank() ||
+            WorkspaceKey.Account(policy.serverUrl, userId).storageKey != scope.scope) return
+        val applied = db.withTransaction {
+            val current = dailyEntryDao.byDate(expected.date) ?: return@withTransaction false
+            if (current != expected) return@withTransaction false
+            val resolved = reconcileReadiness(scope.scope, current, scope.conflicting, choice)
+                ?: return@withTransaction false
+            dailyEntryDao.upsert(resolved)
+            true
+        }
+        if (applied) onMutationCommitted?.invoke("resolve_readiness")
+    }
 
     /**
      * Recomputes the readiness score cache for [date]'s entry: loads the
@@ -1306,8 +1450,12 @@ class RunFlowRepository(
             updated.componentScoresJson != existing.componentScoresJson
         if (!changed) return existing
         val next = updated.copy(dirty = true)
-        dailyEntryDao.upsert(next)
-        return next
+        return db.withTransaction {
+            val current = dailyEntryDao.byDate(existing.date)
+            if (current != existing) return@withTransaction current
+            dailyEntryDao.upsert(next)
+            next
+        }
     }
 
     /**
@@ -1337,7 +1485,9 @@ class RunFlowRepository(
                 updated.confidence != entry.confidence ||
                 updated.componentScoresJson != entry.componentScoresJson
             ) {
-                dailyEntryDao.upsert(updated.copy(dirty = true))
+                db.withTransaction {
+                    if (dailyEntryDao.byDate(entry.date) == entry) dailyEntryDao.upsert(updated.copy(dirty = true))
+                }
             }
         }
     }
@@ -1348,14 +1498,17 @@ class RunFlowRepository(
      * import and the server pull defer to user-owned rows), then recomputes
      * the score cache so the caller always sees a consistent row.
      */
-    suspend fun saveManualDailyEntry(entry: DailyEntryEntity): DailyEntryEntity {
-        val stamped = entry.copy(
-            manuallyEdited = true,
-            dirty = true,
-            updatedAt = System.currentTimeMillis(),
-        )
-        val withCache = readinessCacheFor(stamped, LocalDate.parse(entry.date), dailyLoadSeries())
-        dailyEntryDao.upsert(withCache)
+    suspend fun saveManualDailyEntry(entry: DailyEntryEntity, formBase: DailyEntryEntity?): DailyEntryEntity {
+        val load = dailyLoadSeries()
+        val withCache = db.withTransaction {
+            val current = dailyEntryDao.byDate(entry.date)
+            val stamped = entry.rebaseManualEdit(formBase, current).copy(
+                manuallyEdited = true,
+                dirty = true,
+                updatedAt = System.currentTimeMillis(),
+            )
+            readinessCacheFor(stamped, LocalDate.parse(entry.date), load).also { dailyEntryDao.upsert(it) }
+        }
         onMutationCommitted?.invoke("save_daily_entry")
         return withCache
     }
@@ -1480,76 +1633,10 @@ class RunFlowRepository(
         applyServerMetrics(computed)
     }
 
-    /**
-     * Revokes the server session best-effort, clears local auth tokens, and
-     * purges user-scoped tables so signing into a different account never leaks
-     * the previous user's cached activities, plans, or AI chat history.
-     */
-    suspend fun detachRemoteState() {
-        db.withTransaction {
-            val sql = db.openHelper.writableDatabase
-            sql.execSQL("UPDATE activities SET serverId = NULL, dirty = 0")
-            sql.execSQL("UPDATE goals SET isLocalOnly = 1, dirty = 0")
-            sql.execSQL("UPDATE workouts SET dirty = 0")
-            sql.execSQL("UPDATE profile SET dirty = 0")
-            sql.execSQL("DELETE FROM chat_messages")
-            syncQueueDao.clear()
-            db.activitySyncCursorDao().clear()
-            db.activitySyncCursorDao().clearAllUnseen()
-        }
-        runCatching { java.io.File(authStore.context.cacheDir, "exports").deleteRecursively() }
-        runCatching { java.io.File(authStore.context.filesDir, "profile-recovery").deleteRecursively() }
-        settings?.setAiSessionId("")
-        settings?.clearProfileHydration()
-        settings?.clearServerMetrics()
-        invalidateAnalyticsCache()
-    }
-
-    suspend fun signOutAndClearUserData() {
-        if (authStore.accessToken() != null) {
-            runCatching { kotlinx.coroutines.withTimeoutOrNull(2000L) { network.api().logout() } }
-        }
-        settings?.setConnectionEnabled(false)
-        network.okHttp.dispatcher.cancelAll()
-        settings?.setUploadActivitiesEnabled(false)
-        settings?.setUploadPlansEnabled(false)
-        settings?.setHealthMetricsSyncEnabled(false)
-        authStore.clear()
-        detachRemoteState()
-    }
-
     /** Updates local cycling settings and syncs FTP/auto-estimate to the user profile on server. */
     suspend fun updateCyclingFtp(watts: Int, autoEstimate: Boolean) {
         settings?.setCyclingFtpSettings(watts, autoEstimate)
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.let { it.connectionEnabled && it.uploadPlansEnabled } == true) {
-            val profile = profileOnce()
-            val payload = Api.json.encodeToString(
-                com.runflow2.app.data.net.UpdateProfileRequest.serializer(),
-                profile.toUpdateRequest(ftpWatts = watts, autoEstimateFtp = autoEstimate),
-            )
-            db.withTransaction {
-                profileDao.upsert(profile.copy(dirty = true))
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
-                syncQueueDao.insert(
-                    SyncQueueEntity(
-                        entityType = SyncManager.TYPE_PROFILE_UPDATE,
-                        localId = "1",
-                        payloadJson = payload,
-                    )
-                )
-            }
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    network.api().updateProfile(
-                        com.runflow2.app.data.net.UpdateProfileRequest(
-                            ftpWatts = watts,
-                            autoEstimateFtp = autoEstimate,
-                        )
-                    )
-                }
-            }
-        }
-        onMutationCommitted?.invoke("update_cycling_ftp")
+        if (queueProfileUpdate()) onMutationCommitted?.invoke("update_cycling_ftp")
     }
 
     suspend fun cyclingAnalytics(range: String = "90d"): com.runflow2.app.data.net.CyclingAnalyticsDto? = withContext(Dispatchers.IO) {
@@ -1705,3 +1792,20 @@ sealed interface UploadResult {
 internal fun com.runflow2.app.data.repo.AppSettings.mayUploadLocalPlan(createdAt: Long): Boolean =
     connectionEnabled && uploadPlansEnabled && uploadPlansConsentSince > 0L &&
         (uploadExistingPlansEnabled || createdAt > uploadPlansConsentSince)
+
+/**
+ * Stable key for one plan import. The same plan serialized twice yields the
+ * same key, so a retry after a lost response replays the server's first
+ * answer instead of importing a second copy.
+ *
+ * The serialized request is part of the key on purpose. The server binds a
+ * key to a single payload and answers a reused key with a different body as a
+ * 422, so a key derived from the goal alone would strand a plan that was
+ * edited between two attempts. An edited plan gets a fresh key here and still
+ * deduplicates through the server's own local-id digest. The result fits the
+ * server's `^[a-zA-Z0-9._:-]{1,128}$` contract.
+ */
+internal fun planImportIdempotencyKey(goalId: String, request: ImportPlanRequest): String =
+    "plan-import-" + MessageDigest.getInstance("SHA-256")
+        .digest((goalId + "\u0000" + Api.json.encodeToString(ImportPlanRequest.serializer(), request)).toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }

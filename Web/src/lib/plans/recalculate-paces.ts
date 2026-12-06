@@ -1,6 +1,7 @@
 import { calculateTrainingPaces, TrainingPaces } from '../metrics/vdot';
 import { getZoneTarget, resolveHrZones, type HrZoneInput } from '../metrics/hr-zones';
-import { prisma } from '@/lib/db';
+import { lockGoalForWorkoutWrite } from './revisioned-move';
+import type { Prisma, WorkoutType } from '@/generated/prisma/client';
 
 function getPaceForType(paces: TrainingPaces, type: string): number | null {
     switch (type) {
@@ -81,8 +82,22 @@ interface RecalculationResult {
 export async function recalculateWorkoutPaces(
     goalId: string,
     newVdot: number,
-    hrInput?: HrZoneInput
+    hrInput: HrZoneInput | undefined,
+    db: Prisma.TransactionClient,
+    asOf: Date = new Date(),
 ): Promise<RecalculationResult> {
+    // Revisioned-move lock order: the owning Goal row is locked (FOR NO KEY
+    // UPDATE) before the first Workout row is written, so a plan-wide pace
+    // rewrite cannot interleave its Goal/Workout locks with a revisioned move
+    // or another plan-wide writer. Targets are not schedule edits, so the
+    // enrollment flag does not block the recalculation itself.
+    await lockGoalForWorkoutWrite(db, goalId, { includeDeleted: true });
+
+    await db.goal.update({
+        where: { id: goalId },
+        data: { currentVdot: newVdot },
+    });
+
     const paces = calculateTrainingPaces(newVdot);
     const hrZones = hrInput ? resolveHrZones(hrInput).zones : null;
 
@@ -90,24 +105,25 @@ export async function recalculateWorkoutPaces(
     const warnings: string[] = [];
 
     const updatedIds = new Set<string>();
+    const pending = { goalId, isCompleted: false, scheduledDate: { gte: asOf } };
 
-    const types = ['EASY', 'LONG_RUN', 'RECOVERY', 'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK'];
+    const types: WorkoutType[] = ['EASY', 'LONG_RUN', 'RECOVERY', 'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK'];
     for (const type of types) {
         const newPace = getPaceForType(paces, type);
         if (newPace === null) {
             continue;
         }
 
-        const workouts = await prisma.workout.findMany({
-            where: { goalId, workoutType: type as any, isCompleted: false },
+        const workouts = await db.workout.findMany({
+            where: { ...pending, workoutType: type },
             select: { id: true, targetHrZone: true },
         });
         for (const workout of workouts) {
             const hrTarget = getZoneTarget(workout.targetHrZone, hrZones);
             const paceLabel = getPaceTargetLabel(type);
             const paceRange = getPaceTargetRange(type, paces, newPace);
-            await prisma.workout.update({
-                where: { id: workout.id },
+            const result = await db.workout.updateMany({
+                where: { ...pending, id: workout.id, workoutType: type },
                 data: {
                     targetPace: newPace,
                     ...(paceLabel && { targetPaceZoneLabel: paceLabel }),
@@ -123,43 +139,39 @@ export async function recalculateWorkoutPaces(
                 },
             });
             updatedIds.add(workout.id);
-            updatedCount++;
+            updatedCount += result.count;
         }
     }
 
     if (hrZones) {
-        const remaining = await prisma.workout.findMany({
-            where: { goalId, isCompleted: false, targetHrZone: { not: null }, id: { notIn: Array.from(updatedIds) } },
+        const remaining = await db.workout.findMany({
+            where: { ...pending, targetHrZone: { not: null }, id: { notIn: Array.from(updatedIds) } },
             select: { id: true, targetHrZone: true },
         });
         for (const workout of remaining) {
             const hrTarget = getZoneTarget(workout.targetHrZone, hrZones);
             if (!hrTarget) continue;
-            await prisma.workout.update({
-                where: { id: workout.id },
+            const result = await db.workout.updateMany({
+                where: { ...pending, id: workout.id },
                 data: {
                     targetHrZoneLabel: hrTarget.label,
                     targetHrMinBpm: hrTarget.min,
                     targetHrMaxBpm: hrTarget.max,
                 },
             });
-            updatedCount++;
+            updatedCount += result.count;
         }
     }
 
-    await prisma.$executeRaw`
+    await db.$executeRaw`
         UPDATE "Workout"
         SET "targetDuration" = CASE WHEN "workoutType" IN ('SWIM', 'SWIM_DRILL', 'OPEN_WATER_SWIM') THEN ROUND(("targetDistance" / 100.0) * "targetPace")::int ELSE ROUND(("targetDistance" / 1000.0) * "targetPace")::int END
         WHERE "goalId" = ${goalId}
           AND "isCompleted" = false
+          AND "scheduledDate" >= ${asOf}
           AND "targetDistance" > 0
           AND "targetPace" > 0
     `;
-
-    await prisma.goal.update({
-        where: { id: goalId },
-        data: { currentVdot: newVdot },
-    });
 
     return { updatedCount, skippedCount: 0, warnings };
 }

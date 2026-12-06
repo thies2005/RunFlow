@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo, useState, useCallback, useEffect } from 'react';
+import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { addMonths, endOfWeek, startOfMonth, startOfWeek, subMonths, addDays, subDays } from 'date-fns';
+import { addMonths, endOfWeek, format, startOfMonth, startOfWeek, subMonths, addDays, subDays } from 'date-fns';
 import { PencilRuler } from 'lucide-react';
 import { toast } from 'sonner';
 import * as TrainingStatusCardModule from '@/components/dashboard/TrainingStatusCard';
@@ -29,6 +29,8 @@ import {
     PointerSensor,
     TouchSensor,
     KeyboardSensor,
+    type KeyboardSensorOptions,
+    type Activators,
     DragEndEvent,
 } from '@dnd-kit/core';
 import { CalendarToolbar, type CalendarViewMode } from '@/components/Calendar/CalendarToolbar';
@@ -40,6 +42,26 @@ import type { MockActivity, MockWorkout, WorkoutType } from '@/components/Calend
 import type { ActivityListItem } from '@/lib/types';
 import dynamic from 'next/dynamic';
 import { CalendarWorkoutDetailDrawer } from '@/components/Calendar/CalendarWorkoutDetailDrawer';
+import { CalendarMoveNotice } from '@/components/Calendar/CalendarMoveNotice';
+import { calendarMoveBase, calendarPlanQuery, useRevisionedCalendarMove } from '@/components/Calendar/useRevisionedCalendarMove';
+import { calendarDate } from '@/lib/plans/calendar-date';
+
+// Enter opens the focused workout. Space keeps the existing keyboard drag gesture.
+class CalendarKeyboardSensor extends KeyboardSensor {
+    static activators: Activators<KeyboardSensorOptions> = KeyboardSensor.activators.map((activator) => ({
+        ...activator,
+        handler(event, options, context) {
+            const node = context.active.activatorNode.current ?? context.active.node.current;
+            if (!node || event.target !== node) return false;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                if (!event.repeat) node.click();
+                return false;
+            }
+            return activator.handler(event, options, context);
+        },
+    }));
+}
 
 const ActivityDetailsModal = dynamic(() => import('@/components/ActivityDetailsModal'), {
     ssr: false,
@@ -58,6 +80,8 @@ const ActivityDetailsModal = dynamic(() => import('@/components/ActivityDetailsM
 interface PlanWorkout {
     id: string;
     scheduledDate: string | Date;
+    scheduledDateLocal?: string | null;
+    revision?: number;
     workoutType: string;
     sport?: string | null;
     phase: string;
@@ -84,6 +108,9 @@ interface PlanResponse {
     plan: {
         id: string;
         workouts: PlanWorkout[];
+        planRevision?: number;
+        requireWorkoutRevisions?: boolean;
+        revisionedMoveAvailable?: boolean;
     };
 }
 
@@ -126,8 +153,8 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const is4Weeks = calendarWeeksMode === '4_WEEKS';
 
     // Modals / Detail Drawer state
-    const [selectedWorkout, setSelectedWorkout] = useState<MockWorkout | null>(null);
-    const [isWorkoutDrawerOpen, setIsWorkoutDrawerOpen] = useState(false);
+    const calendarContent = useRef<HTMLDivElement>(null);
+    const [selection, setSelection] = useState<{ goalId: string; workoutId: string } | null>(null);
     const [selectedActivity, setSelectedActivity] = useState<ActivityListItem | null>(null);
     const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
 
@@ -135,7 +162,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
         useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
-        useSensor(KeyboardSensor),
+        useSensor(CalendarKeyboardSensor),
     );
 
     // 1. Active goal (to know which plan's workouts to fetch)
@@ -155,17 +182,16 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
 
     // 2. Plan workouts (planned training) — only if there's an active goal
     const { data: planData } = useQuery<PlanResponse>({
-        queryKey: ['plan-advanced', activeGoal?.id],
+        ...calendarPlanQuery<PlanResponse>(activeGoal?.id),
         // Workout links can change in the Android app while this view is idle.
         staleTime: 0,
         refetchOnWindowFocus: true,
-        queryFn: async () => {
-            const res = await fetch(`/api/plan-advanced/${activeGoal!.id}`, { cache: 'no-store' });
-            if (!res.ok) throw new Error('Failed to load plan');
-            return res.json();
-        },
         enabled: !!activeGoal?.id,
     });
+
+    const plan = planData?.plan;
+    const revisionedMove = useRevisionedCalendarMove(plan, activeGoal?.id);
+    const isEnrolled = plan?.requireWorkoutRevisions === true || plan?.revisionedMoveAvailable === true;
 
     // 3. Activities (completed training) — fetch a wide window for context
     const from = useMemo(() => {
@@ -221,7 +247,10 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
             type: normalizeType(w.workoutType),
             sport: w.sport ?? null,
             phase: (w.phase as MockWorkout['phase']) ?? 'BASE',
-            scheduledDate: typeof w.scheduledDate === 'string' ? w.scheduledDate : new Date(w.scheduledDate).toISOString(),
+            scheduledDate: w.scheduledDateLocal
+                // Local midnight keeps the same day in both the calendar grid and its workout pills.
+                ? `${w.scheduledDateLocal}T00:00:00`
+                : typeof w.scheduledDate === 'string' ? w.scheduledDate : new Date(w.scheduledDate).toISOString(),
             targetDistance: w.targetDistance ?? null,
             targetDuration: w.targetDuration ?? null,
             plannedTss: w.plannedTss ?? null,
@@ -240,73 +269,84 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         }));
     }, [planData]);
 
-    // Drag-and-drop reschedule
-    const handleDragEnd = useCallback(
-        async (event: DragEndEvent) => {
-            const { active, over } = event;
-            if (!over || !active || !activeGoal?.id) return;
-            const overId = over.id.toString();
-            if (!overId.startsWith('day-')) return;
+    const selectedWorkout = selection && selection.goalId === activeGoal?.id
+        ? workouts.find((workout) => workout.id === selection.workoutId) ?? null
+        : null;
 
-            const targetDateStr = overId.replace('day-', '');
-            const targetDateIso = new Date(`${targetDateStr}T12:00:00.000Z`).toISOString();
-            const workoutId = active.id.toString();
+    async function moveWorkout(workoutId: string, day: string) {
+        const workout = workouts.find((item) => item.id === workoutId);
+        if (!activeGoal || !workout || revisionedMove.busy || revisionedMove.needsResolution) return;
+        const goalId = activeGoal.id;
+        const base = calendarMoveBase(plan, workoutId);
+        if (isEnrolled && !base) {
+            toast.error('Move is unavailable for this workout.');
+            return;
+        }
+        if (day === (base?.day ?? format(calendarDate(workout.scheduledDate), 'yyyy-MM-dd'))) return;
 
-            const currentWorkout = workouts.find((w) => w.id === workoutId);
-            if (currentWorkout && currentWorkout.scheduledDate.startsWith(targetDateStr)) {
-                return;
-            }
+        if (base) {
+            await revisionedMove.move({ goalId, workoutId, name: workout.name }, day, base);
+            return;
+        }
 
-            try {
-                const res = await fetch(`/api/plan-advanced/${activeGoal.id}/workouts/${workoutId}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ scheduledDate: targetDateIso }),
-                });
-                if (!res.ok) throw new Error('Failed to reschedule workout');
-                toast.success('Workout rescheduled');
-                queryClient.invalidateQueries({ queryKey: ['plan-advanced', activeGoal.id] });
-                queryClient.invalidateQueries({ queryKey: ['plan'] });
-                queryClient.invalidateQueries({ queryKey: ['goals'] });
-            } catch {
-                toast.error('Failed to reschedule workout');
-            }
-        },
-        [activeGoal, workouts, queryClient],
-    );
+        try {
+            const res = await fetch(`/api/plan-advanced/${goalId}/workouts/${workoutId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ scheduledDate: `${day}T12:00:00.000Z` }),
+            });
+            if (!res.ok) throw new Error('Failed to reschedule workout');
+            if (selectedWorkout?.id === workoutId) revisionedMove.showNotice(goalId, 'Workout rescheduled');
+            else toast.success('Workout rescheduled');
+            void queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
+            void queryClient.invalidateQueries({ queryKey: ['plan'] });
+            void queryClient.invalidateQueries({ queryKey: ['goals'] });
+        } catch {
+            if (selectedWorkout?.id === workoutId) revisionedMove.showNotice(goalId, 'Failed to reschedule workout');
+            else toast.error('Failed to reschedule workout');
+        }
+    }
+
+    function handleDragEnd({ active, over }: DragEndEvent) {
+        const overId = over?.id.toString();
+        if (overId?.startsWith('day-')) void moveWorkout(active.id.toString(), overId.slice(4));
+    }
 
     // Toggle workout completion status from drawer
-    const handleToggleComplete = useCallback(
-        async (workoutId: string, currentCompleted: boolean) => {
-            if (!activeGoal?.id) return;
-            try {
-                const res = await fetch(`/api/plan-advanced/${activeGoal.id}/workouts/${workoutId}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        isCompleted: !currentCompleted,
-                        completedAt: !currentCompleted ? new Date().toISOString() : null,
-                    }),
-                });
-                if (!res.ok) throw new Error('Failed to update status');
-                toast.success(!currentCompleted ? 'Workout marked complete' : 'Workout marked incomplete');
-                queryClient.invalidateQueries({ queryKey: ['plan-advanced', activeGoal.id] });
-                queryClient.invalidateQueries({ queryKey: ['plan'] });
-                queryClient.invalidateQueries({ queryKey: ['goals'] });
-                if (selectedWorkout && selectedWorkout.id === workoutId) {
-                    setSelectedWorkout((prev) => (prev ? { ...prev, completed: !currentCompleted } : null));
-                }
-            } catch {
-                toast.error('Failed to update workout status');
-            }
-        },
-        [activeGoal, queryClient, selectedWorkout],
-    );
+    async function handleToggleComplete(workoutId: string, currentCompleted: boolean) {
+        if (!activeGoal?.id || isEnrolled) return;
+        try {
+            const res = await fetch(`/api/plan-advanced/${activeGoal.id}/workouts/${workoutId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    isCompleted: !currentCompleted,
+                    completedAt: !currentCompleted ? new Date().toISOString() : null,
+                }),
+            });
+            if (!res.ok) throw new Error('Failed to update status');
+            revisionedMove.showNotice(activeGoal.id, currentCompleted ? 'Workout marked incomplete' : 'Workout marked complete');
+            const { queryKey } = calendarPlanQuery(activeGoal.id);
+            queryClient.setQueryData<PlanResponse>(queryKey, (cached) => cached && ({
+                ...cached,
+                plan: {
+                    ...cached.plan,
+                    workouts: cached.plan.workouts.map((workout) => workout.id === workoutId
+                        ? { ...workout, isCompleted: !currentCompleted }
+                        : workout),
+                },
+            }));
+            void queryClient.invalidateQueries({ queryKey });
+            void queryClient.invalidateQueries({ queryKey: ['plan'] });
+            void queryClient.invalidateQueries({ queryKey: ['goals'] });
+        } catch {
+            revisionedMove.showNotice(activeGoal.id, 'Failed to update workout status');
+        }
+    }
 
     const handleWorkoutClick = useCallback((w: MockWorkout) => {
-        setSelectedWorkout(w);
-        setIsWorkoutDrawerOpen(true);
-    }, []);
+        if (activeGoal) setSelection({ goalId: activeGoal.id, workoutId: w.id });
+    }, [activeGoal]);
 
     const handleActivityClick = useCallback(
         (a: MockActivity) => {
@@ -374,6 +414,10 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     }, [visibleWeeks]);
 
     const hasAnyData = activities.length > 0 || workouts.length > 0;
+    const moveNotice = revisionedMove.feedback
+        ? <CalendarMoveNotice feedback={revisionedMove.feedback} busy={revisionedMove.busy} />
+        : null;
+    const canMoveSelected = !!selectedWorkout && (!isEnrolled || !!calendarMoveBase(plan, selectedWorkout.id));
 
     return (
         <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
@@ -397,8 +441,9 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     ) : undefined}
                 />
                 <SummaryStats period={period} fitness={fitness} />
+                {!selectedWorkout && moveNotice}
 
-                <div className="flex-1 overflow-auto">
+                <div ref={calendarContent} tabIndex={-1} role="region" aria-label="Training calendar" className="flex-1 overflow-auto">
                     {activitiesLoading && !hasAnyData ? (
                         <div className="flex items-center justify-center h-full text-foreground-muted text-sm">
                             <div className="w-5 h-5 border-2 border-foreground/20 border-t-foreground rounded-full animate-spin mr-2" />
@@ -432,12 +477,14 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                 <CalendarWorkoutDetailDrawer
                     workout={selectedWorkout}
                     goalId={activeGoal?.id}
-                    isOpen={isWorkoutDrawerOpen}
-                    onClose={() => {
-                        setIsWorkoutDrawerOpen(false);
-                        setSelectedWorkout(null);
-                    }}
-                    onToggleComplete={handleToggleComplete}
+                    isOpen={!!selectedWorkout}
+                    onClose={() => setSelection(null)}
+                    fallbackFocus={calendarContent}
+                    onToggleComplete={isEnrolled ? undefined : handleToggleComplete}
+                    onMove={canMoveSelected ? moveWorkout : undefined}
+                    moveUnavailable={!!selectedWorkout && isEnrolled && !canMoveSelected}
+                    moveDisabled={revisionedMove.busy || revisionedMove.needsResolution}
+                    moveNotice={moveNotice}
                 />
 
                 {/* Activity Details Modal */}

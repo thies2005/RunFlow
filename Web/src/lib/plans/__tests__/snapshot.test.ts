@@ -3,7 +3,13 @@ import { prisma } from '@/lib/db';
 
 jest.mock('@/lib/db', () => {
     const tx = {
+        adaptedWorkout: { updateMany: jest.fn() },
+        activity: { findMany: jest.fn() },
+        goal: { findMany: jest.fn() },
+        intervalProgression: { findMany: jest.fn() },
+        planSnapshot: { create: jest.fn(), count: jest.fn() },
         workout: {
+            findMany: jest.fn(),
             deleteMany: jest.fn(),
             create: jest.fn(),
         },
@@ -40,14 +46,27 @@ const mockPrisma = prisma as unknown as {
         deleteMany: jest.Mock;
     };
     $transaction: jest.Mock;
-    _tx: { workout: { deleteMany: jest.Mock; create: jest.Mock } };
+    _tx: {
+        adaptedWorkout: { updateMany: jest.Mock };
+        activity: { findMany: jest.Mock };
+        goal: { findMany: jest.Mock };
+        intervalProgression: { findMany: jest.Mock };
+        planSnapshot: { create: jest.Mock; count: jest.Mock };
+        workout: { findMany: jest.Mock; deleteMany: jest.Mock; create: jest.Mock };
+    };
 };
 
 describe('Plan Snapshot Service', () => {
     const GOAL_ID = 'goal-123';
+    const USER_ID = 'user-123';
 
     beforeEach(() => {
         jest.clearAllMocks();
+        mockPrisma._tx.workout.findMany.mockResolvedValue([]);
+        mockPrisma._tx.workout.create.mockImplementation(async ({ data }) => data);
+        mockPrisma._tx.activity.findMany.mockResolvedValue([{ id: 'act-ride-123' }]);
+        mockPrisma._tx.goal.findMany.mockResolvedValue([]);
+        mockPrisma._tx.intervalProgression.findMany.mockResolvedValue([]);
     });
 
     describe('createSnapshot', () => {
@@ -80,6 +99,7 @@ describe('Plan Snapshot Service', () => {
                     targetCadenceRpm: 90,
                     targetRpe: 7,
                     intensityZone: 'Z4',
+                    adaptationType: 'REDUCE',
                     plannedTss: 65,
                     sport: 'RIDE',
                     isCompleted: true,
@@ -107,6 +127,7 @@ describe('Plan Snapshot Service', () => {
                     where: { goalId: GOAL_ID },
                     select: expect.objectContaining({
                         id: true,
+                        adaptationType: true,
                         isCompleted: true,
                         completedAt: true,
                         linkedActivityId: true,
@@ -122,7 +143,11 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.create).toHaveBeenCalledWith({
                 data: {
                     goalId: GOAL_ID,
-                    snapshot: mockWorkouts,
+                    snapshot: mockWorkouts.map(workout => ({
+                        ...workout,
+                        scheduledDate: workout.scheduledDate.toISOString(),
+                        completedAt: workout.completedAt.toISOString(),
+                    })),
                     description: 'Test snapshot',
                     operation: 'manual',
                 },
@@ -131,7 +156,7 @@ describe('Plan Snapshot Service', () => {
             expect(result.id).toBe('snap-1');
         });
 
-        it('filters out coaching_summary when pruning snapshots over 50', async () => {
+        it('only prunes whole-plan undo snapshots over 50', async () => {
             mockPrisma.workout.findMany.mockResolvedValue([]);
             mockPrisma.planSnapshot.create.mockResolvedValue({ id: 'snap-51' });
             mockPrisma.planSnapshot.count.mockResolvedValue(52);
@@ -143,6 +168,7 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.count).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
+                    scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
             });
@@ -150,6 +176,7 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.findMany).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
+                    scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
                 orderBy: { createdAt: 'asc' },
@@ -164,17 +191,31 @@ describe('Plan Snapshot Service', () => {
     });
 
     describe('restoreFromSnapshot', () => {
-        it('queries latest snapshot filtering out coaching_summary when snapshotId is omitted', async () => {
+        it('aborts restoration if the requested backup cannot be stored', async () => {
+            mockPrisma.planSnapshot.findFirst.mockResolvedValue({ id: 'target', snapshot: [] });
+            mockPrisma._tx.planSnapshot.create.mockRejectedValueOnce(new Error('Backup write failed'));
+
+            await expect(restoreFromSnapshot(GOAL_ID, USER_ID, 'target', true)).rejects.toThrow('Backup write failed');
+
+            expect(mockPrisma._tx.planSnapshot.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({ operation: 'pre_restore_backup' }),
+            });
+            expect(mockPrisma._tx.workout.deleteMany).not.toHaveBeenCalled();
+        });
+
+        it('queries the latest whole-plan undo snapshot when snapshotId is omitted', async () => {
             mockPrisma.planSnapshot.findFirst.mockResolvedValue({
                 id: 'snap-latest',
                 snapshot: [],
             });
 
-            await restoreFromSnapshot(GOAL_ID);
+            await restoreFromSnapshot(GOAL_ID, USER_ID);
 
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
+                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
+                    scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
                 orderBy: { createdAt: 'desc' },
@@ -187,12 +228,14 @@ describe('Plan Snapshot Service', () => {
                 snapshot: [],
             });
 
-            await restoreFromSnapshot(GOAL_ID, 'snap-specific');
+            await restoreFromSnapshot(GOAL_ID, USER_ID, 'snap-specific');
 
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
+                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
                     id: 'snap-specific',
+                    scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
                 orderBy: { createdAt: 'desc' },
@@ -202,12 +245,14 @@ describe('Plan Snapshot Service', () => {
         it('throws when snapshot belongs to another goal or is not found', async () => {
             mockPrisma.planSnapshot.findFirst.mockResolvedValue(null);
 
-            await expect(restoreFromSnapshot(GOAL_ID, 'foreign-snapshot')).rejects.toThrow('No snapshot found');
+            await expect(restoreFromSnapshot(GOAL_ID, USER_ID, 'foreign-snapshot')).rejects.toThrow('No snapshot found');
 
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
+                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
                     id: 'foreign-snapshot',
+                    scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
                 orderBy: { createdAt: 'desc' },
@@ -220,7 +265,7 @@ describe('Plan Snapshot Service', () => {
                 snapshot: 'corrupt non-array data' as any,
             });
 
-            const result = await restoreFromSnapshot(GOAL_ID, 'snap-corrupt');
+            const result = await restoreFromSnapshot(GOAL_ID, USER_ID, 'snap-corrupt');
 
             expect(result).toBe(false);
             expect(mockPrisma._tx.workout.deleteMany).not.toHaveBeenCalled();
@@ -254,13 +299,15 @@ describe('Plan Snapshot Service', () => {
                 snapshot: serializedWorkouts,
             });
 
-            const result = await restoreFromSnapshot(GOAL_ID, 'snap-target');
+            const result = await restoreFromSnapshot(GOAL_ID, USER_ID, 'snap-target');
 
             expect(result).toEqual(expect.objectContaining({ id: 'snap-target' }));
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
+                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
                     id: 'snap-target',
+                    scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
                 orderBy: { createdAt: 'desc' },
@@ -283,6 +330,61 @@ describe('Plan Snapshot Service', () => {
                     customName: 'Tuesday Power',
                     color: '#10b981',
                 }),
+            });
+        });
+
+        it('omits links from the snapshot that no longer belong to the owner or plan', async () => {
+            mockPrisma.planSnapshot.findFirst.mockResolvedValue({
+                id: 'snap-stale-links',
+                snapshot: [{
+                    id: 'w-restore', scheduledDate: '2026-12-05', workoutType: 'EASY',
+                    linkedActivityId: 'foreign-activity', subGoalId: 'foreign-goal', intervalProgressionId: 'foreign-progression',
+                }],
+            });
+            mockPrisma._tx.activity.findMany.mockResolvedValueOnce([]);
+
+            await restoreFromSnapshot(GOAL_ID, USER_ID, 'snap-stale-links');
+
+            expect(mockPrisma._tx.activity.findMany).toHaveBeenCalledWith({
+                where: { userId: USER_ID, id: { in: ['foreign-activity'] } }, select: { id: true },
+            });
+            expect(mockPrisma._tx.goal.findMany).toHaveBeenCalledWith({
+                where: { userId: USER_ID, parentGoalId: GOAL_ID, deletedAt: null, id: { in: ['foreign-goal'] } },
+                select: { id: true },
+            });
+            expect(mockPrisma._tx.intervalProgression.findMany).toHaveBeenCalledWith({
+                where: { goalId: GOAL_ID, id: { in: ['foreign-progression'] } }, select: { id: true },
+            });
+            expect(mockPrisma._tx.workout.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({ linkedActivityId: undefined, subGoalId: undefined, intervalProgressionId: undefined }),
+            });
+        });
+
+        it('restores persisted adaptation and clears history for edits absent from the snapshot', async () => {
+            mockPrisma.planSnapshot.findFirst.mockResolvedValue({
+                id: 'snap-adaptation',
+                snapshot: [
+                    { id: 'restored', scheduledDate: '2026-12-05', workoutType: 'EASY', adaptationType: 'RESCHEDULE' },
+                    { id: 'older', scheduledDate: '2026-12-05', workoutType: 'EASY' },
+                ],
+            });
+            mockPrisma._tx.workout.findMany.mockResolvedValue([{ id: 'older' }, { id: 'removed' }]);
+
+            await restoreFromSnapshot(GOAL_ID, USER_ID, 'snap-adaptation');
+
+            expect(mockPrisma._tx.workout.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({ id: 'restored', adaptationType: 'RESCHEDULE' }),
+            });
+            expect(mockPrisma._tx.workout.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({ id: 'older', adaptationType: null }),
+            });
+            expect(mockPrisma._tx.adaptedWorkout.updateMany).toHaveBeenCalledWith({
+                where: { userId: USER_ID, originalWorkoutId: { in: ['older', 'removed'] } },
+                data: { isAccepted: false },
+            });
+            expect(mockPrisma._tx.adaptedWorkout.updateMany).toHaveBeenCalledWith({
+                where: { userId: USER_ID, originalWorkoutId: 'restored' },
+                data: expect.objectContaining({ isAccepted: true, adaptationType: 'RESCHEDULE' }),
             });
         });
     });

@@ -1,7 +1,13 @@
 package com.runflow2.app.data.net
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import okhttp3.ResponseBody
@@ -9,6 +15,7 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Tag
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -312,7 +319,49 @@ data class UserWrapper(val user: UserDto)
 // stringified only when persisted. The builder's HR/pace ranges are captured
 // too (ints for bpm, seconds-per-km doubles for pace); zone *label* strings
 // and other web-only fields (_count, color, …) are still dropped via
-// ignoreUnknownKeys.
+// ignoreUnknownKeys. adaptationType is the second exception: whether the key
+// was on the wire matters as much as its value (see [AdaptationTypeWire]).
+
+/**
+ * What a server payload stated about a workout's `adaptationType` — the one
+ * plan field whose *presence* carries meaning. Older servers have no such
+ * column and omit the key; the candidate backend serializes the column
+ * verbatim, i.e. an explicit JSON null once an adaptation was cleared.
+ * kotlinx.serialization maps both onto `null` for a plain `String?`
+ * (explicitNulls=false), so absence is kept as the property default:
+ *
+ *  - [Unset]    key absent          → no statement; the device keeps what it stored
+ *  - `null`     key present, null   → the server cleared the adaptation
+ *  - [Adapted]  key present, value  → the server's value
+ *
+ * Declared on [PlanWorkoutDto] as `AdaptationTypeWire? = Unset`; the property
+ * must stay nullable with a non-null default, that is what tells the states
+ * apart when decoding.
+ */
+sealed interface AdaptationTypeWire {
+    data object Unset : AdaptationTypeWire
+    data class Adapted(val type: String) : AdaptationTypeWire
+}
+
+/**
+ * Bare string on the wire. [AdaptationTypeWire.Unset] re-encodes as `""` so a
+ * decode → encode round trip keeps "absent" (encodeDefaults=false drops it
+ * while it still equals the default).
+ */
+object AdaptationTypeWireSerializer : KSerializer<AdaptationTypeWire> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AdaptationTypeWire", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: AdaptationTypeWire) {
+        encoder.encodeString((value as? AdaptationTypeWire.Adapted)?.type ?: "")
+    }
+
+    override fun deserialize(decoder: Decoder): AdaptationTypeWire =
+        decoder.decodeString()
+            .takeIf { it.isNotEmpty() }
+            ?.let { AdaptationTypeWire.Adapted(it) }
+            ?: AdaptationTypeWire.Unset
+}
 
 @Serializable
 data class PlanWorkoutDto(
@@ -349,7 +398,18 @@ data class PlanWorkoutDto(
     val plannedTss: Double? = null,
     val sport: String? = null,
     // ---- v16 linking & adaptation ----
-    val adaptationType: String? = null,
+    // REDUCE | RESCHEDULE from the server, null once it cleared the
+    // adaptation, [AdaptationTypeWire.Unset] when the key was not on the wire
+    @Serializable(with = AdaptationTypeWireSerializer::class)
+    val adaptationType: AdaptationTypeWire? = AdaptationTypeWire.Unset,
+    val revision: Int? = null,
+    val scheduledDateLocal: String? = null,
+    // ---- revisioned Move receipt (PATCH response only) ----
+    // A revisioned edit answers with the workout plus the resulting plan
+    // revision and the server snapshot that recorded it. Absent on every
+    // other read, so legacy callers that never look at them are unaffected.
+    val planRevision: Int? = null,
+    val snapshotId: String? = null,
 )
 
 @Serializable
@@ -383,6 +443,11 @@ data class PlanGoalDto(
     val swimCssAtCreation: Int? = null,
     val phaseBlocks: JsonElement? = null,
     val workouts: List<PlanWorkoutDto> = emptyList(),
+    val planRevision: Int? = null,
+    val raceDateLocal: String? = null,
+    val planStartDateLocal: String? = null,
+    val requireWorkoutRevisions: Boolean = false,
+    val revisionedMoveAvailable: Boolean = false,
 )
 
 @Serializable
@@ -536,15 +601,39 @@ data class PatchWorkoutRequest(
     val sport: String? = null,
     // ---- v16 linking & adaptation ----
     val linkedActivityId: String? = null,
+    /** REDUCE | RESCHEDULE persists the adaptation; omitted (null) preserves the server value. */
     val adaptationType: String? = null,
+    /**
+     * Outbox-only marker: the server must clear the persisted adaptation. It
+     * reads an explicit `"adaptationType": null` as "clear", but a null
+     * [adaptationType] never reaches the wire on its own (explicitNulls=false
+     * drops it), so the intent rides inside the queued payload as this flag
+     * and [toWireBody] expands it. Only the wire body is ever sent.
+     */
+    val clearAdaptationType: Boolean = false,
 )
 
-/** The outbox sends full workout state; null explicitly removes an old link. */
+/**
+ * The outbox sends full workout state; null explicitly removes an old link.
+ * `adaptationType` follows the server's three-way contract instead of the
+ * local column: a REDUCE/RESCHEDULE string is mirrored, an omitted key
+ * preserves the server value and [PatchWorkoutRequest.clearAdaptationType]
+ * becomes an explicit null that clears it.
+ */
 fun PatchWorkoutRequest.toWireBody(): kotlinx.serialization.json.JsonObject {
-    val fields = Api.json.encodeToJsonElement(PatchWorkoutRequest.serializer(), this)
+    // encodeDefaults=false keeps the outbox-only marker off the wire once it
+    // is back at its default
+    val source = if (clearAdaptationType) copy(clearAdaptationType = false) else this
+    val fields = Api.json.encodeToJsonElement(PatchWorkoutRequest.serializer(), source)
         as kotlinx.serialization.json.JsonObject
-    if (isCompleted == null || linkedActivityId != null) return fields
-    return kotlinx.serialization.json.JsonObject(fields + ("linkedActivityId" to kotlinx.serialization.json.JsonNull))
+    val body = LinkedHashMap(fields)
+    if (isCompleted != null && linkedActivityId == null) {
+        body["linkedActivityId"] = kotlinx.serialization.json.JsonNull
+    }
+    if (clearAdaptationType && adaptationType == null) {
+        body["adaptationType"] = kotlinx.serialization.json.JsonNull
+    }
+    return kotlinx.serialization.json.JsonObject(body)
 }
 
 
@@ -692,16 +781,15 @@ data class SendChatRequest(
 // ---------- readiness (daily health metrics + score sync) ----------
 //
 // Mirrors Web/src/lib/readiness/serialization.ts serializeDailyRecord: the
-// *Json columns are arbitrary server-side JSON (null when that day had no
-// data), componentScores is whatever the pusher sent (map or legacy list), so
-// they are captured as raw JsonElements and decoded through ReadinessJson's
-// tolerant readers. overrideJson/createdAt are carried for completeness and
-// simply ignored by the merge.
+// *Json columns can contain legacy shapes and additional server inputs.
+// Keep their raw values so the per-day base and a conditional update can
+// preserve fields Android does not edit.
 
 @Serializable
 data class ServerReadinessDto(
     val id: String? = null,
     val date: String = "", // yyyy-MM-dd
+    val etag: String? = null,
     val compositeScore: Double = 0.0,
     val state: String = "unavailable",
     val confidence: String = "unavailable",
@@ -904,13 +992,24 @@ interface RunFlowApi {
     // Uploads a device-created plan (explicit workout list — the server does
     // NOT regenerate). Returns the new server goal id plus a localId → server
     // workout id map for the local remap. (201, raw web enums stored
-    // verbatim.)
+    // verbatim.) [idempotencyKey] is omitted when null; a stable one lets a
+    // retry after a lost response replay the first answer instead of
+    // importing the plan twice.
     @POST("/api/plans/import")
-    suspend fun importPlan(@Body body: ImportPlanRequest): ImportPlanResponse
+    suspend fun importPlan(
+        @Body body: ImportPlanRequest,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
+    ): ImportPlanResponse
 
-    // workout-level edits (targets, description, date shift, completion)
+    // workout-level edits (targets, description, date shift, completion).
+    // A revisioned Move additionally sends [idempotencyKey]; the header is
+    // omitted when null, so legacy full-state PATCH callers are unchanged.
     @PATCH("/api/mobile/v1/workouts/{id}")
-    suspend fun patchWorkout(@Path("id") id: String, @Body body: kotlinx.serialization.json.JsonObject): PlanWorkoutDto
+    suspend fun patchWorkout(
+        @Path("id") id: String,
+        @Body body: kotlinx.serialization.json.JsonObject,
+        @Header("Idempotency-Key") idempotencyKey: String? = null,
+    ): PlanWorkoutDto
 
     // workout create/delete on existing plans (goal-scoped web routes that
     // accept the mobile JWT; create snapshots, returns 201 + { workout })
@@ -953,16 +1052,31 @@ interface RunFlowApi {
     // readiness — daily health metrics + computed score. The POST upserts by
     // (userId, date) and answers the serialized record; the body is ignored.
     @POST("/api/mobile/v1/readiness/daily")
-    suspend fun postReadinessDaily(@Body body: com.runflow2.app.domain.readiness.ReadinessPayload): retrofit2.Response<Unit>
+    suspend fun postReadinessDaily(
+        @Body body: kotlinx.serialization.json.JsonObject,
+        @Header("If-Match") ifMatch: String?,
+        @Header("If-None-Match") ifNoneMatch: String?,
+        @Tag scope: ReadinessRequestScope? = null,
+    ): retrofit2.Response<ServerReadinessDto>
+
+    @GET("/api/mobile/v1/readiness/daily")
+    suspend fun getReadinessDaily(
+        @Query("date") date: String,
+        @Tag scope: ReadinessRequestScope? = null,
+    ): retrofit2.Response<JsonElement>
 
     @GET("/api/mobile/v1/readiness/history")
     suspend fun getReadinessHistory(
         @Query("start") start: String, // yyyy-MM-dd inclusive
         @Query("end") end: String, // yyyy-MM-dd inclusive
+        @Tag scope: ReadinessRequestScope? = null,
     ): List<ServerReadinessDto>
 
     @PUT("/api/mobile/v1/readiness/baseline")
-    suspend fun putReadinessBaseline(@Body body: BaselineDto): retrofit2.Response<Unit>
+    suspend fun putReadinessBaseline(
+        @Body body: BaselineDto,
+        @Tag scope: ReadinessRequestScope? = null,
+    ): retrofit2.Response<Unit>
 
     // AI coach
     @GET("/api/ai/chat/sessions")

@@ -8,6 +8,7 @@ import com.runflow2.app.data.net.CreatePlanRequest
 import com.runflow2.app.data.net.CreateWorkoutRequest
 import com.runflow2.app.data.net.EmailLoginRequest
 import com.runflow2.app.data.net.GenerateFeedbackRequest
+import com.runflow2.app.data.net.ImportPlanRequest
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.net.PatchWorkoutRequest
 import com.runflow2.app.data.net.RefreshRequest
@@ -18,11 +19,14 @@ import com.runflow2.app.domain.readiness.RhrJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -245,6 +249,7 @@ class ApiContractTest {
         assertEquals("PATCH", recorded.method)
         assertEquals("""{"isCompleted":true,"linkedActivityId":null}""", recorded.body.readUtf8())
         assertEquals(true, w.isCompleted)
+        assertNull(recorded.getHeader("Idempotency-Key")) // the legacy full-state PATCH is not keyed
 
         server.enqueue(MockResponse().setBody("""{"goal":{"id":"g1","isActive":false}}"""))
         api.updateGoal("g1", UpdateGoalRequest(isActive = false))
@@ -259,6 +264,52 @@ class ApiContractTest {
         assertEquals("/api/mobile/v1/goals/g1", recorded.path)
         assertEquals("DELETE", recorded.method)
         assertTrue(del.isSuccessful)
+    }
+
+    @Test
+    fun `revisioned workout move sends its idempotency key and reads the flat receipt`() = runTest {
+        // The server's answer to a revisioned edit: the workout plus the plan
+        // revision and the snapshot that recorded it, in one flat object.
+        server.enqueue(MockResponse().setBody(
+            """{"id":"w1","goalId":"g1","scheduledDate":"2027-01-16T00:00:00.000Z","scheduledDateLocal":"2027-01-16",
+                "planRevision":13,"snapshotId":"snap-1","replayed":false,"notes":null,"userId":"u1"}"""
+        ))
+        val moved = api.patchWorkout("w1", buildJsonObject {
+            put("expectedPlanRevision", 12)
+            put("expectedWorkoutRevision", 3)
+            put("scheduledDate", "2027-01-16")
+        }, idempotencyKey = "move-1")
+        val recorded = server.takeRequest()
+        assertEquals("/api/mobile/v1/workouts/w1", recorded.path)
+        assertEquals("PATCH", recorded.method)
+        assertEquals("move-1", recorded.getHeader("Idempotency-Key"))
+        assertEquals("w1", moved.id)
+        assertEquals("2027-01-16", moved.scheduledDateLocal)
+        assertEquals(13, moved.planRevision)
+        assertEquals("snap-1", moved.snapshotId)
+
+        // A legacy PATCH never carries a key, and an answer without the
+        // receipt fields leaves them unset rather than failing to decode.
+        server.enqueue(MockResponse().setBody("""{"id":"w1","scheduledDate":"2026-06-02T00:00:00.000Z"}"""))
+        val legacy = api.patchWorkout("w1", PatchWorkoutRequest(isCompleted = true).toWireBody())
+        assertNull(server.takeRequest().getHeader("Idempotency-Key"))
+        assertNull(legacy.planRevision)
+        assertNull(legacy.snapshotId)
+    }
+
+    @Test
+    fun `plan import carries its idempotency key when given and none otherwise`() = runTest {
+        val request = ImportPlanRequest(name = "Device plan", workouts = emptyList())
+        server.enqueue(MockResponse().setBody("""{"goalId":"g1","idMap":{},"replayed":true}"""))
+        val replayed = api.importPlan(request, idempotencyKey = "plan-import-abc")
+        val first = server.takeRequest()
+        assertEquals("/api/plans/import", first.path)
+        assertEquals("plan-import-abc", first.getHeader("Idempotency-Key"))
+        assertEquals("g1", replayed.goalId)
+
+        server.enqueue(MockResponse().setBody("""{"goalId":"g1","idMap":{}}"""))
+        api.importPlan(request)
+        assertNull(server.takeRequest().getHeader("Idempotency-Key"))
     }
 
     @Test
@@ -389,9 +440,7 @@ class ApiContractTest {
     }
 
     @Test
-    fun `readiness daily posts the payload and tolerates the serialized record reply`() = runTest {
-        // the server upserts and answers serializeDailyRecord(record); the
-        // Unit-typed call must accept a JSON body it never reads
+    fun `readiness daily posts the precondition and reads the canonical acknowledgement`() = runTest {
         server.enqueue(
             MockResponse().setBody(
                 """{"id":"rec-1","date":"2026-10-08","compositeScore":71.5,"state":"good",
@@ -403,15 +452,18 @@ class ApiContractTest {
                    "createdAt":"2026-10-08T06:00:00.000Z","updatedAt":"2026-10-08T06:00:05.000Z"}""".trimIndent()
             )
         )
+        val payload = ReadinessPayload(
+            date = "2026-10-08",
+            compositeScore = 71.5,
+            state = "good",
+            confidence = "partial",
+            maxHr = 190,
+            restingHr = 52,
+        )
         val resp = api.postReadinessDaily(
-            ReadinessPayload(
-                date = "2026-10-08",
-                compositeScore = 71.5,
-                state = "good",
-                confidence = "partial",
-                maxHr = 190,
-                restingHr = 52,
-            )
+            Api.json.parseToJsonElement(payload.toJson()) as kotlinx.serialization.json.JsonObject,
+            ifMatch = """"rec-1:old"""",
+            ifNoneMatch = null,
         )
         val recorded = server.takeRequest()
         assertEquals("/api/mobile/v1/readiness/daily", recorded.path)
@@ -420,6 +472,8 @@ class ApiContractTest {
         assertTrue(body.contains("\"date\":\"2026-10-08\""))
         assertTrue(body.contains("\"compositeScore\":71.5"))
         assertTrue(body.contains("\"state\":\"good\""))
+        assertEquals(""""rec-1:old"""", recorded.getHeader("If-Match"))
+        assertEquals("rec-1", resp.body()?.id)
         assertTrue(resp.isSuccessful)
     }
 

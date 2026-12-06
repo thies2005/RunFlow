@@ -30,8 +30,11 @@ const jsonValueSchema = z.union([z.record(z.string(), z.unknown()), z.array(z.un
 
 const ImportWorkoutSchema = z.object({
     // Client-minted id, echoed back in the response's idMap so the device
-    // can re-point its local rows onto the server ids.
-    localId: z.string().min(1).max(255),
+    // can re-point its local rows onto the server ids. Line breaks are
+    // rejected because the legacy importKey digest joins the ids with "\n".
+    localId: z.string().min(1).max(255).refine((value) => !/[\r\n]/.test(value), {
+        message: 'localId must not contain line breaks',
+    }),
     scheduledDate: dateStringSchema,
     workoutType: z.nativeEnum(WorkoutType),
     phase: z.nativeEnum(PlanPhase),
@@ -76,6 +79,21 @@ const ImportPlanSchema = z.object({
     workouts: z.array(ImportWorkoutSchema).min(1).max(500),
 });
 
+const replayGoalSelect = { id: true, importIdMap: true, userId: true, deletedAt: true } as const;
+
+function canonicalJson(value: unknown): string {
+    if (Array.isArray(value)) {
+        return `[${value.map(canonicalJson).join(',')}]`;
+    }
+    if (value !== null && typeof value === 'object') {
+        return `{${Object.entries(value)
+            .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+            .map(([key, child]) => `${JSON.stringify(key)}:${canonicalJson(child)}`)
+            .join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
 export async function POST(request: NextRequest) {
     try {
         // Dual auth: NextAuth session (web) or mobile JWT Bearer (app).
@@ -90,155 +108,182 @@ export async function POST(request: NextRequest) {
             return errorResponses.rateLimited(rateLimitResult.retryAfter);
         }
 
+        const requestKey = request.headers.get('Idempotency-Key');
+        if (requestKey !== null && !/^[a-zA-Z0-9._:-]{1,128}$/.test(requestKey)) {
+            return errorResponses.badRequest('Invalid Idempotency-Key');
+        }
         const body = await request.json();
-        const parsed = ImportPlanSchema.safeParse(body);
-        if (!parsed.success) {
-            return errorResponses.validation('Validation failed', parsed.error.flatten());
-        }
-
-        const input = parsed.data;
-
-        // The idMap contract needs distinct keys; a duplicate localId would
-        // silently overwrite an entry and orphan the device-side remap.
-        const localIds = new Set<string>();
-        for (const w of input.workouts) {
-            if (localIds.has(w.localId)) {
-                return errorResponses.badRequest(`Duplicate localId: ${w.localId}`);
+        const binding = requestKey === null ? null : {
+            userId: user.id,
+            key: requestKey,
+            payloadHash: createHash('sha256').update(canonicalJson(body)).digest('hex'),
+        };
+        const headers = rateLimitHeaders(rateLimitResult);
+        function replay(goal: Prisma.GoalGetPayload<{ select: typeof replayGoalSelect }>) {
+            if (goal.deletedAt) {
+                return errorResponses.conflict('Imported plan has been deleted');
             }
-            localIds.add(w.localId);
-        }
-
-        // Unit guard, same as PlanCreateInputSchema: weeklyMileageGoal is
-        // stored in meters; values below 200 were almost certainly sent in km.
-        let weeklyMileageGoal = input.weeklyMileageGoal ?? null;
-        if (weeklyMileageGoal !== null && weeklyMileageGoal > 0 && weeklyMileageGoal < 200) {
-            weeklyMileageGoal = weeklyMileageGoal * 1000;
-        }
-
-        // Idempotency: the import must be replayable. If the response is lost
-        // after the server committed (flaky mobile network), the app retries
-        // with the SAME client-minted workout localIds — so a key derived
-        // from them identifies the plan without any extra client contract.
-        // A retry that ADDED workouts locally hashes differently and falls
-        // back to the normal e87db2dc dirty-create reconciliation path.
-        const importKey = createHash('sha256')
-            .update(user.id + '\0' + [...localIds].sort().join('\n'))
-            .digest('hex');
-
-        const existing = await prisma.goal.findFirst({
-            where: { importKey, userId: user.id, deletedAt: null },
-            select: { id: true, importIdMap: true },
-        });
-        if (existing) {
-            // Unreachable in practice: rows with an importKey are always
-            // written together with their idMap in one transaction.
-            if (!existing.importIdMap) {
-                throw new Error(`Imported plan ${existing.id} is missing its id map`);
+            if (!goal.importIdMap) {
+                throw new Error(`Imported plan ${goal.id} is missing its id map`);
             }
-            return NextResponse.json(
-                { goalId: existing.id, idMap: existing.importIdMap, replayed: true },
-                { status: 200, headers: rateLimitHeaders(rateLimitResult) },
-            );
+            return NextResponse.json({ goalId: goal.id, idMap: goal.importIdMap, replayed: true }, { headers });
         }
 
-        let created: { goalId: string; idMap: Record<string, string> };
-        try {
-            created = await prisma.$transaction(async (tx) => {
-                const goal = await tx.goal.create({
+        const importPlan = async (tx: Prisma.TransactionClient) => {
+            if (binding) {
+                const bound = await tx.planImportRequest.findUnique({
+                    where: { userId_key: { userId: binding.userId, key: binding.key } },
+                    select: { payloadHash: true, goal: { select: replayGoalSelect } },
+                });
+                if (bound) {
+                    if (bound.goal.userId !== user.id) {
+                        return errorResponses.notFound('Plan');
+                    }
+                    if (bound.payloadHash !== binding.payloadHash) {
+                        return NextResponse.json({
+                            error: 'Idempotency-Key was already used with a different payload',
+                            code: 'IDEMPOTENCY_KEY_REUSED',
+                        }, { status: 422, headers });
+                    }
+                    return replay(bound.goal);
+                }
+            }
+
+            const parsed = ImportPlanSchema.safeParse(body);
+            if (!parsed.success) {
+                return errorResponses.validation('Validation failed', parsed.error.flatten());
+            }
+
+            const input = parsed.data;
+
+            // The idMap contract needs distinct keys; a duplicate localId would
+            // silently overwrite an entry and orphan the device-side remap.
+            const localIds = new Set<string>();
+            for (const w of input.workouts) {
+                if (localIds.has(w.localId)) {
+                    return errorResponses.badRequest(`Duplicate localId: ${w.localId}`);
+                }
+                localIds.add(w.localId);
+            }
+
+            // Unit guard, same as PlanCreateInputSchema: weeklyMileageGoal is
+            // stored in meters; values below 200 were almost certainly sent in km.
+            let weeklyMileageGoal = input.weeklyMileageGoal ?? null;
+            if (weeklyMileageGoal !== null && weeklyMileageGoal > 0 && weeklyMileageGoal < 200) {
+                weeklyMileageGoal = weeklyMileageGoal * 1000;
+            }
+
+            // Idempotency: the import must be replayable. If the response is lost
+            // after the server committed (flaky mobile network), the app retries
+            // with the SAME client-minted workout localIds — so a key derived
+            // from them identifies the plan without any extra client contract.
+            // Keep the legacy digest so existing imports remain replayable.
+            const importKey = createHash('sha256')
+                .update(user.id + '\0' + [...localIds].sort().join('\n'))
+                .digest('hex');
+
+            const existing = await tx.goal.findFirst({
+                where: { importKey, userId: user.id },
+                select: replayGoalSelect,
+            });
+            if (existing) {
+                const response = replay(existing);
+                if (binding && response.ok) {
+                    await tx.planImportRequest.create({ data: { ...binding, goalId: existing.id } });
+                }
+                return response;
+            }
+
+            const goal = await tx.goal.create({
+                data: {
+                    userId: user.id,
+                    name: input.name.trim(),
+                    sport: input.sport ?? 'RUN',
+                    raceType: input.raceType ?? null,
+                    raceDate: input.raceDate ? new Date(input.raceDate) : null,
+                    planStartDate: input.planStartDate ? new Date(input.planStartDate) : null,
+                    targetTime: input.targetTime ?? null,
+                    currentVdot: input.currentVdot ?? null,
+                    weeklyMileageGoal,
+                    planWeeks: input.planWeeks ?? 12,
+                    taperWeeks: input.taperWeeks ?? 2,
+                    peakWeeks: input.peakWeeks ?? 4,
+                    buildWeeks: input.buildWeeks ?? 4,
+                    runsPerWeek: input.runsPerWeek ?? 4,
+                    ridesPerWeek: input.ridesPerWeek ?? 0,
+                    swimsPerWeek: input.swimsPerWeek ?? 0,
+                    strengthPerWeek: input.strengthPerWeek ?? 0,
+                    longRunDay: input.longRunDay ?? 0,
+                    workoutDay: input.workoutDay ?? 3,
+                    ...(input.restDays && { restDays: input.restDays }),
+                    creationMode: input.creationMode,
+                    planSource: 'mobile-import',
+                    importKey,
+                },
+            });
+
+            if (binding) {
+                await tx.planImportRequest.create({ data: { ...binding, goalId: goal.id } });
+            }
+
+            // Individual creates (not createMany) so the server ids come back
+            // for the idMap; insertion order preserves the caller's order.
+            const idEntries: Array<[string, string]> = [];
+            for (const [index, w] of input.workouts.entries()) {
+                const workout = await tx.workout.create({
                     data: {
-                        userId: user.id,
-                        name: input.name.trim(),
-                        sport: input.sport ?? 'RUN',
-                        raceType: input.raceType ?? null,
-                        raceDate: input.raceDate ? new Date(input.raceDate) : null,
-                        planStartDate: input.planStartDate ? new Date(input.planStartDate) : null,
-                        targetTime: input.targetTime ?? null,
-                        currentVdot: input.currentVdot ?? null,
-                        weeklyMileageGoal,
-                        planWeeks: input.planWeeks ?? 12,
-                        taperWeeks: input.taperWeeks ?? 2,
-                        peakWeeks: input.peakWeeks ?? 4,
-                        buildWeeks: input.buildWeeks ?? 4,
-                        runsPerWeek: input.runsPerWeek ?? 4,
-                        ridesPerWeek: input.ridesPerWeek ?? 0,
-                        swimsPerWeek: input.swimsPerWeek ?? 0,
-                        strengthPerWeek: input.strengthPerWeek ?? 0,
-                        longRunDay: input.longRunDay ?? 0,
-                        workoutDay: input.workoutDay ?? 3,
-                        ...(input.restDays && { restDays: input.restDays }),
-                        creationMode: input.creationMode,
-                        planSource: 'mobile-import',
-                        importKey,
+                        goalId: goal.id,
+                        scheduledDate: new Date(w.scheduledDate),
+                        workoutType: w.workoutType as WorkoutType,
+                        description: w.description ?? w.customName ?? w.workoutType,
+                        phase: w.phase as PlanPhase,
+                        order: w.order ?? index,
+                        displayDesc: w.displayDesc ?? null,
+                        intensityZone: w.intensityZone ?? null,
+                        sport: w.sport ?? 'RUN',
+                        customName: w.customName ?? null,
+                        targetDistance: w.targetDistance ?? null,
+                        targetDuration: w.targetDuration ?? null,
+                        targetPace: w.targetPace ?? null,
+                        targetHrZone: w.targetHrZone ?? null,
+                        targetHrMinBpm: w.targetHrMinBpm ?? null,
+                        targetHrMaxBpm: w.targetHrMaxBpm ?? null,
+                        targetPaceMinSecondsPerKm: w.targetPaceMinSecondsPerKm ?? null,
+                        targetPaceMaxSecondsPerKm: w.targetPaceMaxSecondsPerKm ?? null,
+                        structuredSteps: (w.structuredSteps ?? undefined) as Prisma.InputJsonValue | undefined,
                     },
                 });
+                idEntries.push([w.localId, workout.id]);
+            }
 
-                // Individual creates (not createMany) so the server ids come back
-                // for the idMap; insertion order preserves the caller's order.
-                const idMap: Record<string, string> = {};
-                for (const [index, w] of input.workouts.entries()) {
-                    const workout = await tx.workout.create({
-                        data: {
-                            goalId: goal.id,
-                            scheduledDate: new Date(w.scheduledDate),
-                            workoutType: w.workoutType as WorkoutType,
-                            description: w.description ?? w.customName ?? w.workoutType,
-                            phase: w.phase as PlanPhase,
-                            order: w.order ?? index,
-                            displayDesc: w.displayDesc ?? null,
-                            intensityZone: w.intensityZone ?? null,
-                            sport: w.sport ?? 'RUN',
-                            customName: w.customName ?? null,
-                            targetDistance: w.targetDistance ?? null,
-                            targetDuration: w.targetDuration ?? null,
-                            targetPace: w.targetPace ?? null,
-                            targetHrZone: w.targetHrZone ?? null,
-                            targetHrMinBpm: w.targetHrMinBpm ?? null,
-                            targetHrMaxBpm: w.targetHrMaxBpm ?? null,
-                            targetPaceMinSecondsPerKm: w.targetPaceMinSecondsPerKm ?? null,
-                            targetPaceMaxSecondsPerKm: w.targetPaceMaxSecondsPerKm ?? null,
-                            structuredSteps: (w.structuredSteps ?? undefined) as Prisma.InputJsonValue | undefined,
-                        },
-                    });
-                    idMap[w.localId] = workout.id;
-                }
-
-                // Persist the id map so a lost-response retry can be replayed
-                // with the original localId -> serverId mapping.
-                await tx.goal.update({
-                    where: { id: goal.id },
-                    data: { importIdMap: idMap as Prisma.InputJsonValue },
-                });
-
-                return { goalId: goal.id, idMap };
+            const idMap = Object.fromEntries(idEntries);
+            // Persist the id map so a lost-response retry can be replayed
+            // with the original localId -> serverId mapping.
+            await tx.goal.update({
+                where: { id: goal.id },
+                data: { importIdMap: idMap as Prisma.InputJsonValue },
             });
-        } catch (error) {
-            // Concurrent duplicate import lost the unique-importKey race:
-            // the winner's row is the plan this request describes — replay it.
-            if ((error as { code?: string })?.code === 'P2002') {
-                const winner = await prisma.goal.findFirst({
-                    where: { importKey, userId: user.id, deletedAt: null },
-                    select: { id: true, importIdMap: true },
-                });
-                if (winner?.importIdMap) {
-                    return NextResponse.json(
-                        { goalId: winner.id, idMap: winner.importIdMap, replayed: true },
-                        { status: 200, headers: rateLimitHeaders(rateLimitResult) },
-                    );
+
+            await createSnapshot(goal.id, 'Initial snapshot of imported plan', 'plan_import', tx);
+            return NextResponse.json({ goalId: goal.id, idMap }, { status: 201, headers });
+        };
+
+        // A competing import can win either the request-key or source-ID
+        // uniqueness race. Re-read both bindings after its transaction commits.
+        async function importWithRetry(): Promise<NextResponse> {
+            for (let retries = 0; ; retries++) {
+                try {
+                    return await prisma.$transaction(importPlan, { timeout: 30_000 });
+                } catch (error) {
+                    if ((error as { code?: string })?.code !== 'P2002' || retries >= 2) throw error;
                 }
             }
-            throw error;
         }
-
-        await invalidateUserDashboardCache(user.id);
-
-        // Initial snapshot so the imported plan starts with a clean undo
-        // baseline, same as the plan-advanced routes snapshot before mutations.
-        await createSnapshot(created.goalId, 'Initial snapshot of imported plan', 'plan_import');
-
-        return NextResponse.json(
-            { goalId: created.goalId, idMap: created.idMap },
-            { status: 201, headers: rateLimitHeaders(rateLimitResult) },
-        );
+        const response = await importWithRetry();
+        if (response.status === 201) {
+            await invalidateUserDashboardCache(user.id);
+        }
+        return response;
     } catch (error) {
         return handleApiError(error, { path: '/api/plans/import' });
     }

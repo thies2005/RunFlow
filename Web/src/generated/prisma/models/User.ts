@@ -111,6 +111,7 @@ export type UserMinAggregateOutputType = {
   matchToMyWhoosh: boolean | null
   swimCssSecPer100m: number | null
   primaryLoadMetric: string | null
+  trainingTimezone: string | null
   lastSyncAt: Date | null
   syncInProgress: boolean | null
   stravaSyncToken: string | null
@@ -164,6 +165,7 @@ export type UserMaxAggregateOutputType = {
   matchToMyWhoosh: boolean | null
   swimCssSecPer100m: number | null
   primaryLoadMetric: string | null
+  trainingTimezone: string | null
   lastSyncAt: Date | null
   syncInProgress: boolean | null
   stravaSyncToken: string | null
@@ -218,6 +220,7 @@ export type UserCountAggregateOutputType = {
   swimCssSecPer100m: number
   primaryLoadMetric: number
   uiPreferences: number
+  trainingTimezone: number
   lastSyncAt: number
   syncInProgress: number
   stravaSyncToken: number
@@ -317,6 +320,7 @@ export type UserMinAggregateInputType = {
   matchToMyWhoosh?: true
   swimCssSecPer100m?: true
   primaryLoadMetric?: true
+  trainingTimezone?: true
   lastSyncAt?: true
   syncInProgress?: true
   stravaSyncToken?: true
@@ -370,6 +374,7 @@ export type UserMaxAggregateInputType = {
   matchToMyWhoosh?: true
   swimCssSecPer100m?: true
   primaryLoadMetric?: true
+  trainingTimezone?: true
   lastSyncAt?: true
   syncInProgress?: true
   stravaSyncToken?: true
@@ -424,6 +429,7 @@ export type UserCountAggregateInputType = {
   swimCssSecPer100m?: true
   primaryLoadMetric?: true
   uiPreferences?: true
+  trainingTimezone?: true
   lastSyncAt?: true
   syncInProgress?: true
   stravaSyncToken?: true
@@ -565,6 +571,7 @@ export type UserGroupByOutputType = {
   swimCssSecPer100m: number | null
   primaryLoadMetric: string
   uiPreferences: runtime.JsonValue | null
+  trainingTimezone: string | null
   lastSyncAt: Date | null
   syncInProgress: boolean
   stravaSyncToken: string | null
@@ -642,6 +649,7 @@ export type UserWhereInput = {
   swimCssSecPer100m?: Prisma.IntNullableFilter<"User"> | number | null
   primaryLoadMetric?: Prisma.StringFilter<"User"> | string
   uiPreferences?: Prisma.JsonNullableFilter<"User">
+  trainingTimezone?: Prisma.StringNullableFilter<"User"> | string | null
   lastSyncAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   syncInProgress?: Prisma.BoolFilter<"User"> | boolean
   stravaSyncToken?: Prisma.StringNullableFilter<"User"> | string | null
@@ -735,6 +743,7 @@ export type UserOrderByWithRelationInput = {
   swimCssSecPer100m?: Prisma.SortOrderInput | Prisma.SortOrder
   primaryLoadMetric?: Prisma.SortOrder
   uiPreferences?: Prisma.SortOrderInput | Prisma.SortOrder
+  trainingTimezone?: Prisma.SortOrderInput | Prisma.SortOrder
   lastSyncAt?: Prisma.SortOrderInput | Prisma.SortOrder
   syncInProgress?: Prisma.SortOrder
   stravaSyncToken?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -831,6 +840,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   swimCssSecPer100m?: Prisma.IntNullableFilter<"User"> | number | null
   primaryLoadMetric?: Prisma.StringFilter<"User"> | string
   uiPreferences?: Prisma.JsonNullableFilter<"User">
+  trainingTimezone?: Prisma.StringNullableFilter<"User"> | string | null
   lastSyncAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   syncInProgress?: Prisma.BoolFilter<"User"> | boolean
   stravaSyncToken?: Prisma.StringNullableFilter<"User"> | string | null
@@ -924,6 +934,7 @@ export type UserOrderByWithAggregationInput = {
   swimCssSecPer100m?: Prisma.SortOrderInput | Prisma.SortOrder
   primaryLoadMetric?: Prisma.SortOrder
   uiPreferences?: Prisma.SortOrderInput | Prisma.SortOrder
+  trainingTimezone?: Prisma.SortOrderInput | Prisma.SortOrder
   lastSyncAt?: Prisma.SortOrderInput | Prisma.SortOrder
   syncInProgress?: Prisma.SortOrder
   stravaSyncToken?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -986,6 +997,7 @@ export type UserScalarWhereWithAggregatesInput = {
   swimCssSecPer100m?: Prisma.IntNullableWithAggregatesFilter<"User"> | number | null
   primaryLoadMetric?: Prisma.StringWithAggregatesFilter<"User"> | string
   uiPreferences?: Prisma.JsonNullableWithAggregatesFilter<"User">
+  trainingTimezone?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   lastSyncAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
   syncInProgress?: Prisma.BoolWithAggregatesFilter<"User"> | boolean
   stravaSyncToken?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
@@ -1040,6 +1052,7 @@ export type UserCreateInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -1133,6 +1146,7 @@ export type UserUncheckedCreateInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -1226,6 +1240,7 @@ export type UserUpdateInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1319,6 +1334,7 @@ export type UserUncheckedUpdateInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1412,6 +1428,7 @@ export type UserCreateManyInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -1466,6 +1483,7 @@ export type UserUpdateManyMutationInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1520,6 +1538,7 @@ export type UserUncheckedUpdateManyInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1574,6 +1593,7 @@ export type UserCountOrderByAggregateInput = {
   swimCssSecPer100m?: Prisma.SortOrder
   primaryLoadMetric?: Prisma.SortOrder
   uiPreferences?: Prisma.SortOrder
+  trainingTimezone?: Prisma.SortOrder
   lastSyncAt?: Prisma.SortOrder
   syncInProgress?: Prisma.SortOrder
   stravaSyncToken?: Prisma.SortOrder
@@ -1649,6 +1669,7 @@ export type UserMaxOrderByAggregateInput = {
   matchToMyWhoosh?: Prisma.SortOrder
   swimCssSecPer100m?: Prisma.SortOrder
   primaryLoadMetric?: Prisma.SortOrder
+  trainingTimezone?: Prisma.SortOrder
   lastSyncAt?: Prisma.SortOrder
   syncInProgress?: Prisma.SortOrder
   stravaSyncToken?: Prisma.SortOrder
@@ -1702,6 +1723,7 @@ export type UserMinOrderByAggregateInput = {
   matchToMyWhoosh?: Prisma.SortOrder
   swimCssSecPer100m?: Prisma.SortOrder
   primaryLoadMetric?: Prisma.SortOrder
+  trainingTimezone?: Prisma.SortOrder
   lastSyncAt?: Prisma.SortOrder
   syncInProgress?: Prisma.SortOrder
   stravaSyncToken?: Prisma.SortOrder
@@ -2392,6 +2414,7 @@ export type UserCreateWithoutConsentsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -2484,6 +2507,7 @@ export type UserUncheckedCreateWithoutConsentsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -2592,6 +2616,7 @@ export type UserUpdateWithoutConsentsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2684,6 +2709,7 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2776,6 +2802,7 @@ export type UserCreateWithoutAiSettingsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -2868,6 +2895,7 @@ export type UserUncheckedCreateWithoutAiSettingsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -2976,6 +3004,7 @@ export type UserUpdateWithoutAiSettingsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3068,6 +3097,7 @@ export type UserUncheckedUpdateWithoutAiSettingsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3160,6 +3190,7 @@ export type UserCreateWithoutFeedbackJobsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -3252,6 +3283,7 @@ export type UserUncheckedCreateWithoutFeedbackJobsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -3360,6 +3392,7 @@ export type UserUpdateWithoutFeedbackJobsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3452,6 +3485,7 @@ export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3544,6 +3578,7 @@ export type UserCreateWithoutAccountsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -3636,6 +3671,7 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -3744,6 +3780,7 @@ export type UserUpdateWithoutAccountsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3836,6 +3873,7 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -3928,6 +3966,7 @@ export type UserCreateWithoutSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -4020,6 +4059,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -4128,6 +4168,7 @@ export type UserUpdateWithoutSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4220,6 +4261,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4312,6 +4354,7 @@ export type UserCreateWithoutActivitiesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -4404,6 +4447,7 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -4512,6 +4556,7 @@ export type UserUpdateWithoutActivitiesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4604,6 +4649,7 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4696,6 +4742,7 @@ export type UserCreateWithoutDailyFitnessInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -4788,6 +4835,7 @@ export type UserUncheckedCreateWithoutDailyFitnessInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -4896,6 +4944,7 @@ export type UserUpdateWithoutDailyFitnessInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -4988,6 +5037,7 @@ export type UserUncheckedUpdateWithoutDailyFitnessInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5080,6 +5130,7 @@ export type UserCreateWithoutSupplementStacksInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -5172,6 +5223,7 @@ export type UserUncheckedCreateWithoutSupplementStacksInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -5280,6 +5332,7 @@ export type UserUpdateWithoutSupplementStacksInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5372,6 +5425,7 @@ export type UserUncheckedUpdateWithoutSupplementStacksInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5464,6 +5518,7 @@ export type UserCreateWithoutSupplementsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -5556,6 +5611,7 @@ export type UserUncheckedCreateWithoutSupplementsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -5664,6 +5720,7 @@ export type UserUpdateWithoutSupplementsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5756,6 +5813,7 @@ export type UserUncheckedUpdateWithoutSupplementsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -5848,6 +5906,7 @@ export type UserCreateWithoutDailyHealthLogsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -5940,6 +5999,7 @@ export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -6048,6 +6108,7 @@ export type UserUpdateWithoutDailyHealthLogsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6140,6 +6201,7 @@ export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6232,6 +6294,7 @@ export type UserCreateWithoutGoalsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -6324,6 +6387,7 @@ export type UserUncheckedCreateWithoutGoalsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -6432,6 +6496,7 @@ export type UserUpdateWithoutGoalsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6524,6 +6589,7 @@ export type UserUncheckedUpdateWithoutGoalsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6616,6 +6682,7 @@ export type UserCreateWithoutNotificationsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -6708,6 +6775,7 @@ export type UserUncheckedCreateWithoutNotificationsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -6816,6 +6884,7 @@ export type UserUpdateWithoutNotificationsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -6908,6 +6977,7 @@ export type UserUncheckedUpdateWithoutNotificationsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7000,6 +7070,7 @@ export type UserCreateWithoutPushSubscriptionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -7092,6 +7163,7 @@ export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -7200,6 +7272,7 @@ export type UserUpdateWithoutPushSubscriptionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7292,6 +7365,7 @@ export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7384,6 +7458,7 @@ export type UserCreateWithoutReminderSettingsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -7476,6 +7551,7 @@ export type UserUncheckedCreateWithoutReminderSettingsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -7584,6 +7660,7 @@ export type UserUpdateWithoutReminderSettingsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7676,6 +7753,7 @@ export type UserUncheckedUpdateWithoutReminderSettingsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -7768,6 +7846,7 @@ export type UserCreateWithoutApiKeyInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -7860,6 +7939,7 @@ export type UserUncheckedCreateWithoutApiKeyInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -7968,6 +8048,7 @@ export type UserUpdateWithoutApiKeyInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8060,6 +8141,7 @@ export type UserUncheckedUpdateWithoutApiKeyInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8152,6 +8234,7 @@ export type UserCreateWithoutChatMessagesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -8244,6 +8327,7 @@ export type UserUncheckedCreateWithoutChatMessagesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -8352,6 +8436,7 @@ export type UserUpdateWithoutChatMessagesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8444,6 +8529,7 @@ export type UserUncheckedUpdateWithoutChatMessagesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8536,6 +8622,7 @@ export type UserCreateWithoutChatSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -8628,6 +8715,7 @@ export type UserUncheckedCreateWithoutChatSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -8736,6 +8824,7 @@ export type UserUpdateWithoutChatSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8828,6 +8917,7 @@ export type UserUncheckedUpdateWithoutChatSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -8920,6 +9010,7 @@ export type UserCreateWithoutUsageHistoryInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -9012,6 +9103,7 @@ export type UserUncheckedCreateWithoutUsageHistoryInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -9120,6 +9212,7 @@ export type UserUpdateWithoutUsageHistoryInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9212,6 +9305,7 @@ export type UserUncheckedUpdateWithoutUsageHistoryInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9304,6 +9398,7 @@ export type UserCreateWithoutFoodItemsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -9396,6 +9491,7 @@ export type UserUncheckedCreateWithoutFoodItemsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -9504,6 +9600,7 @@ export type UserUpdateWithoutFoodItemsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9596,6 +9693,7 @@ export type UserUncheckedUpdateWithoutFoodItemsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9688,6 +9786,7 @@ export type UserCreateWithoutNutritionLogsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -9780,6 +9879,7 @@ export type UserUncheckedCreateWithoutNutritionLogsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -9888,6 +9988,7 @@ export type UserUpdateWithoutNutritionLogsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -9980,6 +10081,7 @@ export type UserUncheckedUpdateWithoutNutritionLogsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10072,6 +10174,7 @@ export type UserCreateWithoutNutritionTargetInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -10164,6 +10267,7 @@ export type UserUncheckedCreateWithoutNutritionTargetInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -10272,6 +10376,7 @@ export type UserUpdateWithoutNutritionTargetInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10364,6 +10469,7 @@ export type UserUncheckedUpdateWithoutNutritionTargetInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10456,6 +10562,7 @@ export type UserCreateWithoutBodyMeasurementsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -10548,6 +10655,7 @@ export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -10656,6 +10764,7 @@ export type UserUpdateWithoutBodyMeasurementsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10748,6 +10857,7 @@ export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -10840,6 +10950,7 @@ export type UserCreateWithoutFastingSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -10932,6 +11043,7 @@ export type UserUncheckedCreateWithoutFastingSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -11040,6 +11152,7 @@ export type UserUpdateWithoutFastingSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11132,6 +11245,7 @@ export type UserUncheckedUpdateWithoutFastingSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11224,6 +11338,7 @@ export type UserCreateWithoutHealthInsightsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -11316,6 +11431,7 @@ export type UserUncheckedCreateWithoutHealthInsightsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -11424,6 +11540,7 @@ export type UserUpdateWithoutHealthInsightsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11516,6 +11633,7 @@ export type UserUncheckedUpdateWithoutHealthInsightsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11608,6 +11726,7 @@ export type UserCreateWithoutSavedMealsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -11700,6 +11819,7 @@ export type UserUncheckedCreateWithoutSavedMealsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -11808,6 +11928,7 @@ export type UserUpdateWithoutSavedMealsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11900,6 +12021,7 @@ export type UserUncheckedUpdateWithoutSavedMealsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -11992,6 +12114,7 @@ export type UserCreateWithoutFoodFavoritesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -12084,6 +12207,7 @@ export type UserUncheckedCreateWithoutFoodFavoritesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -12192,6 +12316,7 @@ export type UserUpdateWithoutFoodFavoritesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -12284,6 +12409,7 @@ export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -12376,6 +12502,7 @@ export type UserCreateWithoutDeviceTokensInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -12468,6 +12595,7 @@ export type UserUncheckedCreateWithoutDeviceTokensInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -12576,6 +12704,7 @@ export type UserUpdateWithoutDeviceTokensInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -12668,6 +12797,7 @@ export type UserUncheckedUpdateWithoutDeviceTokensInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -12760,6 +12890,7 @@ export type UserCreateWithoutDailyReadinessRecordsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -12852,6 +12983,7 @@ export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -12960,6 +13092,7 @@ export type UserUpdateWithoutDailyReadinessRecordsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13052,6 +13185,7 @@ export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13144,6 +13278,7 @@ export type UserCreateWithoutReadinessBaselinesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -13236,6 +13371,7 @@ export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -13344,6 +13480,7 @@ export type UserUpdateWithoutReadinessBaselinesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13436,6 +13573,7 @@ export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13528,6 +13666,7 @@ export type UserCreateWithoutAdaptedWorkoutsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -13620,6 +13759,7 @@ export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -13728,6 +13868,7 @@ export type UserUpdateWithoutAdaptedWorkoutsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13820,6 +13961,7 @@ export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -13912,6 +14054,7 @@ export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -14004,6 +14147,7 @@ export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -14112,6 +14256,7 @@ export type UserUpdateWithoutWeeklyReconciliationRecordsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14204,6 +14349,7 @@ export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14296,6 +14442,7 @@ export type UserCreateWithoutWeekTemplatesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -14388,6 +14535,7 @@ export type UserUncheckedCreateWithoutWeekTemplatesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -14496,6 +14644,7 @@ export type UserUpdateWithoutWeekTemplatesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14588,6 +14737,7 @@ export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14680,6 +14830,7 @@ export type UserCreateWithoutGuidedPlanSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -14772,6 +14923,7 @@ export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -14880,6 +15032,7 @@ export type UserUpdateWithoutGuidedPlanSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -14972,6 +15125,7 @@ export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15064,6 +15218,7 @@ export type UserCreateWithoutMcpOAuthCodesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -15156,6 +15311,7 @@ export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -15264,6 +15420,7 @@ export type UserUpdateWithoutMcpOAuthCodesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15356,6 +15513,7 @@ export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15448,6 +15606,7 @@ export type UserCreateWithoutMcpOAuthTokensInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -15540,6 +15699,7 @@ export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -15648,6 +15808,7 @@ export type UserUpdateWithoutMcpOAuthTokensInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15740,6 +15901,7 @@ export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -15832,6 +15994,7 @@ export type UserCreateWithoutMobileRefreshTokensInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -15924,6 +16087,7 @@ export type UserUncheckedCreateWithoutMobileRefreshTokensInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -16032,6 +16196,7 @@ export type UserUpdateWithoutMobileRefreshTokensInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16124,6 +16289,7 @@ export type UserUncheckedUpdateWithoutMobileRefreshTokensInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16216,6 +16382,7 @@ export type UserCreateWithoutStravaWebhookJobsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -16308,6 +16475,7 @@ export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -16416,6 +16584,7 @@ export type UserUpdateWithoutStravaWebhookJobsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16508,6 +16677,7 @@ export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16600,6 +16770,7 @@ export type UserCreateWithoutActivityFeedClockInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -16692,6 +16863,7 @@ export type UserUncheckedCreateWithoutActivityFeedClockInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -16800,6 +16972,7 @@ export type UserUpdateWithoutActivityFeedClockInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16892,6 +17065,7 @@ export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -16984,6 +17158,7 @@ export type UserCreateWithoutActivityFeedChangesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -17076,6 +17251,7 @@ export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
   swimCssSecPer100m?: number | null
   primaryLoadMetric?: string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
   lastSyncAt?: Date | string | null
   syncInProgress?: boolean
   stravaSyncToken?: string | null
@@ -17184,6 +17360,7 @@ export type UserUpdateWithoutActivityFeedChangesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -17276,6 +17453,7 @@ export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
   swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
   uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -17696,6 +17874,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   swimCssSecPer100m?: boolean
   primaryLoadMetric?: boolean
   uiPreferences?: boolean
+  trainingTimezone?: boolean
   lastSyncAt?: boolean
   syncInProgress?: boolean
   stravaSyncToken?: boolean
@@ -17790,6 +17969,7 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   swimCssSecPer100m?: boolean
   primaryLoadMetric?: boolean
   uiPreferences?: boolean
+  trainingTimezone?: boolean
   lastSyncAt?: boolean
   syncInProgress?: boolean
   stravaSyncToken?: boolean
@@ -17844,6 +18024,7 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   swimCssSecPer100m?: boolean
   primaryLoadMetric?: boolean
   uiPreferences?: boolean
+  trainingTimezone?: boolean
   lastSyncAt?: boolean
   syncInProgress?: boolean
   stravaSyncToken?: boolean
@@ -17898,6 +18079,7 @@ export type UserSelectScalar = {
   swimCssSecPer100m?: boolean
   primaryLoadMetric?: boolean
   uiPreferences?: boolean
+  trainingTimezone?: boolean
   lastSyncAt?: boolean
   syncInProgress?: boolean
   stravaSyncToken?: boolean
@@ -17910,7 +18092,7 @@ export type UserSelectScalar = {
   tokenVersion?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "name" | "image" | "emailVerified" | "passwordHash" | "authMethod" | "stravaId" | "stravaAccessToken" | "stravaRefreshToken" | "stravaTokenExpiry" | "sex" | "birthDate" | "hrMax" | "hrRest" | "weight" | "height" | "thresholdHeartRate" | "thresholdPace" | "hrZone1Max" | "hrZone2Max" | "hrZone3Max" | "hrZone4Max" | "hrZone5Max" | "hrZone6Max" | "hrZoneMethod" | "vdotCorrectionFactor" | "effectiveVo2maxCorrectionFactor" | "vdotReferenceRaceDate" | "vdotReferenceRaceTime" | "vdotReferenceRaceType" | "autoRevolvingVo2max" | "autoRevolvingCalculatedAt" | "includeCrossTraining" | "useImperial" | "ftpWatts" | "autoEstimateFtp" | "matchToMyWhoosh" | "swimCssSecPer100m" | "primaryLoadMetric" | "uiPreferences" | "lastSyncAt" | "syncInProgress" | "stravaSyncToken" | "stravaSyncExpiresAt" | "stravaSyncRange" | "createdAt" | "updatedAt" | "healthTrackingEnabled" | "isAdmin" | "tokenVersion", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "name" | "image" | "emailVerified" | "passwordHash" | "authMethod" | "stravaId" | "stravaAccessToken" | "stravaRefreshToken" | "stravaTokenExpiry" | "sex" | "birthDate" | "hrMax" | "hrRest" | "weight" | "height" | "thresholdHeartRate" | "thresholdPace" | "hrZone1Max" | "hrZone2Max" | "hrZone3Max" | "hrZone4Max" | "hrZone5Max" | "hrZone6Max" | "hrZoneMethod" | "vdotCorrectionFactor" | "effectiveVo2maxCorrectionFactor" | "vdotReferenceRaceDate" | "vdotReferenceRaceTime" | "vdotReferenceRaceType" | "autoRevolvingVo2max" | "autoRevolvingCalculatedAt" | "includeCrossTraining" | "useImperial" | "ftpWatts" | "autoEstimateFtp" | "matchToMyWhoosh" | "swimCssSecPer100m" | "primaryLoadMetric" | "uiPreferences" | "trainingTimezone" | "lastSyncAt" | "syncInProgress" | "stravaSyncToken" | "stravaSyncExpiresAt" | "stravaSyncRange" | "createdAt" | "updatedAt" | "healthTrackingEnabled" | "isAdmin" | "tokenVersion", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   mcpOAuthCodes?: boolean | Prisma.User$mcpOAuthCodesArgs<ExtArgs>
   mcpOAuthTokens?: boolean | Prisma.User$mcpOAuthTokensArgs<ExtArgs>
@@ -18041,6 +18223,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     swimCssSecPer100m: number | null
     primaryLoadMetric: string
     uiPreferences: runtime.JsonValue | null
+    trainingTimezone: string | null
     lastSyncAt: Date | null
     syncInProgress: boolean
     stravaSyncToken: string | null
@@ -18554,6 +18737,7 @@ export interface UserFieldRefs {
   readonly swimCssSecPer100m: Prisma.FieldRef<"User", 'Int'>
   readonly primaryLoadMetric: Prisma.FieldRef<"User", 'String'>
   readonly uiPreferences: Prisma.FieldRef<"User", 'Json'>
+  readonly trainingTimezone: Prisma.FieldRef<"User", 'String'>
   readonly lastSyncAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly syncInProgress: Prisma.FieldRef<"User", 'Boolean'>
   readonly stravaSyncToken: Prisma.FieldRef<"User", 'String'>

@@ -27,7 +27,9 @@ import android.location.LocationManager
 import kotlinx.coroutines.withContext
 import com.runflow2.app.MainActivity
 import com.runflow2.app.R
+import com.runflow2.app.AppContainer
 import com.runflow2.app.RunFlowApp
+import com.runflow2.app.data.workspace.WorkspaceHandoff
 import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.ActivityEntity
 import com.runflow2.app.data.sync.toJsonOrNull
@@ -54,7 +56,8 @@ import java.util.UUID
  */
 class RecordingService : Service(), TextToSpeech.OnInitListener {
 
-    private val container get() = (application as RunFlowApp).container
+    private var workspaceLease: WorkspaceHandoff.Lease<AppContainer>? = null
+    private val container get() = checkNotNull(workspaceLease).workspace
     private val controller get() = container.recording
 
     private lateinit var locationManager: LocationManager
@@ -100,15 +103,20 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val activation = intent?.getStringExtra(EXTRA_ACTIVATION)
+        if (workspaceLease == null && intent?.action == ACTION_START) {
+            workspaceLease = activation?.let { (application as RunFlowApp).claimRecording(it) }
+            if (workspaceLease == null) startAsForeground()
+        } else if (intent?.action == ACTION_START) {
+            return START_NOT_STICKY
+        }
+        if (workspaceLease == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (activation != container.activationId) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_START -> {
-                // guard against a second START resetting a live session
-                val current = controller.state.value.status
-                if (current == RecStatus.RUNNING || current == RecStatus.PAUSED ||
-                    current == RecStatus.COUNTDOWN
-                ) {
-                    return START_STICKY
-                }
                 val workoutId = intent.getStringExtra(EXTRA_WORKOUT_ID)
                 val autoPause = intent.getBooleanExtra(EXTRA_AUTO_PAUSE, true)
                 val voice = intent.getBooleanExtra(EXTRA_VOICE, true)
@@ -146,7 +154,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             }
             else -> if (controller.state.value.status == RecStatus.IDLE) stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     /**
@@ -321,7 +329,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             s.workoutId?.let { container.repository.completeWorkout(it, entity.id) }
             controller.lastSavedActivityId = entity.id
             // Upload opportunistically; if offline the outbox keeps it queued.
-            com.runflow2.app.data.sync.SyncWorker.syncNow(this)
+            com.runflow2.app.data.sync.SyncWorker.syncNow(this, container.activationId)
         }
         controller.reset()
         stopSelf()
@@ -452,6 +460,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         scope.cancel()
         stopGps()
         tts?.shutdown()
+        workspaceLease?.let { (application as RunFlowApp).releaseRecording(it) }
         super.onDestroy()
     }
 
@@ -467,11 +476,13 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_WORKOUT_ID = "workout_id"
         const val EXTRA_AUTO_PAUSE = "auto_pause"
         const val EXTRA_VOICE = "voice"
+        private const val EXTRA_ACTIVATION = "workspace_activation"
         private const val MAX_ROUTE_POINTS = 4000
 
-        fun start(context: Context, workoutId: String?, autoPause: Boolean, voice: Boolean) {
+        fun start(context: Context, activationId: String, workoutId: String?, autoPause: Boolean, voice: Boolean) {
             val intent = Intent(context, RecordingService::class.java).apply {
                 action = ACTION_START
+                putExtra(EXTRA_ACTIVATION, activationId)
                 putExtra(EXTRA_WORKOUT_ID, workoutId)
                 putExtra(EXTRA_AUTO_PAUSE, autoPause)
                 putExtra(EXTRA_VOICE, voice)
@@ -479,10 +490,13 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             ContextCompat.startForegroundService(context, intent)
         }
 
-        fun send(context: Context, action: String) {
-            context.startService(Intent(context, RecordingService::class.java).apply { this.action = action })
+        fun send(context: Context, activationId: String, action: String) {
+            context.startService(Intent(context, RecordingService::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_ACTIVATION, activationId)
+            })
         }
 
-        fun lap(context: Context) = send(context, ACTION_LAP)
+        fun lap(context: Context, activationId: String) = send(context, activationId, ACTION_LAP)
     }
 }

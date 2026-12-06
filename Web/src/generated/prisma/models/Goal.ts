@@ -27,6 +27,7 @@ export type AggregateGoal = {
 }
 
 export type GoalAvgAggregateOutputType = {
+  planRevision: number | null
   targetTime: number | null
   currentVdot: number | null
   predictedTime: number | null
@@ -58,6 +59,7 @@ export type GoalAvgAggregateOutputType = {
 }
 
 export type GoalSumAggregateOutputType = {
+  planRevision: number | null
   targetTime: number | null
   currentVdot: number | null
   predictedTime: number | null
@@ -94,7 +96,11 @@ export type GoalMinAggregateOutputType = {
   name: string | null
   raceType: $Enums.RaceType | null
   raceDate: Date | null
+  raceDateLocal: Date | null
   planStartDate: Date | null
+  planStartDateLocal: Date | null
+  planRevision: number | null
+  requireWorkoutRevisions: boolean | null
   targetTime: number | null
   currentVdot: number | null
   predictedTime: number | null
@@ -144,7 +150,11 @@ export type GoalMaxAggregateOutputType = {
   name: string | null
   raceType: $Enums.RaceType | null
   raceDate: Date | null
+  raceDateLocal: Date | null
   planStartDate: Date | null
+  planStartDateLocal: Date | null
+  planRevision: number | null
+  requireWorkoutRevisions: boolean | null
   targetTime: number | null
   currentVdot: number | null
   predictedTime: number | null
@@ -194,7 +204,11 @@ export type GoalCountAggregateOutputType = {
   name: number
   raceType: number
   raceDate: number
+  raceDateLocal: number
   planStartDate: number
+  planStartDateLocal: number
+  planRevision: number
+  requireWorkoutRevisions: number
   targetTime: number
   currentVdot: number
   predictedTime: number
@@ -244,6 +258,7 @@ export type GoalCountAggregateOutputType = {
 
 
 export type GoalAvgAggregateInputType = {
+  planRevision?: true
   targetTime?: true
   currentVdot?: true
   predictedTime?: true
@@ -275,6 +290,7 @@ export type GoalAvgAggregateInputType = {
 }
 
 export type GoalSumAggregateInputType = {
+  planRevision?: true
   targetTime?: true
   currentVdot?: true
   predictedTime?: true
@@ -311,7 +327,11 @@ export type GoalMinAggregateInputType = {
   name?: true
   raceType?: true
   raceDate?: true
+  raceDateLocal?: true
   planStartDate?: true
+  planStartDateLocal?: true
+  planRevision?: true
+  requireWorkoutRevisions?: true
   targetTime?: true
   currentVdot?: true
   predictedTime?: true
@@ -361,7 +381,11 @@ export type GoalMaxAggregateInputType = {
   name?: true
   raceType?: true
   raceDate?: true
+  raceDateLocal?: true
   planStartDate?: true
+  planStartDateLocal?: true
+  planRevision?: true
+  requireWorkoutRevisions?: true
   targetTime?: true
   currentVdot?: true
   predictedTime?: true
@@ -411,7 +435,11 @@ export type GoalCountAggregateInputType = {
   name?: true
   raceType?: true
   raceDate?: true
+  raceDateLocal?: true
   planStartDate?: true
+  planStartDateLocal?: true
+  planRevision?: true
+  requireWorkoutRevisions?: true
   targetTime?: true
   currentVdot?: true
   predictedTime?: true
@@ -551,7 +579,11 @@ export type GoalGroupByOutputType = {
   name: string
   raceType: $Enums.RaceType | null
   raceDate: Date | null
+  raceDateLocal: Date | null
   planStartDate: Date | null
+  planStartDateLocal: Date | null
+  planRevision: number
+  requireWorkoutRevisions: boolean
   targetTime: number | null
   currentVdot: number | null
   predictedTime: number | null
@@ -627,7 +659,11 @@ export type GoalWhereInput = {
   name?: Prisma.StringFilter<"Goal"> | string
   raceType?: Prisma.EnumRaceTypeNullableFilter<"Goal"> | $Enums.RaceType | null
   raceDate?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  raceDateLocal?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
   planStartDate?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  planStartDateLocal?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  planRevision?: Prisma.IntFilter<"Goal"> | number
+  requireWorkoutRevisions?: Prisma.BoolFilter<"Goal"> | boolean
   targetTime?: Prisma.IntNullableFilter<"Goal"> | number | null
   currentVdot?: Prisma.FloatNullableFilter<"Goal"> | number | null
   predictedTime?: Prisma.IntNullableFilter<"Goal"> | number | null
@@ -672,6 +708,7 @@ export type GoalWhereInput = {
   weeklySwimMetersGoal?: Prisma.FloatNullableFilter<"Goal"> | number | null
   targetWeeklyTss?: Prisma.FloatNullableFilter<"Goal"> | number | null
   phaseBlocks?: Prisma.JsonNullableFilter<"Goal">
+  importRequests?: Prisma.PlanImportRequestListRelationFilter
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   workouts?: Prisma.WorkoutListRelationFilter
   raceResult?: Prisma.XOR<Prisma.RaceResultNullableScalarRelationFilter, Prisma.RaceResultWhereInput> | null
@@ -691,7 +728,11 @@ export type GoalOrderByWithRelationInput = {
   name?: Prisma.SortOrder
   raceType?: Prisma.SortOrderInput | Prisma.SortOrder
   raceDate?: Prisma.SortOrderInput | Prisma.SortOrder
+  raceDateLocal?: Prisma.SortOrderInput | Prisma.SortOrder
   planStartDate?: Prisma.SortOrderInput | Prisma.SortOrder
+  planStartDateLocal?: Prisma.SortOrderInput | Prisma.SortOrder
+  planRevision?: Prisma.SortOrder
+  requireWorkoutRevisions?: Prisma.SortOrder
   targetTime?: Prisma.SortOrderInput | Prisma.SortOrder
   currentVdot?: Prisma.SortOrderInput | Prisma.SortOrder
   predictedTime?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -736,6 +777,7 @@ export type GoalOrderByWithRelationInput = {
   weeklySwimMetersGoal?: Prisma.SortOrderInput | Prisma.SortOrder
   targetWeeklyTss?: Prisma.SortOrderInput | Prisma.SortOrder
   phaseBlocks?: Prisma.SortOrderInput | Prisma.SortOrder
+  importRequests?: Prisma.PlanImportRequestOrderByRelationAggregateInput
   user?: Prisma.UserOrderByWithRelationInput
   workouts?: Prisma.WorkoutOrderByRelationAggregateInput
   raceResult?: Prisma.RaceResultOrderByWithRelationInput
@@ -759,7 +801,11 @@ export type GoalWhereUniqueInput = Prisma.AtLeast<{
   name?: Prisma.StringFilter<"Goal"> | string
   raceType?: Prisma.EnumRaceTypeNullableFilter<"Goal"> | $Enums.RaceType | null
   raceDate?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  raceDateLocal?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
   planStartDate?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  planStartDateLocal?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  planRevision?: Prisma.IntFilter<"Goal"> | number
+  requireWorkoutRevisions?: Prisma.BoolFilter<"Goal"> | boolean
   targetTime?: Prisma.IntNullableFilter<"Goal"> | number | null
   currentVdot?: Prisma.FloatNullableFilter<"Goal"> | number | null
   predictedTime?: Prisma.IntNullableFilter<"Goal"> | number | null
@@ -804,6 +850,7 @@ export type GoalWhereUniqueInput = Prisma.AtLeast<{
   weeklySwimMetersGoal?: Prisma.FloatNullableFilter<"Goal"> | number | null
   targetWeeklyTss?: Prisma.FloatNullableFilter<"Goal"> | number | null
   phaseBlocks?: Prisma.JsonNullableFilter<"Goal">
+  importRequests?: Prisma.PlanImportRequestListRelationFilter
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   workouts?: Prisma.WorkoutListRelationFilter
   raceResult?: Prisma.XOR<Prisma.RaceResultNullableScalarRelationFilter, Prisma.RaceResultWhereInput> | null
@@ -823,7 +870,11 @@ export type GoalOrderByWithAggregationInput = {
   name?: Prisma.SortOrder
   raceType?: Prisma.SortOrderInput | Prisma.SortOrder
   raceDate?: Prisma.SortOrderInput | Prisma.SortOrder
+  raceDateLocal?: Prisma.SortOrderInput | Prisma.SortOrder
   planStartDate?: Prisma.SortOrderInput | Prisma.SortOrder
+  planStartDateLocal?: Prisma.SortOrderInput | Prisma.SortOrder
+  planRevision?: Prisma.SortOrder
+  requireWorkoutRevisions?: Prisma.SortOrder
   targetTime?: Prisma.SortOrderInput | Prisma.SortOrder
   currentVdot?: Prisma.SortOrderInput | Prisma.SortOrder
   predictedTime?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -884,7 +935,11 @@ export type GoalScalarWhereWithAggregatesInput = {
   name?: Prisma.StringWithAggregatesFilter<"Goal"> | string
   raceType?: Prisma.EnumRaceTypeNullableWithAggregatesFilter<"Goal"> | $Enums.RaceType | null
   raceDate?: Prisma.DateTimeNullableWithAggregatesFilter<"Goal"> | Date | string | null
+  raceDateLocal?: Prisma.DateTimeNullableWithAggregatesFilter<"Goal"> | Date | string | null
   planStartDate?: Prisma.DateTimeNullableWithAggregatesFilter<"Goal"> | Date | string | null
+  planStartDateLocal?: Prisma.DateTimeNullableWithAggregatesFilter<"Goal"> | Date | string | null
+  planRevision?: Prisma.IntWithAggregatesFilter<"Goal"> | number
+  requireWorkoutRevisions?: Prisma.BoolWithAggregatesFilter<"Goal"> | boolean
   targetTime?: Prisma.IntNullableWithAggregatesFilter<"Goal"> | number | null
   currentVdot?: Prisma.FloatNullableWithAggregatesFilter<"Goal"> | number | null
   predictedTime?: Prisma.IntNullableWithAggregatesFilter<"Goal"> | number | null
@@ -936,7 +991,11 @@ export type GoalCreateInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -980,6 +1039,7 @@ export type GoalCreateInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -999,7 +1059,11 @@ export type GoalUncheckedCreateInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -1044,6 +1108,7 @@ export type GoalUncheckedCreateInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -1060,7 +1125,11 @@ export type GoalUpdateInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1104,6 +1173,7 @@ export type GoalUpdateInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -1123,7 +1193,11 @@ export type GoalUncheckedUpdateInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1168,6 +1242,7 @@ export type GoalUncheckedUpdateInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -1185,7 +1260,11 @@ export type GoalCreateManyInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -1237,7 +1316,11 @@ export type GoalUpdateManyMutationInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1289,7 +1372,11 @@ export type GoalUncheckedUpdateManyInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1362,7 +1449,11 @@ export type GoalCountOrderByAggregateInput = {
   name?: Prisma.SortOrder
   raceType?: Prisma.SortOrder
   raceDate?: Prisma.SortOrder
+  raceDateLocal?: Prisma.SortOrder
   planStartDate?: Prisma.SortOrder
+  planStartDateLocal?: Prisma.SortOrder
+  planRevision?: Prisma.SortOrder
+  requireWorkoutRevisions?: Prisma.SortOrder
   targetTime?: Prisma.SortOrder
   currentVdot?: Prisma.SortOrder
   predictedTime?: Prisma.SortOrder
@@ -1410,6 +1501,7 @@ export type GoalCountOrderByAggregateInput = {
 }
 
 export type GoalAvgOrderByAggregateInput = {
+  planRevision?: Prisma.SortOrder
   targetTime?: Prisma.SortOrder
   currentVdot?: Prisma.SortOrder
   predictedTime?: Prisma.SortOrder
@@ -1446,7 +1538,11 @@ export type GoalMaxOrderByAggregateInput = {
   name?: Prisma.SortOrder
   raceType?: Prisma.SortOrder
   raceDate?: Prisma.SortOrder
+  raceDateLocal?: Prisma.SortOrder
   planStartDate?: Prisma.SortOrder
+  planStartDateLocal?: Prisma.SortOrder
+  planRevision?: Prisma.SortOrder
+  requireWorkoutRevisions?: Prisma.SortOrder
   targetTime?: Prisma.SortOrder
   currentVdot?: Prisma.SortOrder
   predictedTime?: Prisma.SortOrder
@@ -1496,7 +1592,11 @@ export type GoalMinOrderByAggregateInput = {
   name?: Prisma.SortOrder
   raceType?: Prisma.SortOrder
   raceDate?: Prisma.SortOrder
+  raceDateLocal?: Prisma.SortOrder
   planStartDate?: Prisma.SortOrder
+  planStartDateLocal?: Prisma.SortOrder
+  planRevision?: Prisma.SortOrder
+  requireWorkoutRevisions?: Prisma.SortOrder
   targetTime?: Prisma.SortOrder
   currentVdot?: Prisma.SortOrder
   predictedTime?: Prisma.SortOrder
@@ -1541,6 +1641,7 @@ export type GoalMinOrderByAggregateInput = {
 }
 
 export type GoalSumOrderByAggregateInput = {
+  planRevision?: Prisma.SortOrder
   targetTime?: Prisma.SortOrder
   currentVdot?: Prisma.SortOrder
   predictedTime?: Prisma.SortOrder
@@ -1692,6 +1793,20 @@ export type GoalUncheckedUpdateManyWithoutParentGoalNestedInput = {
   deleteMany?: Prisma.GoalScalarWhereInput | Prisma.GoalScalarWhereInput[]
 }
 
+export type GoalCreateNestedOneWithoutImportRequestsInput = {
+  create?: Prisma.XOR<Prisma.GoalCreateWithoutImportRequestsInput, Prisma.GoalUncheckedCreateWithoutImportRequestsInput>
+  connectOrCreate?: Prisma.GoalCreateOrConnectWithoutImportRequestsInput
+  connect?: Prisma.GoalWhereUniqueInput
+}
+
+export type GoalUpdateOneRequiredWithoutImportRequestsNestedInput = {
+  create?: Prisma.XOR<Prisma.GoalCreateWithoutImportRequestsInput, Prisma.GoalUncheckedCreateWithoutImportRequestsInput>
+  connectOrCreate?: Prisma.GoalCreateOrConnectWithoutImportRequestsInput
+  upsert?: Prisma.GoalUpsertWithoutImportRequestsInput
+  connect?: Prisma.GoalWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.GoalUpdateToOneWithWhereWithoutImportRequestsInput, Prisma.GoalUpdateWithoutImportRequestsInput>, Prisma.GoalUncheckedUpdateWithoutImportRequestsInput>
+}
+
 export type GoalCreateNestedOneWithoutRaceResultInput = {
   create?: Prisma.XOR<Prisma.GoalCreateWithoutRaceResultInput, Prisma.GoalUncheckedCreateWithoutRaceResultInput>
   connectOrCreate?: Prisma.GoalCreateOrConnectWithoutRaceResultInput
@@ -1813,7 +1928,11 @@ export type GoalCreateWithoutUserInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -1857,6 +1976,7 @@ export type GoalCreateWithoutUserInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
   parentGoal?: Prisma.GoalCreateNestedOneWithoutSubGoalsInput
@@ -1874,7 +1994,11 @@ export type GoalUncheckedCreateWithoutUserInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -1919,6 +2043,7 @@ export type GoalUncheckedCreateWithoutUserInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -1965,7 +2090,11 @@ export type GoalScalarWhereInput = {
   name?: Prisma.StringFilter<"Goal"> | string
   raceType?: Prisma.EnumRaceTypeNullableFilter<"Goal"> | $Enums.RaceType | null
   raceDate?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  raceDateLocal?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
   planStartDate?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  planStartDateLocal?: Prisma.DateTimeNullableFilter<"Goal"> | Date | string | null
+  planRevision?: Prisma.IntFilter<"Goal"> | number
+  requireWorkoutRevisions?: Prisma.BoolFilter<"Goal"> | boolean
   targetTime?: Prisma.IntNullableFilter<"Goal"> | number | null
   currentVdot?: Prisma.FloatNullableFilter<"Goal"> | number | null
   predictedTime?: Prisma.IntNullableFilter<"Goal"> | number | null
@@ -2017,7 +2146,11 @@ export type GoalCreateWithoutSubGoalsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2061,6 +2194,7 @@ export type GoalCreateWithoutSubGoalsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -2079,7 +2213,11 @@ export type GoalUncheckedCreateWithoutSubGoalsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2124,6 +2262,7 @@ export type GoalUncheckedCreateWithoutSubGoalsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   snapshots?: Prisma.PlanSnapshotUncheckedCreateNestedManyWithoutGoalInput
@@ -2144,7 +2283,11 @@ export type GoalCreateWithoutParentGoalInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2188,6 +2331,7 @@ export type GoalCreateWithoutParentGoalInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -2206,7 +2350,11 @@ export type GoalUncheckedCreateWithoutParentGoalInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2250,6 +2398,7 @@ export type GoalUncheckedCreateWithoutParentGoalInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -2287,7 +2436,307 @@ export type GoalUpdateWithoutSubGoalsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  marathonShapeFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  weeklyMileageGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  planWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  runsPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  ridesPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  strengthPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  swimsPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  taperWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  peakWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  buildWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  longRunDay?: Prisma.IntFieldUpdateOperationsInput | number
+  workoutDay?: Prisma.IntFieldUpdateOperationsInput | number
+  swimDay?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  restDays?: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sport?: Prisma.EnumPlanSportFieldUpdateOperationsInput | $Enums.PlanSport
+  creationMode?: Prisma.EnumPlanCreationModeFieldUpdateOperationsInput | $Enums.PlanCreationMode
+  customDistanceM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  customSwimDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  customBikeDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  customRunDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  backyardLoopDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  backyardLoopTimeS?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  targetLaps?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  planSource?: Prisma.StringFieldUpdateOperationsInput | string
+  guidanceLevel?: Prisma.StringFieldUpdateOperationsInput | string
+  importKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  importIdMap?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  priority?: Prisma.EnumGoalPriorityFieldUpdateOperationsInput | $Enums.GoalPriority
+  trainingFocus?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ftpAtCreation?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  swimCssAtCreation?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weeklyBikeTssGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
+  user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
+  workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
+  raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
+  parentGoal?: Prisma.GoalUpdateOneWithoutSubGoalsNestedInput
+  snapshots?: Prisma.PlanSnapshotUpdateManyWithoutGoalNestedInput
+  intervalProgressions?: Prisma.IntervalProgressionUpdateManyWithoutGoalNestedInput
+  aiAnalysis?: Prisma.AiPlanAnalysisUpdateOneWithoutGoalNestedInput
+  paceProfile?: Prisma.PlanPaceProfileUpdateOneWithoutGoalNestedInput
+  taggedWorkouts?: Prisma.WorkoutUpdateManyWithoutSubGoalNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutGoalNestedInput
+}
+
+export type GoalUncheckedUpdateWithoutSubGoalsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
+  raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  marathonShapeFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  weeklyMileageGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  planWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  runsPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  ridesPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  strengthPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  swimsPerWeek?: Prisma.IntFieldUpdateOperationsInput | number
+  taperWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  peakWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  buildWeeks?: Prisma.IntFieldUpdateOperationsInput | number
+  longRunDay?: Prisma.IntFieldUpdateOperationsInput | number
+  workoutDay?: Prisma.IntFieldUpdateOperationsInput | number
+  swimDay?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  restDays?: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  sport?: Prisma.EnumPlanSportFieldUpdateOperationsInput | $Enums.PlanSport
+  creationMode?: Prisma.EnumPlanCreationModeFieldUpdateOperationsInput | $Enums.PlanCreationMode
+  customDistanceM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  customSwimDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  customBikeDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  customRunDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  backyardLoopDistM?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  backyardLoopTimeS?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  targetLaps?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  planSource?: Prisma.StringFieldUpdateOperationsInput | string
+  guidanceLevel?: Prisma.StringFieldUpdateOperationsInput | string
+  importKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  importIdMap?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  parentGoalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  priority?: Prisma.EnumGoalPriorityFieldUpdateOperationsInput | $Enums.GoalPriority
+  trainingFocus?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ftpAtCreation?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  swimCssAtCreation?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weeklyBikeTssGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
+  workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
+  raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
+  snapshots?: Prisma.PlanSnapshotUncheckedUpdateManyWithoutGoalNestedInput
+  intervalProgressions?: Prisma.IntervalProgressionUncheckedUpdateManyWithoutGoalNestedInput
+  aiAnalysis?: Prisma.AiPlanAnalysisUncheckedUpdateOneWithoutGoalNestedInput
+  paceProfile?: Prisma.PlanPaceProfileUncheckedUpdateOneWithoutGoalNestedInput
+  taggedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutSubGoalNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutGoalNestedInput
+}
+
+export type GoalUpsertWithWhereUniqueWithoutParentGoalInput = {
+  where: Prisma.GoalWhereUniqueInput
+  update: Prisma.XOR<Prisma.GoalUpdateWithoutParentGoalInput, Prisma.GoalUncheckedUpdateWithoutParentGoalInput>
+  create: Prisma.XOR<Prisma.GoalCreateWithoutParentGoalInput, Prisma.GoalUncheckedCreateWithoutParentGoalInput>
+}
+
+export type GoalUpdateWithWhereUniqueWithoutParentGoalInput = {
+  where: Prisma.GoalWhereUniqueInput
+  data: Prisma.XOR<Prisma.GoalUpdateWithoutParentGoalInput, Prisma.GoalUncheckedUpdateWithoutParentGoalInput>
+}
+
+export type GoalUpdateManyWithWhereWithoutParentGoalInput = {
+  where: Prisma.GoalScalarWhereInput
+  data: Prisma.XOR<Prisma.GoalUpdateManyMutationInput, Prisma.GoalUncheckedUpdateManyWithoutParentGoalInput>
+}
+
+export type GoalCreateWithoutImportRequestsInput = {
+  id?: string
+  name: string
+  raceType?: $Enums.RaceType | null
+  raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
+  planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
+  targetTime?: number | null
+  currentVdot?: number | null
+  predictedTime?: number | null
+  marathonShapeFactor?: number
+  weeklyMileageGoal?: number | null
+  planWeeks?: number
+  runsPerWeek?: number
+  ridesPerWeek?: number
+  strengthPerWeek?: number
+  swimsPerWeek?: number
+  taperWeeks?: number
+  peakWeeks?: number
+  buildWeeks?: number
+  longRunDay?: number
+  workoutDay?: number
+  swimDay?: number | null
+  restDays?: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  isActive?: boolean
+  completedAt?: Date | string | null
+  deletedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sport?: $Enums.PlanSport
+  creationMode?: $Enums.PlanCreationMode
+  customDistanceM?: number | null
+  customSwimDistM?: number | null
+  customBikeDistM?: number | null
+  customRunDistM?: number | null
+  backyardLoopDistM?: number | null
+  backyardLoopTimeS?: number | null
+  targetLaps?: number | null
+  planSource?: string
+  guidanceLevel?: string
+  importKey?: string | null
+  importIdMap?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  priority?: $Enums.GoalPriority
+  trainingFocus?: string | null
+  ftpAtCreation?: number | null
+  swimCssAtCreation?: number | null
+  weeklyBikeTssGoal?: number | null
+  weeklySwimMetersGoal?: number | null
+  targetWeeklyTss?: number | null
+  phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  user: Prisma.UserCreateNestedOneWithoutGoalsInput
+  workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
+  raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
+  parentGoal?: Prisma.GoalCreateNestedOneWithoutSubGoalsInput
+  subGoals?: Prisma.GoalCreateNestedManyWithoutParentGoalInput
+  snapshots?: Prisma.PlanSnapshotCreateNestedManyWithoutGoalInput
+  intervalProgressions?: Prisma.IntervalProgressionCreateNestedManyWithoutGoalInput
+  aiAnalysis?: Prisma.AiPlanAnalysisCreateNestedOneWithoutGoalInput
+  paceProfile?: Prisma.PlanPaceProfileCreateNestedOneWithoutGoalInput
+  taggedWorkouts?: Prisma.WorkoutCreateNestedManyWithoutSubGoalInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutGoalInput
+}
+
+export type GoalUncheckedCreateWithoutImportRequestsInput = {
+  id?: string
+  userId: string
+  name: string
+  raceType?: $Enums.RaceType | null
+  raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
+  planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
+  targetTime?: number | null
+  currentVdot?: number | null
+  predictedTime?: number | null
+  marathonShapeFactor?: number
+  weeklyMileageGoal?: number | null
+  planWeeks?: number
+  runsPerWeek?: number
+  ridesPerWeek?: number
+  strengthPerWeek?: number
+  swimsPerWeek?: number
+  taperWeeks?: number
+  peakWeeks?: number
+  buildWeeks?: number
+  longRunDay?: number
+  workoutDay?: number
+  swimDay?: number | null
+  restDays?: Prisma.JsonNullValueInput | runtime.InputJsonValue
+  isActive?: boolean
+  completedAt?: Date | string | null
+  deletedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  sport?: $Enums.PlanSport
+  creationMode?: $Enums.PlanCreationMode
+  customDistanceM?: number | null
+  customSwimDistM?: number | null
+  customBikeDistM?: number | null
+  customRunDistM?: number | null
+  backyardLoopDistM?: number | null
+  backyardLoopTimeS?: number | null
+  targetLaps?: number | null
+  planSource?: string
+  guidanceLevel?: string
+  importKey?: string | null
+  importIdMap?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  parentGoalId?: string | null
+  priority?: $Enums.GoalPriority
+  trainingFocus?: string | null
+  ftpAtCreation?: number | null
+  swimCssAtCreation?: number | null
+  weeklyBikeTssGoal?: number | null
+  weeklySwimMetersGoal?: number | null
+  targetWeeklyTss?: number | null
+  phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
+  raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
+  subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
+  snapshots?: Prisma.PlanSnapshotUncheckedCreateNestedManyWithoutGoalInput
+  intervalProgressions?: Prisma.IntervalProgressionUncheckedCreateNestedManyWithoutGoalInput
+  aiAnalysis?: Prisma.AiPlanAnalysisUncheckedCreateNestedOneWithoutGoalInput
+  paceProfile?: Prisma.PlanPaceProfileUncheckedCreateNestedOneWithoutGoalInput
+  taggedWorkouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutSubGoalInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutGoalInput
+}
+
+export type GoalCreateOrConnectWithoutImportRequestsInput = {
+  where: Prisma.GoalWhereUniqueInput
+  create: Prisma.XOR<Prisma.GoalCreateWithoutImportRequestsInput, Prisma.GoalUncheckedCreateWithoutImportRequestsInput>
+}
+
+export type GoalUpsertWithoutImportRequestsInput = {
+  update: Prisma.XOR<Prisma.GoalUpdateWithoutImportRequestsInput, Prisma.GoalUncheckedUpdateWithoutImportRequestsInput>
+  create: Prisma.XOR<Prisma.GoalCreateWithoutImportRequestsInput, Prisma.GoalUncheckedCreateWithoutImportRequestsInput>
+  where?: Prisma.GoalWhereInput
+}
+
+export type GoalUpdateToOneWithWhereWithoutImportRequestsInput = {
+  where?: Prisma.GoalWhereInput
+  data: Prisma.XOR<Prisma.GoalUpdateWithoutImportRequestsInput, Prisma.GoalUncheckedUpdateWithoutImportRequestsInput>
+}
+
+export type GoalUpdateWithoutImportRequestsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
+  raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2335,6 +2784,7 @@ export type GoalUpdateWithoutSubGoalsInput = {
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
   parentGoal?: Prisma.GoalUpdateOneWithoutSubGoalsNestedInput
+  subGoals?: Prisma.GoalUpdateManyWithoutParentGoalNestedInput
   snapshots?: Prisma.PlanSnapshotUpdateManyWithoutGoalNestedInput
   intervalProgressions?: Prisma.IntervalProgressionUpdateManyWithoutGoalNestedInput
   aiAnalysis?: Prisma.AiPlanAnalysisUpdateOneWithoutGoalNestedInput
@@ -2343,13 +2793,17 @@ export type GoalUpdateWithoutSubGoalsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutGoalNestedInput
 }
 
-export type GoalUncheckedUpdateWithoutSubGoalsInput = {
+export type GoalUncheckedUpdateWithoutImportRequestsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2396,6 +2850,7 @@ export type GoalUncheckedUpdateWithoutSubGoalsInput = {
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
+  subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
   snapshots?: Prisma.PlanSnapshotUncheckedUpdateManyWithoutGoalNestedInput
   intervalProgressions?: Prisma.IntervalProgressionUncheckedUpdateManyWithoutGoalNestedInput
   aiAnalysis?: Prisma.AiPlanAnalysisUncheckedUpdateOneWithoutGoalNestedInput
@@ -2404,28 +2859,16 @@ export type GoalUncheckedUpdateWithoutSubGoalsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutGoalNestedInput
 }
 
-export type GoalUpsertWithWhereUniqueWithoutParentGoalInput = {
-  where: Prisma.GoalWhereUniqueInput
-  update: Prisma.XOR<Prisma.GoalUpdateWithoutParentGoalInput, Prisma.GoalUncheckedUpdateWithoutParentGoalInput>
-  create: Prisma.XOR<Prisma.GoalCreateWithoutParentGoalInput, Prisma.GoalUncheckedCreateWithoutParentGoalInput>
-}
-
-export type GoalUpdateWithWhereUniqueWithoutParentGoalInput = {
-  where: Prisma.GoalWhereUniqueInput
-  data: Prisma.XOR<Prisma.GoalUpdateWithoutParentGoalInput, Prisma.GoalUncheckedUpdateWithoutParentGoalInput>
-}
-
-export type GoalUpdateManyWithWhereWithoutParentGoalInput = {
-  where: Prisma.GoalScalarWhereInput
-  data: Prisma.XOR<Prisma.GoalUpdateManyMutationInput, Prisma.GoalUncheckedUpdateManyWithoutParentGoalInput>
-}
-
 export type GoalCreateWithoutRaceResultInput = {
   id?: string
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2469,6 +2912,7 @@ export type GoalCreateWithoutRaceResultInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   parentGoal?: Prisma.GoalCreateNestedOneWithoutSubGoalsInput
@@ -2487,7 +2931,11 @@ export type GoalUncheckedCreateWithoutRaceResultInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2532,6 +2980,7 @@ export type GoalUncheckedCreateWithoutRaceResultInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
   snapshots?: Prisma.PlanSnapshotUncheckedCreateNestedManyWithoutGoalInput
@@ -2563,7 +3012,11 @@ export type GoalUpdateWithoutRaceResultInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2607,6 +3060,7 @@ export type GoalUpdateWithoutRaceResultInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   parentGoal?: Prisma.GoalUpdateOneWithoutSubGoalsNestedInput
@@ -2625,7 +3079,11 @@ export type GoalUncheckedUpdateWithoutRaceResultInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2670,6 +3128,7 @@ export type GoalUncheckedUpdateWithoutRaceResultInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
   snapshots?: Prisma.PlanSnapshotUncheckedUpdateManyWithoutGoalNestedInput
@@ -2685,7 +3144,11 @@ export type GoalCreateWithoutWorkoutsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2729,6 +3192,7 @@ export type GoalCreateWithoutWorkoutsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
   parentGoal?: Prisma.GoalCreateNestedOneWithoutSubGoalsInput
@@ -2747,7 +3211,11 @@ export type GoalUncheckedCreateWithoutWorkoutsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2792,6 +3260,7 @@ export type GoalUncheckedCreateWithoutWorkoutsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
   snapshots?: Prisma.PlanSnapshotUncheckedCreateNestedManyWithoutGoalInput
@@ -2812,7 +3281,11 @@ export type GoalCreateWithoutTaggedWorkoutsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2856,6 +3329,7 @@ export type GoalCreateWithoutTaggedWorkoutsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -2874,7 +3348,11 @@ export type GoalUncheckedCreateWithoutTaggedWorkoutsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -2919,6 +3397,7 @@ export type GoalUncheckedCreateWithoutTaggedWorkoutsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -2950,7 +3429,11 @@ export type GoalUpdateWithoutWorkoutsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2994,6 +3477,7 @@ export type GoalUpdateWithoutWorkoutsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
   parentGoal?: Prisma.GoalUpdateOneWithoutSubGoalsNestedInput
@@ -3012,7 +3496,11 @@ export type GoalUncheckedUpdateWithoutWorkoutsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3057,6 +3545,7 @@ export type GoalUncheckedUpdateWithoutWorkoutsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
   snapshots?: Prisma.PlanSnapshotUncheckedUpdateManyWithoutGoalNestedInput
@@ -3083,7 +3572,11 @@ export type GoalUpdateWithoutTaggedWorkoutsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3127,6 +3620,7 @@ export type GoalUpdateWithoutTaggedWorkoutsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -3145,7 +3639,11 @@ export type GoalUncheckedUpdateWithoutTaggedWorkoutsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3190,6 +3688,7 @@ export type GoalUncheckedUpdateWithoutTaggedWorkoutsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -3205,7 +3704,11 @@ export type GoalCreateWithoutSnapshotsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -3249,6 +3752,7 @@ export type GoalCreateWithoutSnapshotsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -3267,7 +3771,11 @@ export type GoalUncheckedCreateWithoutSnapshotsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -3312,6 +3820,7 @@ export type GoalUncheckedCreateWithoutSnapshotsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -3343,7 +3852,11 @@ export type GoalUpdateWithoutSnapshotsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3387,6 +3900,7 @@ export type GoalUpdateWithoutSnapshotsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -3405,7 +3919,11 @@ export type GoalUncheckedUpdateWithoutSnapshotsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3450,6 +3968,7 @@ export type GoalUncheckedUpdateWithoutSnapshotsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -3465,7 +3984,11 @@ export type GoalCreateWithoutIntervalProgressionsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -3509,6 +4032,7 @@ export type GoalCreateWithoutIntervalProgressionsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -3527,7 +4051,11 @@ export type GoalUncheckedCreateWithoutIntervalProgressionsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -3572,6 +4100,7 @@ export type GoalUncheckedCreateWithoutIntervalProgressionsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -3603,7 +4132,11 @@ export type GoalUpdateWithoutIntervalProgressionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3647,6 +4180,7 @@ export type GoalUpdateWithoutIntervalProgressionsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -3665,7 +4199,11 @@ export type GoalUncheckedUpdateWithoutIntervalProgressionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3710,6 +4248,7 @@ export type GoalUncheckedUpdateWithoutIntervalProgressionsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -3725,7 +4264,11 @@ export type GoalCreateWithoutAiAnalysisInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -3769,6 +4312,7 @@ export type GoalCreateWithoutAiAnalysisInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -3787,7 +4331,11 @@ export type GoalUncheckedCreateWithoutAiAnalysisInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -3832,6 +4380,7 @@ export type GoalUncheckedCreateWithoutAiAnalysisInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -3863,7 +4412,11 @@ export type GoalUpdateWithoutAiAnalysisInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3907,6 +4460,7 @@ export type GoalUpdateWithoutAiAnalysisInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -3925,7 +4479,11 @@ export type GoalUncheckedUpdateWithoutAiAnalysisInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3970,6 +4528,7 @@ export type GoalUncheckedUpdateWithoutAiAnalysisInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -3985,7 +4544,11 @@ export type GoalCreateWithoutPaceProfileInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -4029,6 +4592,7 @@ export type GoalCreateWithoutPaceProfileInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -4047,7 +4611,11 @@ export type GoalUncheckedCreateWithoutPaceProfileInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -4092,6 +4660,7 @@ export type GoalUncheckedCreateWithoutPaceProfileInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -4123,7 +4692,11 @@ export type GoalUpdateWithoutPaceProfileInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4167,6 +4740,7 @@ export type GoalUpdateWithoutPaceProfileInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -4185,7 +4759,11 @@ export type GoalUncheckedUpdateWithoutPaceProfileInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4230,6 +4808,7 @@ export type GoalUncheckedUpdateWithoutPaceProfileInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -4245,7 +4824,11 @@ export type GoalCreateWithoutGuidedPlanSessionsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -4289,6 +4872,7 @@ export type GoalCreateWithoutGuidedPlanSessionsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestCreateNestedManyWithoutGoalInput
   user: Prisma.UserCreateNestedOneWithoutGoalsInput
   workouts?: Prisma.WorkoutCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultCreateNestedOneWithoutGoalInput
@@ -4307,7 +4891,11 @@ export type GoalUncheckedCreateWithoutGuidedPlanSessionsInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -4352,6 +4940,7 @@ export type GoalUncheckedCreateWithoutGuidedPlanSessionsInput = {
   weeklySwimMetersGoal?: number | null
   targetWeeklyTss?: number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedCreateNestedManyWithoutGoalInput
   workouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutGoalInput
   raceResult?: Prisma.RaceResultUncheckedCreateNestedOneWithoutGoalInput
   subGoals?: Prisma.GoalUncheckedCreateNestedManyWithoutParentGoalInput
@@ -4383,7 +4972,11 @@ export type GoalUpdateWithoutGuidedPlanSessionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4427,6 +5020,7 @@ export type GoalUpdateWithoutGuidedPlanSessionsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -4445,7 +5039,11 @@ export type GoalUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4490,6 +5088,7 @@ export type GoalUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -4505,7 +5104,11 @@ export type GoalCreateManyUserInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -4557,7 +5160,11 @@ export type GoalUpdateWithoutUserInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4601,6 +5208,7 @@ export type GoalUpdateWithoutUserInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
   parentGoal?: Prisma.GoalUpdateOneWithoutSubGoalsNestedInput
@@ -4618,7 +5226,11 @@ export type GoalUncheckedUpdateWithoutUserInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4663,6 +5275,7 @@ export type GoalUncheckedUpdateWithoutUserInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -4679,7 +5292,11 @@ export type GoalUncheckedUpdateManyWithoutUserInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4732,7 +5349,11 @@ export type GoalCreateManyParentGoalInput = {
   name: string
   raceType?: $Enums.RaceType | null
   raceDate?: Date | string | null
+  raceDateLocal?: Date | string | null
   planStartDate?: Date | string | null
+  planStartDateLocal?: Date | string | null
+  planRevision?: number
+  requireWorkoutRevisions?: boolean
   targetTime?: number | null
   currentVdot?: number | null
   predictedTime?: number | null
@@ -4783,7 +5404,11 @@ export type GoalUpdateWithoutParentGoalInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4827,6 +5452,7 @@ export type GoalUpdateWithoutParentGoalInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUpdateManyWithoutGoalNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutGoalsNestedInput
   workouts?: Prisma.WorkoutUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUpdateOneWithoutGoalNestedInput
@@ -4845,7 +5471,11 @@ export type GoalUncheckedUpdateWithoutParentGoalInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4889,6 +5519,7 @@ export type GoalUncheckedUpdateWithoutParentGoalInput = {
   weeklySwimMetersGoal?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   targetWeeklyTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   phaseBlocks?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  importRequests?: Prisma.PlanImportRequestUncheckedUpdateManyWithoutGoalNestedInput
   workouts?: Prisma.WorkoutUncheckedUpdateManyWithoutGoalNestedInput
   raceResult?: Prisma.RaceResultUncheckedUpdateOneWithoutGoalNestedInput
   subGoals?: Prisma.GoalUncheckedUpdateManyWithoutParentGoalNestedInput
@@ -4906,7 +5537,11 @@ export type GoalUncheckedUpdateManyWithoutParentGoalInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   raceType?: Prisma.NullableEnumRaceTypeFieldUpdateOperationsInput | $Enums.RaceType | null
   raceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  raceDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   planStartDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planStartDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  planRevision?: Prisma.IntFieldUpdateOperationsInput | number
+  requireWorkoutRevisions?: Prisma.BoolFieldUpdateOperationsInput | boolean
   targetTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   currentVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   predictedTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4958,6 +5593,7 @@ export type GoalUncheckedUpdateManyWithoutParentGoalInput = {
  */
 
 export type GoalCountOutputType = {
+  importRequests: number
   workouts: number
   subGoals: number
   snapshots: number
@@ -4967,6 +5603,7 @@ export type GoalCountOutputType = {
 }
 
 export type GoalCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  importRequests?: boolean | GoalCountOutputTypeCountImportRequestsArgs
   workouts?: boolean | GoalCountOutputTypeCountWorkoutsArgs
   subGoals?: boolean | GoalCountOutputTypeCountSubGoalsArgs
   snapshots?: boolean | GoalCountOutputTypeCountSnapshotsArgs
@@ -4983,6 +5620,13 @@ export type GoalCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensi
    * Select specific fields to fetch from the GoalCountOutputType
    */
   select?: Prisma.GoalCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * GoalCountOutputType without action
+ */
+export type GoalCountOutputTypeCountImportRequestsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.PlanImportRequestWhereInput
 }
 
 /**
@@ -5034,7 +5678,11 @@ export type GoalSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   name?: boolean
   raceType?: boolean
   raceDate?: boolean
+  raceDateLocal?: boolean
   planStartDate?: boolean
+  planStartDateLocal?: boolean
+  planRevision?: boolean
+  requireWorkoutRevisions?: boolean
   targetTime?: boolean
   currentVdot?: boolean
   predictedTime?: boolean
@@ -5079,6 +5727,7 @@ export type GoalSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   weeklySwimMetersGoal?: boolean
   targetWeeklyTss?: boolean
   phaseBlocks?: boolean
+  importRequests?: boolean | Prisma.Goal$importRequestsArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   workouts?: boolean | Prisma.Goal$workoutsArgs<ExtArgs>
   raceResult?: boolean | Prisma.Goal$raceResultArgs<ExtArgs>
@@ -5099,7 +5748,11 @@ export type GoalSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   name?: boolean
   raceType?: boolean
   raceDate?: boolean
+  raceDateLocal?: boolean
   planStartDate?: boolean
+  planStartDateLocal?: boolean
+  planRevision?: boolean
+  requireWorkoutRevisions?: boolean
   targetTime?: boolean
   currentVdot?: boolean
   predictedTime?: boolean
@@ -5154,7 +5807,11 @@ export type GoalSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   name?: boolean
   raceType?: boolean
   raceDate?: boolean
+  raceDateLocal?: boolean
   planStartDate?: boolean
+  planStartDateLocal?: boolean
+  planRevision?: boolean
+  requireWorkoutRevisions?: boolean
   targetTime?: boolean
   currentVdot?: boolean
   predictedTime?: boolean
@@ -5209,7 +5866,11 @@ export type GoalSelectScalar = {
   name?: boolean
   raceType?: boolean
   raceDate?: boolean
+  raceDateLocal?: boolean
   planStartDate?: boolean
+  planStartDateLocal?: boolean
+  planRevision?: boolean
+  requireWorkoutRevisions?: boolean
   targetTime?: boolean
   currentVdot?: boolean
   predictedTime?: boolean
@@ -5256,8 +5917,9 @@ export type GoalSelectScalar = {
   phaseBlocks?: boolean
 }
 
-export type GoalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "name" | "raceType" | "raceDate" | "planStartDate" | "targetTime" | "currentVdot" | "predictedTime" | "marathonShapeFactor" | "weeklyMileageGoal" | "planWeeks" | "runsPerWeek" | "ridesPerWeek" | "strengthPerWeek" | "swimsPerWeek" | "taperWeeks" | "peakWeeks" | "buildWeeks" | "longRunDay" | "workoutDay" | "swimDay" | "restDays" | "isActive" | "completedAt" | "deletedAt" | "createdAt" | "updatedAt" | "sport" | "creationMode" | "customDistanceM" | "customSwimDistM" | "customBikeDistM" | "customRunDistM" | "backyardLoopDistM" | "backyardLoopTimeS" | "targetLaps" | "planSource" | "guidanceLevel" | "importKey" | "importIdMap" | "parentGoalId" | "priority" | "trainingFocus" | "ftpAtCreation" | "swimCssAtCreation" | "weeklyBikeTssGoal" | "weeklySwimMetersGoal" | "targetWeeklyTss" | "phaseBlocks", ExtArgs["result"]["goal"]>
+export type GoalOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "name" | "raceType" | "raceDate" | "raceDateLocal" | "planStartDate" | "planStartDateLocal" | "planRevision" | "requireWorkoutRevisions" | "targetTime" | "currentVdot" | "predictedTime" | "marathonShapeFactor" | "weeklyMileageGoal" | "planWeeks" | "runsPerWeek" | "ridesPerWeek" | "strengthPerWeek" | "swimsPerWeek" | "taperWeeks" | "peakWeeks" | "buildWeeks" | "longRunDay" | "workoutDay" | "swimDay" | "restDays" | "isActive" | "completedAt" | "deletedAt" | "createdAt" | "updatedAt" | "sport" | "creationMode" | "customDistanceM" | "customSwimDistM" | "customBikeDistM" | "customRunDistM" | "backyardLoopDistM" | "backyardLoopTimeS" | "targetLaps" | "planSource" | "guidanceLevel" | "importKey" | "importIdMap" | "parentGoalId" | "priority" | "trainingFocus" | "ftpAtCreation" | "swimCssAtCreation" | "weeklyBikeTssGoal" | "weeklySwimMetersGoal" | "targetWeeklyTss" | "phaseBlocks", ExtArgs["result"]["goal"]>
 export type GoalInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  importRequests?: boolean | Prisma.Goal$importRequestsArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   workouts?: boolean | Prisma.Goal$workoutsArgs<ExtArgs>
   raceResult?: boolean | Prisma.Goal$raceResultArgs<ExtArgs>
@@ -5283,6 +5945,7 @@ export type GoalIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
 export type $GoalPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Goal"
   objects: {
+    importRequests: Prisma.$PlanImportRequestPayload<ExtArgs>[]
     user: Prisma.$UserPayload<ExtArgs>
     workouts: Prisma.$WorkoutPayload<ExtArgs>[]
     raceResult: Prisma.$RaceResultPayload<ExtArgs> | null
@@ -5301,7 +5964,11 @@ export type $GoalPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     name: string
     raceType: $Enums.RaceType | null
     raceDate: Date | null
+    raceDateLocal: Date | null
     planStartDate: Date | null
+    planStartDateLocal: Date | null
+    planRevision: number
+    requireWorkoutRevisions: boolean
     targetTime: number | null
     currentVdot: number | null
     predictedTime: number | null
@@ -5740,6 +6407,7 @@ readonly fields: GoalFieldRefs;
  */
 export interface Prisma__GoalClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  importRequests<T extends Prisma.Goal$importRequestsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Goal$importRequestsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PlanImportRequestPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   workouts<T extends Prisma.Goal$workoutsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Goal$workoutsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$WorkoutPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   raceResult<T extends Prisma.Goal$raceResultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Goal$raceResultArgs<ExtArgs>>): Prisma.Prisma__RaceResultClient<runtime.Types.Result.GetResult<Prisma.$RaceResultPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
@@ -5785,7 +6453,11 @@ export interface GoalFieldRefs {
   readonly name: Prisma.FieldRef<"Goal", 'String'>
   readonly raceType: Prisma.FieldRef<"Goal", 'RaceType'>
   readonly raceDate: Prisma.FieldRef<"Goal", 'DateTime'>
+  readonly raceDateLocal: Prisma.FieldRef<"Goal", 'DateTime'>
   readonly planStartDate: Prisma.FieldRef<"Goal", 'DateTime'>
+  readonly planStartDateLocal: Prisma.FieldRef<"Goal", 'DateTime'>
+  readonly planRevision: Prisma.FieldRef<"Goal", 'Int'>
+  readonly requireWorkoutRevisions: Prisma.FieldRef<"Goal", 'Boolean'>
   readonly targetTime: Prisma.FieldRef<"Goal", 'Int'>
   readonly currentVdot: Prisma.FieldRef<"Goal", 'Float'>
   readonly predictedTime: Prisma.FieldRef<"Goal", 'Int'>
@@ -6228,6 +6900,30 @@ export type GoalDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Internal
    * Limit how many Goals to delete.
    */
   limit?: number
+}
+
+/**
+ * Goal.importRequests
+ */
+export type Goal$importRequestsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the PlanImportRequest
+   */
+  select?: Prisma.PlanImportRequestSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the PlanImportRequest
+   */
+  omit?: Prisma.PlanImportRequestOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.PlanImportRequestInclude<ExtArgs> | null
+  where?: Prisma.PlanImportRequestWhereInput
+  orderBy?: Prisma.PlanImportRequestOrderByWithRelationInput | Prisma.PlanImportRequestOrderByWithRelationInput[]
+  cursor?: Prisma.PlanImportRequestWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.PlanImportRequestScalarFieldEnum | Prisma.PlanImportRequestScalarFieldEnum[]
 }
 
 /**

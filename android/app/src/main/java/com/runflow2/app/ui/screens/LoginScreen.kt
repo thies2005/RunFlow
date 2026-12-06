@@ -83,12 +83,13 @@ fun LoginScreen(
 
     fun completeSession(auth: com.runflow2.app.data.net.AuthResponse, generation: Long) {
         scope.launch {
-            try { container.network.withConnectionFence(generation) { container.authStore.saveSession(auth) } }
-            catch (_: IOException) { busy = false; error = "Server connection changed. Sign in again."; return@launch }
-            // Logging in undoes any "use offline" choice so the sign-in nudge
-            // can return after a future sign-out.
-            container.settings.setOfflineModeChosen(false)
-            container.appScope.launch { container.syncManager.syncNow("login") }
+            try {
+                container.signIn(auth, generation)
+            } catch (e: IOException) {
+                busy = false
+                error = e.message ?: "Sign in again."
+                return@launch
+            }
             busy = false
             onLoggedIn()
         }

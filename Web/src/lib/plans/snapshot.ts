@@ -1,6 +1,11 @@
 import { prisma } from '@/lib/db';
 import { PlanPhase, WorkoutType, type Prisma } from '@/generated/prisma/client';
 
+export const wholePlanSnapshotFilter = {
+    scope: 'plan',
+    OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
+} satisfies Prisma.PlanSnapshotWhereInput;
+
 export async function createSnapshot(
     goalId: string, description?: string, operation?: string, db: Prisma.TransactionClient = prisma,
 ) {
@@ -34,6 +39,7 @@ export async function createSnapshot(
             targetCadenceRpm: true,
             targetRpe: true,
             intensityZone: true,
+            adaptationType: true,
             plannedTss: true,
             sport: true,
             isCompleted: true,
@@ -51,7 +57,11 @@ export async function createSnapshot(
     const snapshot = await db.planSnapshot.create({
         data: {
             goalId,
-            snapshot: workouts as unknown as object[],
+            snapshot: workouts.map(workout => ({
+                ...workout,
+                scheduledDate: workout.scheduledDate.toISOString(),
+                completedAt: workout.completedAt?.toISOString() ?? null,
+            })),
             description: description || `Auto-snapshot before ${operation || 'operation'}`,
             operation,
         },
@@ -60,7 +70,7 @@ export async function createSnapshot(
     const count = await db.planSnapshot.count({
         where: {
             goalId,
-            OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
+            ...wholePlanSnapshotFilter,
         },
     });
 
@@ -68,7 +78,7 @@ export async function createSnapshot(
         const oldest = await db.planSnapshot.findMany({
             where: {
                 goalId,
-                OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
+                ...wholePlanSnapshotFilter,
             },
             orderBy: { createdAt: 'asc' },
             take: count - 50,
@@ -85,19 +95,16 @@ export async function createSnapshot(
     return snapshot;
 }
 
-export async function restoreFromSnapshot(goalId: string, snapshotId?: string, takeBackupSnapshot = false) {
+export async function restoreFromSnapshot(goalId: string, userId: string, snapshotId?: string, takeBackupSnapshot = false) {
     const snapshot = await prisma.planSnapshot.findFirst({
         where: {
             goalId,
+            goal: { userId, deletedAt: null, requireWorkoutRevisions: false },
             ...(snapshotId ? { id: snapshotId } : {}),
-            OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
+            ...wholePlanSnapshotFilter,
         },
         orderBy: { createdAt: 'desc' },
     });
-
-    if (snapshot && takeBackupSnapshot) {
-        await createSnapshot(goalId, `Pre-restore backup before restoring snapshot ${snapshot.id}`, 'pre_restore_backup').catch(() => {});
-    }
 
     if (!snapshot) {
         throw new Error('No snapshot found');
@@ -110,11 +117,44 @@ export async function restoreFromSnapshot(goalId: string, snapshotId?: string, t
     const workoutsData = snapshot.snapshot as Array<Record<string, unknown>>;
 
     return await prisma.$transaction(async (tx) => {
+        if (takeBackupSnapshot) {
+            await createSnapshot(goalId, `Pre-restore backup before restoring snapshot ${snapshot.id}`, 'pre_restore_backup', tx);
+        }
+
+        const linkedActivityIds = workoutsData.flatMap(w => typeof w.linkedActivityId === 'string' ? [w.linkedActivityId] : []);
+        const subGoalIds = workoutsData.flatMap(w => typeof w.subGoalId === 'string' ? [w.subGoalId] : []);
+        const progressionIds = workoutsData.flatMap(w => typeof w.intervalProgressionId === 'string' ? [w.intervalProgressionId] : []);
+        const activities = linkedActivityIds.length === 0 ? [] : await tx.activity.findMany({
+            where: { userId, id: { in: linkedActivityIds } },
+            select: { id: true },
+        });
+        const subGoals = subGoalIds.length === 0 ? [] : await tx.goal.findMany({
+            where: { userId, parentGoalId: goalId, deletedAt: null, id: { in: subGoalIds } },
+            select: { id: true },
+        });
+        const progressions = progressionIds.length === 0 ? [] : await tx.intervalProgression.findMany({
+            where: { goalId, id: { in: progressionIds } },
+            select: { id: true },
+        });
+        const ownedProgressionIds = new Set(progressions.map(progression => progression.id));
+        const ownedActivityIds = new Set(activities.map(activity => activity.id));
+        const ownedSubGoalIds = new Set(subGoals.map(goal => goal.id));
+
+        const previouslyAdapted = await tx.workout.findMany({
+            where: { goalId, adaptationType: { not: null } },
+            select: { id: true },
+        });
         await tx.workout.deleteMany({ where: { goalId } });
+        if (previouslyAdapted.length > 0) {
+            await tx.adaptedWorkout.updateMany({
+                where: { userId, originalWorkoutId: { in: previouslyAdapted.map(w => w.id) } },
+                data: { isAccepted: false },
+            });
+        }
 
         for (const w of workoutsData) {
             const { ...data } = w;
-            await tx.workout.create({
+            const restored = await tx.workout.create({
                 data: {
                     ...(data.id ? { id: data.id as string } : {}),
                     goalId,
@@ -143,21 +183,36 @@ export async function restoreFromSnapshot(goalId: string, snapshotId?: string, t
                     targetCadenceRpm: data.targetCadenceRpm != null ? (data.targetCadenceRpm as number) : undefined,
                     targetRpe: data.targetRpe != null ? (data.targetRpe as number) : undefined,
                     intensityZone: data.intensityZone as string | undefined,
+                    adaptationType: (data.adaptationType as string | undefined) ?? null,
                     plannedTss: data.plannedTss != null ? (data.plannedTss as number) : undefined,
                     sport: (data.sport as string) || 'RUN',
                     isCompleted: Boolean(data.isCompleted),
                     completedAt: data.completedAt ? new Date(data.completedAt as string | Date) : undefined,
-                    linkedActivityId: data.linkedActivityId as string | undefined,
+                    linkedActivityId: typeof data.linkedActivityId === 'string' && ownedActivityIds.has(data.linkedActivityId) ? data.linkedActivityId : undefined,
                     customName: data.customName as string | undefined,
                     color: data.color as string | undefined,
-                    structuredSteps: data.structuredSteps as object | undefined,
+                    structuredSteps: (data.structuredSteps ?? undefined) as Prisma.InputJsonValue | undefined,
                     groupId: data.groupId as string | undefined,
-                    subGoalId: data.subGoalId as string | undefined,
-                    intervalProgressionId: data.intervalProgressionId as string | undefined,
+                    subGoalId: typeof data.subGoalId === 'string' && ownedSubGoalIds.has(data.subGoalId) ? data.subGoalId : undefined,
+                    intervalProgressionId: typeof data.intervalProgressionId === 'string' && ownedProgressionIds.has(data.intervalProgressionId)
+                        ? data.intervalProgressionId : undefined,
                 },
             });
+            if (restored.adaptationType) {
+                await tx.adaptedWorkout.updateMany({
+                    where: { userId, originalWorkoutId: restored.id },
+                    data: {
+                        adaptationType: restored.adaptationType,
+                        adaptedType: restored.workoutType,
+                        adaptedTargetDistance: restored.targetDistance,
+                        adaptedTargetDuration: restored.targetDuration,
+                        adaptedTargetPace: restored.targetPace,
+                        isAccepted: true,
+                    },
+                });
+            }
         }
 
         return snapshot;
-    });
+    }, { isolationLevel: 'RepeatableRead', timeout: 30_000 });
 }

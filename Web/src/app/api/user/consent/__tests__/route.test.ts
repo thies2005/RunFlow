@@ -35,9 +35,12 @@ const EXPECTED_HEALTH_TABLES = [
 jest.mock('@/lib/db', () => {
     const deleteManyCalls: Array<{ table: string; where: unknown }> = [];
     const userUpdates: Array<{ where: unknown; data: unknown }> = [];
+    // Ordered trace of the statements the route builds.
+    const log: string[] = [];
 
     const recorder = (table: string) => ({
         deleteMany: async (args: { where: unknown }) => {
+            log.push(`delete:${table}`);
             deleteManyCalls.push({ table, where: args.where });
             return { count: 1 };
         },
@@ -46,18 +49,33 @@ jest.mock('@/lib/db', () => {
     const prisma: any = {
         __deleteManyCalls: deleteManyCalls,
         __userUpdates: userUpdates,
+        __log: log,
         __reset() {
             deleteManyCalls.length = 0;
             userUpdates.length = 0;
+            log.length = 0;
+        },
+        // Advisory locks arrive as (strings, key) tagged-template calls. Not
+        // async: the returned promise is tagged so a test can place the lock
+        // inside the transaction's operation array.
+        $executeRaw: (_strings: unknown, key: string) => {
+            log.push(`lock:${key}`);
+            const lock = Promise.resolve(1) as Promise<number> & { key?: string };
+            lock.key = key;
+            return lock;
         },
         userConsent: {
-            create: async ({ data }: { data: Record<string, unknown> }) => ({
-                id: 'consent-1',
-                ...data,
-            }),
+            create: async ({ data }: { data: Record<string, unknown> }) => {
+                log.push('consent.create');
+                return {
+                    id: 'consent-1',
+                    ...data,
+                };
+            },
         },
         user: {
             update: async (args: { where: unknown; data: unknown }) => {
+                log.push('user.update');
                 userUpdates.push(args);
                 return { id: 'user-1' };
             },
@@ -81,7 +99,12 @@ jest.mock('@/lib/db', () => {
         foodFavorite: recorder('foodFavorite'),
         userNutritionTarget: recorder('userNutritionTarget'),
         foodItem: recorder('foodItem'),
-        $transaction: async (operations: Array<Promise<unknown>>) => Promise.all(operations),
+        // Like Prisma's batch transaction, operations run in array order.
+        $transaction: jest.fn(async (operations: Array<Promise<unknown>>) => {
+            const results: unknown[] = [];
+            for (const operation of operations) results.push(await operation);
+            return results;
+        }),
     };
     return { prisma };
 });
@@ -173,5 +196,34 @@ describe('POST /api/user/consent HEALTH_DATA withdrawal cascade', () => {
 
         expect(res.status).toBe(200);
         expect(ENGINE.__deleteManyCalls).toHaveLength(0);
+    });
+
+    // The per-user lock health-data intake takes before it re-reads consent
+    // (lib/readiness/write.ts): an intake either finishes before these deletes
+    // or refuses its write after them.
+    const HEALTH_DATA_LOCK = 'lock:["health-data","user-1"]';
+
+    it('takes the health-data lock shared with intake before recording the withdrawal or deleting anything', async () => {
+        await POST(buildRequest({ consentType: 'HEALTH_DATA', action: 'WITHDRAWN' }));
+
+        // First operation of the withdrawal transaction, ahead of every statement.
+        const [operations] = (ENGINE.$transaction as jest.Mock).mock.calls[0] as [Array<{ key?: string }>];
+        expect(operations[0].key).toBe('["health-data","user-1"]');
+
+        const log: string[] = ENGINE.__log;
+        expect(log[0]).toBe(HEALTH_DATA_LOCK);
+        expect(log.indexOf(HEALTH_DATA_LOCK)).toBeLessThan(log.indexOf('consent.create'));
+        expect(log.indexOf('consent.create')).toBeLessThan(log.indexOf('delete:dailyReadinessRecord'));
+        expect(log.indexOf('consent.create')).toBeLessThan(log.indexOf('delete:dailyHealthLog'));
+        expect(log[log.length - 1]).toBe('user.update');
+    });
+
+    it.each([
+        { consents: [{ consentType: 'HEALTH_DATA', action: 'GRANTED' }] },
+        { consents: [{ consentType: 'TERMS', action: 'WITHDRAWN' }] },
+    ])('takes no health-data lock when nothing is withdrawn (%j)', async (payload) => {
+        await POST(buildRequest(payload));
+
+        expect(ENGINE.__log).not.toContain(HEALTH_DATA_LOCK);
     });
 });

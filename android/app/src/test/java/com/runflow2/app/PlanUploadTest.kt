@@ -4,12 +4,16 @@ import com.runflow2.app.data.db.AppDatabase
 import com.runflow2.app.data.db.GoalEntity
 import com.runflow2.app.data.db.SyncQueueEntity
 import com.runflow2.app.data.db.WorkoutEntity
+import com.runflow2.app.data.hasVerifiedDate
 import com.runflow2.app.data.net.Api
+import com.runflow2.app.data.sync.epochMillisToServerDate
 import com.runflow2.app.data.sync.parseSnapshotJson
 import com.runflow2.app.data.sync.remapSnapshotJson
 import com.runflow2.app.data.sync.remapUploadedPlan
+import com.runflow2.app.data.sync.toCreateWorkoutPayload
 import com.runflow2.app.data.sync.toImportPlanRequest
 import com.runflow2.app.data.sync.toImportWorkoutRequest
+import com.runflow2.app.data.sync.toPatchRequest
 import com.runflow2.app.data.sync.toSnapshotJson
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -19,8 +23,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.TimeZone
 
 /**
  * Pins the device-plan upload path (POST /api/plans/import): payload mapping
@@ -180,6 +186,43 @@ class PlanUploadTest {
             "STANDARD_BUILDER",
             goal().copy(creationMode = "STANDARD_BUILDER").toImportPlanRequest(emptyList()).creationMode,
         )
+    }
+
+    // ---- calendar days on the wire ----
+
+    @Test
+    fun `wire dates prefer the persisted canonical day over a reading of legacy millis`() {
+        // 02:00 UTC on June 1st is still May 31st in Los Angeles.
+        val millis = Instant.parse("2026-06-01T02:00:00Z").toEpochMilli()
+        val labelled = workout("w1").copy(scheduledDate = millis, scheduledDateLocal = "2026-06-01")
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+            // what a device-zone reading of the same millis would have said
+            assertEquals("2026-05-31", epochMillisToServerDate(millis))
+            assertEquals("2026-06-01", labelled.toImportWorkoutRequest(0).scheduledDate)
+            assertEquals("2026-06-01", labelled.toPatchRequest().scheduledDate)
+            assertEquals("2026-06-01", labelled.toCreateWorkoutPayload("g").workout.scheduledDate)
+            val goal = goal().copy(
+                raceDate = millis, raceDateLocal = "2026-06-01",
+                planStartDate = millis, planStartDateLocal = "2026-06-01",
+            )
+            val request = goal.toImportPlanRequest(emptyList())
+            assertEquals("2026-06-01", request.raceDate)
+            assertEquals("2026-06-01", request.planStartDate)
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
+    fun `a legacy row without a canonical day keeps the device-zone reading and can be told apart`() {
+        val legacy = workout("w1") // written before the canonical column existed
+        assertFalse(legacy.hasVerifiedDate)
+        assertEquals(epochMillisToServerDate(legacy.scheduledDate), legacy.toImportWorkoutRequest(0).scheduledDate)
+        assertTrue(workout("w1").copy(scheduledDateLocal = "2026-06-01").hasVerifiedDate)
+        // a label that is not a calendar day confirms nothing
+        assertFalse(workout("w1").copy(scheduledDateLocal = "2026-02-30").hasVerifiedDate)
     }
 
     // ---- id remap ----

@@ -4,7 +4,15 @@ import com.runflow2.app.data.db.DailyEntryEntity
 import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.ServerReadinessDto
 import com.runflow2.app.data.sync.cachedComponentScores
-import com.runflow2.app.data.sync.toDailyEntry
+import com.runflow2.app.data.sync.ReadinessChoice
+import com.runflow2.app.data.sync.acknowledgeReadiness
+import com.runflow2.app.data.sync.readinessSyncState
+import com.runflow2.app.data.sync.readinessWriteBody
+import com.runflow2.app.data.sync.reconcileReadiness
+import com.runflow2.app.data.sync.rebaseManualEdit
+import com.runflow2.app.domain.readiness.ReadinessPayload
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,13 +20,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Server-record → DailyEntryEntity merge rules for the readiness history
- * pull: dirty local rows win, a strictly newer server record replaces a
- * clean local row, and the mapped fields match the shape
- * Web/src/lib/readiness/serialization.ts serializeDailyRecord emits.
- */
 class ReadinessSyncTest {
+    private val scope = "test-workspace"
+
 
     /** serializeDailyRecord output of a pushed day with metrics + cache. */
     private val serverRecordJson = """
@@ -99,7 +103,7 @@ class ReadinessSyncTest {
 
     @Test
     fun `server record creates a local row when none exists`() {
-        val merged = decode().toDailyEntry(existing = null)!!
+        val merged = reconcileReadiness(scope, null, decode())!!
         assertEquals("2026-10-07", merged.date)
         // metrics come from the *Json columns, not the profile-level fields
         assertEquals(54, merged.restingHr)
@@ -129,25 +133,98 @@ class ReadinessSyncTest {
     }
 
     @Test
-    fun `dirty local row wins over the server record`() {
+    fun `existing dirty row with no prior base blocks overlapping edits`() {
         val existing = local(updatedAt = 1_000L, dirty = true)
-        assertNull(decode().toDailyEntry(existing))
+        val merged = reconcileReadiness(scope, existing, decode())!!
+        assertEquals(existing.sleepMinutes, merged.sleepMinutes)
+        assertTrue(merged.readinessSyncState()!!.conflict)
     }
 
     @Test
-    fun `strictly newer server record replaces a clean local row`() {
-        val existing = local(updatedAt = Instant.parse("2026-10-01T00:00:00Z").toEpochMilli())
-        val merged = decode().toDailyEntry(existing)!!
-        assertEquals(54, merged.restingHr)
-        assertEquals(71.5, merged.score!!, 0.0)
+    fun `subsequent pull takes server edits even when local clock ran ahead`() {
+        val first = decode()
+        val existing = reconcileReadiness(scope, null, first)!!.copy(updatedAt = Long.MAX_VALUE)
+        val next = first.copy(etag = "next", sleepJson = Api.json.parseToJsonElement("""{"totalDurationMinutes":450}"""))
+        val merged = reconcileReadiness(scope, existing, next)!!
+        assertEquals(450, merged.sleepMinutes)
         assertFalse(merged.dirty)
     }
 
     @Test
-    fun `server record not newer keeps the local row`() {
-        val serverAt = Instant.parse("2026-10-07T09:00:00.000Z").toEpochMilli()
-        assertNull(decode().toDailyEntry(local(updatedAt = serverAt)))
-        assertNull(decode().toDailyEntry(local(updatedAt = serverAt + 1)))
+    fun `same-day sleep change merges Web stress change against the acknowledged base`() {
+        val first = decode()
+        val existing = reconcileReadiness(scope, null, first)!!
+        val android = existing.copy(sleepMinutes = 450, dirty = true, sourceSleep = "hc")
+        val web = first.copy(subjectiveJson = Api.json.parseToJsonElement("""{"stressLevel":4,"mood":6}"""))
+        val merged = reconcileReadiness(scope, android, web)!!
+        assertEquals(450, merged.sleepMinutes)
+        assertEquals(4, merged.stressLevel)
+        assertEquals("hc", merged.sourceSleep)
+        assertNull(merged.score)
+        assertTrue(merged.dirty)
+        assertFalse(merged.readinessSyncState()!!.conflict)
+        val body = readinessWriteBody(merged, web, ReadinessPayload(date = existing.date))
+        assertFalse("subjectiveJson" in body)
+        assertFalse("overrideJson" in body)
+    }
+
+    @Test
+    fun `overlapping edits remain pending until an explicit choice`() {
+        val first = decode()
+        val existing = reconcileReadiness(scope, null, first)!!
+        val android = existing.copy(stressLevel = 3, sleepMinutes = 450, dirty = true)
+        val web = first.copy(subjectiveJson = Api.json.parseToJsonElement("""{"stressLevel":4,"note":"from Web"}"""))
+        val pending = reconcileReadiness(scope, android, web)!!
+        assertEquals(3, pending.stressLevel)
+        assertEquals(first, pending.readinessSyncState()!!.base)
+        assertEquals(web, pending.readinessSyncState()!!.conflicting)
+        val choseServer = reconcileReadiness(scope, pending, web, ReadinessChoice.SERVER)!!
+        assertEquals(450, choseServer.sleepMinutes)
+        assertEquals(4, choseServer.stressLevel)
+        assertEquals("from Web", choseServer.note)
+        assertTrue(choseServer.dirty)
+        assertFalse(choseServer.readinessSyncState()!!.conflict)
+    }
+
+    @Test
+    fun `acknowledgment keeps whichever input was edited during the upload`() {
+        val first = decode()
+        val existing = reconcileReadiness(scope, null, first)!!
+        val sent = existing.copy(sleepMinutes = 450, dirty = true)
+        val editing = sent.copy(sleepMinutes = 480)
+        val canonical = first.copy(sleepJson = Api.json.parseToJsonElement("""{"totalDurationMinutes":450}"""))
+        val next = acknowledgeReadiness(scope, sent, editing, canonical)
+        assertEquals(480, next.sleepMinutes)
+        assertTrue(next.dirty)
+        assertEquals(canonical, next.readinessSyncState()!!.base)
+        assertFalse(acknowledgeReadiness(scope, sent, sent, canonical).dirty)
+    }
+
+    @Test
+    fun `explicit note clear retains unsupported subjective fields`() {
+        val remote = decode().copy(subjectiveJson = Api.json.parseToJsonElement("""{"notes":"previous","mood":8,"stress":2}"""))
+        val android = reconcileReadiness(scope, null, remote)!!.copy(note = null, dirty = true)
+        val body = readinessWriteBody(android, remote, ReadinessPayload(date = android.date))
+        assertEquals(Api.json.parseToJsonElement("8"), (body["subjectiveJson"] as JsonObject)["mood"])
+        assertEquals(JsonNull, (body["subjectiveJson"] as JsonObject)["notes"])
+        assertEquals(JsonNull, (body["subjectiveJson"] as JsonObject)["note"])
+        assertEquals(2, android.stressLevel)
+    }
+
+    @Test
+    fun `manual form saves its own changes over an intervening pull`() {
+        val existing = reconcileReadiness(scope, null, decode())!!
+        val editing = existing.copy(sleepMinutes = 450)
+        val settled = existing.copy(stressLevel = 4)
+        val rebased = editing.rebaseManualEdit(existing, settled)
+        assertEquals(450, rebased.sleepMinutes)
+        assertEquals(4, rebased.stressLevel)
+    }
+
+    @Test
+    fun `a different account cannot replace a row associated with another workspace`() {
+        val existing = reconcileReadiness(scope, null, decode())!!
+        assertEquals(existing, reconcileReadiness("other-workspace", existing, decode().copy(etag = "other")))
     }
 
     @Test
@@ -161,7 +238,7 @@ class ReadinessSyncTest {
              "maxHr":null,"restingHr":null,
              "createdAt":"2026-10-06T06:00:00.000Z","updatedAt":"2026-10-06T06:00:00.000Z"}
         """.trimIndent()
-        val merged = decode(json).toDailyEntry(existing = null)!!
+        val merged = reconcileReadiness(scope, null, decode(json))!!
         assertEquals(58, merged.restingHr)
         assertNull(merged.sleepMinutes)
         assertNull(merged.sourceSleep)
@@ -174,6 +251,6 @@ class ReadinessSyncTest {
     @Test
     fun `malformed dates are skipped`() {
         val json = serverRecordJson.replace("\"date\": \"2026-10-07\"", "\"date\": \"07/10/2026\"")
-        assertNull(decode(json).toDailyEntry(existing = null))
+        assertNull(reconcileReadiness(scope, null, decode(json)))
     }
 }

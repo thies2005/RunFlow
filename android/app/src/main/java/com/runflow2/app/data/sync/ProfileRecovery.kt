@@ -15,7 +15,16 @@ import java.util.UUID
 /** Called only after a successful authenticated profile GET and while holding SyncManager.mutex. */
 internal data class ProfileRecoverySnapshot(val profile: ProfileEntity?, val queued: List<SyncQueueEntity>)
 
-internal class ProfileRecovery(private val context: Context, private val db: AppDatabase) {
+internal fun profileRecoveryDirectory(context: Context, workspaceStorageKey: String?): File {
+    val directory = File(context.filesDir, "profile-recovery")
+    return workspaceStorageKey?.let { File(directory, it) } ?: directory
+}
+
+internal class ProfileRecovery(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val workspaceStorageKey: String? = null,
+) {
     /**
      * Write the snapshot first, then atomically replace the row and delete exactly the
      * archived outbox rows. A failure throws and rolls the database transaction back.
@@ -37,7 +46,7 @@ internal class ProfileRecovery(private val context: Context, private val db: App
     }
 
     private fun writeBackup(profile: ProfileEntity?, queued: List<SyncQueueEntity>, settingsBackup: JSONObject): File {
-        val dir = File(context.filesDir, "profile-recovery")
+        val dir = profileRecoveryDirectory(context, workspaceStorageKey)
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create profile backup directory" }
         val document = JSONObject().apply {
             put("formatVersion", 1)

@@ -3,15 +3,20 @@ package com.runflow2.app.data.sync
 import androidx.room.withTransaction
 import com.runflow2.app.core.util.AppLog
 import com.runflow2.app.data.db.ActivitySyncCursor
+import com.runflow2.app.data.workspace.WorkspaceKey
 import com.runflow2.app.data.db.AppDatabase
 import com.runflow2.app.data.db.ProfileEntity
 import com.runflow2.app.data.db.SyncQueueEntity
 import com.runflow2.app.data.net.ActivityDto
 import com.runflow2.app.data.net.AuthStore
+import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.BaselineDto
 import com.runflow2.app.data.net.CreateActivityRequest
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.net.RunFlowApi
+import com.runflow2.app.data.net.ReadinessRequestScope
+import com.runflow2.app.data.net.ReadinessUploadPolicy
+import com.runflow2.app.data.net.ServerReadinessDto
 import com.runflow2.app.data.net.TriggerSyncRequest
 import com.runflow2.app.data.net.PatchWorkoutRequest
 import com.runflow2.app.data.net.UpdateActivityRequest
@@ -23,12 +28,12 @@ import com.runflow2.app.data.net.WorkoutDeletePayload
 import com.runflow2.app.data.repo.RunFlowRepository
 import com.runflow2.app.data.repo.SettingsRepository
 import com.runflow2.app.data.repo.UploadResult
+import com.runflow2.app.data.repo.WorkoutMoves
 import com.runflow2.app.data.repo.mayUploadActivity
 import com.runflow2.app.data.repo.mayUploadHealthDate
 import com.runflow2.app.data.sync.applyTo
 import com.runflow2.app.data.sync.mergeInto
 import com.runflow2.app.data.sync.reconcileCreatedWorkout
-import com.runflow2.app.data.sync.toDailyEntry
 import com.runflow2.app.data.sync.toWorkoutEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +50,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -70,6 +77,21 @@ data class SyncResult(
 )
 
 /**
+ * Payload of a [SyncManager.TYPE_REVISION_REQUIRED] queue row: the request the
+ * server set aside, kept for review. The row keeps its `localId`.
+ */
+@Serializable
+data class RevisionRequiredRequest(
+    /** The outbox type the request had before it was set aside. */
+    val originalType: String,
+    val code: Int,
+    /** The server's error code when it sent one (`REVISION_REQUIRED`). */
+    val error: String?,
+    /** The request body exactly as it was queued. */
+    val payload: String,
+)
+
+/**
  * Offline-first reconciliation against the RunFlow server.
  *
  * Room is the single source of truth for the UI; this manager only
@@ -85,6 +107,7 @@ class SyncManager(
     private val settings: SettingsRepository,
     private val repository: RunFlowRepository,
     private val healthConnect: com.runflow2.app.data.health.HealthConnectManager? = null,
+    private val syncScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     companion object {
         private const val TAG = "Sync"
@@ -94,9 +117,17 @@ class SyncManager(
         const val TYPE_PROFILE_UPDATE = "profile_update"
         const val TYPE_WORKOUT_CREATE = "workout_create"
         const val TYPE_WORKOUT_UPDATE = "workout_update"
+        const val TYPE_WORKOUT_MOVE = WorkoutMoves.TYPE_WORKOUT_MOVE
         const val TYPE_WORKOUT_DELETE = "workout_delete"
         const val TYPE_GOAL_UPDATE = "goal_update"
         const val TYPE_GOAL_DELETE = "goal_delete"
+        /** A plan that requires revision-checked edits answers a revisionless write with this status. */
+        internal const val HTTP_REVISION_REQUIRED = 428
+        /** Queue rows set aside for review after HTTP 428; they are kept, not drained. */
+        const val TYPE_REVISION_REQUIRED = "revision_required"
+        /** Why those rows were set aside, for the surfaces that list them. */
+        const val REVISION_REQUIRED_MESSAGE =
+            "This plan requires revision-checked edits. Update the app or review this plan on the web."
         private const val MAX_OUTBOX_PER_SYNC = 100
         private const val PAGE_SIZE = 100
         private const val MAX_PAGES = 60
@@ -105,14 +136,19 @@ class SyncManager(
         private const val MAX_PLAN_UPLOADS_PER_SYNC = 5
         /** Readiness day-records pushed per sync cycle (a backlog after long offline periods). */
         private const val MAX_READINESS_PUSHES_PER_SYNC = 8
-        /** History window pulled on the first readiness sync. */
+        /** Overlapping history window pulled on each readiness sync. */
         private const val READINESS_PULL_DAYS = 90L
     }
 
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var retired = false
     private var fastPushJob: Job? = null
+    private var outboxDependencyMessage: String? = null
+    private var outboxReviewMessage: String? = null
+    private var revisionRequiredCount = 0
+
+    private data class ActivityDependencyDeferred(val activityId: String) : Exception()
 
     init {
         repository.onMutationCommitted = { triggerFastPush(it) }
@@ -124,25 +160,15 @@ class SyncManager(
     /** Outbox depth for UI badges. */
     val pendingCount = db.syncQueueDao().observePendingCount()
 
-    /** Stop new traffic before waiting for in-flight reconciliation to leave the mutex. */
-    suspend fun disconnect(restore: Boolean = false) {
-        if (!restore && authStore.accessToken() != null) {
-            runCatching { withTimeoutOrNull(2000L) { client.api().logout() } }
-        }
-        client.invalidateConnection()
-        if (restore) settings.beginRestore() else settings.setConnectionEnabled(false)
-        client.awaitConnectionWrites()
-        fastPushJob?.cancel()
-        mutex.withLock {
-            authStore.clear()
-            settings.setUploadActivitiesEnabled(false)
-            settings.setUploadPlansEnabled(false)
-            settings.setHealthMetricsSyncEnabled(false)
-            repository.detachRemoteState()
-        }
+    internal fun retire() {
+        retired = true
+        repository.onMutationCommitted = null
     }
 
+    internal suspend fun awaitIdle() = mutex.withLock { }
+
     fun triggerFastPush(reason: String = "mutation") {
+        if (retired) return
         fastPushJob?.cancel()
         fastPushJob = syncScope.launch {
             delay(250)
@@ -152,7 +178,7 @@ class SyncManager(
     }
 
     suspend fun pushPendingNow(reason: String): SyncResult = guardSync("fast push", reason) { mutex.withLock {
-        if (!settings.settingsOnce().connectionEnabled) return SyncResult(skipped = true)
+        if (retired || !settings.settingsOnce().connectionEnabled) return SyncResult(skipped = true)
         client.awaitReady()
         client.awaitOrigin(settings.settings.map { it.serverUrl })
         authStore.state.first { it.initialized }
@@ -168,7 +194,7 @@ class SyncManager(
                 if (uploadsAllowed()) uploadLocalPlans()
                 val (pushed, failed) = drainOutbox()
                 try {
-                    if (uploadsAllowed()) pushDirtyReadiness()
+                    if (generalReadsAllowed() && uploadsAllowed()) pushDirtyReadiness()
                 } catch (e: IOException) {
                     AppLog.w(TAG, "readiness fast-push skipped (${e.message ?: "io error"})")
                 } catch (e: HttpException) {
@@ -203,7 +229,12 @@ class SyncManager(
             append(if (result.pushed > 0) "↑${result.pushed} " else "")
             append(if (result.failed > 0) "⚠${result.failed}" else "")
             val pending = db.syncQueueDao().pendingCount()
-            if (pending > 0) append(" $pending queued")
+            if (pending > 0) {
+                append(" $pending queued")
+                outboxDependencyMessage?.let { append(" — $it") }
+            }
+            // Shown even with nothing queued: a set-aside row is no longer pending.
+            outboxReviewMessage?.let { append(" — $it") }
             if (!generalReadsAllowed()) append(" Server rate limited — retry later")
             if (isEmpty()) append("Up to date")
         }
@@ -214,6 +245,7 @@ class SyncManager(
     } }
 
     suspend fun syncNow(reason: String, forceStrava: Boolean = false): SyncResult = guardSync("sync", reason) { mutex.withLock {
+        if (retired) return SyncResult(skipped = true)
         healthConnect?.let { hc ->
             runCatching { hc.importIfEnabled() }.onFailure {
                 if (it is CancellationException) throw it
@@ -223,9 +255,6 @@ class SyncManager(
         if (!settings.settingsOnce().connectionEnabled) return SyncResult(skipped = true)
         client.awaitReady()
         client.awaitOrigin(settings.settings.map { it.serverUrl })
-        // Wait for the persisted session to be restored: without this, the
-        // startup sync races AuthStore's DataStore read and no-ops even for
-        // signed-in users.
         authStore.state.first { it.initialized }
         if (!authStore.state.value.loggedIn) {
             AppLog.d(TAG, "sync skipped (not signed in), reason=$reason")
@@ -274,7 +303,12 @@ class SyncManager(
             append(if (result.pulled > 0) "↓${result.pulled} " else "")
             append(if (result.failed > 0) "⚠${result.failed}" else "")
             val pending = db.syncQueueDao().pendingCount()
-            if (pending > 0) append(" $pending queued")
+            if (pending > 0) {
+                append(" $pending queued")
+                outboxDependencyMessage?.let { append(" — $it") }
+            }
+            // Shown even with nothing queued: a set-aside row is no longer pending.
+            outboxReviewMessage?.let { append(" — $it") }
             if (!generalReadsAllowed()) append(" Server rate limited — retry later")
             if (isEmpty()) append("Up to date")
         }
@@ -286,6 +320,7 @@ class SyncManager(
 
     /** Explicit recovery: download first, archive local edits, then replace only the profile. */
     suspend fun restoreWebProfile(context: android.content.Context): java.io.File = mutex.withLock {
+        check(!retired) { "Workspace changed" }
         withContext(Dispatchers.IO) {
             client.awaitReady()
             client.awaitOrigin(settings.settings.map { it.serverUrl })
@@ -317,7 +352,7 @@ class SyncManager(
                     put("effectiveVo2maxCorrection", before.effectiveVo2maxCorrection)
                     put("primaryLoadMetric", before.primaryLoadMetric)
                 }
-                val archive = ProfileRecovery(context.applicationContext, db).replaceFromWeb(
+                val archive = ProfileRecovery(context.applicationContext, db, settings.workspaceStorageKey).replaceFromWeb(
                     server, account.email, snapshot, backupSettings,
                 ) {
                     check(authStore.state.value.loggedIn && authStore.state.value.userId == account.userId && client.baseUrl == origin) {
@@ -364,7 +399,7 @@ class SyncManager(
 
         cleanDemoDataOnFirstLogin()
 
-        AppLog.i(TAG, "sync account=${authStore.state.value.userId ?: "unknown"} origin=${com.runflow2.app.data.net.Api.normalizeServerUrl(settings.settingsOnce().serverUrl)}")
+        AppLog.i(TAG, "Reconciling the active account workspace")
         // ---- profile ----
         try {
             val profile = db.profileDao().get()
@@ -523,56 +558,110 @@ class SyncManager(
     private suspend fun drainOutbox(): Pair<Int, Int> {
         var pushed = 0
         var failed = 0
+        outboxDependencyMessage = null
+        outboxReviewMessage = null
+        revisionRequiredCount = 0
         if (!uploadsAllowed()) return 0 to 0
         val policy = settings.settingsOnce()
         if (policy.uploadActivitiesEnabled && policy.uploadExistingActivitiesEnabled) queueExistingActivities()
-        val batch = db.syncQueueDao().nextBatch(MAX_OUTBOX_PER_SYNC)
-        for (candidate in batch) {
-            val item = db.syncQueueDao().pendingById(candidate.id) ?: continue
-            if (!settings.settingsOnce().connectionEnabled) break
-            if (item.entityType.startsWith("activity_")) {
-                if (!policy.uploadActivitiesEnabled) continue
-                val activity = db.activityDao().byId(item.localId)
-                if (activity == null && !policy.uploadExistingActivitiesEnabled) continue
-                if (activity != null && !policy.mayUploadActivity(activity.startDate)) continue
+        // Scan past consent/dependency blocks without charging them to the upload budget.
+        // Activity creates go first, even when their IDs lie beyond the first batch.
+        var afterId = 0L
+        var activityCreates = true
+        var attempted = 0
+        drain@ while (attempted < MAX_OUTBOX_PER_SYNC) {
+            val batch = db.syncQueueDao().nextBatchAfter(afterId, MAX_OUTBOX_PER_SYNC, activityCreates)
+            if (batch.isEmpty()) {
+                if (!activityCreates) break
+                activityCreates = false
+                afterId = 0L
+                continue
             }
-            if ((item.entityType.startsWith("workout_") || item.entityType.startsWith("goal_") || item.entityType == TYPE_PROFILE_UPDATE) && !policy.uploadPlansEnabled) continue
-            if (item.entityType == TYPE_PROFILE_UPDATE) {
-                val s = settings.settingsOnce()
-                val account = authStore.state.value
-                val profile = db.profileDao().get()
-                val hydrated = !account.userId.isNullOrBlank() && s.profileHydrationKey == settings.profileHydrationKey(account.userId, s.serverUrl)
-                if (!hydrated && (profile == null || profile.name.trim().equals("RunFlow Athlete", ignoreCase = true))) {
-                    AppLog.w(TAG, "Profile update deferred: use web profile in Settings")
-                    continue
+            for (candidate in batch) {
+                if (attempted >= MAX_OUTBOX_PER_SYNC) break@drain
+                afterId = candidate.id
+                val item = db.syncQueueDao().pendingById(candidate.id) ?: continue
+                val policy = settings.settingsOnce()
+                if (!policy.connectionEnabled) break@drain
+                if (item.entityType.startsWith("activity_")) {
+                    if (!policy.uploadActivitiesEnabled) continue
+                    val activity = db.activityDao().byId(item.localId)
+                    if (activity == null && !policy.uploadExistingActivitiesEnabled) continue
+                    if (activity != null && !policy.mayUploadActivity(activity.startDate)) continue
                 }
-            }
-            val now = System.currentTimeMillis()
-            try {
-                handleOutboxItem(item.id, item.entityType, item.localId, item.payloadJson)
-                db.syncQueueDao().markCompleted(item.id)
-                pushed++
-            } catch (e: HttpException) {
-                if (e.code() == 401) throw e
-                failed++
-                if (e.code() == 429) {
-                    deferUploads(e, general = item.entityType !in setOf(TYPE_ACTIVITY_CREATE, TYPE_ACTIVITY_UPDATE, TYPE_ACTIVITY_DELETE))
-                    AppLog.w(TAG, "outbox rate limited; queued items retained", e)
-                    break
-                } else if (e.code() in 400..499 && e.code() != 408) {
-                    AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered: HTTP ${e.code()}", e)
-                    markOutboxDead(item.id, item.entityType, now)
-                } else if (item.retryCount + 1 >= item.maxRetries) {
-                    AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered after ${item.retryCount + 1} tries: HTTP ${e.code()}", e)
-                    markOutboxDead(item.id, item.entityType, now)
-                } else {
-                    db.syncQueueDao().incrementRetry(item.id, now)
-                    AppLog.w(TAG, "outbox ${item.entityType}(${item.localId}) deferred: HTTP ${e.code()}", e)
+                if ((item.entityType.startsWith("workout_") || item.entityType.startsWith("goal_") || item.entityType == TYPE_PROFILE_UPDATE) && !policy.uploadPlansEnabled) continue
+                if (item.entityType == TYPE_PROFILE_UPDATE) {
+                    // An older attempted profile must settle before a newer full-state patch.
+                    if (db.syncQueueDao().pendingFor(TYPE_PROFILE_UPDATE, item.localId).any { it.id < item.id }) continue
+                    val s = settings.settingsOnce()
+                    val account = authStore.state.value
+                    val profile = db.profileDao().get()
+                    val hydrated = !account.userId.isNullOrBlank() && s.profileHydrationKey == settings.profileHydrationKey(account.userId, s.serverUrl)
+                    if (!hydrated && (profile == null || profile.name.trim().equals("RunFlow Athlete", ignoreCase = true))) {
+                        AppLog.w(TAG, "Profile update deferred: use web profile in Settings")
+                        continue
+                    }
                 }
-            } catch (e: IOException) {
-                AppLog.w(TAG, "outbox push interrupted — will retry", e)
-                db.syncQueueDao().incrementRetry(item.id, now)
-                break
+                val moves = repository.workoutMoves
+                val moveQueue = moves.ownsQueueType(item.entityType)
+                if (moveQueue && !moves.sendsQueueType(item.entityType)) continue
+                if (item.entityType in setOf(TYPE_WORKOUT_UPDATE, TYPE_WORKOUT_DELETE)) {
+                    if (moves.hasActiveEdit(item.localId) || db.syncQueueDao()
+                            .pendingFor(TYPE_WORKOUT_UPDATE, item.localId).any { it.id < item.id }) continue
+                }
+                val now = System.currentTimeMillis()
+                try {
+                    attempted++
+                    if (moveQueue) {
+                        if (moves.push(item)) pushed++
+                    } else {
+                        handleOutboxItem(item.id, item.entityType, item.localId, item.payloadJson)
+                        db.syncQueueDao().markCompleted(item.id)
+                        pushed++
+                    }
+                } catch (e: ActivityDependencyDeferred) {
+                    attempted--
+                    val activity = db.activityDao().byId(e.activityId)
+                    val consent = settings.settingsOnce()
+                    outboxDependencyMessage = when {
+                        activity != null && !consent.mayUploadActivity(activity.startDate) ->
+                            "Linked workout blocked: enable activity uploads in Settings or unlink the activity"
+                        db.syncQueueDao().pendingFor(TYPE_ACTIVITY_CREATE, e.activityId).isEmpty() ->
+                            "Linked workout blocked: retry the activity upload or unlink the activity"
+                        else -> outboxDependencyMessage ?: "Linked workouts waiting for activity upload"
+                    }
+                    AppLog.w(TAG, "Workout update deferred until linked activity is uploaded")
+                } catch (e: HttpException) {
+                    if (e.code() == 401) throw e
+                    failed++
+                    if (e.code() == 429) {
+                        deferUploads(e, general = item.entityType !in setOf(TYPE_ACTIVITY_CREATE, TYPE_ACTIVITY_UPDATE, TYPE_ACTIVITY_DELETE))
+                        AppLog.w(TAG, "outbox rate limited; queued items retained", e)
+                        break@drain
+                    } else if (moveQueue) {
+                        // A request with an uncertain commit keeps its original key.
+                        AppLog.w(TAG, "Workout move deferred: HTTP ${e.code()}")
+                        break@drain
+                    } else if (e.code() == HTTP_REVISION_REQUIRED) {
+                        // Not a bad request: the plan requires revision-checked
+                        // edits. Sending it again cannot succeed, but the edit
+                        // is sound, so it is set aside rather than discarded.
+                        markRevisionRequired(item, e, now)
+                    } else if (e.code() in 400..499 && e.code() != 408) {
+                        AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered: HTTP ${e.code()}", e)
+                        markOutboxDead(item.id, item.entityType, now)
+                    } else if (item.retryCount + 1 >= item.maxRetries) {
+                        AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered after ${item.retryCount + 1} tries: HTTP ${e.code()}", e)
+                        markOutboxDead(item.id, item.entityType, now)
+                    } else {
+                        db.syncQueueDao().incrementRetry(item.id, now)
+                        AppLog.w(TAG, "outbox ${item.entityType}(${item.localId}) deferred: HTTP ${e.code()}", e)
+                    }
+                } catch (e: IOException) {
+                    AppLog.w(TAG, "outbox push interrupted — will retry", e)
+                    if (!moveQueue) db.syncQueueDao().incrementRetry(item.id, now)
+                    break@drain
+                }
             }
         }
         if (pushed > 0) AppLog.i(TAG, "pushed $pushed outbox item(s)")
@@ -595,85 +684,127 @@ class SyncManager(
         }
     }
 
-    /**
-     * Pushes dirty readiness day records and baseline (no history pull).
-     */
-    private suspend fun pushDirtyReadiness(): Int {
-        val s = settings.settingsOnce()
-        if (!s.healthMetricsSyncEnabled) return 0
-
-        val series = repository.dailyLoadSeries()
-        repository.recomputeDailyReadiness(LocalDate.now(), series)
-
-        // ---- push: dirty days, oldest first, bounded like the plan uploads ----
-        val dirty = db.dailyEntryDao().dirtyEntries().filter { s.mayUploadHealthDate(it.date) }.sortedBy { it.date }
-        val pushedDates = ArrayList<String>(dirty.size)
-        for (entry in dirty) {
-            if (pushedDates.size >= MAX_READINESS_PUSHES_PER_SYNC) break
-            try {
-                client.api().postReadinessDaily(repository.readinessPayloadFor(entry, if (s.uploadExistingHealthEnabled) series else emptyList(),
-                    if (s.uploadExistingHealthEnabled) null else s.healthMetricsConsentSince))
-                pushedDates += entry.date
-            } catch (e: HttpException) {
-                if (e.code() == 401 || e.code() == 429) throw e
-                // one bad day must not starve the rest of the queue
-                AppLog.w(TAG, "readiness push for ${entry.date} failed: HTTP ${e.code()}", e)
-            }
-        }
-        if (pushedDates.isNotEmpty()) {
-            db.dailyEntryDao().markClean(pushedDates)
-            settings.setReadinessLastPushAt(System.currentTimeMillis())
-            AppLog.i(TAG, "readiness pushed ${pushedDates.size} day(s)")
-        }
-
-        // ---- baseline upload after a successful push (best-effort) ----
-        if (pushedDates.isNotEmpty() && s.uploadExistingHealthEnabled) {
-            val baseline = BaselineDto(
-                rhrMedian30Day = repository.rhrBaseline30d(),
-                sleepAverage28Day = repository.sleepAverage28d(),
-            )
-            if (baseline.rhrMedian30Day != null || baseline.sleepAverage28Day != null) {
-                client.api().putReadinessBaseline(baseline)
-            }
-        }
-        return pushedDates.size
+    private suspend fun readinessScope(): WorkspaceKey.Account {
+        val userId = authStore.state.value.userId?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Readiness sync requires a known account")
+        return WorkspaceKey.Account(client.baseUrl, userId)
     }
 
-    /**
-     * Health-metrics reconciliation, gated on [AppSettings.healthMetricsSyncEnabled]:
-     *  1. refresh today's score cache (the Health Connect import ran earlier
-     *     and leaves the cache columns null on fresh rows);
-     *  2. push every dirty day as a POST /readiness/daily upsert and mark the
-     *     accepted dates clean — failures stay dirty and retry next sync;
-     *  3. on the very first sync (no push ever happened) pull the server's
-     *     90-day history so a second device starts from shared data — dirty
-     *     local rows win, otherwise a strictly newer server record replaces
-     *     the local one;
-     *  4. after a successful push, upload the RHR/sleep baselines (skipped
-     *     silently when neither has enough data yet).
-     */
-    private suspend fun syncReadiness() {
-        val s = settings.settingsOnce()
-        if (!s.healthMetricsSyncEnabled) return
-        val isFirstSync = s.readinessLastPushAt == 0L
-
-        if (uploadsAllowed()) pushDirtyReadiness()
-
-        // ---- first-sync pull: backfill from the server's history ----
-        if (isFirstSync) {
-            val today = LocalDate.now()
-            val history = client.api().getReadinessHistory(
-                start = today.minusDays(READINESS_PULL_DAYS).toString(),
-                end = today.toString(),
-            )
-            var pulledReadiness = 0
-            for (dto in history) {
-                val merged = dto.toDailyEntry(db.dailyEntryDao().byDate(dto.date)) ?: continue
-                db.dailyEntryDao().upsert(merged)
-                pulledReadiness++
-            }
-            if (pulledReadiness > 0) AppLog.i(TAG, "readiness history pulled $pulledReadiness day(s)")
+    private suspend fun <T> applyReadinessResponse(
+        scope: WorkspaceKey.Account,
+        generation: Long,
+        apply: suspend () -> T,
+    ): T = client.withConnectionFence(generation) {
+        val current = settings.settingsOnce()
+        if (!current.healthMetricsSyncEnabled || authStore.state.value.userId != scope.userId ||
+            Api.normalizeServerUrl(current.serverUrl) != scope.origin) {
+            throw IOException("Readiness sync scope changed")
         }
+        apply()
+    }
+
+    private suspend fun pushDirtyReadiness(): Int {
+        val policy = settings.settingsOnce()
+        if (!policy.healthMetricsSyncEnabled) return 0
+        val scope = readinessScope()
+        val generation = client.connectionGeneration()
+        val api = client.api()
+        val requestScope = ReadinessRequestScope(generation, scope.origin, scope.userId)
+        val series = if (policy.uploadExistingHealthEnabled) repository.dailyLoadSeries() else emptyList()
+
+        val candidates = db.dailyEntryDao().dirtyEntries().filter { entry ->
+            val previous = entry.readinessSyncState()
+            policy.mayUploadHealthDate(entry.date) &&
+                (previous == null || (previous.scope == scope.storageKey && !previous.conflict))
+        }.sortedBy { it.date }.take(MAX_READINESS_PUSHES_PER_SYNC)
+
+        var pushed = 0
+        for (candidate in candidates) {
+            try {
+                val read = api.getReadinessDaily(candidate.date, requestScope)
+                if (!read.isSuccessful) throw HttpException(read)
+                // Older servers ignore conditional headers. Only send edits to
+                // a server that explicitly advertises the write contract.
+                if (read.headers()[READINESS_CONTRACT_HEADER] != "1") return pushed
+                val raw = read.body() ?: throw IOException("Missing readiness response")
+                val remote = if (raw is JsonNull) null else Api.json.decodeFromJsonElement(ServerReadinessDto.serializer(), raw)
+                if (remote != null && (remote.date != candidate.date || remote.etag == null)) {
+                    throw IOException("Invalid readiness day or revision")
+                }
+                val sent = applyReadinessResponse(scope, generation) {
+                    db.withTransaction {
+                        val current = db.dailyEntryDao().byDate(candidate.date) ?: return@withTransaction null
+                        val merged = reconcileReadiness(scope.storageKey, current, remote) ?: return@withTransaction null
+                        if (current != merged) db.dailyEntryDao().upsert(merged)
+                        merged.takeIf { it.dirty && it.readinessSyncState()?.conflict == false }
+                    }
+                } ?: continue
+                val payload = repository.readinessPayloadFor(sent, series,
+                    if (policy.uploadExistingHealthEnabled) null else policy.healthMetricsConsentSince)
+                val upload = ReadinessUploadPolicy(sent.date, policy.healthMetricsConsentSince,
+                    policy.uploadExistingHealthEnabled)
+                val response = api.postReadinessDaily(readinessWriteBody(sent, remote, payload),
+                    ifMatch = remote?.etag, ifNoneMatch = if (remote == null) "*" else null,
+                    scope = requestScope.copy(upload = upload))
+                // A concurrent writer won. The next sync fetches the new day
+                // against the same base. The local edit remains queued.
+                if (response.code() == 409) continue
+                if (!response.isSuccessful) throw HttpException(response)
+                val canonical = response.body()?.takeIf { it.date == sent.date && it.etag != null }
+                    ?: throw IOException("Missing canonical readiness acknowledgment")
+                applyReadinessResponse(scope, generation) {
+                    db.withTransaction {
+                        val current = db.dailyEntryDao().byDate(sent.date) ?: return@withTransaction
+                        db.dailyEntryDao().upsert(acknowledgeReadiness(scope.storageKey, sent, current, canonical))
+                    }
+                }
+                pushed++
+            } catch (e: HttpException) {
+                if (e.code() == 401 || e.code() == 429) throw e
+                AppLog.w(TAG, "readiness push for ${candidate.date} failed: HTTP ${e.code()}", e)
+            }
+        }
+
+        if (pushed > 0) {
+            applyReadinessResponse(scope, generation) {
+                settings.markReadinessPushed(scope.storageKey, System.currentTimeMillis())
+            }
+            if (policy.uploadExistingHealthEnabled && settings.settingsOnce().uploadExistingHealthEnabled) {
+                val baseline = BaselineDto(
+                    rhrMedian30Day = repository.rhrBaseline30d(),
+                    sleepAverage28Day = repository.sleepAverage28d(),
+                )
+                if (baseline.rhrMedian30Day != null || baseline.sleepAverage28Day != null) {
+                    val upload = ReadinessUploadPolicy(null, policy.healthMetricsConsentSince, includeHistory = true)
+                    val response = api.putReadinessBaseline(baseline, requestScope.copy(upload = upload))
+                    if (!response.isSuccessful) throw HttpException(response)
+                }
+            }
+        }
+        return pushed
+    }
+
+    private suspend fun syncReadiness() {
+        if (!settings.settingsOnce().healthMetricsSyncEnabled) return
+        val scope = readinessScope()
+        val generation = client.connectionGeneration()
+        val today = LocalDate.now()
+        val history = client.api().getReadinessHistory(
+            start = today.minusDays(READINESS_PULL_DAYS).toString(),
+            end = today.toString(),
+            scope = ReadinessRequestScope(generation, scope.origin, scope.userId),
+        )
+        applyReadinessResponse(scope, generation) {
+            db.withTransaction {
+                for (dto in history) {
+                    val current = db.dailyEntryDao().byDate(dto.date)
+                    val merged = reconcileReadiness(scope.storageKey, current, dto)
+                    if (merged != null && merged != current) db.dailyEntryDao().upsert(merged)
+                }
+            }
+            settings.markReadinessHistoryPulled(scope.storageKey, System.currentTimeMillis())
+        }
+        if (uploadsAllowed()) pushDirtyReadiness()
     }
 
     /**
@@ -753,8 +884,13 @@ class SyncManager(
             }
             TYPE_PROFILE_UPDATE -> {
                 val req = json.decodeFromString(UpdateProfileRequest.serializer(), payloadJson)
+                if (db.syncQueueDao().markAttemptStarted(queueId, System.currentTimeMillis()) == 0) return
                 client.api().updateProfile(req)
-                db.profileDao().get()?.let { db.profileDao().upsert(it.copy(dirty = false)) }
+                db.withTransaction {
+                    val newer = db.syncQueueDao().pendingFor(TYPE_PROFILE_UPDATE, localId).any { it.id != queueId }
+                    if (!newer) db.profileDao().get()?.let { db.profileDao().upsert(it.copy(dirty = false)) }
+                    db.syncQueueDao().markCompleted(queueId)
+                }
             }
             TYPE_WORKOUT_UPDATE -> {
                 var req = json.decodeFromString(PatchWorkoutRequest.serializer(), payloadJson)
@@ -764,14 +900,19 @@ class SyncManager(
                         if (localAct.serverId != null) {
                             req = req.copy(linkedActivityId = localAct.serverId)
                         } else {
-                            throw IOException("Deferring workout update until linked activity ${localAct.id} is uploaded")
+                            throw ActivityDependencyDeferred(localAct.id)
                         }
                     }
                 }
+                if (db.syncQueueDao().markAttemptStarted(queueId, System.currentTimeMillis()) == 0) return
                 client.api().patchWorkout(localId, req.toWireBody())
                 db.withTransaction {
                     val newer = db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, localId).any { it.id != queueId }
-                    if (!newer) db.workoutDao().byId(localId)?.let { db.workoutDao().upsert(it.copy(dirty = false)) }
+                    if (!newer && !repository.workoutMoves.hasActiveEdit(localId)) {
+                        // A full-state edit has no verified plan/workout revision pair.
+                        db.workoutDao().byId(localId)?.let { db.workoutDao().upsert(it.copy(dirty = false, revision = null)) }
+                    }
+                    db.syncQueueDao().markCompleted(queueId)
                 }
             }
             TYPE_WORKOUT_CREATE -> {
@@ -835,7 +976,21 @@ class SyncManager(
      * plans are never touched.
      */
     private suspend fun pullPlans(): Pair<Int, Int> {
+        val generation = client.connectionGeneration()
+        val userId = authStore.state.value.userId ?: return 0 to 0
+        val origin = client.baseUrl
         val serverGoals = client.api().plans().goals
+        return client.withConnectionFence(generation) {
+            db.withTransaction {
+                if (retired || authStore.state.value.userId != userId || client.baseUrl != origin) {
+                    throw IOException("Plan sync workspace changed")
+                }
+                applyPulledPlans(serverGoals)
+            }
+        }
+    }
+
+    private suspend fun applyPulledPlans(serverGoals: List<com.runflow2.app.data.net.PlanGoalDto>): Pair<Int, Int> {
         val deletedGoals = db.syncQueueDao().allForType(TYPE_GOAL_DELETE).map { it.localId }.toSet()
         val deletedWorkouts = db.syncQueueDao().allForType(TYPE_WORKOUT_DELETE).map { it.localId }.toSet()
         var pulled = 0
@@ -854,13 +1009,20 @@ class SyncManager(
                 }
             }
             val existing = db.goalDao().byId(goal.id)
-            db.goalDao().upsert(if (existing?.dirty == true) existing else goal)
+            db.goalDao().upsert(if (existing?.dirty == true) existing.copy(
+                revisionedMoveAvailable = goal.revisionedMoveAvailable,
+                requireWorkoutRevisions = goal.requireWorkoutRevisions,
+                planRevision = goal.planRevision,
+            ) else goal)
             val localWorkouts = db.workoutDao().forGoal(goal.id)
-            db.workoutDao().upsertAll(mergeServerWorkouts(localWorkouts, serverWorkouts))
+            val protectedWorkouts = localWorkouts.map {
+                if (repository.workoutMoves.hasOptimisticDate(it.id)) it.copy(dirty = true) else it
+            }
+            db.workoutDao().upsertAll(mergeServerWorkouts(protectedWorkouts, serverWorkouts, g.adaptationTypePresence()))
             val serverIds = serverWorkouts.map { it.id }.toSet()
             // An unmappable workout means this goal was only partially pulled.
             if (rawServerWorkouts.size == g.workouts.size) {
-                localWorkouts.filter { it.id !in serverIds && !it.dirty }.forEach {
+                protectedWorkouts.filter { it.id !in serverIds && !it.dirty }.forEach {
                     db.workoutDao().delete(it.id)
                 }
             } else {
@@ -868,9 +1030,11 @@ class SyncManager(
             }
             pulled++
         }
-        // prune synced plans the server no longer returns (deleted there)
+        // Keep absent plans with an unresolved workout intent for review.
         db.goalDao().serverGoals().forEach { local ->
-            if (local.id !in seenIds && !local.dirty) {
+            if (local.id !in seenIds && !local.dirty && db.workoutDao().forGoal(local.id).none {
+                    it.dirty || repository.workoutMoves.hasActiveEdit(it.id)
+                }) {
                 db.workoutDao().deleteForGoal(local.id)
                 db.goalDao().delete(local.id)
                 pruned++
@@ -892,6 +1056,35 @@ class SyncManager(
                 }
             }
         }
+    }
+
+    /**
+     * HTTP 428 on a plan write: the server requires revision-checked edits for
+     * this plan and refused the revisionless request. Sending it again can
+     * never succeed, but the edit itself is sound, so the row is set aside
+     * under a status of its own instead of joining the anonymous dead letters.
+     * The request stays readable in the payload and the local row stays dirty,
+     * so the edit remains visible on this device until it is reviewed
+     * (`RunFlowRepository.revisionRequiredEdits` lists them per goal).
+     */
+    private suspend fun markRevisionRequired(item: SyncQueueEntity, error: HttpException, now: Long) {
+        val serverError = runCatching {
+            error.response()?.errorBody()?.string()
+                ?.let { Api.json.parseToJsonElement(it).jsonObject["error"]?.jsonPrimitive?.content }
+        }.getOrNull()
+        val kept = RevisionRequiredRequest(item.entityType, error.code(), serverError, item.payloadJson)
+        val setAside = db.withTransaction {
+            db.syncQueueDao().markRevisionRequired(
+                item.id, TYPE_REVISION_REQUIRED, Api.json.encodeToString(RevisionRequiredRequest.serializer(), kept), now,
+            )
+        }
+        if (setAside == 1) {
+            revisionRequiredCount++
+            val edits = if (revisionRequiredCount == 1) "edit needs" else "edits need"
+            outboxReviewMessage = "$revisionRequiredCount $edits review: $REVISION_REQUIRED_MESSAGE"
+        }
+        AppLog.w(TAG, "outbox ${item.entityType}(${item.localId}) set aside for review:" +
+            " ${serverError ?: "revision required"} (HTTP ${error.code()})")
     }
 
     private suspend fun awaitStravaImport(api: RunFlowApi, lastSyncAt: String?): Boolean =
@@ -1073,6 +1266,10 @@ internal suspend inline fun guardSyncFailures(block: () -> SyncResult, onFailure
         onFailure(e)
         SyncResult(failed = 1)
     }
+
+/** Reads a [SyncManager.TYPE_REVISION_REQUIRED] row; null when its payload is not a kept request. */
+internal fun SyncQueueEntity.revisionRequiredRequest(): RevisionRequiredRequest? =
+    runCatching { Api.json.decodeFromString(RevisionRequiredRequest.serializer(), payloadJson) }.getOrNull()
 
 /** Retry-After permits delta seconds or an RFC 7231 date. Invalid values fall back to one minute. */
 internal fun retryAfterUntil(header: String?, now: Long, body: String? = null): Long {

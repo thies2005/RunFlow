@@ -2,7 +2,9 @@
  * @jest-environment jsdom
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { addDays, format, startOfWeek } from 'date-fns';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CalendarView } from '../views/CalendarView';
 
@@ -21,10 +23,10 @@ function renderCalendar() {
     );
 }
 
-function jsonResponse(data: unknown) {
+function jsonResponse(data: unknown, status = 200) {
     return {
-        ok: true,
-        status: 200,
+        ok: status >= 200 && status < 300,
+        status,
         json: async () => data,
     };
 }
@@ -83,5 +85,176 @@ describe('CalendarView advanced editor link', () => {
         // Let the queries settle before asserting absence
         await waitFor(() => expect(fetchMock).toHaveBeenCalled());
         expect(screen.queryByRole('link', { name: /advanced editor/i })).not.toBeInTheDocument();
+    });
+});
+
+describe('CalendarView single-workout Move', () => {
+    const goalId = 'goal-1';
+    const workoutId = 'run-1';
+    const endpoint = `/api/plan-advanced/${goalId}/workouts/${workoutId}`;
+    const monday = startOfWeek(new Date(), { weekStartsOn: 1 });
+    const dates = [0, 1, 2, 3].map((offset) => format(addDays(monday, offset), 'yyyy-MM-dd'));
+
+    function setupPlan({ enrolled = true, available = true } = {}) {
+        const workout = {
+            id: workoutId,
+            scheduledDate: `${dates[0]}T12:00:00.000Z`,
+            scheduledDateLocal: enrolled ? dates[0] : undefined,
+            workoutType: 'EASY',
+            phase: 'BASE',
+            isCompleted: false,
+            customName: 'Easy run',
+            revision: enrolled ? 3 : undefined,
+        };
+        let plan = {
+            id: goalId,
+            planRevision: enrolled ? 10 : undefined,
+            requireWorkoutRevisions: enrolled ? true : undefined,
+            revisionedMoveAvailable: enrolled ? available : undefined,
+            workouts: [workout],
+        };
+        const patch = jest.fn();
+
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (url === endpoint && init?.method === 'PATCH') {
+                return patch(JSON.parse(String(init.body)), new Headers(init.headers).get('Idempotency-Key'));
+            }
+            if (url === '/api/plans?parentOnly=true') {
+                return jsonResponse({ goals: [{ id: goalId, isActive: true, deletedAt: null }] });
+            }
+            if (url === `/api/plan-advanced/${goalId}`) return jsonResponse({ plan });
+            if (url.startsWith('/api/activities')) return jsonResponse({ activities: [] });
+            throw new Error(`Unexpected fetch: ${url}`);
+        });
+
+        function advance(day: string, workoutRevision: number, planRevision: number) {
+            const updated = {
+                ...workout,
+                scheduledDate: `${day}T00:00:00.000Z`,
+                scheduledDateLocal: day,
+                revision: workoutRevision,
+            };
+            plan = { ...plan, planRevision, workouts: [updated] };
+            return jsonResponse({
+                workout: {
+                    ...updated,
+                    scheduledDate: day,
+                    planRevision,
+                    snapshotId: 'snapshot-1',
+                    replayed: false,
+                },
+            });
+        }
+
+        renderCalendar();
+        return { patch, advance };
+    }
+
+    async function openDrawer() {
+        const user = userEvent.setup();
+        const pill = await screen.findByRole('button', { name: /easy run/i });
+        pill.focus();
+        await user.keyboard('{Enter}');
+        return screen.findByRole('dialog', { name: /planned workout details/i });
+    }
+
+    function moveTo(drawer: HTMLElement, day: string) {
+        fireEvent.change(within(drawer).getByLabelText('Move to date'), { target: { value: day } });
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Move workout' }));
+    }
+
+    it('reaches the date control by keyboard and restores focus on close', async () => {
+        setupPlan();
+        const drawer = await openDrawer();
+        await userEvent.tab();
+        expect(within(drawer).getByLabelText('Move to date')).toHaveFocus();
+        fireEvent(drawer, new Event('cancel', { cancelable: true }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /easy run/i })).toHaveFocus();
+    });
+
+    it('saves a date-only Move and undoes by receipt using the refreshed plan revision', async () => {
+        const { patch, advance } = setupPlan();
+        patch.mockImplementationOnce(() => advance(dates[1], 4, 11))
+            .mockImplementationOnce(() => advance(dates[0], 5, 13));
+        const drawer = await openDrawer();
+        moveTo(drawer, dates[1]);
+        const undo = await within(drawer).findByRole('button', { name: 'Undo move' });
+        expect(patch).toHaveBeenNthCalledWith(1, {
+            scheduledDate: dates[1], expectedPlanRevision: 10, expectedWorkoutRevision: 3,
+        }, expect.stringMatching(/^[\da-f-]{36}$/i));
+
+        advance(dates[1], 4, 12); // An unrelated workout changed after Move.
+        fireEvent.click(undo);
+        expect(await within(drawer).findByText(`Easy run restored to ${dates[0]}.`)).toBeInTheDocument();
+        expect(patch).toHaveBeenNthCalledWith(2, {
+            undoSnapshotId: 'snapshot-1', expectedPlanRevision: 12, expectedWorkoutRevision: 4,
+        }, expect.stringMatching(/^[\da-f-]{36}$/i));
+        expect(patch.mock.calls[0][1]).not.toBe(patch.mock.calls[1][1]);
+    });
+
+    it('reviews the requested and server days after a real 409 before submitting a fresh key', async () => {
+        const { patch, advance } = setupPlan();
+        patch.mockImplementationOnce(() => {
+            advance(dates[2], 4, 11);
+            return jsonResponse({
+                error: 'REVISION_CONFLICT',
+                current: { planRevision: 11, workoutRevision: 4 },
+                canonical: { scheduledDate: dates[2], isCompleted: false, revision: 4 },
+            }, 409);
+        }).mockImplementationOnce(() => advance(dates[1], 5, 12));
+
+        const drawer = await openDrawer();
+        moveTo(drawer, dates[1]);
+        const review = await within(drawer).findByRole('alert');
+        expect(within(review).getByText('Requested day').nextElementSibling)
+            .toHaveTextContent(format(addDays(monday, 1), 'EEE, MMM d, yyyy'));
+        expect(within(review).getByText('Current server day').nextElementSibling)
+            .toHaveTextContent(format(addDays(monday, 2), 'EEE, MMM d, yyyy'));
+        expect(patch).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Apply reviewed move' }));
+        expect(await within(drawer).findByRole('button', { name: 'Undo move' })).toBeInTheDocument();
+        expect(patch).toHaveBeenNthCalledWith(2, {
+            scheduledDate: dates[1], expectedPlanRevision: 11, expectedWorkoutRevision: 4,
+        }, expect.any(String));
+        expect(patch.mock.calls[0][1]).not.toBe(patch.mock.calls[1][1]);
+    });
+
+    it('replays the exact request after a lost response and refuses Undo after the workout changed', async () => {
+        const { patch, advance } = setupPlan();
+        patch.mockRejectedValueOnce(new TypeError('Network disconnected'))
+            .mockImplementationOnce(() => advance(dates[1], 4, 11));
+        const drawer = await openDrawer();
+        moveTo(drawer, dates[1]);
+
+        fireEvent.click(await within(drawer).findByRole('button', { name: 'Retry request' }));
+        const undo = await within(drawer).findByRole('button', { name: 'Undo move' });
+        expect(patch.mock.calls[1]).toEqual(patch.mock.calls[0]);
+
+        advance(dates[3], 5, 12);
+        fireEvent.click(undo);
+        expect(await within(drawer).findByRole('alert')).toHaveTextContent('Undo is unavailable');
+        expect(within(drawer).queryByRole('button', { name: 'Apply reviewed Undo' })).not.toBeInTheDocument();
+        expect(patch).toHaveBeenCalledTimes(2);
+    });
+
+    it('blocks legacy Move for an enrolled workout when the revisioned feature is disabled', async () => {
+        const { patch } = setupPlan({ available: false });
+        const drawer = await openDrawer();
+        expect(within(drawer).getByText('Move is unavailable for this workout.')).toBeInTheDocument();
+        expect(within(drawer).queryByLabelText('Move to date')).not.toBeInTheDocument();
+        expect(patch).not.toHaveBeenCalled();
+    });
+
+    it('keeps sending the legacy timestamp for older backends', async () => {
+        const { patch } = setupPlan({ enrolled: false });
+        patch.mockReturnValue(jsonResponse({}));
+        const drawer = await openDrawer();
+        moveTo(drawer, dates[1]);
+        await waitFor(() => expect(patch).toHaveBeenCalledWith(
+            { scheduledDate: `${dates[1]}T12:00:00.000Z` }, null,
+        ));
+        expect(within(drawer).queryByRole('button', { name: 'Undo move' })).not.toBeInTheDocument();
     });
 });

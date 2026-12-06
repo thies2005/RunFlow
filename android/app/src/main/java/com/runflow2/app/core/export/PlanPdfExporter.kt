@@ -82,8 +82,8 @@ class PlanPdfExporter(private val unit: DistanceUnit = DistanceUnit.METRIC) {
     }
 
     /** Writes the plan PDF into `cache/exports/` and returns the file, ready to share. */
-    fun exportToCache(context: Context, goal: GoalEntity, workouts: List<WorkoutEntity>): File {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    fun exportToCache(context: Context, goal: GoalEntity, workouts: List<WorkoutEntity>, workspaceStorageKey: String? = null): File {
+        val dir = exportDirectory(context, workspaceStorageKey)
         val file = File(dir, fileName(goal))
         require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
             "Export path escapes cache directory"

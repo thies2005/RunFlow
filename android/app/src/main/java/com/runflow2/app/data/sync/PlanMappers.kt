@@ -1,6 +1,8 @@
 package com.runflow2.app.data.sync
 
+import com.runflow2.app.data.parsePlanDate
 import com.runflow2.app.data.net.Api
+import com.runflow2.app.data.net.AdaptationTypeWire
 import com.runflow2.app.data.net.CreatePlanRequest
 import com.runflow2.app.data.net.CreateWorkoutRequest
 import com.runflow2.app.data.net.ImportPlanRequest
@@ -59,6 +61,17 @@ fun serverDateToEpochMillis(raw: String?): Long? {
 fun epochMillisToServerDate(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
+/**
+ * The calendar day a request carries for a plan row. The persisted canonical
+ * day wins: legacy epoch millis are re-derived in the device's current zone,
+ * so the same row would upload on a different day after a time-zone change.
+ * Rows written before the canonical columns existed have no label
+ * (`WorkoutEntity.hasVerifiedDate` is false) and keep the legacy reading —
+ * callers surface that instead of mistaking it for a confirmed day.
+ */
+internal fun planDayOnTheWire(canonicalDay: String?, legacyEpochMillis: Long): String =
+    parsePlanDate(canonicalDay)?.toString() ?: epochMillisToServerDate(legacyEpochMillis)
+
 private fun parseWorkoutType(raw: String?): WorkoutType =
     raw?.let { runCatching { WorkoutType.valueOf(it) }.getOrNull() }
         ?: when (raw) {
@@ -80,6 +93,18 @@ private fun parsePhase(raw: String?): PlanPhase = when (raw) {
 
 fun parseRaceType(raw: String?): RaceType =
     runCatching { RaceType.valueOf(raw ?: "") }.getOrDefault(RaceType.NONE)
+
+/** The only values the server PATCH route accepts for `adaptationType` (its zod enum). */
+private val SERVER_ADAPTATION_TYPES = setOf("REDUCE", "RESCHEDULE")
+
+/**
+ * Server adaptation → Room column. A value outside the server contract folds
+ * to null exactly like an unknown workout type or phase does: the dashboard
+ * can only render REDUCE and RESCHEDULE, and a PATCH carrying anything else
+ * is rejected with a 400, which would dead-letter every later edit of the row.
+ */
+private fun parseAdaptationType(wire: AdaptationTypeWire?): String? =
+    (wire as? AdaptationTypeWire.Adapted)?.type?.takeIf { it in SERVER_ADAPTATION_TYPES }
 
 /**
  * displayDesc (the user-facing name) and description compose into one card
@@ -106,7 +131,10 @@ internal fun composeDescription(name: String?, desc: String?): String {
 }
 
 fun PlanWorkoutDto.toWorkoutEntity(goalId: String, dirty: Boolean = false): WorkoutEntity? {
-    val dateMs = serverDateToEpochMillis(scheduledDate) ?: return null
+    val canonicalDate = parsePlanDate(scheduledDateLocal)?.toString()
+    val dateMs = serverDateToEpochMillis(scheduledDate)
+        ?: serverDateToEpochMillis(canonicalDate)
+        ?: return null
     return WorkoutEntity(
         id = id,
         goalId = goalId,
@@ -125,7 +153,7 @@ fun PlanWorkoutDto.toWorkoutEntity(goalId: String, dirty: Boolean = false): Work
         targetPaceMaxSecPerKm = targetPaceMaxSecondsPerKm,
         structuredStepsJson = structuredSteps?.toString(),
         isCompleted = isCompleted,
-        completedAt = serverDateToEpochMillis(completedAt),
+        completedAt = Api.parseInstant(completedAt) ?: serverDateToEpochMillis(completedAt),
         activityId = linkedActivityId,
         sortIndex = order ?: 0,
         isDemo = false,
@@ -139,20 +167,36 @@ fun PlanWorkoutDto.toWorkoutEntity(goalId: String, dirty: Boolean = false): Work
         targetRpe = targetRpe,
         plannedTss = plannedTss,
         sport = sport ?: "RUN",
+        adaptationType = parseAdaptationType(adaptationType),
+        revision = revision?.takeIf { it >= 0 },
+        scheduledDateLocal = canonicalDate,
+        scheduledDateSource = canonicalDate?.let { "server" },
     )
 }
+
+/** Whether the pulled payload carried an `adaptationType` key for this workout (see [AdaptationTypeWire]). */
+val PlanWorkoutDto.adaptationTypeProvided: Boolean
+    get() = adaptationType != AdaptationTypeWire.Unset
+
+/** Per server workout id: did the payload state an `adaptationType`? Feed for [mergeServerWorkouts]. */
+fun PlanGoalDto.adaptationTypePresence(): Map<String, Boolean> =
+    workouts.associate { it.id to it.adaptationTypeProvided }
 
 /**
  * Maps a server goal (+ workouts) into local rows. Returns null when the plan
  * is unusable (no dates at all). A missing raceDate (no-race plans) falls back
- * to the last scheduled workout.
+ * to the last scheduled workout or the canonical start date for an empty plan.
  */
 fun PlanGoalDto.toEntities(): Pair<GoalEntity, List<WorkoutEntity>>? {
     val workoutEntities = workouts.mapNotNull { it.toWorkoutEntity(id) }
+    val canonicalRaceDate = parsePlanDate(raceDateLocal)?.toString()
+    val canonicalStartDate = parsePlanDate(planStartDateLocal)?.toString()
     val raceDateMs = serverDateToEpochMillis(raceDate)
+        ?: serverDateToEpochMillis(canonicalRaceDate)
         ?: workoutEntities.maxOfOrNull { it.scheduledDate }
+        ?: serverDateToEpochMillis(canonicalStartDate)
         ?: return null
-    val startMs = serverDateToEpochMillis(planStartDate)
+    val startMs = serverDateToEpochMillis(planStartDate) ?: serverDateToEpochMillis(canonicalStartDate)
     val weeks = planWeeks ?: 12
     val weeklyKm = weeklyMileageGoal?.let { it / 1000.0 }
         ?: if (workoutEntities.isEmpty()) 0.0
@@ -176,8 +220,8 @@ fun PlanGoalDto.toEntities(): Pair<GoalEntity, List<WorkoutEntity>>? {
         taperWeeks = taperWeeks ?: 2,
         vdotAtCreation = currentVdot,
         isActive = isActive,
-        createdAt = serverDateToEpochMillis(createdAt) ?: System.currentTimeMillis(),
-        completedAt = serverDateToEpochMillis(completedAt),
+        createdAt = Api.parseInstant(createdAt) ?: serverDateToEpochMillis(createdAt) ?: System.currentTimeMillis(),
+        completedAt = Api.parseInstant(completedAt) ?: serverDateToEpochMillis(completedAt),
         customDistanceKm = customDistanceM?.let { it / 1000.0 },
         isDemo = false,
         planStartDate = startMs,
@@ -188,6 +232,13 @@ fun PlanGoalDto.toEntities(): Pair<GoalEntity, List<WorkoutEntity>>? {
         ftpAtCreation = ftpAtCreation,
         swimCssAtCreation = swimCssAtCreation,
         phaseBlocksJson = phaseBlocks?.toString(),
+        planRevision = planRevision?.takeIf { it >= 0 },
+        raceDateLocal = canonicalRaceDate,
+        raceDateSource = canonicalRaceDate?.let { "server" },
+        planStartDateLocal = canonicalStartDate,
+        planStartDateSource = canonicalStartDate?.let { "server" },
+        requireWorkoutRevisions = requireWorkoutRevisions,
+        revisionedMoveAvailable = revisionedMoveAvailable,
     )
     return goal to workoutEntities
 }
@@ -196,15 +247,31 @@ fun PlanGoalDto.toEntities(): Pair<GoalEntity, List<WorkoutEntity>>? {
  * Server-wins merge for a synced plan's workouts. Rows with queued local edits
  * (dirty) survive untouched; everything else takes the server version; dirty
  * rows the server no longer has are kept until their outbox item resolves.
+ *
+ * [adaptationTypeProvided] (per server workout id, see
+ * [PlanGoalDto.adaptationTypePresence]) tells whether the payload carried the
+ * `adaptationType` key. A server that omits it made no statement, so a clean
+ * row keeps its locally persisted adaptation instead of losing it to the
+ * mapped default; an explicit null or a value still wins. Unknown ids count
+ * as provided — plain server-wins, the behaviour before the flag existed.
  */
-fun mergeServerWorkouts(local: List<WorkoutEntity>, server: List<WorkoutEntity>): List<WorkoutEntity> {
+fun mergeServerWorkouts(
+    local: List<WorkoutEntity>,
+    server: List<WorkoutEntity>,
+    adaptationTypeProvided: Map<String, Boolean> = emptyMap(),
+): List<WorkoutEntity> {
     val localById = local.associateBy { it.id }
     val out = ArrayList<WorkoutEntity>(server.size + local.size)
     val seen = HashSet<String>(server.size)
     for (s in server) {
         seen += s.id
         val l = localById[s.id]
-        out += if (l != null && l.dirty) l else s
+        out += when {
+            l != null && l.dirty -> l
+            l != null && s.adaptationType == null && l.adaptationType != null && adaptationTypeProvided[s.id] == false ->
+                s.copy(adaptationType = l.adaptationType)
+            else -> s
+        }
     }
     local.filterTo(out) { it.id !in seen && it.dirty }
     return out
@@ -274,14 +341,21 @@ fun PlanSpec.toCreatePlanRequest(): CreatePlanRequest {
  * structuredSteps is forwarded as raw JSON ONLY when the entity carries it;
  * the server PATCH route whitelists and persists it along with the builder
  * fields below, and the pull merge re-syncs it from the server.
+ *
+ * adaptationType is mirrored only while the row carries a value the server
+ * knows; otherwise the key stays off the wire (the server preserves its own
+ * value) unless [clearAdaptationType] asks for the explicit null that clears it.
  */
-fun WorkoutEntity.toPatchRequest(linkedServerActivityId: String? = this.activityId): PatchWorkoutRequest = PatchWorkoutRequest(
+fun WorkoutEntity.toPatchRequest(
+    linkedServerActivityId: String? = this.activityId,
+    clearAdaptationType: Boolean = false,
+): PatchWorkoutRequest = PatchWorkoutRequest(
     workoutType = workoutType,
     description = description,
     targetDistance = targetDistanceKm?.let { it * 1000.0 },
     targetPace = targetPaceSecPerKm?.toDouble(),
     targetDuration = targetDurationSec,
-    scheduledDate = epochMillisToServerDate(scheduledDate),
+    scheduledDate = planDayOnTheWire(scheduledDateLocal, scheduledDate),
     isCompleted = isCompleted,
     linkedActivityId = linkedServerActivityId,
     customName = customName,
@@ -302,7 +376,20 @@ fun WorkoutEntity.toPatchRequest(linkedServerActivityId: String? = this.activity
     targetRpe = targetRpe,
     plannedTss = plannedTss,
     sport = sport,
+    adaptationType = adaptationType?.takeIf { it in SERVER_ADAPTATION_TYPES },
+    clearAdaptationType = clearAdaptationType,
 )
+
+/**
+ * Whether persisting [edited] over the [stored] row drops a known adaptation
+ * — the one edit that has to reach the server as an explicit
+ * `"adaptationType": null`, because an omitted key would preserve it
+ * (un-complete and snapshot undo both clear the column). A row that never
+ * carried one stays silent: the device never clears an adaptation it has not
+ * seen, one the web may have applied since the last pull.
+ */
+fun clearsAdaptationType(stored: WorkoutEntity?, edited: WorkoutEntity): Boolean =
+    stored?.adaptationType != null && edited.adaptationType == null
 
 /**
  * Outbox payload for workout_create: the POST /api/plan-advanced/{goalId}/
@@ -312,7 +399,7 @@ fun WorkoutEntity.toPatchRequest(linkedServerActivityId: String? = this.activity
 fun WorkoutEntity.toCreateWorkoutPayload(goalId: String): WorkoutCreatePayload = WorkoutCreatePayload(
     goalId = goalId,
     workout = CreateWorkoutRequest(
-        scheduledDate = epochMillisToServerDate(scheduledDate),
+        scheduledDate = planDayOnTheWire(scheduledDateLocal, scheduledDate),
         workoutType = workoutType,
         description = description,
         phase = phase,
@@ -361,7 +448,7 @@ fun reconcileCreatedWorkout(local: WorkoutEntity, server: WorkoutEntity): Workou
  */
 fun WorkoutEntity.toImportWorkoutRequest(order: Int): ImportWorkoutRequest = ImportWorkoutRequest(
     localId = id,
-    scheduledDate = epochMillisToServerDate(scheduledDate),
+    scheduledDate = planDayOnTheWire(scheduledDateLocal, scheduledDate),
     workoutType = webWorkoutType ?: workoutType,
     phase = webPhase ?: phase,
     description = description,
@@ -406,8 +493,8 @@ fun GoalEntity.toImportPlanRequest(workouts: List<ImportWorkoutRequest>): Import
             else -> "RUN"
         },
         raceType = if (noRace) null else race.name,
-        raceDate = if (noRace) null else epochMillisToServerDate(raceDate),
-        planStartDate = planStartDate?.let { epochMillisToServerDate(it) },
+        raceDate = if (noRace) null else planDayOnTheWire(raceDateLocal, raceDate),
+        planStartDate = planStartDate?.let { planDayOnTheWire(planStartDateLocal, it) },
         targetTime = targetTimeSec,
         planWeeks = planWeeks,
         taperWeeks = taperWeeks,
@@ -452,13 +539,15 @@ fun remapUploadedPlan(
     /** Pending goal_update / goal_delete items (localId = old goal id). */
     goalQueueItems: List<SyncQueueEntity>,
 ): PlanRemap {
-    // Plan import creates the schedule only; completion/link state must
-    // follow as a workout PATCH once the server workout IDs exist.
-    val completionUpdates = workouts.filter { w ->
-        idMap[w.id] != null && (w.isCompleted || w.activityId != null) &&
+    // Plan import creates the schedule only; completion/link state and
+    // adaptations must follow as a workout PATCH once the server workout IDs
+    // exist.
+    val stateUpdates = workouts.filter { w ->
+        idMap[w.id] != null &&
+            (w.isCompleted || w.activityId != null || w.adaptationType in SERVER_ADAPTATION_TYPES) &&
             workoutQueueItems[w.id].orEmpty().none { it.entityType == SyncManager.TYPE_WORKOUT_UPDATE }
     }
-    val dirtyWorkoutIds = completionUpdates.mapTo(mutableSetOf()) { it.id }
+    val dirtyWorkoutIds = stateUpdates.mapTo(mutableSetOf()) { it.id }
     workoutQueueItems.forEach { (id, items) ->
         if (items.any { it.entityType == SyncManager.TYPE_WORKOUT_UPDATE }) dirtyWorkoutIds += id
     }
@@ -489,7 +578,7 @@ fun remapUploadedPlan(
             )
         }
     }
-    for (w in completionUpdates) {
+    for (w in stateUpdates) {
         reQueued += SyncQueueEntity(
             entityType = SyncManager.TYPE_WORKOUT_UPDATE,
             localId = idMap.getValue(w.id),

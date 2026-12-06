@@ -3,6 +3,10 @@
  */
 
 import { PATCH } from '../route';
+import { GET as getGoal } from '../../../goals/[id]/route';
+import { adaptPlanFromRecentActivities } from '@/lib/plans/adapt';
+
+jest.mock('@/lib/plans/adapt', () => ({ adaptPlanFromRecentActivities: jest.fn() }));
 import { NextRequest } from 'next/server';
 
 jest.mock('@/lib/mobile/auth', () => ({
@@ -11,6 +15,9 @@ jest.mock('@/lib/mobile/auth', () => ({
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        $transaction: jest.fn(),
+        adaptedWorkout: { upsert: jest.fn(), updateMany: jest.fn() },
+        goal: { findFirst: jest.fn() },
         activity: { findFirst: jest.fn(), findUnique: jest.fn() },
         workout: {
             findUnique: jest.fn(),
@@ -38,6 +45,7 @@ const baseWorkout = {
     goalId: 'goal-1',
     goal: { id: 'goal-1', userId: 'user-1' },
     workoutType: 'INTERVALS',
+    adaptationType: null,
     description: '400s',
     targetDistance: 8000,
     targetPace: 240,
@@ -62,6 +70,7 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
         (getClientIdentifier as jest.Mock).mockReturnValue('test-client');
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'user-1' });
+        (prisma.$transaction as jest.Mock).mockImplementation(callback => callback(prisma));
         (prisma.workout.findUnique as jest.Mock).mockResolvedValue(baseWorkout);
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue({ id: 'act-1', userId: 'user-1' });
         (prisma.activity.findUnique as jest.Mock).mockResolvedValue({ id: 'act-1', userId: 'user-1' });
@@ -91,6 +100,28 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
         expect(response.status).toBe(404);
         expect(prisma.workout.update).not.toHaveBeenCalled();
         expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
+    });
+
+    it('requires the current editing contract for a revisionless legacy request on an enrolled plan', async () => {
+        (prisma.workout.findUnique as jest.Mock).mockResolvedValueOnce({
+            ...baseWorkout,
+            goal: { ...baseWorkout.goal, requireWorkoutRevisions: true },
+        });
+        const response = await PATCH(buildRequest({ scheduledDate: '2026-09-11' }), {
+            params: Promise.resolve({ id: 'wk-1' }),
+        });
+        expect(response.status).toBe(428);
+        expect(await response.json()).toMatchObject({ error: 'REVISION_REQUIRED' });
+        expect(prisma.workout.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a partial revisioned request before taking the legacy write path', async () => {
+        const response = await PATCH(buildRequest({ scheduledDate: '2026-09-11', expectedPlanRevision: 0 }), {
+            params: Promise.resolve({ id: 'wk-1' }),
+        });
+        expect(response.status).toBe(422);
+        expect(prisma.workout.findUnique).not.toHaveBeenCalled();
+        expect(prisma.workout.update).not.toHaveBeenCalled();
     });
 
     it('sets builder field values (structuredSteps, customName, hr and pace ranges)', async () => {
@@ -234,4 +265,65 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
 
         expect(response.status).toBe(401);
     });
+
+    it.each(['REDUCE', 'RESCHEDULE'])('round-trips %s from PATCH to the goal GET', async (adaptationType) => {
+        const params = Promise.resolve({ id: baseWorkout.id });
+        const patch = await PATCH(buildRequest({ adaptationType, targetDuration: 1800 }), { params });
+        expect(patch.status).toBe(200);
+        expect(await patch.json()).toMatchObject({ adaptationType });
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(prisma.adaptedWorkout.upsert).toHaveBeenCalledWith(expect.objectContaining({
+            where: { userId_originalWorkoutId: { userId: 'user-1', originalWorkoutId: baseWorkout.id } },
+            create: expect.objectContaining({ adaptationType, originalTargetDuration: 2400, adaptedTargetDuration: 1800 }),
+            update: expect.objectContaining({ adaptationType, isAccepted: true }),
+        }));
+
+        const persisted = await (prisma.workout.update as jest.Mock).mock.results[0].value;
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue({
+            ...baseWorkout.goal, createdAt: baseWorkout.createdAt, updatedAt: baseWorkout.updatedAt, workouts: [persisted],
+        });
+        const response = await getGoal(new NextRequest('http://localhost/api/mobile/v1/goals/goal-1'), {
+            params: Promise.resolve({ id: baseWorkout.goalId }),
+        });
+        expect(await response.json()).toMatchObject({ goal: { workouts: [{ id: baseWorkout.id, adaptationType }] } });
+    });
+
+    it('preserves an omitted adaptation and clears an explicit null', async () => {
+        const params = Promise.resolve({ id: baseWorkout.id });
+        const before = { ...baseWorkout, adaptationType: 'REDUCE' };
+        (prisma.workout.findUnique as jest.Mock).mockResolvedValue(before);
+        (prisma.workout.update as jest.Mock).mockImplementation(async ({ data }) => ({ ...before, ...data }));
+
+        const omitted = await PATCH(buildRequest({ isCompleted: true }), { params });
+        expect(await omitted.json()).toMatchObject({ isCompleted: true, adaptationType: 'REDUCE' });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.adaptedWorkout.updateMany).not.toHaveBeenCalled();
+        expect(adaptPlanFromRecentActivities).not.toHaveBeenCalled();
+
+        const cleared = await PATCH(buildRequest({ adaptationType: null }), { params });
+        expect(await cleared.json()).toMatchObject({ adaptationType: null });
+        expect(prisma.adaptedWorkout.updateMany).toHaveBeenCalledWith({
+            where: { userId: 'user-1', originalWorkoutId: baseWorkout.id },
+            data: { isAccepted: false },
+        });
+    });
+
+    it('fails the transaction when history fails and skips cache invalidation', async () => {
+        (prisma.adaptedWorkout.upsert as jest.Mock).mockRejectedValueOnce(new Error('History write failed'));
+        const response = await PATCH(buildRequest({ adaptationType: 'REDUCE' }), {
+            params: Promise.resolve({ id: baseWorkout.id }),
+        });
+        expect(response.status).toBe(500);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
+    });
+
+    it.each(['', 'UNKNOWN', 123])('rejects invalid adaptation type %p', async (adaptationType) => {
+        const response = await PATCH(buildRequest({ adaptationType }), {
+            params: Promise.resolve({ id: baseWorkout.id }),
+        });
+        expect(response.status).toBe(400);
+        expect(prisma.workout.update).not.toHaveBeenCalled();
+    });
+
 });

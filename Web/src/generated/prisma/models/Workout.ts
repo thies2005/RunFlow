@@ -27,6 +27,7 @@ export type AggregateWorkout = {
 }
 
 export type WorkoutAvgAggregateOutputType = {
+  revision: number | null
   order: number | null
   targetDistance: number | null
   targetDuration: number | null
@@ -47,6 +48,7 @@ export type WorkoutAvgAggregateOutputType = {
 }
 
 export type WorkoutSumAggregateOutputType = {
+  revision: number | null
   order: number | null
   targetDistance: number | null
   targetDuration: number | null
@@ -70,6 +72,8 @@ export type WorkoutMinAggregateOutputType = {
   id: string | null
   goalId: string | null
   scheduledDate: Date | null
+  scheduledDateLocal: Date | null
+  revision: number | null
   workoutType: $Enums.WorkoutType | null
   description: string | null
   phase: $Enums.PlanPhase | null
@@ -105,6 +109,7 @@ export type WorkoutMinAggregateOutputType = {
   sport: string | null
   displayDesc: string | null
   intensityZone: string | null
+  adaptationType: string | null
   plannedTss: number | null
 }
 
@@ -112,6 +117,8 @@ export type WorkoutMaxAggregateOutputType = {
   id: string | null
   goalId: string | null
   scheduledDate: Date | null
+  scheduledDateLocal: Date | null
+  revision: number | null
   workoutType: $Enums.WorkoutType | null
   description: string | null
   phase: $Enums.PlanPhase | null
@@ -147,6 +154,7 @@ export type WorkoutMaxAggregateOutputType = {
   sport: string | null
   displayDesc: string | null
   intensityZone: string | null
+  adaptationType: string | null
   plannedTss: number | null
 }
 
@@ -154,6 +162,8 @@ export type WorkoutCountAggregateOutputType = {
   id: number
   goalId: number
   scheduledDate: number
+  scheduledDateLocal: number
+  revision: number
   workoutType: number
   description: number
   phase: number
@@ -190,12 +200,14 @@ export type WorkoutCountAggregateOutputType = {
   sport: number
   displayDesc: number
   intensityZone: number
+  adaptationType: number
   plannedTss: number
   _all: number
 }
 
 
 export type WorkoutAvgAggregateInputType = {
+  revision?: true
   order?: true
   targetDistance?: true
   targetDuration?: true
@@ -216,6 +228,7 @@ export type WorkoutAvgAggregateInputType = {
 }
 
 export type WorkoutSumAggregateInputType = {
+  revision?: true
   order?: true
   targetDistance?: true
   targetDuration?: true
@@ -239,6 +252,8 @@ export type WorkoutMinAggregateInputType = {
   id?: true
   goalId?: true
   scheduledDate?: true
+  scheduledDateLocal?: true
+  revision?: true
   workoutType?: true
   description?: true
   phase?: true
@@ -274,6 +289,7 @@ export type WorkoutMinAggregateInputType = {
   sport?: true
   displayDesc?: true
   intensityZone?: true
+  adaptationType?: true
   plannedTss?: true
 }
 
@@ -281,6 +297,8 @@ export type WorkoutMaxAggregateInputType = {
   id?: true
   goalId?: true
   scheduledDate?: true
+  scheduledDateLocal?: true
+  revision?: true
   workoutType?: true
   description?: true
   phase?: true
@@ -316,6 +334,7 @@ export type WorkoutMaxAggregateInputType = {
   sport?: true
   displayDesc?: true
   intensityZone?: true
+  adaptationType?: true
   plannedTss?: true
 }
 
@@ -323,6 +342,8 @@ export type WorkoutCountAggregateInputType = {
   id?: true
   goalId?: true
   scheduledDate?: true
+  scheduledDateLocal?: true
+  revision?: true
   workoutType?: true
   description?: true
   phase?: true
@@ -359,6 +380,7 @@ export type WorkoutCountAggregateInputType = {
   sport?: true
   displayDesc?: true
   intensityZone?: true
+  adaptationType?: true
   plannedTss?: true
   _all?: true
 }
@@ -453,6 +475,8 @@ export type WorkoutGroupByOutputType = {
   id: string
   goalId: string
   scheduledDate: Date
+  scheduledDateLocal: Date | null
+  revision: number
   workoutType: $Enums.WorkoutType
   description: string
   phase: $Enums.PlanPhase
@@ -489,6 +513,7 @@ export type WorkoutGroupByOutputType = {
   sport: string
   displayDesc: string | null
   intensityZone: string | null
+  adaptationType: string | null
   plannedTss: number | null
   _count: WorkoutCountAggregateOutputType | null
   _avg: WorkoutAvgAggregateOutputType | null
@@ -519,6 +544,8 @@ export type WorkoutWhereInput = {
   id?: Prisma.StringFilter<"Workout"> | string
   goalId?: Prisma.StringFilter<"Workout"> | string
   scheduledDate?: Prisma.DateTimeFilter<"Workout"> | Date | string
+  scheduledDateLocal?: Prisma.DateTimeNullableFilter<"Workout"> | Date | string | null
+  revision?: Prisma.IntFilter<"Workout"> | number
   workoutType?: Prisma.EnumWorkoutTypeFilter<"Workout"> | $Enums.WorkoutType
   description?: Prisma.StringFilter<"Workout"> | string
   phase?: Prisma.EnumPlanPhaseFilter<"Workout"> | $Enums.PlanPhase
@@ -555,6 +582,7 @@ export type WorkoutWhereInput = {
   sport?: Prisma.StringFilter<"Workout"> | string
   displayDesc?: Prisma.StringNullableFilter<"Workout"> | string | null
   intensityZone?: Prisma.StringNullableFilter<"Workout"> | string | null
+  adaptationType?: Prisma.StringNullableFilter<"Workout"> | string | null
   plannedTss?: Prisma.FloatNullableFilter<"Workout"> | number | null
   intervalProgression?: Prisma.XOR<Prisma.IntervalProgressionNullableScalarRelationFilter, Prisma.IntervalProgressionWhereInput> | null
   goal?: Prisma.XOR<Prisma.GoalScalarRelationFilter, Prisma.GoalWhereInput>
@@ -566,6 +594,8 @@ export type WorkoutOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   goalId?: Prisma.SortOrder
   scheduledDate?: Prisma.SortOrder
+  scheduledDateLocal?: Prisma.SortOrderInput | Prisma.SortOrder
+  revision?: Prisma.SortOrder
   workoutType?: Prisma.SortOrder
   description?: Prisma.SortOrder
   phase?: Prisma.SortOrder
@@ -602,6 +632,7 @@ export type WorkoutOrderByWithRelationInput = {
   sport?: Prisma.SortOrder
   displayDesc?: Prisma.SortOrderInput | Prisma.SortOrder
   intensityZone?: Prisma.SortOrderInput | Prisma.SortOrder
+  adaptationType?: Prisma.SortOrderInput | Prisma.SortOrder
   plannedTss?: Prisma.SortOrderInput | Prisma.SortOrder
   intervalProgression?: Prisma.IntervalProgressionOrderByWithRelationInput
   goal?: Prisma.GoalOrderByWithRelationInput
@@ -616,6 +647,8 @@ export type WorkoutWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.WorkoutWhereInput | Prisma.WorkoutWhereInput[]
   goalId?: Prisma.StringFilter<"Workout"> | string
   scheduledDate?: Prisma.DateTimeFilter<"Workout"> | Date | string
+  scheduledDateLocal?: Prisma.DateTimeNullableFilter<"Workout"> | Date | string | null
+  revision?: Prisma.IntFilter<"Workout"> | number
   workoutType?: Prisma.EnumWorkoutTypeFilter<"Workout"> | $Enums.WorkoutType
   description?: Prisma.StringFilter<"Workout"> | string
   phase?: Prisma.EnumPlanPhaseFilter<"Workout"> | $Enums.PlanPhase
@@ -652,6 +685,7 @@ export type WorkoutWhereUniqueInput = Prisma.AtLeast<{
   sport?: Prisma.StringFilter<"Workout"> | string
   displayDesc?: Prisma.StringNullableFilter<"Workout"> | string | null
   intensityZone?: Prisma.StringNullableFilter<"Workout"> | string | null
+  adaptationType?: Prisma.StringNullableFilter<"Workout"> | string | null
   plannedTss?: Prisma.FloatNullableFilter<"Workout"> | number | null
   intervalProgression?: Prisma.XOR<Prisma.IntervalProgressionNullableScalarRelationFilter, Prisma.IntervalProgressionWhereInput> | null
   goal?: Prisma.XOR<Prisma.GoalScalarRelationFilter, Prisma.GoalWhereInput>
@@ -663,6 +697,8 @@ export type WorkoutOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   goalId?: Prisma.SortOrder
   scheduledDate?: Prisma.SortOrder
+  scheduledDateLocal?: Prisma.SortOrderInput | Prisma.SortOrder
+  revision?: Prisma.SortOrder
   workoutType?: Prisma.SortOrder
   description?: Prisma.SortOrder
   phase?: Prisma.SortOrder
@@ -699,6 +735,7 @@ export type WorkoutOrderByWithAggregationInput = {
   sport?: Prisma.SortOrder
   displayDesc?: Prisma.SortOrderInput | Prisma.SortOrder
   intensityZone?: Prisma.SortOrderInput | Prisma.SortOrder
+  adaptationType?: Prisma.SortOrderInput | Prisma.SortOrder
   plannedTss?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.WorkoutCountOrderByAggregateInput
   _avg?: Prisma.WorkoutAvgOrderByAggregateInput
@@ -714,6 +751,8 @@ export type WorkoutScalarWhereWithAggregatesInput = {
   id?: Prisma.StringWithAggregatesFilter<"Workout"> | string
   goalId?: Prisma.StringWithAggregatesFilter<"Workout"> | string
   scheduledDate?: Prisma.DateTimeWithAggregatesFilter<"Workout"> | Date | string
+  scheduledDateLocal?: Prisma.DateTimeNullableWithAggregatesFilter<"Workout"> | Date | string | null
+  revision?: Prisma.IntWithAggregatesFilter<"Workout"> | number
   workoutType?: Prisma.EnumWorkoutTypeWithAggregatesFilter<"Workout"> | $Enums.WorkoutType
   description?: Prisma.StringWithAggregatesFilter<"Workout"> | string
   phase?: Prisma.EnumPlanPhaseWithAggregatesFilter<"Workout"> | $Enums.PlanPhase
@@ -750,12 +789,15 @@ export type WorkoutScalarWhereWithAggregatesInput = {
   sport?: Prisma.StringWithAggregatesFilter<"Workout"> | string
   displayDesc?: Prisma.StringNullableWithAggregatesFilter<"Workout"> | string | null
   intensityZone?: Prisma.StringNullableWithAggregatesFilter<"Workout"> | string | null
+  adaptationType?: Prisma.StringNullableWithAggregatesFilter<"Workout"> | string | null
   plannedTss?: Prisma.FloatNullableWithAggregatesFilter<"Workout"> | number | null
 }
 
 export type WorkoutCreateInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -789,6 +831,7 @@ export type WorkoutCreateInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
   intervalProgression?: Prisma.IntervalProgressionCreateNestedOneWithoutWorkoutsInput
   goal: Prisma.GoalCreateNestedOneWithoutWorkoutsInput
@@ -800,6 +843,8 @@ export type WorkoutUncheckedCreateInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -836,12 +881,15 @@ export type WorkoutUncheckedCreateInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
 export type WorkoutUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -875,6 +923,7 @@ export type WorkoutUpdateInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   intervalProgression?: Prisma.IntervalProgressionUpdateOneWithoutWorkoutsNestedInput
   goal?: Prisma.GoalUpdateOneRequiredWithoutWorkoutsNestedInput
@@ -886,6 +935,8 @@ export type WorkoutUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -922,6 +973,7 @@ export type WorkoutUncheckedUpdateInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -929,6 +981,8 @@ export type WorkoutCreateManyInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -965,12 +1019,15 @@ export type WorkoutCreateManyInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
 export type WorkoutUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -1004,6 +1061,7 @@ export type WorkoutUpdateManyMutationInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -1011,6 +1069,8 @@ export type WorkoutUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -1047,6 +1107,7 @@ export type WorkoutUncheckedUpdateManyInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -1064,6 +1125,8 @@ export type WorkoutCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   goalId?: Prisma.SortOrder
   scheduledDate?: Prisma.SortOrder
+  scheduledDateLocal?: Prisma.SortOrder
+  revision?: Prisma.SortOrder
   workoutType?: Prisma.SortOrder
   description?: Prisma.SortOrder
   phase?: Prisma.SortOrder
@@ -1100,10 +1163,12 @@ export type WorkoutCountOrderByAggregateInput = {
   sport?: Prisma.SortOrder
   displayDesc?: Prisma.SortOrder
   intensityZone?: Prisma.SortOrder
+  adaptationType?: Prisma.SortOrder
   plannedTss?: Prisma.SortOrder
 }
 
 export type WorkoutAvgOrderByAggregateInput = {
+  revision?: Prisma.SortOrder
   order?: Prisma.SortOrder
   targetDistance?: Prisma.SortOrder
   targetDuration?: Prisma.SortOrder
@@ -1127,6 +1192,8 @@ export type WorkoutMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   goalId?: Prisma.SortOrder
   scheduledDate?: Prisma.SortOrder
+  scheduledDateLocal?: Prisma.SortOrder
+  revision?: Prisma.SortOrder
   workoutType?: Prisma.SortOrder
   description?: Prisma.SortOrder
   phase?: Prisma.SortOrder
@@ -1162,6 +1229,7 @@ export type WorkoutMaxOrderByAggregateInput = {
   sport?: Prisma.SortOrder
   displayDesc?: Prisma.SortOrder
   intensityZone?: Prisma.SortOrder
+  adaptationType?: Prisma.SortOrder
   plannedTss?: Prisma.SortOrder
 }
 
@@ -1169,6 +1237,8 @@ export type WorkoutMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   goalId?: Prisma.SortOrder
   scheduledDate?: Prisma.SortOrder
+  scheduledDateLocal?: Prisma.SortOrder
+  revision?: Prisma.SortOrder
   workoutType?: Prisma.SortOrder
   description?: Prisma.SortOrder
   phase?: Prisma.SortOrder
@@ -1204,10 +1274,12 @@ export type WorkoutMinOrderByAggregateInput = {
   sport?: Prisma.SortOrder
   displayDesc?: Prisma.SortOrder
   intensityZone?: Prisma.SortOrder
+  adaptationType?: Prisma.SortOrder
   plannedTss?: Prisma.SortOrder
 }
 
 export type WorkoutSumOrderByAggregateInput = {
+  revision?: Prisma.SortOrder
   order?: Prisma.SortOrder
   targetDistance?: Prisma.SortOrder
   targetDuration?: Prisma.SortOrder
@@ -1406,6 +1478,8 @@ export type WorkoutUncheckedUpdateManyWithoutIntervalProgressionNestedInput = {
 export type WorkoutCreateWithoutLinkedActivityInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1439,6 +1513,7 @@ export type WorkoutCreateWithoutLinkedActivityInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
   intervalProgression?: Prisma.IntervalProgressionCreateNestedOneWithoutWorkoutsInput
   goal: Prisma.GoalCreateNestedOneWithoutWorkoutsInput
@@ -1449,6 +1524,8 @@ export type WorkoutUncheckedCreateWithoutLinkedActivityInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1484,6 +1561,7 @@ export type WorkoutUncheckedCreateWithoutLinkedActivityInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
@@ -1520,6 +1598,8 @@ export type WorkoutScalarWhereInput = {
   id?: Prisma.StringFilter<"Workout"> | string
   goalId?: Prisma.StringFilter<"Workout"> | string
   scheduledDate?: Prisma.DateTimeFilter<"Workout"> | Date | string
+  scheduledDateLocal?: Prisma.DateTimeNullableFilter<"Workout"> | Date | string | null
+  revision?: Prisma.IntFilter<"Workout"> | number
   workoutType?: Prisma.EnumWorkoutTypeFilter<"Workout"> | $Enums.WorkoutType
   description?: Prisma.StringFilter<"Workout"> | string
   phase?: Prisma.EnumPlanPhaseFilter<"Workout"> | $Enums.PlanPhase
@@ -1556,12 +1636,15 @@ export type WorkoutScalarWhereInput = {
   sport?: Prisma.StringFilter<"Workout"> | string
   displayDesc?: Prisma.StringNullableFilter<"Workout"> | string | null
   intensityZone?: Prisma.StringNullableFilter<"Workout"> | string | null
+  adaptationType?: Prisma.StringNullableFilter<"Workout"> | string | null
   plannedTss?: Prisma.FloatNullableFilter<"Workout"> | number | null
 }
 
 export type WorkoutCreateWithoutGoalInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1595,6 +1678,7 @@ export type WorkoutCreateWithoutGoalInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
   intervalProgression?: Prisma.IntervalProgressionCreateNestedOneWithoutWorkoutsInput
   linkedActivity?: Prisma.ActivityCreateNestedOneWithoutLinkedWorkoutsInput
@@ -1604,6 +1688,8 @@ export type WorkoutCreateWithoutGoalInput = {
 export type WorkoutUncheckedCreateWithoutGoalInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1640,6 +1726,7 @@ export type WorkoutUncheckedCreateWithoutGoalInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
@@ -1656,6 +1743,8 @@ export type WorkoutCreateManyGoalInputEnvelope = {
 export type WorkoutCreateWithoutSubGoalInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1689,6 +1778,7 @@ export type WorkoutCreateWithoutSubGoalInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
   intervalProgression?: Prisma.IntervalProgressionCreateNestedOneWithoutWorkoutsInput
   goal: Prisma.GoalCreateNestedOneWithoutWorkoutsInput
@@ -1699,6 +1789,8 @@ export type WorkoutUncheckedCreateWithoutSubGoalInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1734,6 +1826,7 @@ export type WorkoutUncheckedCreateWithoutSubGoalInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
@@ -1782,6 +1875,8 @@ export type WorkoutUpdateManyWithWhereWithoutSubGoalInput = {
 export type WorkoutCreateWithoutIntervalProgressionInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1815,6 +1910,7 @@ export type WorkoutCreateWithoutIntervalProgressionInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
   goal: Prisma.GoalCreateNestedOneWithoutWorkoutsInput
   linkedActivity?: Prisma.ActivityCreateNestedOneWithoutLinkedWorkoutsInput
@@ -1825,6 +1921,8 @@ export type WorkoutUncheckedCreateWithoutIntervalProgressionInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1860,6 +1958,7 @@ export type WorkoutUncheckedCreateWithoutIntervalProgressionInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
@@ -1893,6 +1992,8 @@ export type WorkoutCreateManyLinkedActivityInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -1928,12 +2029,15 @@ export type WorkoutCreateManyLinkedActivityInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
 export type WorkoutUpdateWithoutLinkedActivityInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -1967,6 +2071,7 @@ export type WorkoutUpdateWithoutLinkedActivityInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   intervalProgression?: Prisma.IntervalProgressionUpdateOneWithoutWorkoutsNestedInput
   goal?: Prisma.GoalUpdateOneRequiredWithoutWorkoutsNestedInput
@@ -1977,6 +2082,8 @@ export type WorkoutUncheckedUpdateWithoutLinkedActivityInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2012,6 +2119,7 @@ export type WorkoutUncheckedUpdateWithoutLinkedActivityInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -2019,6 +2127,8 @@ export type WorkoutUncheckedUpdateManyWithoutLinkedActivityInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2054,12 +2164,15 @@ export type WorkoutUncheckedUpdateManyWithoutLinkedActivityInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type WorkoutCreateManyGoalInput = {
   id?: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -2096,6 +2209,7 @@ export type WorkoutCreateManyGoalInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
@@ -2103,6 +2217,8 @@ export type WorkoutCreateManySubGoalInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -2138,12 +2254,15 @@ export type WorkoutCreateManySubGoalInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
 export type WorkoutUpdateWithoutGoalInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2177,6 +2296,7 @@ export type WorkoutUpdateWithoutGoalInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   intervalProgression?: Prisma.IntervalProgressionUpdateOneWithoutWorkoutsNestedInput
   linkedActivity?: Prisma.ActivityUpdateOneWithoutLinkedWorkoutsNestedInput
@@ -2186,6 +2306,8 @@ export type WorkoutUpdateWithoutGoalInput = {
 export type WorkoutUncheckedUpdateWithoutGoalInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2222,12 +2344,15 @@ export type WorkoutUncheckedUpdateWithoutGoalInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type WorkoutUncheckedUpdateManyWithoutGoalInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2264,12 +2389,15 @@ export type WorkoutUncheckedUpdateManyWithoutGoalInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type WorkoutUpdateWithoutSubGoalInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2303,6 +2431,7 @@ export type WorkoutUpdateWithoutSubGoalInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   intervalProgression?: Prisma.IntervalProgressionUpdateOneWithoutWorkoutsNestedInput
   goal?: Prisma.GoalUpdateOneRequiredWithoutWorkoutsNestedInput
@@ -2313,6 +2442,8 @@ export type WorkoutUncheckedUpdateWithoutSubGoalInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2348,6 +2479,7 @@ export type WorkoutUncheckedUpdateWithoutSubGoalInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -2355,6 +2487,8 @@ export type WorkoutUncheckedUpdateManyWithoutSubGoalInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2390,6 +2524,7 @@ export type WorkoutUncheckedUpdateManyWithoutSubGoalInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -2397,6 +2532,8 @@ export type WorkoutCreateManyIntervalProgressionInput = {
   id?: string
   goalId: string
   scheduledDate: Date | string
+  scheduledDateLocal?: Date | string | null
+  revision?: number
   workoutType: $Enums.WorkoutType
   description: string
   phase?: $Enums.PlanPhase
@@ -2432,12 +2569,15 @@ export type WorkoutCreateManyIntervalProgressionInput = {
   sport?: string
   displayDesc?: string | null
   intensityZone?: string | null
+  adaptationType?: string | null
   plannedTss?: number | null
 }
 
 export type WorkoutUpdateWithoutIntervalProgressionInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2471,6 +2611,7 @@ export type WorkoutUpdateWithoutIntervalProgressionInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   goal?: Prisma.GoalUpdateOneRequiredWithoutWorkoutsNestedInput
   linkedActivity?: Prisma.ActivityUpdateOneWithoutLinkedWorkoutsNestedInput
@@ -2481,6 +2622,8 @@ export type WorkoutUncheckedUpdateWithoutIntervalProgressionInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2516,6 +2659,7 @@ export type WorkoutUncheckedUpdateWithoutIntervalProgressionInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -2523,6 +2667,8 @@ export type WorkoutUncheckedUpdateManyWithoutIntervalProgressionInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   goalId?: Prisma.StringFieldUpdateOperationsInput | string
   scheduledDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scheduledDateLocal?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  revision?: Prisma.IntFieldUpdateOperationsInput | number
   workoutType?: Prisma.EnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType
   description?: Prisma.StringFieldUpdateOperationsInput | string
   phase?: Prisma.EnumPlanPhaseFieldUpdateOperationsInput | $Enums.PlanPhase
@@ -2558,6 +2704,7 @@ export type WorkoutUncheckedUpdateManyWithoutIntervalProgressionInput = {
   sport?: Prisma.StringFieldUpdateOperationsInput | string
   displayDesc?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   intensityZone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  adaptationType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plannedTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
@@ -2567,6 +2714,8 @@ export type WorkoutSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   id?: boolean
   goalId?: boolean
   scheduledDate?: boolean
+  scheduledDateLocal?: boolean
+  revision?: boolean
   workoutType?: boolean
   description?: boolean
   phase?: boolean
@@ -2603,6 +2752,7 @@ export type WorkoutSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   sport?: boolean
   displayDesc?: boolean
   intensityZone?: boolean
+  adaptationType?: boolean
   plannedTss?: boolean
   intervalProgression?: boolean | Prisma.Workout$intervalProgressionArgs<ExtArgs>
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
@@ -2614,6 +2764,8 @@ export type WorkoutSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   id?: boolean
   goalId?: boolean
   scheduledDate?: boolean
+  scheduledDateLocal?: boolean
+  revision?: boolean
   workoutType?: boolean
   description?: boolean
   phase?: boolean
@@ -2650,6 +2802,7 @@ export type WorkoutSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   sport?: boolean
   displayDesc?: boolean
   intensityZone?: boolean
+  adaptationType?: boolean
   plannedTss?: boolean
   intervalProgression?: boolean | Prisma.Workout$intervalProgressionArgs<ExtArgs>
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
@@ -2661,6 +2814,8 @@ export type WorkoutSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   id?: boolean
   goalId?: boolean
   scheduledDate?: boolean
+  scheduledDateLocal?: boolean
+  revision?: boolean
   workoutType?: boolean
   description?: boolean
   phase?: boolean
@@ -2697,6 +2852,7 @@ export type WorkoutSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   sport?: boolean
   displayDesc?: boolean
   intensityZone?: boolean
+  adaptationType?: boolean
   plannedTss?: boolean
   intervalProgression?: boolean | Prisma.Workout$intervalProgressionArgs<ExtArgs>
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
@@ -2708,6 +2864,8 @@ export type WorkoutSelectScalar = {
   id?: boolean
   goalId?: boolean
   scheduledDate?: boolean
+  scheduledDateLocal?: boolean
+  revision?: boolean
   workoutType?: boolean
   description?: boolean
   phase?: boolean
@@ -2744,10 +2902,11 @@ export type WorkoutSelectScalar = {
   sport?: boolean
   displayDesc?: boolean
   intensityZone?: boolean
+  adaptationType?: boolean
   plannedTss?: boolean
 }
 
-export type WorkoutOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "goalId" | "scheduledDate" | "workoutType" | "description" | "phase" | "order" | "notes" | "targetDistance" | "targetDuration" | "targetPace" | "targetHrZone" | "targetHrZoneLabel" | "targetHrMinBpm" | "targetHrMaxBpm" | "targetPaceZoneLabel" | "targetPaceMinSecondsPerKm" | "targetPaceMaxSecondsPerKm" | "targetPowerWatts" | "targetPowerMinWatts" | "targetPowerMaxWatts" | "targetPowerZone" | "targetFtpPercent" | "targetCadenceRpm" | "targetRpe" | "isCompleted" | "completedAt" | "linkedActivityId" | "createdAt" | "updatedAt" | "customName" | "color" | "intervalProgressionId" | "structuredSteps" | "groupId" | "subGoalId" | "sport" | "displayDesc" | "intensityZone" | "plannedTss", ExtArgs["result"]["workout"]>
+export type WorkoutOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "goalId" | "scheduledDate" | "scheduledDateLocal" | "revision" | "workoutType" | "description" | "phase" | "order" | "notes" | "targetDistance" | "targetDuration" | "targetPace" | "targetHrZone" | "targetHrZoneLabel" | "targetHrMinBpm" | "targetHrMaxBpm" | "targetPaceZoneLabel" | "targetPaceMinSecondsPerKm" | "targetPaceMaxSecondsPerKm" | "targetPowerWatts" | "targetPowerMinWatts" | "targetPowerMaxWatts" | "targetPowerZone" | "targetFtpPercent" | "targetCadenceRpm" | "targetRpe" | "isCompleted" | "completedAt" | "linkedActivityId" | "createdAt" | "updatedAt" | "customName" | "color" | "intervalProgressionId" | "structuredSteps" | "groupId" | "subGoalId" | "sport" | "displayDesc" | "intensityZone" | "adaptationType" | "plannedTss", ExtArgs["result"]["workout"]>
 export type WorkoutInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   intervalProgression?: boolean | Prisma.Workout$intervalProgressionArgs<ExtArgs>
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
@@ -2779,6 +2938,8 @@ export type $WorkoutPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     id: string
     goalId: string
     scheduledDate: Date
+    scheduledDateLocal: Date | null
+    revision: number
     workoutType: $Enums.WorkoutType
     description: string
     phase: $Enums.PlanPhase
@@ -2815,6 +2976,7 @@ export type $WorkoutPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     sport: string
     displayDesc: string | null
     intensityZone: string | null
+    adaptationType: string | null
     plannedTss: number | null
   }, ExtArgs["result"]["workout"]>
   composites: {}
@@ -3246,6 +3408,8 @@ export interface WorkoutFieldRefs {
   readonly id: Prisma.FieldRef<"Workout", 'String'>
   readonly goalId: Prisma.FieldRef<"Workout", 'String'>
   readonly scheduledDate: Prisma.FieldRef<"Workout", 'DateTime'>
+  readonly scheduledDateLocal: Prisma.FieldRef<"Workout", 'DateTime'>
+  readonly revision: Prisma.FieldRef<"Workout", 'Int'>
   readonly workoutType: Prisma.FieldRef<"Workout", 'WorkoutType'>
   readonly description: Prisma.FieldRef<"Workout", 'String'>
   readonly phase: Prisma.FieldRef<"Workout", 'PlanPhase'>
@@ -3282,6 +3446,7 @@ export interface WorkoutFieldRefs {
   readonly sport: Prisma.FieldRef<"Workout", 'String'>
   readonly displayDesc: Prisma.FieldRef<"Workout", 'String'>
   readonly intensityZone: Prisma.FieldRef<"Workout", 'String'>
+  readonly adaptationType: Prisma.FieldRef<"Workout", 'String'>
   readonly plannedTss: Prisma.FieldRef<"Workout", 'Float'>
 }
     

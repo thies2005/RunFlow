@@ -9,6 +9,8 @@ jest.mock('@/lib/redis', () => ({
     getRedisClient: jest.fn().mockResolvedValue(null),
 }));
 
+const planFixtureNow = new Date('2026-10-14T12:00:00Z');
+
 function makeMcpRequest(method: string, body?: any, headers?: Record<string, string>): NextRequest {
     const url = 'http://localhost:3000/mcp/public';
     const reqHeaders = new Headers({
@@ -47,6 +49,8 @@ describe('Public Stateless PlanGen MCP (/mcp/public)', () => {
             expect(data.result.serverInfo.name).toBe('runflow-mcp-public');
             expect(data.result.serverInfo.version).toBe('2.4.0');
             expect(data.result.capabilities.tools).toEqual({ listChanged: false });
+            expect(data.result.capabilities.prompts).toBeUndefined();
+            expect(data.result.capabilities.resources).toBeUndefined();
         });
 
         it('handles initialize request with legacy protocolVersion 2025-03-26', async () => {
@@ -135,6 +139,9 @@ describe('Public Stateless PlanGen MCP (/mcp/public)', () => {
     });
 
     describe('tools/call — generate_running_plan', () => {
+        beforeEach(() => jest.useFakeTimers({ now: planFixtureNow }));
+        afterEach(() => jest.useRealTimers());
+
         it('generates a Marathon training plan with phase blocks and structured steps', async () => {
             const req = makeMcpRequest('POST', {
                 jsonrpc: '2.0',
@@ -321,6 +328,9 @@ describe('Public Stateless PlanGen MCP (/mcp/public)', () => {
     });
 
     describe('tools/call — export_plan_url and GET /api/public/plan/export', () => {
+        beforeEach(() => jest.useFakeTimers({ now: planFixtureNow }));
+        afterEach(() => jest.useRealTimers());
+
         it('returns clickable HTML URL and GET returns valid rendered HTML', async () => {
             const req = makeMcpRequest('POST', {
                 jsonrpc: '2.0',

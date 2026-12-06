@@ -16,6 +16,7 @@ const ONBOARDING_STATE_KEY = 'runflow_onboarding_state';
 interface OnboardingState {
     step: number;
     experienceLevel: string;
+    skipHistory: boolean;
 }
 
 function loadOnboardingState(): OnboardingState | null {
@@ -28,6 +29,7 @@ function loadOnboardingState(): OnboardingState | null {
         if (typeof parsed?.step !== 'number') return null;
         return {
             step: parsed.step,
+            skipHistory: parsed.skipHistory === true,
             experienceLevel: typeof parsed.experienceLevel === 'string' ? parsed.experienceLevel : 'INTERMEDIATE',
         };
     } catch {
@@ -66,6 +68,13 @@ export default function OnboardingWizard() {
         return hasStrava ? 1 : 0;
     });
 
+    const [skipHistory, setSkipHistory] = useState(() => loadOnboardingState()?.skipHistory ?? false);
+
+    function continueWithoutHistory() {
+        setSkipHistory(true);
+        setStep(3);
+    }
+
     const [experienceLevel, setExperienceLevel] = useState<string>(() => {
         const persisted = loadOnboardingState();
         return persisted?.experienceLevel || 'INTERMEDIATE';
@@ -77,16 +86,17 @@ export default function OnboardingWizard() {
         try {
             localStorage.setItem(
                 ONBOARDING_STATE_KEY,
-                JSON.stringify({ step, experienceLevel })
+                JSON.stringify({ step, experienceLevel, skipHistory })
             );
         } catch {
             // ignore persistence errors
         }
-    }, [step, experienceLevel]);
+    }, [step, experienceLevel, skipHistory]);
 
     // Update step when session loads
     useEffect(() => {
         if (session && step === 0 && hasStrava) {
+            setSkipHistory(false);
             setStep(1);
         }
     }, [session, hasStrava, step]);
@@ -94,6 +104,7 @@ export default function OnboardingWizard() {
     // Sync Logic (Step 1)
     const { data: syncStatus } = useQuery({
         queryKey: ['sync-status'],
+        enabled: step === 1,
         queryFn: async () => (await fetch('/api/sync')).json(),
         refetchInterval: (query) => query.state.data?.syncInProgress ? 1000 : false,
     });
@@ -126,14 +137,14 @@ export default function OnboardingWizard() {
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },
-        enabled: step >= 2,
+        enabled: step >= 2 && !skipHistory,
     });
 
     // Fetch activities for analysis display
     const { data: activitiesData } = useQuery({
         queryKey: ['activities', 'run'],
         queryFn: async () => (await fetch('/api/activities?limit=100')).json(),
-        enabled: step >= 2,
+        enabled: step >= 2 && !skipHistory,
     });
 
     // Two-metric contract: the performance VDOT (best effort, from the stats
@@ -141,9 +152,9 @@ export default function OnboardingWizard() {
     // Activity.estimatedVdot here — that is the HR-based per-run aerobic
     // fitness estimate, not VDOT. The HR-based effectiveVO2max only feeds the
     // fitness-based prediction preview.
-    const statsVdot = statsData?.vdot || 0;
+    const statsVdot = skipHistory ? 0 : statsData?.vdot || 0;
     const effectiveVO2max = statsData?.effectiveVO2max || 0;
-    const shapePercent = statsData?.marathonShape?.shape || 0;
+    const shapePercent = skipHistory ? 0 : statsData?.marathonShape?.shape || 0;
 
     // Fetch User Profile for Calibration
     const { data: profile } = useQuery({
@@ -184,7 +195,7 @@ export default function OnboardingWizard() {
                         {step > 0 && searchParams.get('step') !== '4' && (
                             <button
                                 type="button"
-                                onClick={() => setStep(Math.max(0, step - 1))}
+                                onClick={() => setStep(skipHistory && step === 3 ? (hasStrava ? 1 : 0) : step - 1)}
                                 className="px-3 py-2 rounded-md text-xs text-foreground-muted hover:text-foreground border border-line hover:bg-surface transition-colors"
                             >
                                 Previous Step
@@ -204,7 +215,7 @@ export default function OnboardingWizard() {
                         </div>
                         <SyncPlatformSelector
                             connectedPlatforms={hasStrava ? ['strava'] : []}
-                            onSkip={() => setStep(1)}
+                            onSkip={continueWithoutHistory}
                             zoneSettings={profile ? {
                                 z1: profile.hrZone1Max,
                                 z2: profile.hrZone2Max,
@@ -272,14 +283,17 @@ export default function OnboardingWizard() {
                             <div className="flex flex-col gap-3">
                                 {(syncStatus?.totalActivities || 0) > 0 ? (
                                     <button
-                                        onClick={() => setStep(2)}
+                                        onClick={() => {
+                                            setSkipHistory(false);
+                                            setStep(2);
+                                        }}
                                         className="btn-primary w-full py-3 flex items-center justify-center gap-2"
                                     >
                                         Analyze Data <ArrowRight className="w-4 h-4" />
                                     </button>
                                 ) : (
                                     <button
-                                        onClick={() => setStep(2)}
+                                        onClick={continueWithoutHistory}
                                         className="w-full py-3 flex items-center justify-center gap-2 text-foreground-muted hover:text-foreground transition-colors"
                                     >
                                         Continue without activities <ArrowRight className="w-4 h-4" />

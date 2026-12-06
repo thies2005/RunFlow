@@ -498,6 +498,11 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     moveUnavailable={!!selectedWorkout && isEnrolled && !canMoveSelected}
                     moveDisabled={revisionedMove.busy || revisionedMove.needsResolution}
                     moveNotice={moveNotice}
+                    onPlanChanged={(goalId) => {
+                        void queryClient.invalidateQueries({ queryKey: calendarPlanQuery(goalId).queryKey });
+                        void queryClient.invalidateQueries({ queryKey: ['plan'] });
+                        void queryClient.invalidateQueries({ queryKey: ['goals'] });
+                    }}
                 />
 
                 {/* Activity Details Modal */}

@@ -10,6 +10,7 @@ import { calculateBikeZones } from '@/lib/plans/bike-zones';
 import { calculateSwimPaces } from '@/lib/plans/swim-pace';
 import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { ATL_TIME_CONSTANT, stepEwma } from '@/lib/metrics/fitness';
+import { summarizePlanCompliance } from '@/lib/metrics/compliance';
 import { prisma } from '@/lib/db';
 
 const STRAVA_COMPLIANCE_NOTICE =
@@ -851,6 +852,69 @@ export const getSwimmingAnalyticsTool: McpTool = {
     },
 };
 
+export const getPlanComplianceTool: McpTool = {
+    name: 'get_plan_compliance',
+    description: 'Compare planned workouts against linked activities across recent UTC calendar days, with per-workout results and measurement coverage.',
+    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+    inputSchema: {
+        type: 'object',
+        properties: {
+            goalId: { type: 'string', description: 'Owned goal ID (defaults to the most recently created active goal)' },
+            days: { type: 'integer', minimum: 1, maximum: 90, default: 14 },
+        },
+    },
+    handler: async (params: { goalId?: string; days?: number }, context?: { userId?: string }) => {
+        const userId = context?.userId;
+        if (!userId) throw new McpUserError('Authentication required');
+        if (params.goalId !== undefined && (typeof params.goalId !== 'string' || !params.goalId.trim())) {
+            throw new McpUserError('goalId must be a non-empty string');
+        }
+        if (params.days !== undefined && (!Number.isInteger(params.days) || params.days < 1)) {
+            throw new McpUserError('days must be a positive integer');
+        }
+        const days = Math.min(params.days ?? 14, 90);
+        const goal = await prisma.goal.findFirst({
+            where: { userId, deletedAt: null, ...(params.goalId ? { id: params.goalId } : { isActive: true }) },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true },
+        });
+        if (!goal) throw new McpUserError(params.goalId ? 'Training plan not found' : 'No active training plan found');
+
+        const today = new Date();
+        today.setUTCHours(0, 0, 0, 0);
+        const start = new Date(today);
+        start.setUTCDate(start.getUTCDate() - days + 1);
+        const end = new Date(today);
+        end.setUTCDate(end.getUTCDate() + 1);
+        const range = { gte: start, lt: end };
+        const workouts = await prisma.workout.findMany({
+            where: {
+                goalId: goal.id,
+                OR: [
+                    { scheduledDateLocal: range },
+                    { scheduledDateLocal: null, scheduledDate: range },
+                ],
+            },
+            orderBy: [{ scheduledDateLocal: 'asc' }, { scheduledDate: 'asc' }, { order: 'asc' }, { id: 'asc' }],
+            select: {
+                id: true, scheduledDate: true, scheduledDateLocal: true, sport: true, workoutType: true,
+                isCompleted: true, linkedActivityId: true, targetDuration: true, targetDistance: true, plannedTss: true,
+            },
+        });
+        const activityIds = [...new Set(workouts.flatMap(workout => workout.linkedActivityId ? [workout.linkedActivityId] : []))];
+        const activities = activityIds.length ? await prisma.activity.findMany({
+            where: { userId, id: { in: activityIds } },
+            select: { id: true, type: true, movingTime: true, distance: true, runningTss: true, bikeTss: true },
+        }) : [];
+
+        return {
+            goalId: goal.id,
+            window: { days, startDate: start.toISOString().slice(0, 10), endDate: today.toISOString().slice(0, 10) },
+            ...summarizePlanCompliance(workouts, new Map(activities.map(activity => [activity.id, activity])), { asOf: today }),
+        };
+    },
+};
+
 export const TELEMETRY_MCP_TOOLS: McpTool[] = [
     getAthleteProfileTool,
     getFitnessMetricsTool,
@@ -860,4 +924,5 @@ export const TELEMETRY_MCP_TOOLS: McpTool[] = [
     logDailyHealthTool,
     getRunningAnalyticsTool,
     getSwimmingAnalyticsTool,
+    getPlanComplianceTool,
 ];

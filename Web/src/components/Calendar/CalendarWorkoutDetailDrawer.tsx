@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { format } from 'date-fns';
 import { X, CheckCircle2, Circle, ArrowUpRight, Flame, Target as TargetIcon, Clock, MapPin, Download } from 'lucide-react';
 import { colorsFor } from './workoutColors';
-import { parseStructuredWorkout, type StructuredWorkoutV2, type StepNode, type StructuredStep } from '@/lib/plans/structured';
+import { parseStructuredWorkout, summarizeStructuredWorkout, type StructuredWorkoutV2, type StepNode, type StructuredStep } from '@/lib/plans/structured';
 import { generateMyWhooshZwoXml } from '@/lib/plans/zwoExporter';
 import { fmtDuration, fmtKm, fmtPace } from './metrics';
 import type { MockWorkout } from './mockData';
 import { calendarDate } from '@/lib/plans/calendar-date';
 import { calendarMoveButton } from './CalendarMoveNotice';
+import { PlanChangeReviewBar } from './PlanChangeReviewBar';
 
 export interface CalendarWorkoutDetailDrawerProps {
     workout: MockWorkout | null;
@@ -25,6 +26,7 @@ export interface CalendarWorkoutDetailDrawerProps {
     moveUnavailable?: boolean;
     moveDisabled?: boolean;
     moveNotice?: ReactNode;
+    onPlanChanged?: (_goalId: string) => void;
 }
 
 export function CalendarWorkoutDetailDrawer({
@@ -40,6 +42,7 @@ export function CalendarWorkoutDetailDrawer({
     moveUnavailable,
     moveDisabled = false,
     moveNotice,
+    onPlanChanged,
 }: CalendarWorkoutDetailDrawerProps) {
     const parsedV2: StructuredWorkoutV2 | null = useMemo(() => {
         if (!workout?.structuredSteps) return null;
@@ -71,6 +74,20 @@ export function CalendarWorkoutDetailDrawer({
         };
     }, [showDrawer, fallbackFocus]);
 
+    const reduceButton = useRef<HTMLButtonElement>(null);
+    const restoreReduceFocus = useRef(false);
+    const [reduction, setReduction] = useState<{ goalId: string; workoutId: string; targetDurationSeconds: number } | null>(null);
+    useEffect(() => {
+        setReduction(null);
+    }, [showDrawer, goalId, workout?.id]);
+
+    useEffect(() => {
+        if (!reduction && restoreReduceFocus.current) {
+            reduceButton.current?.focus();
+            restoreReduceFocus.current = false;
+        }
+    }, [reduction]);
+
     const [returnTo, setReturnTo] = useState('');
     useEffect(() => {
         if (!showDrawer) return;
@@ -83,6 +100,8 @@ export function CalendarWorkoutDetailDrawer({
 
     if (!showDrawer || !workout) return null;
 
+    const review = reduction?.goalId === goalId && reduction?.workoutId === workout.id ? reduction : null;
+    const targetDuration = workout.targetDuration ?? 0;
     const colors = colorsFor(workout.type);
     const dateFormatted = workout.scheduledDate
         ? format(calendarDate(workout.scheduledDate), 'EEEE, MMMM d, yyyy')
@@ -184,6 +203,37 @@ export function CalendarWorkoutDetailDrawer({
                     )}
                     {moveUnavailable && <p className="text-sm text-foreground-muted">Move is unavailable for this workout.</p>}
                     {moveNotice}
+                    {review && goalId ? (
+                        <PlanChangeReviewBar
+                            key={`${goalId}:${workout.id}`}
+                            goalId={goalId}
+                            operation={{ type: 'REDUCE', workoutId: review.workoutId, targetDurationSeconds: review.targetDurationSeconds }}
+                            onCancel={() => {
+                                restoreReduceFocus.current = true;
+                                setReduction(null);
+                            }}
+                            onChanged={() => onPlanChanged?.(goalId)}
+                        />
+                    ) : goalId && !workout.completed && (targetDuration > 0 || workout.structuredSteps) ? (
+                        <button
+                            type="button"
+                            ref={reduceButton}
+                            className={`${calendarMoveButton} border border-line text-foreground-muted hover:text-foreground`}
+                            disabled={moveDisabled}
+                            onClick={() => {
+                                const duration = targetDuration > 0 || !parsedV2
+                                    ? targetDuration
+                                    : summarizeStructuredWorkout(parsedV2, null, null, workout.sport).totalDurationSeconds;
+                                setReduction({
+                                    goalId,
+                                    workoutId: workout.id,
+                                    targetDurationSeconds: Math.max(60, Math.round(duration * 0.75)),
+                                });
+                            }}
+                        >
+                            Reduce 25%
+                        </button>
+                    ) : null}
 
                     {/* Target Strip */}
                     <div className="grid grid-cols-2 gap-2.5">

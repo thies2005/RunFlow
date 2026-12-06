@@ -828,8 +828,12 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(res.status).toBe(200);
             const data = await res.json();
             expect(data.result.tools).toBeDefined();
-            expect(data.result.tools.length).toBe(34);
+            expect(data.result.tools.length).toBe(35);
             expect(data.result.tools).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'get_plan_compliance',
+                    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+                }),
                 expect.objectContaining({
                     name: 'preview_plan_change',
                     annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
@@ -982,6 +986,61 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             const data = await res.json();
             expect(data.error.code).toBe(-32002);
             expect(data.error.message).toContain('active Paid Premium account');
+        });
+    });
+
+    describe('get_plan_compliance', () => {
+        it('scopes goal and activity lookups to the caller and returns coverage metadata', async () => {
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-1',
+                userId: 'user-paid-1',
+                expiresAt: new Date(Date.now() + 86400000),
+                revokedAt: null,
+                user: { id: 'user-paid-1', isAdmin: true, aiSettings: { usageTier: 'tier3' } },
+            });
+            mockDb.goal.findFirst.mockResolvedValue({ id: 'goal-1' });
+            mockDb.workout.findMany.mockResolvedValue([{
+                id: 'workout-1',
+                scheduledDate: new Date(),
+                sport: 'RUN',
+                isCompleted: true,
+                linkedActivityId: 'activity-1',
+                targetDuration: 1200,
+                targetDistance: 4000,
+                plannedTss: 30,
+            }]);
+            mockDb.activity.findMany.mockResolvedValue([{
+                id: 'activity-1', type: 'RUN', movingTime: 1200, distance: 4000, runningTss: null,
+            }]);
+
+            const response = await mcpPost(makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                {
+                    jsonrpc: '2.0',
+                    id: 21,
+                    method: 'tools/call',
+                    params: { name: 'get_plan_compliance', arguments: { goalId: 'goal-1' } },
+                },
+                { Authorization: 'Bearer rf_mcp_pro' },
+            ));
+
+            expect(mockDb.goal.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+                where: { userId: 'user-paid-1', id: 'goal-1', deletedAt: null },
+            }));
+            expect(mockDb.workout.findMany).toHaveBeenCalledWith(expect.objectContaining({
+                where: expect.objectContaining({ goalId: 'goal-1' }),
+            }));
+            expect(mockDb.activity.findMany).toHaveBeenCalledWith(expect.objectContaining({
+                where: { userId: 'user-paid-1', id: { in: ['activity-1'] } },
+            }));
+            expect((await response.json()).result.structuredContent).toMatchObject({
+                goalId: 'goal-1',
+                window: { days: 14 },
+                coverageStatus: 'PARTIAL',
+                plannedCount: 1,
+                results: [{ workoutId: 'workout-1', status: 'ON_TARGET', tssPct: null }],
+            });
         });
     });
 

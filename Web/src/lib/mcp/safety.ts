@@ -1,3 +1,4 @@
+import type { Workout } from '@/generated/prisma/client';
 import { prisma } from '@/lib/db';
 import { stepPmcState } from '@/lib/metrics/fitness';
 
@@ -54,8 +55,20 @@ export async function evaluatePlanSafety(
         return [];
     }
 
+    const latestFitness = await db.dailyFitness.findFirst({
+        where: { userId: goal.userId },
+        orderBy: { date: 'desc' },
+    });
+    return evaluateWorkoutScheduleSafety(goal.workouts, latestFitness);
+}
+
+export function evaluateWorkoutScheduleSafety(
+    workouts: Pick<Workout, 'workoutType' | 'sport' | 'customName' | 'description' |
+        'scheduledDate' | 'targetDistance' | 'plannedTss'>[],
+    latestFitness: { ctl: number | null; atl: number | null } | null,
+): SafetyAdvisory[] {
+    if (workouts.length === 0) return [];
     const advisories: SafetyAdvisory[] = [];
-    const workouts = goal.workouts;
 
     // ---------------------------------------------------------
     // Rule 3: Consecutive hard days (Strictly Cross-Modality Aware)
@@ -240,11 +253,6 @@ export async function evaluatePlanSafety(
     // ---------------------------------------------------------
     // Rule 4: Projected TSB Overload (TSB drops below -30)
     // ---------------------------------------------------------
-    const latestFitness = await db.dailyFitness.findFirst({
-        where: { userId: goal.userId },
-        orderBy: { date: 'desc' },
-    });
-
     let currentCtl = latestFitness ? Number(latestFitness.ctl || 0) : 0;
     let currentAtl = latestFitness ? Number(latestFitness.atl || 0) : 0;
 

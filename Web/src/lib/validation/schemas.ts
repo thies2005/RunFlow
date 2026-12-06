@@ -1,3 +1,4 @@
+import { DASHBOARD_DENSITIES, DASHBOARD_WIDGET_IDS } from '@/lib/preferences/dashboard';
 import { BIOMETRIC_RANGES } from '@/lib/units/biometrics';
 import { z } from 'zod'
 import { RaceType } from '@/generated/prisma/browser'
@@ -73,6 +74,14 @@ export const goalSchema = z.object({
 export const primaryLoadMetricSchema = z.enum(['TSS', 'DUAL', 'TRIMP']);
 
 export const uiPreferencesSchema = z.object({
+  dashboardDensity: z.enum(DASHBOARD_DENSITIES).optional(),
+  dashboardWidgets: z.array(z.object({
+    id: z.enum(DASHBOARD_WIDGET_IDS),
+    visible: z.boolean(),
+  })).length(DASHBOARD_WIDGET_IDS.length)
+    .refine((widgets) => new Set(widgets.map(({ id }) => id)).size === widgets.length, 'Widget IDs must be unique')
+    .refine((widgets) => widgets.some(({ visible }) => visible), 'At least one widget must be visible')
+    .optional(),
   workoutCardStyle: z.string().optional(),
   countdownStyle: z.string().optional(),
   effortCardMode: z.string().optional(),

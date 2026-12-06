@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { validateBody } from '@/lib/validation/validator';
 import { userSettingsSchema } from '@/lib/validation/schemas';
 import { parseIntSafe, parseFloatSafe } from '@/lib/utils/numbers';
@@ -76,51 +77,72 @@ export async function POST(request: NextRequest) {
             uiPreferences,
         } = validation.data;
 
-        let mergedUiPreferences: unknown = undefined;
-        if (uiPreferences !== undefined) {
-            if (uiPreferences === null) {
-                mergedUiPreferences = null;
-            } else {
-                const existingUser = await prisma.user.findUnique({
-                    where: { id: session.user.id },
-                    select: { uiPreferences: true },
-                });
-                const prev = (existingUser?.uiPreferences && typeof existingUser.uiPreferences === 'object')
-                    ? (existingUser.uiPreferences as Record<string, unknown>)
-                    : {};
-                mergedUiPreferences = {
-                    ...prev,
-                    ...uiPreferences,
-                };
-            }
-        }
+        const userDataBase = {
+            weight: parseFloatSafe(weight),
+            height: parseFloatSafe(height),
+            thresholdHeartRate: parseIntSafe(thresholdHeartRate),
+            thresholdPace: parseIntSafe(thresholdPace),
+            hrZone1Max: parseIntSafe(hrZone1Max),
+            hrZone2Max: parseIntSafe(hrZone2Max),
+            hrZone3Max: parseIntSafe(hrZone3Max),
+            hrZone4Max: parseIntSafe(hrZone4Max),
+            hrZone5Max: parseIntSafe(hrZone5Max),
+            hrZone6Max: parseIntSafe(hrZone6Max),
+            // Only update includeCrossTraining if explicitly provided (boolean)
+            ...(typeof includeCrossTraining === 'boolean' && { includeCrossTraining }),
+            // Only update useImperial if explicitly provided (boolean)
+            ...(typeof useImperial === 'boolean' && { useImperial }),
+            ...(primaryLoadMetric !== undefined && { primaryLoadMetric }),
+        };
 
-        const updatedUser = await prisma.user.update({
-            where: { id: session.user.id },
-            data: {
-                weight: parseFloatSafe(weight),
-                height: parseFloatSafe(height),
-                thresholdHeartRate: parseIntSafe(thresholdHeartRate),
-                thresholdPace: parseIntSafe(thresholdPace),
-                hrZone1Max: parseIntSafe(hrZone1Max),
-                hrZone2Max: parseIntSafe(hrZone2Max),
-                hrZone3Max: parseIntSafe(hrZone3Max),
-                hrZone4Max: parseIntSafe(hrZone4Max),
-                hrZone5Max: parseIntSafe(hrZone5Max),
-                hrZone6Max: parseIntSafe(hrZone6Max),
-                // Only update includeCrossTraining if explicitly provided (boolean)
-                ...(typeof includeCrossTraining === 'boolean' && { includeCrossTraining }),
-                // Only update useImperial if explicitly provided (boolean)
-                ...(typeof useImperial === 'boolean' && { useImperial }),
-                ...(primaryLoadMetric !== undefined && { primaryLoadMetric }),
-                ...(mergedUiPreferences !== undefined && { uiPreferences: mergedUiPreferences as any }),
-            },
-            select: {
-                id: true,
-                primaryLoadMetric: true,
-                uiPreferences: true,
-            },
-        });
+        const runUpdate = async (db: typeof prisma) => {
+            let mergedUiPreferences: unknown = undefined;
+            if (uiPreferences !== undefined) {
+                if (uiPreferences === null) {
+                    mergedUiPreferences = null;
+                } else {
+                    const existingUser = await db.user.findUnique({
+                        where: { id: session.user.id },
+                        select: { uiPreferences: true },
+                    });
+                    const prev = (existingUser?.uiPreferences && typeof existingUser.uiPreferences === 'object')
+                        ? (existingUser.uiPreferences as Record<string, unknown>)
+                        : {};
+                    mergedUiPreferences = {
+                        ...prev,
+                        ...uiPreferences,
+                    };
+                }
+            }
+
+            return db.user.update({
+                where: { id: session.user.id },
+                data: {
+                    ...userDataBase,
+                    ...(mergedUiPreferences !== undefined && { uiPreferences: mergedUiPreferences as any }),
+                },
+                select: {
+                    id: true,
+                    primaryLoadMetric: true,
+                    uiPreferences: true,
+                },
+            });
+        };
+
+        // Serialize concurrent uiPreferences merges per user so disjoint saves
+        // (e.g. dashboard layout + units/metrics) never clobber each other.
+        const updatedUser = uiPreferences && typeof uiPreferences === 'object' && typeof prisma.$transaction === 'function'
+            ? await prisma.$transaction(async (tx) => {
+                if (typeof tx.$executeRaw === 'function') {
+                    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['user-profile-prefs', session.user.id])}, 0))`;
+                }
+                return runUpdate(tx as unknown as typeof prisma);
+            })
+            : await runUpdate(prisma);
+
+        if (uiPreferences?.dashboardDensity !== undefined || uiPreferences?.dashboardWidgets !== undefined) {
+            await invalidateUserDashboardCache(session.user.id);
+        }
 
         return NextResponse.json({
             success: true,

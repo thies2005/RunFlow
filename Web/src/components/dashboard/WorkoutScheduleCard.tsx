@@ -135,10 +135,6 @@ export default function WorkoutScheduleCard({
         return currentWeekWorkouts.filter((w) => w.isCompleted);
     }, [currentWeekWorkouts]);
 
-    if (!weeklyWorkouts || weeklyWorkouts.length === 0 || currentWeekWorkouts.length === 0) {
-        return null;
-    }
-
     const firstUncompletedIndex = currentWeekWorkouts.findIndex((w: Workout) => !w.isCompleted);
 
     // Auto-link action

@@ -630,3 +630,32 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+[data-density="compact"] {
+  --dashboard-card-padding: 1rem;
+  --dashboard-widget-gap: 0.875rem;
+}
+
+[data-density="compact"] .dashboard-widget-grid {
+  gap: var(--dashboard-widget-gap);
+}
+
+[data-density="compact"] .dashboard-cockpit-header,
+[data-density="compact"] .dashboard-widget-heading {
+  margin-bottom: var(--dashboard-widget-gap);
+}
+
+[data-density="compact"] .dashboard-widget .glass-card:is(.p-6, .p-8) {
+  padding: var(--dashboard-card-padding);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-customize-drawer[open] {
+    animation: dashboard-drawer-enter 180ms ease-out;
+  }
+
+  @keyframes dashboard-drawer-enter {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+}

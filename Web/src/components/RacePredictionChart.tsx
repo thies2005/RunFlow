@@ -2,6 +2,7 @@
 
 import { useState, useMemo, memo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { chartAxis, chartGrid } from '@/components/charts/chartTheme';
 import { predictRaceTime, formatTime } from '@/lib/metrics/vdot';
 import { calculateShapePenalty } from '@/lib/metrics/calibration';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
@@ -169,9 +170,9 @@ function RacePredictionChart({
             <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" horizontal={false} />
-                        <XAxis type="number" stroke="var(--foreground-muted)" fontSize={12} tickFormatter={(v) => `${Math.round(v)}m`} />
-                        <YAxis type="category" dataKey="name" stroke="var(--foreground-muted)" fontSize={12} width={60} />
+                        <CartesianGrid {...chartGrid} vertical horizontal={false} />
+                        <XAxis {...chartAxis} fontSize={12} type="number" tickFormatter={(v) => `${Math.round(v)}m`} />
+                        <YAxis {...chartAxis} fontSize={12} type="category" dataKey="name" width={60} />
                         <Tooltip content={<ChartTooltip formatter={(value: any) => formatTime(Math.round(Number(value) * 60))} />} />
                         <Bar dataKey="optimalMin" fill="var(--foreground-muted)" opacity={0.3} name="Optimal" radius={[0, 4, 4, 0]} />
                         <Bar dataKey="predictedMin" name="Current Prediction" radius={[0, 4, 4, 0]}>

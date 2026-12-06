@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useCallback, memo } from 'react';
 import { Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, ComposedChart, Bar } from 'recharts';
+import { chartAxis, chartGrid, SERIES_COLORS } from '@/components/charts/chartTheme';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 
 interface DataPoint {
@@ -26,15 +27,21 @@ interface CombinedAnalyticsChartProps {
 }
 
 const SERIES_CONFIG = {
-    vo2max: { name: 'Aerobic Fitness (VO2max)', color: 'var(--positive)', yAxisId: 'left' },
-    ctl: { name: 'Fitness (CTL)', color: 'var(--accent-blue)', yAxisId: 'right' },
-    atl: { name: 'Fatigue (ATL)', color: 'var(--workout-tempo)', yAxisId: 'right' },
-    tsb: { name: 'Form (TSB)', color: 'var(--accent-orange)', yAxisId: 'right' },
+    vo2max: { name: 'Aerobic Fitness (VO2max)', color: 'var(--workout-tempo)', yAxisId: 'left' },
+    ctl: { name: 'Fitness (CTL)', color: SERIES_COLORS.ctl, yAxisId: 'right' },
+    atl: { name: 'Fatigue (ATL)', color: SERIES_COLORS.atl, yAxisId: 'right' },
+    tsb: { name: 'Form (TSB)', color: SERIES_COLORS.tsb, yAxisId: 'right' },
     volume: { name: 'Weekly Volume (km)', color: 'var(--foreground-muted)', yAxisId: 'volume' },
     trainingTime: { name: 'Training Time (h)', color: 'var(--workout-long-run)', yAxisId: 'volume' },
 };
 
 type SeriesKey = keyof typeof SERIES_CONFIG;
+const SERIES_KEYS = Object.keys(SERIES_CONFIG) as SeriesKey[];
+const QUICK_VIEWS = [
+    { label: 'Load & Form', series: ['ctl', 'atl', 'tsb'] },
+    { label: 'Volume & Efficiency', series: ['volume', 'trainingTime', 'vo2max'] },
+    { label: 'All Metrics', series: SERIES_KEYS },
+] satisfies { label: string; series: SeriesKey[] }[];
 
 // Memoized series toggle buttons component
 const SeriesToggleButtons = memo(({
@@ -46,8 +53,9 @@ const SeriesToggleButtons = memo(({
 }) => {
     return (
         <>
-            {(Object.keys(SERIES_CONFIG) as SeriesKey[]).map(key => (
+            {SERIES_KEYS.map(key => (
                 <button
+                    type="button"
                     key={key}
                     onClick={() => onToggle(key)}
                     aria-pressed={visibleSeries[key]}
@@ -212,8 +220,28 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
                 <TimeRangeButtons timeRange={timeRange} onTimeRangeChange={onTimeRangeChange} />
             </div>
 
-            {/* Toggle Controls */}
-            <div className="flex flex-wrap gap-2 mb-6">
+            <div role="group" aria-label="Analytics quick views" className="mb-3 flex flex-wrap gap-2">
+                {QUICK_VIEWS.map(({ label, series }) => {
+                    const selected = SERIES_KEYS.every(key => visibleSeries[key] === series.includes(key));
+                    return (
+                        <button
+                            key={label}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setVisibleSeries(Object.fromEntries(
+                                SERIES_KEYS.map(key => [key, series.includes(key)])
+                            ) as Record<SeriesKey, boolean>)}
+                            className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${selected
+                                ? 'border-line-strong bg-background-tertiary text-foreground'
+                                : 'border-line text-foreground-muted hover:text-foreground'
+                                }`}
+                        >
+                            {label}
+                        </button>
+                    );
+                })}
+            </div>
+            <div role="group" aria-label="Analytics series" className="flex flex-wrap gap-2 mb-6">
                 <SeriesToggleButtons visibleSeries={visibleSeries} onToggle={toggleSeries} />
             </div>
 
@@ -223,50 +251,35 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
                 <div className="min-w-[600px] md:min-w-0 w-full h-full relative">
                     <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart data={chartData}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                            <XAxis
+                            <CartesianGrid {...chartGrid} />
+                            <XAxis {...chartAxis}
                                 dataKey="date"
-                                stroke="var(--foreground-muted)"
-                                fontSize={11}
-                                tickLine={false}
                                 minTickGap={timeRange === '1M' ? 20 : 50}
                                 tickFormatter={tickFormatter}
                             />
 
                             {/* Left Y-Axis: VO2max */}
-                            <YAxis
+                            <YAxis {...chartAxis}
                                 yAxisId="left"
                                 orientation="left"
-                                stroke="var(--positive)"
-                                fontSize={11}
                                 domain={domains.vo2 as [number, number]}
-                                tickLine={false}
-                                axisLine={false}
                                 hide={!visibleSeries.vo2max}
                             />
 
                             {/* Right Y-Axis: Fitness metrics */}
-                            <YAxis
+                            <YAxis {...chartAxis}
                                 yAxisId="right"
                                 orientation="right"
-                                stroke="var(--accent-blue)"
-                                fontSize={11}
                                 domain={domains.fitness as [number, number]}
-                                tickLine={false}
-                                axisLine={false}
                                 hide={!visibleSeries.ctl && !visibleSeries.atl && !visibleSeries.tsb}
                                 tickFormatter={(val) => val.toFixed(0)}
                             />
 
                             {/* Volume Y-Axis (hidden, used for scaling Volume and Time) */}
-                            <YAxis
+                            <YAxis {...chartAxis}
                                 yAxisId="volume"
                                 orientation="right"
-                                stroke="var(--line)"
-                                fontSize={11}
                                 domain={domains.volume as [number, number]}
-                                tickLine={false}
-                                axisLine={false}
                                 hide={true}
                             />
 

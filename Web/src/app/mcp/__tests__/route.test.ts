@@ -828,7 +828,21 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(res.status).toBe(200);
             const data = await res.json();
             expect(data.result.tools).toBeDefined();
-            expect(data.result.tools.length).toBe(31);
+            expect(data.result.tools.length).toBe(34);
+            expect(data.result.tools).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'preview_plan_change',
+                    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+                }),
+                expect.objectContaining({
+                    name: 'apply_plan_change',
+                    annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
+                }),
+                expect.objectContaining({
+                    name: 'undo_plan_change',
+                    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
+                }),
+            ]));
         });
 
         it('authenticates via personal API Key (rf_...)', async () => {

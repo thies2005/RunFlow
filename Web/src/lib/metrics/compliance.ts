@@ -2,7 +2,7 @@ import { flattenStructuredWorkout, parseStructuredWorkout, resolveWorkoutSport }
 
 type Metric = number | null | undefined;
 type Coverage = 'COMPLETE' | 'PARTIAL' | 'MISSING';
-type ComplianceStatus =
+export type ComplianceStatus =
     | 'ON_TARGET' | 'UNDER' | 'OVER' | 'SUBSTITUTED'
     | 'MISSED' | 'UPCOMING' | 'COMPLETED_UNLINKED' | 'INCOMPLETE_DATA';
 

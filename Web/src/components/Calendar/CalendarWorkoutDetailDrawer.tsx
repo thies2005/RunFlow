@@ -12,9 +12,22 @@ import type { MockWorkout } from './mockData';
 import { calendarDate } from '@/lib/plans/calendar-date';
 import { calendarMoveButton } from './CalendarMoveNotice';
 import { PlanChangeReviewBar } from './PlanChangeReviewBar';
+import { evaluateWorkoutCompliance, type ComplianceActivity, type ComplianceStatus } from '@/lib/metrics/compliance';
+
+const COMPLIANCE_STYLE: Record<ComplianceStatus, { label: string; className: string }> = {
+    ON_TARGET: { label: 'On target', className: 'border-positive/30 bg-positive/10 text-positive' },
+    UNDER: { label: 'Under target', className: 'border-workout-tempo/30 bg-workout-tempo/10 text-workout-tempo' },
+    OVER: { label: 'Over target', className: 'border-accent-orange/30 bg-accent-orange/10 text-accent-orange' },
+    SUBSTITUTED: { label: 'Substituted', className: 'border-accent-blue/30 bg-accent-blue/10 text-accent-blue' },
+    MISSED: { label: 'Missed', className: 'border-negative/30 bg-negative/10 text-negative' },
+    COMPLETED_UNLINKED: { label: 'Completed (unlinked)', className: 'border-line bg-background-tertiary text-foreground-muted' },
+    INCOMPLETE_DATA: { label: 'Insufficient data', className: 'border-line bg-background-tertiary text-foreground-muted' },
+    UPCOMING: { label: 'Upcoming', className: 'border-line bg-background-tertiary text-foreground-muted' },
+};
 
 export interface CalendarWorkoutDetailDrawerProps {
     workout: MockWorkout | null;
+    linkedActivity?: ComplianceActivity | null;
     goalId?: string | null;
     calendarView?: 'week' | 'month';
     calendarCursor?: string;
@@ -31,6 +44,7 @@ export interface CalendarWorkoutDetailDrawerProps {
 
 export function CalendarWorkoutDetailDrawer({
     workout,
+    linkedActivity,
     goalId,
     calendarView,
     calendarCursor,
@@ -103,6 +117,18 @@ export function CalendarWorkoutDetailDrawer({
     const review = reduction?.goalId === goalId && reduction?.workoutId === workout.id ? reduction : null;
     const targetDuration = workout.targetDuration ?? 0;
     const colors = colorsFor(workout.type);
+    const compliance = evaluateWorkoutCompliance({
+        scheduledDate: workout.scheduledDate,
+        sport: workout.sport ?? null,
+        workoutType: workout.type,
+        isCompleted: workout.completed,
+        linkedActivityId: linkedActivity ? 'linked' : null,
+        targetDuration: workout.targetDuration ?? null,
+        targetDistance: workout.targetDistance ?? null,
+        plannedTss: workout.plannedTss ?? null,
+    }, linkedActivity ?? null);
+    const showCompliance = compliance.status !== 'UPCOMING' && compliance.status !== 'INCOMPLETE_DATA';
+    const complianceBadge = COMPLIANCE_STYLE[compliance.status];
     const dateFormatted = workout.scheduledDate
         ? format(calendarDate(workout.scheduledDate), 'EEEE, MMMM d, yyyy')
         : '';
@@ -192,6 +218,25 @@ export function CalendarWorkoutDetailDrawer({
                             {onToggleComplete ? (workout.completed ? 'Click to uncomplete' : 'Click to complete') : 'Completion editing unavailable'}
                         </span>
                     </button>
+
+                    {showCompliance && (
+                        <div className="rounded-md border border-line bg-background p-3 space-y-1.5" data-testid="workout-compliance-summary">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-foreground-muted">Execution compliance</span>
+                                <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-medium border font-mono tabular-nums ${complianceBadge.className}`}>
+                                    {complianceBadge.label}
+                                    {compliance.overallScore !== null ? ` · ${Math.round(compliance.overallScore)}%` : ''}
+                                </span>
+                            </div>
+                            {(compliance.durationPct !== null || compliance.distancePct !== null || compliance.tssPct !== null) && (
+                                <div className="flex flex-wrap gap-3 text-xs font-mono tabular-nums text-foreground-muted">
+                                    {compliance.durationPct !== null && <span>Duration {Math.round(compliance.durationPct)}%</span>}
+                                    {compliance.distancePct !== null && <span>Distance {Math.round(compliance.distancePct)}%</span>}
+                                    {compliance.tssPct !== null && <span>Load {Math.round(compliance.tssPct)}%</span>}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {onMove && (
                         <WorkoutMoveForm

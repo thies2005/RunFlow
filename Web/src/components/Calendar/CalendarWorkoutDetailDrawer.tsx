@@ -15,6 +15,8 @@ import { calendarMoveButton } from './CalendarMoveNotice';
 export interface CalendarWorkoutDetailDrawerProps {
     workout: MockWorkout | null;
     goalId?: string | null;
+    calendarView?: 'week' | 'month';
+    calendarCursor?: string;
     isOpen: boolean;
     onClose: () => void;
     fallbackFocus?: RefObject<HTMLElement | null>;
@@ -28,6 +30,8 @@ export interface CalendarWorkoutDetailDrawerProps {
 export function CalendarWorkoutDetailDrawer({
     workout,
     goalId,
+    calendarView,
+    calendarCursor,
     isOpen,
     onClose,
     fallbackFocus,
@@ -66,6 +70,16 @@ export function CalendarWorkoutDetailDrawer({
             }
         };
     }, [showDrawer, fallbackFocus]);
+
+    const [returnTo, setReturnTo] = useState('');
+    useEffect(() => {
+        if (!showDrawer) return;
+        const { pathname, search } = window.location;
+        const params = new URLSearchParams(search);
+        if (calendarView) params.set('view', calendarView);
+        if (calendarCursor) params.set('date', calendarCursor);
+        setReturnTo(calendarView || calendarCursor ? `${pathname}?${params}` : pathname + search);
+    }, [showDrawer, calendarView, calendarCursor]);
 
     if (!showDrawer || !workout) return null;
 
@@ -279,7 +293,10 @@ export function CalendarWorkoutDetailDrawer({
                     )}
                     {goalId && (
                         <Link
-                            href={`/plan-advanced/${goalId}?workoutId=${workout.id}`}
+                            href={{
+                                pathname: `/plan-advanced/${goalId}`,
+                                query: { workoutId: workout.id, returnTo },
+                            }}
                             className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-md bg-accent-orange text-white font-semibold text-sm hover:bg-accent-orange/90 transition-colors shadow-sm"
                         >
                             Open in Advanced Plan Studio

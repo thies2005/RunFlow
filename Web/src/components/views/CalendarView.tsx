@@ -138,6 +138,17 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const [calendarWeeksMode, setCalendarWeeksMode] = useState<CalendarWeeksMode>('4_WEEKS');
 
     useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const view = params.get('view');
+        if (view === 'week' || view === 'month') setMode(view);
+        const date = params.get('date');
+        if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            const parsedDate = calendarDate(date);
+            if (format(parsedDate, 'yyyy-MM-dd') === date) setCursor(parsedDate);
+        }
+    }, []);
+
+    useEffect(() => {
         const syncPrefs = () => {
             setCalendarWeeksMode(readCalendarWeeksMode());
         };
@@ -476,6 +487,8 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                 {/* Workout Detail Slide-over Drawer */}
                 <CalendarWorkoutDetailDrawer
                     workout={selectedWorkout}
+                    calendarView={mode}
+                    calendarCursor={format(cursor, 'yyyy-MM-dd')}
                     goalId={activeGoal?.id}
                     isOpen={!!selectedWorkout}
                     onClose={() => setSelection(null)}

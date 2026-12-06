@@ -1,18 +1,37 @@
 'use client';
 
 import { signIn, useSession } from 'next-auth/react';
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { ConnectWithStravaButton } from '@/components';
 import ForgotPasswordModal from '@/components/auth/ForgotPasswordModal';
 
+import { safeRelativePath } from '@/lib/safe-relative-path';
+
 type AuthMode = 'strava' | 'email';
 
 export default function LoginPage() {
+    return (
+        <Suspense fallback={<LoginLoading />}>
+            <LoginForm />
+        </Suspense>
+    );
+}
+
+function LoginLoading() {
+    return (
+        <div className="min-h-screen flex items-center justify-center">
+            <div className="text-foreground-muted">Loading...</div>
+        </div>
+    );
+}
+
+function LoginForm() {
     const { status } = useSession();
     const router = useRouter();
+    const callbackUrl = safeRelativePath(useSearchParams().get('callbackUrl'));
     const [authMode, setAuthMode] = useState<AuthMode>('strava');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -45,9 +64,9 @@ export default function LoginPage() {
 
     useEffect(() => {
         if (status === 'authenticated') {
-            router.push('/');
+            router.push(callbackUrl);
         }
-    }, [status, router]);
+    }, [status, router, callbackUrl]);
 
     const handleEmailLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -59,13 +78,13 @@ export default function LoginPage() {
                 email,
                 password,
                 redirect: false,
+                callbackUrl,
             });
 
             if (result?.error) {
                 setError('Invalid email or password');
             } else {
-                // Redirect to home - it will handle onboarding check if needed
-                router.push('/');
+                router.push(callbackUrl);
             }
         } catch {
             setError('An error occurred. Please try again.');
@@ -75,11 +94,7 @@ export default function LoginPage() {
     };
 
     if (status === 'loading') {
-        return (
-            <div className="min-h-screen flex items-center justify-center">
-                <div className="text-foreground-muted">Loading...</div>
-            </div>
-        );
+        return <LoginLoading />;
     }
 
     return (
@@ -206,7 +221,7 @@ export default function LoginPage() {
                                             action: 'GRANTED',
                                             timestamp: new Date().toISOString(),
                                         }));
-                                        signIn('strava', { callbackUrl: '/' });
+                                        signIn('strava', { callbackUrl });
                                     }}
                                     disabled={!stravaTermsAccepted || !stravaHealthAccepted || !stravaAgeAccepted}
                                 />

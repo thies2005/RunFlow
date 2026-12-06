@@ -337,11 +337,19 @@ export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionF
     const [selectedActivity, setSelectedActivity] = useState<ActivityListItem | null>(null);
     const parentRef = useRef<HTMLDivElement>(null);
 
+    const isVirtualized = !isLoading && activities.length > 40;
+    const getItemKey = useCallback((index: number) => activities[index].id, [activities]);
+
     const rowVirtualizer = useVirtualizer({
+        enabled: isVirtualized,
+        getItemKey,
         count: activities.length,
         getScrollElement: () => parentRef.current,
         estimateSize: () => 160,
         overscan: 5,
+        gap: 12,
+        paddingStart: 12,
+        paddingEnd: 12,
     });
 
     // Memoized handlers to prevent re-creating functions on each render
@@ -388,71 +396,57 @@ export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionF
         );
     }
 
+    const rows = isVirtualized
+        ? rowVirtualizer.getVirtualItems().map(({ index, start }) => ({ index, start }))
+        : activities.map((_, index) => ({ index, start: undefined }));
+
     return (
         <>
-            <div className={activities.length > 50 ? "" : "space-y-3"}>
-                {activities.length > 50 && !onSelectionChange ? (
-                    <div
-                        ref={parentRef}
-                        style={{ height: Math.min(activities.length * 80, 600), overflow: 'auto' }}
-                    >
-                        <div
-                            style={{
-                                height: `${rowVirtualizer.getTotalSize()}px`,
-                                width: '100%',
-                                position: 'relative',
-                            }}
-                        >
-                            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                                const activity = activities[virtualRow.index];
-                                return (
-                                    <div
-                                        key={activity.id}
-                                        style={{
-                                            position: 'absolute',
-                                            top: 0,
-                                            left: 0,
-                                            width: '100%',
-                                            height: `${virtualRow.size - 12}px`,
-                                            transform: `translateY(${virtualRow.start + 12}px)`,
-                                        }}
-                                    >
-                                        <button
-                                            type="button"
-                                            className="appearance-none cursor-pointer text-left bg-transparent border-0 p-0 w-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-orange focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md"
-                                            onClick={() => handleActivityClick(activity)}
-                                            aria-label={`View details for ${getDisplayActivityName(activity)}`}
-                                        >
-                                            <ActivityCard activity={activity} />
-                                        </button>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                ) : (
-                    activities.map((activity, index) => (
-                        <div key={activity.id} className="flex items-center gap-3">
-                            {onSelectionChange && (
-                                <input type="checkbox"
-                                    aria-label={`Select ${getDisplayActivityName(activity)}`}
-                                    disabled={selectionDisabled}
-                                    checked={selectedIds?.has(activity.id) ?? false}
-                                    onChange={(event) => onSelectionChange(activity.id, event.target.checked)}
-                                    className="h-5 w-5 shrink-0 accent-accent-orange" />
-                            )}
-                            <button
-                                type="button"
-                                className="animate-slide-in appearance-none cursor-pointer text-left bg-transparent border-0 p-0 w-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-orange focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md"
-                                style={{ animationDelay: `${Math.min(index * 0.05, 0.5)}s` }}
-                                onClick={() => handleActivityClick(activity)}
-                                aria-label={`View details for ${getDisplayActivityName(activity)}`}
+            <div
+                ref={parentRef}
+                role={isVirtualized ? 'region' : undefined}
+                aria-label={isVirtualized ? 'Activities' : undefined}
+                tabIndex={isVirtualized ? 0 : undefined}
+                style={isVirtualized ? { height: 600, overflow: 'auto' } : undefined}
+            >
+                <div
+                    className={isVirtualized ? 'relative' : 'space-y-3'}
+                    style={isVirtualized ? { height: rowVirtualizer.getTotalSize() } : undefined}
+                >
+                    {rows.map(({ index, start }) => {
+                        const activity = activities[index];
+                        const name = getDisplayActivityName(activity);
+                        return (
+                            <div
+                                key={activity.id}
+                                ref={isVirtualized ? rowVirtualizer.measureElement : undefined}
+                                data-index={isVirtualized ? index : undefined}
+                                className={`flex items-center gap-3${isVirtualized ? ' absolute inset-x-0 top-0' : ''}`}
+                                style={start === undefined ? undefined : { transform: `translateY(${start}px)` }}
                             >
-                                <ActivityCard activity={activity} />
-                            </button>
-                        </div>
-                    ))
-                )}
+                                {onSelectionChange && (
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`Select ${name}`}
+                                        disabled={selectionDisabled}
+                                        checked={selectedIds?.has(activity.id) ?? false}
+                                        onChange={(event) => onSelectionChange(activity.id, event.target.checked)}
+                                        className="h-5 w-5 shrink-0 accent-accent-orange"
+                                    />
+                                )}
+                                <button
+                                    type="button"
+                                    className={`appearance-none cursor-pointer text-left bg-transparent border-0 p-0 w-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-orange focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md${isVirtualized ? '' : ' animate-slide-in'}`}
+                                    style={isVirtualized ? undefined : { animationDelay: `${Math.min(index * 0.05, 0.5)}s` }}
+                                    onClick={() => handleActivityClick(activity)}
+                                    aria-label={`View details for ${name}`}
+                                >
+                                    <ActivityCard activity={activity} />
+                                </button>
+                            </div>
+                        );
+                    })}
+                </div>
             </div>
 
             <ActivityDetailsModal

@@ -3,6 +3,8 @@
 import { calendarDate } from '@/lib/plans/calendar-date';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { safeRelativePath } from '@/lib/safe-relative-path';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Toolbar } from './Toolbar';
@@ -137,8 +139,21 @@ function EditorContent({
     planWeeks,
 }: PlanEditorLayoutProps) {
     const queryClient = useQueryClient();
+    const searchParams = useSearchParams();
+    const [initialWorkoutId] = useState(() => searchParams.get('workoutId'));
+    const returnTo = safeRelativePath(searchParams.get('returnTo'));
+    const initialWorkoutSelected = useRef(false);
     const [calendarOpen, setCalendarOpen] = useState(false);
     const [selectedWorkout, setSelectedWorkout] = useState<Workout | null>(null);
+    useEffect(() => {
+        if (!initialWorkoutId || initialWorkoutSelected.current) return;
+        const workout = workouts.find(({ id }) => id === initialWorkoutId);
+        if (workout) {
+            initialWorkoutSelected.current = true;
+            setSelectedWorkout(workout);
+        }
+    }, [initialWorkoutId, workouts]);
+
     const [addSubGoalOpen, setAddSubGoalOpen] = useState(false);
     const [editingSubGoal, setEditingSubGoal] = useState<Goal | null>(null);
     const [removingSubGoalId, setRemovingSubGoalId] = useState<string | null>(null);
@@ -558,6 +573,7 @@ function EditorContent({
             <Toolbar
                 goalId={goalId}
                 planName={planName}
+                returnTo={returnTo}
                 mode={mode}
                 onModeChange={setMode}
                 onImportCsv={() => setCsvImportOpen(true)}
@@ -715,7 +731,9 @@ function EditorContent({
 export function PlanEditorLayout(props: PlanEditorLayoutProps) {
     return (
         <SelectionProvider workouts={props.workouts}>
-            <EditorContent {...props} />
+            <Suspense fallback={null}>
+                <EditorContent {...props} />
+            </Suspense>
         </SelectionProvider>
     );
 }

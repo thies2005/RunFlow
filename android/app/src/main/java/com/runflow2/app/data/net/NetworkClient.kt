@@ -110,15 +110,6 @@ class NetworkClient(
     private val originReady = CompletableDeferred<Unit>()
     private val originState = MutableStateFlow<Result<String>?>(null)
 
-    init {
-        if (serverUrlFlow == null) {
-            originState.value = Result.success(baseUrl)
-            originReady.complete(Unit)
-        }
-        else observeServerUrl(serverUrlFlow, scope)
-        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) okHttp.dispatcher.cancelAll() } } }
-    }
-
     suspend fun awaitReady() = originReady.await()
 
     suspend fun awaitOrigin(serverUrls: Flow<String>) {
@@ -293,6 +284,15 @@ class NetworkClient(
         .addInterceptor(authHeaderInterceptor)
         .authenticator(tokenAuthenticator)
         .build() }
+
+    init {
+        if (serverUrlFlow == null) {
+            originState.value = Result.success(baseUrl)
+            originReady.complete(Unit)
+        }
+        else observeServerUrl(serverUrlFlow, scope)
+        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) okHttp.dispatcher.cancelAll() } } }
+    }
 
     fun api(): RunFlowApi {
         if (retired) throw IOException("Workspace changed")

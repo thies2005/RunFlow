@@ -81,9 +81,9 @@ export function MealSection({ foodLogs, copyYesterdayMutation, onOpenHistory, on
                                             e.stopPropagation();
                                             onQuickAddMeal(mealName);
                                         }}
-                                        className="btn-secondary inline-flex items-center justify-center w-8 h-8 p-0 shrink-0"
+                                        className="inline-flex items-center justify-center w-8 h-8 rounded-[6px] border border-line bg-background-secondary hover:bg-background-tertiary text-foreground transition-colors shrink-0"
                                     >
-                                        <Plus className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
+                                        <Plus className="w-4 h-4" aria-hidden="true" />
                                     </button>
                                 </div>
                             </div>

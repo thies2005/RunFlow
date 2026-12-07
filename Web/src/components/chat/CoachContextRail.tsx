@@ -8,8 +8,8 @@ import type { AnalyticsStats, Goal, ActivityListItem } from '@/lib/types';
 
 interface DashboardSnapshot {
     stats?: AnalyticsStats;
-    activeGoal?: Goal | null;
-    recentActivities?: ActivityListItem[];
+    goals?: { goals?: Goal[] };
+    recentActivities?: { activities?: ActivityListItem[] };
 }
 
 interface CoachContextRailProps {
@@ -52,8 +52,8 @@ export default function CoachContextRail({ onSelectPrompt, className = '' }: Coa
     });
 
     const stats = data?.stats;
-    const goal = data?.activeGoal;
-    const latestActivity = data?.recentActivities?.[0];
+    const goal = data?.goals?.goals?.find((g) => g.isActive) ?? data?.goals?.goals?.[0] ?? null;
+    const latestActivity = data?.recentActivities?.activities?.[0] ?? null;
 
     const parsedRace = goal?.raceDate ? new Date(goal.raceDate) : null;
     const raceDays = parsedRace && Number.isFinite(parsedRace.getTime())

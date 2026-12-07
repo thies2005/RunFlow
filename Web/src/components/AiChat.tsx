@@ -589,7 +589,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                                 const isThinking = isStreaming && i === messages.length - 1 && msg.role === 'assistant' && msg.content && !cleanedContent;
                                 return (
                                     <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`max-w-[85%] rounded-md px-5 py-3 ${msg.role === 'user' ? 'bg-accent-orange text-white' : 'bg-glass-bg text-foreground border border-line'}`}>
+                                        <div className={`max-w-[85%] rounded-md px-4 py-3 ${msg.role === 'user' ? 'bg-[var(--primary-button-bg)] text-[var(--primary-button-fg)]' : 'glass-card text-foreground'}`}>
                                             <div className="text-sm sm:text-base leading-relaxed markdown-content">
                                                 {isThinking ? (
                                                     <div className="flex items-center gap-2 text-foreground-muted italic">

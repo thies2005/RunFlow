@@ -1,16 +1,13 @@
 'use client';
 
 import { useState, memo, useCallback, useRef } from 'react';
-import { formatDistanceToNow, format } from 'date-fns';
+import { format } from 'date-fns';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
     Activity,
     Bike,
-    Heart,
-    TrendingUp,
-    Clock,
     Mountain,
-    Zap
+    Zap,
 } from 'lucide-react';
 import type { WorkoutType, ActivityListItem } from '@/lib/types';
 import ActivityDetailsModal from './ActivityDetailsModal';
@@ -72,21 +69,22 @@ interface ActivityListProps {
 }
 
 const activityIcons: Record<string, React.ReactNode> = {
-    RUN: <Activity className="w-5 h-5" />,
-    VIRTUAL_RIDE: <Bike className="w-5 h-5" />,
-    RIDE: <Bike className="w-5 h-5" />,
-    WALK: <Activity className="w-5 h-5" />,
-    HIKE: <Mountain className="w-5 h-5" />,
-    SWIM: <Activity className="w-5 h-5" />,
-    WORKOUT: <Zap className="w-5 h-5" />,
-    OTHER: <Activity className="w-5 h-5" />,
+    RUN: <Activity className="w-4 h-4" aria-hidden="true" />,
+    VIRTUAL_RIDE: <Bike className="w-4 h-4" aria-hidden="true" />,
+    RIDE: <Bike className="w-4 h-4" aria-hidden="true" />,
+    WALK: <Activity className="w-4 h-4" aria-hidden="true" />,
+    HIKE: <Mountain className="w-4 h-4" aria-hidden="true" />,
+    SWIM: <Activity className="w-4 h-4" aria-hidden="true" />,
+    WORKOUT: <Zap className="w-4 h-4" aria-hidden="true" />,
+    OTHER: <Activity className="w-4 h-4" aria-hidden="true" />,
 };
 
 function formatPace(speedMs: number | null | undefined): string {
-    if (speedMs === null || speedMs === undefined || speedMs <= 0) return '--:--';
+    if (speedMs === null || speedMs === undefined || speedMs <= 0) return '—';
     const paceSecsPerKm = 1000 / speedMs;
     const mins = Math.floor(paceSecsPerKm / 60);
     const secs = Math.round(paceSecsPerKm % 60);
+    if (secs === 60) return `${mins + 1}:00/km`;
     return `${mins}:${secs.toString().padStart(2, '0')}/km`;
 }
 
@@ -116,14 +114,14 @@ function extractWattsFromTitle(title: string | null | undefined): number | null 
 
 function getCyclingClassificationBadge(activity: ActivityListItem): { label: string; className: string } {
     const title = activity.name || '';
-    const ifVal = (activity as any).intensityFactor as number | null | undefined;
+    const ifVal = (activity as unknown as { intensityFactor?: number | null }).intensityFactor;
     const tType = activity.trainingType;
 
     if (/\bftp\s*test\b|\bramp\s*test\b/i.test(title)) {
-        return { label: 'FTP Test', className: 'bg-workout-race/15 text-workout-race border-workout-race/30' };
+        return { label: 'FTP test', className: 'text-workout-race' };
     }
     if (tType === 'RACE' || /\brace\b/i.test(title)) {
-        return { label: 'Bike Race', className: 'bg-workout-race/15 text-workout-race border-workout-race/30' };
+        return { label: 'Bike race', className: 'text-workout-race' };
     }
     if (
         tType === 'INTERVALS' ||
@@ -131,199 +129,204 @@ function getCyclingClassificationBadge(activity: ActivityListItem): { label: str
         /\binterval|\bvo2|\banaerobic|\bsprint|\bhiit\b/i.test(title) ||
         (typeof ifVal === 'number' && ifVal >= 0.88)
     ) {
-        return { label: 'Bike Intervals', className: 'bg-workout-interval/15 text-workout-interval border-workout-interval/30' };
+        return { label: 'Intervals', className: 'text-workout-interval' };
     }
     if (
         tType === 'TEMPO' ||
         /\btempo|\bsweet\s*spot|\bthreshold|\bsst\b/i.test(title) ||
         (typeof ifVal === 'number' && ifVal >= 0.78)
     ) {
-        return { label: 'Tempo / Threshold', className: 'bg-workout-tempo/15 text-workout-tempo border-workout-tempo/30' };
+        return { label: 'Threshold', className: 'text-workout-tempo' };
     }
     if (
         tType === 'LONG_RIDE' ||
         tType === 'LONG_RUN' ||
         (activity.movingTime && activity.movingTime >= 7200)
     ) {
-        return { label: 'Long Ride', className: 'bg-workout-long-run/15 text-workout-long-run border-workout-long-run/30' };
+        return { label: 'Long ride', className: 'text-workout-long-run' };
     }
     if (
         tType === 'RECOVERY' ||
         /\brecovery\b|\beasy\s*spin\b/i.test(title) ||
         (typeof ifVal === 'number' && ifVal > 0 && ifVal < 0.60)
     ) {
-        return { label: 'Recovery Spin', className: 'bg-workout-recovery/15 text-workout-recovery border-workout-recovery/30' };
+        return { label: 'Recovery', className: 'text-workout-recovery' };
     }
-    return { label: 'Cycling', className: 'bg-positive/15 text-positive border-positive/30' };
+    return { label: 'Cycling', className: 'text-accent-blue' };
 }
 
-const getWorkoutTypeStyle = (type: WorkoutType) => {
+function formatWorkoutTag(type: WorkoutType): { label: string; className: string } {
     switch (type) {
         case 'LONG_RUN':
-        case 'LONG_RIDE': return 'bg-workout-long-run/10 text-workout-long-run border-workout-long-run/20';
-        case 'TEMPO': return 'bg-workout-tempo/10 text-workout-tempo border-workout-tempo/20';
+        case 'LONG_RIDE': return { label: 'Long', className: 'text-workout-long-run' };
+        case 'TEMPO': return { label: 'Tempo', className: 'text-workout-tempo' };
         case 'INTERVALS':
-        case 'RIDE_INTERVALS': return 'bg-workout-interval/10 text-workout-interval border-workout-interval/20';
-        case 'FARTLEK': return 'bg-accent-orange/10 text-accent-orange border-accent-orange/20';
-        case 'RACE': return 'bg-workout-race/10 text-workout-race border-workout-race/20';
-        case 'RECOVERY': return 'bg-workout-recovery/10 text-workout-recovery border-workout-recovery/20';
-        case 'STRENGTH': return 'bg-workout-strength/10 text-workout-strength border-workout-strength/20';
-        default: return 'bg-workout-easy/10 text-workout-easy border-workout-easy/20';
+        case 'RIDE_INTERVALS': return { label: 'Intervals', className: 'text-workout-interval' };
+        case 'FARTLEK': return { label: 'Fartlek', className: 'text-accent-orange' };
+        case 'RACE': return { label: 'Race', className: 'text-workout-race' };
+        case 'RECOVERY': return { label: 'Recovery', className: 'text-workout-recovery' };
+        case 'STRENGTH': return { label: 'Strength', className: 'text-workout-strength' };
+        default: return { label: 'Easy', className: 'text-workout-easy' };
     }
-};
+}
 
-// Bolt: Wrapped in memo to prevent unnecessary re-renders during list updates
-const ActivityCard = memo(function ActivityCard({ activity }: { activity: ActivityListItem }) {
+function computeZoneSegments(activity: ActivityListItem): Array<{ key: string; pct: number; color: string }> {
+    const z1 = Math.max(0, activity.hrZone1Time || 0);
+    const z2 = Math.max(0, activity.hrZone2Time || 0);
+    const z3 = Math.max(0, activity.hrZone3Time || 0);
+    const z4 = Math.max(0, activity.hrZone4Time || 0);
+    const z5 = Math.max(0, (activity.hrZone5Time || 0) + (activity.hrZone6Time || 0) + (activity.hrZone7Time || 0));
+    const total = z1 + z2 + z3 + z4 + z5;
+    if (total <= 0) return [];
+    return [
+        { key: 'Z1', pct: (z1 / total) * 100, color: 'var(--zone-1)' },
+        { key: 'Z2', pct: (z2 / total) * 100, color: 'var(--zone-2)' },
+        { key: 'Z3', pct: (z3 / total) * 100, color: 'var(--zone-3)' },
+        { key: 'Z4', pct: (z4 / total) * 100, color: 'var(--zone-4)' },
+        { key: 'Z5', pct: (z5 / total) * 100, color: 'var(--zone-5)' },
+    ].filter((seg) => seg.pct > 0);
+}
+
+const ActivityRow = memo(function ActivityRow({ activity }: { activity: ActivityListItem }) {
     const crossTraining = isCrossTraining(activity.type);
     const cyclingBadge = crossTraining ? getCyclingClassificationBadge(activity) : null;
-    const showTag = !crossTraining && activity.trainingType && activity.trainingType !== 'EASY' && activity.trainingType !== 'OTHER';
-    const rideWatts = crossTraining
-        ? ((activity as any).npWatts ?? (activity as any).averageWatts ?? extractWattsFromTitle(activity.name))
+    const runTag = !crossTraining && activity.trainingType && activity.trainingType !== 'EASY' && activity.trainingType !== 'OTHER'
+        ? formatWorkoutTag(activity.trainingType)
         : null;
-    const bikeTss = crossTraining ? ((activity as any).bikeTss as number | null | undefined) : null;
+    const tag = cyclingBadge ?? runTag;
+
+    const rawAny = activity as unknown as { npWatts?: number | null; averageWatts?: number | null; bikeTss?: number | null };
+    const rideWatts = crossTraining
+        ? (rawAny.npWatts ?? rawAny.averageWatts ?? extractWattsFromTitle(activity.name))
+        : null;
     const unifiedTss = resolveActivityEffectiveTss(
         activity,
         activity.runningTss || 0,
-        (activity as any).bikeTss || 0,
+        rawAny.bikeTss || 0,
         activity.trimp || 0
     );
 
+    const parsedDate = new Date(activity.startDate);
+    const dateShort = !isNaN(parsedDate.getTime()) ? format(parsedDate, 'MMM d') : '—';
+    const dayLabel = !isNaN(parsedDate.getTime()) ? format(parsedDate, 'EEE') : '';
+    const zones = computeZoneSegments(activity);
+
+    const primaryMetric = crossTraining
+        ? (rideWatts && rideWatts > 0
+            ? `${Math.round(rideWatts)} W`
+            : activity.averageSpeed && activity.averageSpeed > 0
+                ? `${(activity.averageSpeed * 3.6).toFixed(1)} km/h`
+                : '—')
+        : activity.type === 'RUN' && activity.averageSpeed
+            ? formatPace(activity.averageSpeed)
+            : '—';
+
     return (
-        <div className="w-full text-left glass-card glass-card-hover p-4 transition-all duration-200">
-            <div className="flex items-start gap-4">
-                {/* Activity type icon */}
-                <div className={`w-12 h-12 rounded-md flex items-center justify-center shrink-0 ${crossTraining
-                    ? 'bg-positive/15 text-positive'
-                    : 'bg-accent-orange/15 text-accent-orange'
-                    }`}>
-                    {activityIcons[activity.type]}
+        <div className="w-full text-left px-4 py-3 hover:bg-surface-hover transition-colors">
+            {/* Desktop tabular row */}
+            <div className="hidden md:grid md:grid-cols-[72px_minmax(0,1.7fr)_76px_68px_92px_138px_118px] md:items-center md:gap-3 text-sm">
+                <div className="font-mono tabular-nums text-xs text-foreground-muted whitespace-nowrap">
+                    <span className="text-foreground-secondary">{dateShort}</span>
+                    {dayLabel && <span className="ml-1 opacity-75">{dayLabel}</span>}
                 </div>
 
-                {/* Activity details */}
-                <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                        <h4 className="text-foreground font-semibold truncate">{getDisplayActivityName(activity)}</h4>
-                        {cyclingBadge && (
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-medium border ${cyclingBadge.className}`}>
-                                {cyclingBadge.label}
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`shrink-0 ${crossTraining ? 'text-accent-blue' : 'text-[var(--accent-cobalt)]'}`}>
+                        {activityIcons[activity.type] ?? activityIcons.OTHER}
+                    </span>
+                    <span className="font-medium text-foreground truncate">
+                        {getDisplayActivityName(activity)}
+                    </span>
+                    {tag && (
+                        <span className={`shrink-0 text-[11px] font-medium ${tag.className}`}>
+                            · {tag.label}
+                        </span>
+                    )}
+                </div>
+
+                <div className="text-right font-mono tabular-nums text-xs text-foreground whitespace-nowrap">
+                    {activity.distance > 0 ? `${(activity.distance / 1000).toFixed(1)} km` : '—'}
+                </div>
+
+                <div className="text-right font-mono tabular-nums text-xs text-foreground-secondary whitespace-nowrap">
+                    {formatDuration(activity.movingTime)}
+                </div>
+
+                <div className={`text-right font-mono tabular-nums text-xs whitespace-nowrap ${crossTraining && rideWatts ? 'text-accent-blue font-semibold' : 'text-foreground-secondary'}`}>
+                    {primaryMetric}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                    {activity.hasHeartrate && activity.averageHr ? (
+                        <>
+                            <span className="font-mono tabular-nums text-xs text-foreground-secondary">
+                                {Math.round(activity.averageHr)} bpm
                             </span>
-                        )}
-                        {showTag && (
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-medium border ${getWorkoutTypeStyle(activity.trainingType!)}`}>
-                                {activity.trainingType!.replace('_', ' ')}
-                            </span>
-                        )}
+                            {zones.length > 0 && (
+                                <span
+                                    className="inline-flex h-1.5 w-14 rounded-[2px] overflow-hidden bg-background-tertiary shrink-0"
+                                    title={zones.map((z) => `${z.key}: ${Math.round(z.pct)}%`).join(', ')}
+                                    aria-label={`HR zones ${zones.map((z) => `${z.key} ${Math.round(z.pct)}%`).join(', ')}`}
+                                >
+                                    {zones.map((seg) => (
+                                        <span
+                                            key={seg.key}
+                                            style={{ width: `${seg.pct}%`, backgroundColor: seg.color }}
+                                            className="h-full block"
+                                        />
+                                    ))}
+                                </span>
+                            )}
+                        </>
+                    ) : (
+                        <span className="font-mono text-xs text-foreground-muted">—</span>
+                    )}
+                </div>
+
+                <div className="text-right font-mono tabular-nums text-xs whitespace-nowrap">
+                    {unifiedTss > 0 ? (
+                        <span className="text-foreground font-semibold">{Math.round(unifiedTss)} TSS</span>
+                    ) : activity.trimp ? (
+                        <span className="text-foreground font-semibold">{Math.round(activity.trimp)} TRIMP</span>
+                    ) : (
+                        <span className="text-foreground-muted">—</span>
+                    )}
+                    {!crossTraining && activity.estimatedVdot && activity.estimatedVdot > 0 && (
+                        <span className="text-foreground-muted ml-1.5">· {activity.estimatedVdot.toFixed(1)}</span>
+                    )}
+                </div>
+            </div>
+
+            {/* Mobile compact row */}
+            <div className="md:hidden flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <span className={`shrink-0 ${crossTraining ? 'text-accent-blue' : 'text-[var(--accent-cobalt)]'}`}>
+                            {activityIcons[activity.type] ?? activityIcons.OTHER}
+                        </span>
+                        <span className="font-medium text-sm text-foreground truncate">
+                            {getDisplayActivityName(activity)}
+                        </span>
                     </div>
-
-                    <p className="text-sm text-foreground-muted">
-                        {(() => {
-                            const d = new Date(activity.startDate);
-                            return !isNaN(d.getTime()) ? (
-                                <>
-                                    {formatDistanceToNow(d, { addSuffix: true })}
-                                    {' • '}
-                                    {format(d, 'EEE, MMM d')}
-                                </>
-                            ) : (
-                                <span className="text-negative">Invalid Date</span>
-                            );
-                        })()}
-                    </p>
-
-                    {/* Stats row */}
-                    <div className="flex flex-wrap items-center gap-4 mt-3">
-                        {activity.distance > 0 ? (
-                            <>
-                                {/* Distance */}
-                                <div className="flex items-center gap-1">
-                                    <TrendingUp className="w-4 h-4 text-foreground-muted" />
-                                    <span className="text-foreground font-medium font-mono tabular-nums">
-                                        {(activity.distance / 1000).toFixed(2)} km
-                                    </span>
-                                </div>
-
-                                {/* Duration */}
-                                <div className="flex items-center gap-1">
-                                    <Clock className="w-4 h-4 text-foreground-muted" />
-                                    <span className="text-foreground font-medium font-mono tabular-nums">
-                                        {formatDuration(activity.movingTime)}
-                                    </span>
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                {/* Duration */}
-                                <div className="flex items-center gap-1">
-                                    <Clock className="w-4 h-4 text-foreground-muted" />
-                                    <span className="text-foreground font-medium font-mono tabular-nums">
-                                        {formatDuration(activity.movingTime)}
-                                    </span>
-                                </div>
-
-                                {/* Unified TSS */}
-                                <div className="flex items-center gap-1">
-                                    <Zap className="w-4 h-4 text-accent-orange" />
-                                    <span className="text-foreground font-medium font-mono tabular-nums">
-                                        {unifiedTss} TSS
-                                    </span>
-                                </div>
-                            </>
+                    <span className="text-xs font-mono tabular-nums text-foreground-muted shrink-0">
+                        {dateShort}
+                    </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-foreground-secondary pl-6">
+                    <div className="flex items-center gap-3">
+                        {activity.distance > 0 && <span>{(activity.distance / 1000).toFixed(1)} km</span>}
+                        <span>{formatDuration(activity.movingTime)}</span>
+                        {primaryMetric !== '—' && (
+                            <span className={crossTraining && rideWatts ? 'text-accent-blue font-semibold' : ''}>
+                                {primaryMetric}
+                            </span>
                         )}
-
-                        {/* Pace (for runs) or Speed & Power (for rides) */}
-                        {activity.type === 'RUN' && activity.averageSpeed && (
-                            <div className="text-foreground-muted font-mono tabular-nums">
-                                {formatPace(activity.averageSpeed)}
-                            </div>
-                        )}
-                        {crossTraining && activity.averageSpeed && activity.averageSpeed > 0 && (
-                            <div className="text-foreground-muted font-mono tabular-nums">
-                                {(activity.averageSpeed * 3.6).toFixed(1)} km/h
-                            </div>
-                        )}
-                        {crossTraining && rideWatts && rideWatts > 0 && (
-                            <div className="flex items-center gap-1 text-accent-orange font-mono font-semibold tabular-nums">
-                                <Zap className="w-3.5 h-3.5" />
-                                <span>{Math.round(rideWatts)} W</span>
-                            </div>
-                        )}
-
-                        {/* Heart rate */}
                         {activity.hasHeartrate && activity.averageHr && (
-                            <div className="flex items-center gap-1">
-                                <Heart className="w-4 h-4 text-negative" />
-                                <span className="text-foreground-muted font-mono tabular-nums">{Math.round(activity.averageHr)} bpm</span>
-                            </div>
-                        )}
-
-                        {/* Elevation */}
-                        {activity.totalElevation && activity.totalElevation > 10 && (
-                            <div className="flex items-center gap-1">
-                                <Mountain className="w-4 h-4 text-foreground-muted" />
-                                <span className="text-foreground-muted font-mono tabular-nums">{Math.round(activity.totalElevation)}m</span>
-                            </div>
+                            <span>{Math.round(activity.averageHr)} bpm</span>
                         )}
                     </div>
-
-                    {/* TRIMP / TSS if available */}
-                    {(activity.trimp || (!crossTraining && activity.runningTss) || (crossTraining && bikeTss)) && (
-                        <div className="flex items-center gap-4 mt-2">
-                            {activity.trimp && (
-                                <span className="text-xs text-foreground-muted">
-                                    TRIMP: <span className="text-positive font-mono tabular-nums">{activity.trimp.toFixed(0)}</span>
-                                </span>
-                            )}
-                            {!crossTraining && activity.runningTss && (
-                                <span className="text-xs text-foreground-muted">
-                                    rTSS: <span className="text-accent-orange font-mono tabular-nums">{activity.runningTss.toFixed(0)}</span>
-                                </span>
-                            )}
-                            {crossTraining && bikeTss && (
-                                <span className="text-xs text-foreground-muted">
-                                    Bike TSS: <span className="text-accent-orange font-mono tabular-nums">{Math.round(bikeTss)}</span>
-                                </span>
-                            )}
-                        </div>
+                    {unifiedTss > 0 && (
+                        <span className="text-foreground font-semibold">{Math.round(unifiedTss)} TSS</span>
                     )}
                 </div>
             </div>
@@ -331,9 +334,17 @@ const ActivityCard = memo(function ActivityCard({ activity }: { activity: Activi
     );
 });
 
-ActivityCard.displayName = 'ActivityCard';
+ActivityRow.displayName = 'ActivityRow';
 
-export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionFactor, selectedIds, onSelectionChange, selectionDisabled }: ActivityListProps) {
+export function ActivityList({
+    activities,
+    isLoading,
+    userHrMax,
+    vdotCorrectionFactor,
+    selectedIds,
+    onSelectionChange,
+    selectionDisabled,
+}: ActivityListProps) {
     const [selectedActivity, setSelectedActivity] = useState<ActivityListItem | null>(null);
     const parentRef = useRef<HTMLDivElement>(null);
 
@@ -345,14 +356,10 @@ export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionF
         getItemKey,
         count: activities.length,
         getScrollElement: () => parentRef.current,
-        estimateSize: () => 160,
-        overscan: 5,
-        gap: 12,
-        paddingStart: 12,
-        paddingEnd: 12,
+        estimateSize: () => 56,
+        overscan: 8,
     });
 
-    // Memoized handlers to prevent re-creating functions on each render
     const handleActivityClick = useCallback((activity: ActivityListItem) => {
         setSelectedActivity(activity);
     }, []);
@@ -363,21 +370,12 @@ export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionF
 
     if (isLoading) {
         return (
-            <div className="space-y-4">
-                {[1, 2, 3].map((i) => (
-                    <div key={i} className="glass-card p-4">
-                        <div className="flex items-start gap-4">
-                            <div className="w-12 h-12 rounded-md bg-background-tertiary" />
-                            <div className="flex-1">
-                                <div className="h-5 bg-background-tertiary rounded w-1/3 mb-2" />
-                                <div className="h-4 bg-background-tertiary rounded w-1/4 mb-3" />
-                                <div className="flex gap-4">
-                                    <div className="h-4 bg-background-tertiary rounded w-16" />
-                                    <div className="h-4 bg-background-tertiary rounded w-16" />
-                                    <div className="h-4 bg-background-tertiary rounded w-16" />
-                                </div>
-                            </div>
-                        </div>
+            <div className="glass-card divide-y divide-line overflow-hidden">
+                {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="px-4 py-3.5 flex items-center justify-between gap-4">
+                        <div className="h-4 bg-background-tertiary rounded w-16" />
+                        <div className="h-4 bg-background-tertiary rounded flex-1 max-w-xs" />
+                        <div className="h-4 bg-background-tertiary rounded w-20" />
                     </div>
                 ))}
             </div>
@@ -387,10 +385,10 @@ export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionF
     if (activities.length === 0) {
         return (
             <div className="glass-card p-8 text-center">
-                <Activity className="w-16 h-16 mx-auto text-foreground-muted mb-4 block" />
-                <p className="text-foreground-muted">No activities yet</p>
-                <p className="text-sm text-foreground-muted mt-2">
-                    Connect Strava and sync your activities to get started
+                <Activity className="w-10 h-10 mx-auto text-foreground-muted mb-3 block" aria-hidden="true" />
+                <p className="text-sm font-medium text-foreground">No activities yet</p>
+                <p className="text-xs text-foreground-muted mt-1">
+                    Connect Strava or log a session to populate your training log.
                 </p>
             </div>
         );
@@ -402,50 +400,71 @@ export function ActivityList({ activities, isLoading, userHrMax, vdotCorrectionF
 
     return (
         <>
-            <div
-                ref={parentRef}
-                role={isVirtualized ? 'region' : undefined}
-                aria-label={isVirtualized ? 'Activities' : undefined}
-                tabIndex={isVirtualized ? 0 : undefined}
-                style={isVirtualized ? { height: 600, overflow: 'auto' } : undefined}
-            >
+            <div className="glass-card overflow-hidden">
+                {/* Desktop table header */}
                 <div
-                    className={isVirtualized ? 'relative' : 'space-y-3'}
-                    style={isVirtualized ? { height: rowVirtualizer.getTotalSize() } : undefined}
+                    className={`hidden md:grid items-center gap-3 px-4 py-2.5 border-b border-line bg-background-tertiary/60 text-xs font-medium text-foreground-muted ${
+                        onSelectionChange
+                            ? 'md:grid-cols-[32px_72px_minmax(0,1.7fr)_76px_68px_92px_138px_118px]'
+                            : 'md:grid-cols-[72px_minmax(0,1.7fr)_76px_68px_92px_138px_118px]'
+                    }`}
                 >
-                    {rows.map(({ index, start }) => {
-                        const activity = activities[index];
-                        const name = getDisplayActivityName(activity);
-                        return (
-                            <div
-                                key={activity.id}
-                                ref={isVirtualized ? rowVirtualizer.measureElement : undefined}
-                                data-index={isVirtualized ? index : undefined}
-                                className={`flex items-center gap-3${isVirtualized ? ' absolute inset-x-0 top-0' : ''}`}
-                                style={start === undefined ? undefined : { transform: `translateY(${start}px)` }}
-                            >
-                                {onSelectionChange && (
-                                    <input
-                                        type="checkbox"
-                                        aria-label={`Select ${name}`}
-                                        disabled={selectionDisabled}
-                                        checked={selectedIds?.has(activity.id) ?? false}
-                                        onChange={(event) => onSelectionChange(activity.id, event.target.checked)}
-                                        className="h-5 w-5 shrink-0 accent-accent-orange"
-                                    />
-                                )}
-                                <button
-                                    type="button"
-                                    className={`appearance-none cursor-pointer text-left bg-transparent border-0 p-0 w-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-orange focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md${isVirtualized ? '' : ' animate-slide-in'}`}
-                                    style={isVirtualized ? undefined : { animationDelay: `${Math.min(index * 0.05, 0.5)}s` }}
-                                    onClick={() => handleActivityClick(activity)}
-                                    aria-label={`View details for ${name}`}
+                    {onSelectionChange && <span className="sr-only">Select</span>}
+                    <span>Date</span>
+                    <span>Session</span>
+                    <span className="text-right">Distance</span>
+                    <span className="text-right">Duration</span>
+                    <span className="text-right">Pace / Power</span>
+                    <span className="text-right">Avg HR &amp; zones</span>
+                    <span className="text-right">Load</span>
+                </div>
+
+                <div
+                    ref={parentRef}
+                    role={isVirtualized ? 'region' : undefined}
+                    aria-label={isVirtualized ? 'Activities' : undefined}
+                    tabIndex={isVirtualized ? 0 : undefined}
+                    style={isVirtualized ? { height: 560, overflow: 'auto' } : undefined}
+                >
+                    <div
+                        className={isVirtualized ? 'relative' : 'divide-y divide-line'}
+                        style={isVirtualized ? { height: rowVirtualizer.getTotalSize() } : undefined}
+                    >
+                        {rows.map(({ index, start }) => {
+                            const activity = activities[index];
+                            const name = getDisplayActivityName(activity);
+                            return (
+                                <div
+                                    key={activity.id}
+                                    ref={isVirtualized ? rowVirtualizer.measureElement : undefined}
+                                    data-index={isVirtualized ? index : undefined}
+                                    className={`flex items-center${isVirtualized ? ' absolute inset-x-0 top-0 border-b border-line' : ''}`}
+                                    style={start === undefined ? undefined : { transform: `translateY(${start}px)` }}
                                 >
-                                    <ActivityCard activity={activity} />
-                                </button>
-                            </div>
-                        );
-                    })}
+                                    {onSelectionChange && (
+                                        <div className="pl-4 shrink-0">
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Select ${name}`}
+                                                disabled={selectionDisabled}
+                                                checked={selectedIds?.has(activity.id) ?? false}
+                                                onChange={(event) => onSelectionChange(activity.id, event.target.checked)}
+                                                className="h-4 w-4 accent-[var(--accent-cobalt)] rounded"
+                                            />
+                                        </div>
+                                    )}
+                                    <button
+                                        type="button"
+                                        className="appearance-none cursor-pointer text-left bg-transparent border-0 p-0 w-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-cobalt)]"
+                                        onClick={() => handleActivityClick(activity)}
+                                        aria-label={`View details for ${name}`}
+                                    >
+                                        <ActivityRow activity={activity} />
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
                 </div>
             </div>
 

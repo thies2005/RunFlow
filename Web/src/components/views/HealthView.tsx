@@ -302,53 +302,67 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         />
                     )}
 
-                    <div className={`mx-auto w-full max-w-md flex flex-col gap-4 pb-24 p-4 lg:max-w-7xl lg:px-8 lg:py-8 ${!showHeader ? 'pt-6' : ''}`}>
-                        <div className="flex items-center justify-between gap-4 border-b border-line pb-3">
-                            <div
-                                role="tablist"
-                                aria-label="Health sections"
-                                className="inline-flex items-center gap-1 bg-background-secondary p-1 border border-line rounded-sm"
-                            >
-                                {HEALTH_TABS.map((tab, index) => {
-                                    const isSelected = activeHealthTab === tab.id;
-                                    return (
-                                        <button
-                                            key={tab.id}
-                                            ref={(el) => {
-                                                tabRefs.current[index] = el;
-                                            }}
-                                            id={`health-tab-${tab.id}`}
-                                            role="tab"
-                                            type="button"
-                                            aria-selected={isSelected}
-                                            aria-controls={`health-panel-${tab.id}`}
-                                            tabIndex={isSelected ? 0 : -1}
-                                            onClick={() => setActiveHealthTab(tab.id)}
-                                            onKeyDown={(e) => handleTabKeyDown(e, index)}
-                                            className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-sm transition-colors ${
-                                                isSelected
-                                                    ? 'bg-background-tertiary text-foreground border border-line'
-                                                    : 'text-foreground-muted hover:text-foreground border border-transparent'
-                                            }`}
-                                        >
-                                            {tab.label}
-                                        </button>
-                                    );
-                                })}
+                    <div className={`mx-auto w-full max-w-7xl flex flex-col gap-5 pb-24 px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${!showHeader ? 'pt-6' : ''}`}>
+                        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
+                            <div className="min-w-0">
+                                <div className="flex items-baseline gap-3 flex-wrap">
+                                    <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
+                                        Health &amp; recovery
+                                    </h1>
+                                    <span suppressHydrationWarning className="text-xs sm:text-sm font-mono tabular-nums text-foreground-muted">
+                                        {parseUtcDayKey(todayStr).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                                    </span>
+                                </div>
+                                <p className="text-xs sm:text-sm text-foreground-muted mt-1">
+                                    Daily readiness, fueling targets, hydration, and supplement adherence
+                                </p>
                             </div>
 
-                            {!showHeader && (
-                                <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-2">
+                                <div
+                                    role="tablist"
+                                    aria-label="Health sections"
+                                    className="inline-flex items-center gap-1 bg-surface p-1 border border-line rounded-md"
+                                >
+                                    {HEALTH_TABS.map((tab, index) => {
+                                        const isSelected = activeHealthTab === tab.id;
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                ref={(el) => {
+                                                    tabRefs.current[index] = el;
+                                                }}
+                                                id={`health-tab-${tab.id}`}
+                                                role="tab"
+                                                type="button"
+                                                aria-selected={isSelected}
+                                                aria-controls={`health-panel-${tab.id}`}
+                                                tabIndex={isSelected ? 0 : -1}
+                                                onClick={() => setActiveHealthTab(tab.id)}
+                                                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                                                className={`px-3 py-1.5 text-xs sm:text-sm rounded transition-colors cursor-pointer ${
+                                                    isSelected
+                                                        ? 'bg-[var(--accent-cobalt-soft)] text-foreground font-semibold'
+                                                        : 'text-foreground-muted hover:text-foreground font-medium'
+                                                }`}
+                                            >
+                                                {tab.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {!showHeader && (
                                     <button
                                         type="button"
                                         onClick={() => setIsRemindersOpen(true)}
-                                        className="p-2 border border-line rounded-sm text-foreground-muted hover:text-foreground"
+                                        className="btn-secondary p-2"
                                         aria-label="Notification Reminders"
                                     >
                                         <Bell className="w-4 h-4" />
                                     </button>
-                                </div>
-                            )}
+                                )}
+                            </div>
                         </div>
 
                         {activeHealthTab === 'today' && (

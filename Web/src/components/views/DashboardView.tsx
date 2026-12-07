@@ -9,18 +9,31 @@ import { signIn } from 'next-auth/react';
 import { useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { RaceCountdown, ActivityList, Footer, MinimalistPillsMenu, UserAvatar } from '@/components';
 import { AppTopBar } from '@/components/layout/AppTopBar';
-import TrainingStatusCard, { readDashboardLayoutMode, hydrateUiPreferencesFromServer, EVENT_DASHBOARD_LAYOUT_CHANGE, type DashboardStatusLayoutMode } from '@/components/dashboard/TrainingStatusCard';
+import TrainingStatusCard, {
+    readDashboardLayoutMode,
+    readPrimaryLoadMetric,
+    hydrateUiPreferencesFromServer,
+    EVENT_DASHBOARD_LAYOUT_CHANGE,
+    STORAGE_KEY_LAYOUT_MODE,
+    STORAGE_KEY_LOAD_METRIC,
+    type DashboardStatusLayoutMode,
+    type PrimaryLoadMetricMode,
+} from '@/components/dashboard/TrainingStatusCard';
 import WorkoutScheduleCard from '@/components/dashboard/WorkoutScheduleCard';
+import PerformanceLoadCard from '@/components/dashboard/PerformanceLoadCard';
+import ReadinessCard from '@/components/views/health/ReadinessCard';
 import { UserMetricsProvider } from '@/components/providers/UserMetricsProvider';
 import { interpretTsb } from '@/lib/metrics/fitness';
 import type { Workout, Goal, ActivityListItem, AnalyticsStats, SuggestedRaceActivity } from '@/lib/types';
 import RaceResultModal from '@/components/RaceResultModal';
 import CustomizeDashboardDrawer, { type DashboardSaveStatus } from '@/components/dashboard/CustomizeDashboardDrawer';
 import {
+    applyDashboardPreset,
     normalizeDashboardCustomization,
     readLocalDashboardCustomization,
     writeLocalDashboardCustomization,
     type DashboardCustomization,
+    type DashboardSportPresetId,
 } from '@/lib/preferences/dashboard';
 
 interface DashboardViewProps {
@@ -69,12 +82,15 @@ export function DashboardView({
         return localStorage.getItem('runflow_hide_no_plan_prompt') === 'true';
     });
     const [dashboardLayoutMode, setDashboardLayoutMode] = useState<DashboardStatusLayoutMode>('COMBINED_STRIP');
+    const [primaryLoadMetric, setPrimaryLoadMetric] = useState<PrimaryLoadMetricMode>('TSS');
 
     useEffect(() => {
         setDashboardLayoutMode(readDashboardLayoutMode());
+        setPrimaryLoadMetric(readPrimaryLoadMetric());
         const syncNoPlanPref = () => {
             setHideNoPlanReminder(localStorage.getItem('runflow_hide_no_plan_prompt') === 'true');
             setDashboardLayoutMode(readDashboardLayoutMode());
+            setPrimaryLoadMetric(readPrimaryLoadMetric());
         };
         window.addEventListener('runflow-plan-reminder-change', syncNoPlanPref);
         window.addEventListener(EVENT_DASHBOARD_LAYOUT_CHANGE, syncNoPlanPref);
@@ -89,13 +105,27 @@ export function DashboardView({
     const [customization, setCustomization] = useState(normalizeDashboardCustomization);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [saveStatus, setSaveStatus] = useState<DashboardSaveStatus>('saved');
-    const latestEdit = useRef<DashboardCustomization | null>(null);
+    const latestEdit = useRef<{
+        customization: DashboardCustomization;
+        layoutMode: DashboardStatusLayoutMode;
+        loadMetric: PrimaryLoadMetricMode;
+    } | null>(null);
     const saveQueue = useRef(Promise.resolve());
     const serverPreferences = statsData?.uiPreferences;
     const accountKey = session?.user?.id ?? session?.user?.email ?? null;
 
     useEffect(() => {
-        if (serverPreferences) hydrateUiPreferencesFromServer(serverPreferences);
+        if (syncMutation.isSuccess) {
+            queryClient.invalidateQueries({ queryKey: ['dashboard-pmc-12w'] });
+        }
+    }, [syncMutation.isSuccess, queryClient]);
+
+    useEffect(() => {
+        if (serverPreferences) {
+            hydrateUiPreferencesFromServer(serverPreferences);
+            setDashboardLayoutMode(readDashboardLayoutMode());
+            setPrimaryLoadMetric(readPrimaryLoadMetric());
+        }
         if (latestEdit.current) return;
 
         const local = readLocalDashboardCustomization(accountKey);
@@ -109,10 +139,25 @@ export function DashboardView({
         }
     }, [serverPreferences, accountKey]);
 
-    function saveCustomization(next: DashboardCustomization) {
+    function saveDashboardPreferences(next: {
+        customization: DashboardCustomization;
+        layoutMode: DashboardStatusLayoutMode;
+        loadMetric: PrimaryLoadMetricMode;
+    }) {
         latestEdit.current = next;
-        setCustomization(next);
-        const savedLocally = writeLocalDashboardCustomization(next, accountKey);
+        setCustomization(next.customization);
+        setDashboardLayoutMode(next.layoutMode);
+        setPrimaryLoadMetric(next.loadMetric);
+
+        const savedLocally = writeLocalDashboardCustomization(next.customization, accountKey);
+        try {
+            localStorage.setItem(STORAGE_KEY_LAYOUT_MODE, next.layoutMode);
+            localStorage.setItem(STORAGE_KEY_LOAD_METRIC, next.loadMetric);
+            window.dispatchEvent(new Event(EVENT_DASHBOARD_LAYOUT_CHANGE));
+        } catch {
+            // Storage may be restricted
+        }
+
         if (!session?.user) {
             latestEdit.current = null;
             setSaveStatus(savedLocally ? 'saved' : 'failed');
@@ -120,16 +165,20 @@ export function DashboardView({
         }
 
         setSaveStatus('saving');
-        // Serialize writes so a slower request cannot overwrite a newer layout.
+        // Serialize writes so a slower request cannot overwrite a newer layout/preset.
         saveQueue.current = saveQueue.current.then(async () => {
             if (latestEdit.current !== next) return;
             try {
+                const payload = {
+                    dashboardDensity: next.customization.density,
+                    dashboardWidgets: next.customization.widgets,
+                    dashboardLayoutMode: next.layoutMode,
+                    primaryLoadMetric: next.loadMetric,
+                };
                 const response = await fetch('/api/settings/profile', {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        uiPreferences: { dashboardDensity: next.density, dashboardWidgets: next.widgets },
-                    }),
+                    body: JSON.stringify({ uiPreferences: payload }),
                 });
                 if (!response.ok) throw new Error('Dashboard preferences save failed');
                 queryClient.setQueryData<{ stats: AnalyticsStats }>(['dashboard-data'], (data) => data && ({
@@ -138,8 +187,7 @@ export function DashboardView({
                         ...data.stats,
                         uiPreferences: {
                             ...data.stats.uiPreferences,
-                            dashboardDensity: next.density,
-                            dashboardWidgets: next.widgets,
+                            ...payload,
                         },
                     },
                 }));
@@ -153,6 +201,39 @@ export function DashboardView({
         });
     }
 
+    function saveCustomization(next: DashboardCustomization) {
+        saveDashboardPreferences({
+            customization: next,
+            layoutMode: dashboardLayoutMode,
+            loadMetric: primaryLoadMetric,
+        });
+    }
+
+    function handleLayoutModeChange(nextMode: DashboardStatusLayoutMode) {
+        saveDashboardPreferences({
+            customization,
+            layoutMode: nextMode,
+            loadMetric: primaryLoadMetric,
+        });
+    }
+
+    function handleLoadMetricChange(nextMetric: PrimaryLoadMetricMode) {
+        saveDashboardPreferences({
+            customization,
+            layoutMode: dashboardLayoutMode,
+            loadMetric: nextMetric,
+        });
+    }
+
+    function handleApplyPreset(presetId: DashboardSportPresetId) {
+        const applied = applyDashboardPreset(presetId, customization.density);
+        saveDashboardPreferences({
+            customization: applied.customization,
+            layoutMode: applied.layoutMode,
+            loadMetric: applied.loadMetric,
+        });
+    }
+
     const enabledWidgets = customization.widgets.filter(({ visible }) => visible);
     const showPlanReminder = isLoading || planTileGoal || !hideNoPlanReminder;
     const visibleWidgets = enabledWidgets.filter(({ id }) =>
@@ -163,8 +244,7 @@ export function DashboardView({
         if (id === 'recent_activities') return count;
         return count + (id === 'training_status' && isDualBoxes ? 2 : 1);
     }, 0);
-    const gridColsClass = columnCount >= 4 ? 'md:grid-cols-2 xl:grid-cols-4'
-        : columnCount === 3 ? 'md:grid-cols-2 lg:grid-cols-3'
+    const gridColsClass = columnCount >= 3 ? 'md:grid-cols-2 lg:grid-cols-3'
         : columnCount === 2 ? 'md:grid-cols-2'
         : 'grid-cols-1';
 
@@ -503,6 +583,18 @@ export function DashboardView({
                                             )}
                                         </div>
                                     );
+                                case 'performance_load':
+                                    return (
+                                        <div key={id} className="dashboard-widget h-full flex flex-col">
+                                            <PerformanceLoadCard layoutMode={dashboardLayoutMode} />
+                                        </div>
+                                    );
+                                case 'readiness':
+                                    return (
+                                        <div key={id} className="dashboard-widget h-full flex flex-col">
+                                            <ReadinessCard />
+                                        </div>
+                                    );
                                 case 'training_status':
                                     return (
                                         <div key={id} className={`dashboard-widget ${isDualBoxes ? 'md:col-span-2' : ''} h-full flex flex-col`}>
@@ -512,20 +604,20 @@ export function DashboardView({
                                 case 'recent_activities':
                                     return (
                                         <section key={id} className="dashboard-widget col-span-full">
-                                            <div className="dashboard-widget-heading flex flex-wrap items-center justify-between gap-2 mb-4">
-                                                <h2 className="text-xl font-semibold text-foreground">Recent Activities</h2>
-                                                <div className="flex items-center gap-3">
+                                            <div className="dashboard-widget-heading flex flex-wrap items-center justify-between gap-2 mb-3">
+                                                <h2 className="text-lg font-semibold text-foreground tracking-tight">Recent activities</h2>
+                                                <div className="flex items-center gap-2">
                                                     <button
                                                         type="button"
                                                         onClick={() => syncMutation.mutate()}
                                                         disabled={syncStatus?.syncInProgress || syncMutation.isPending}
-                                                        className="btn-secondary flex items-center gap-2 py-2 px-4 disabled:opacity-50"
+                                                        className="btn-secondary flex items-center gap-2 py-1.5 px-3 text-xs sm:text-sm disabled:opacity-50"
                                                     >
-                                                        <RefreshCw className={`w-4 h-4 ${syncStatus?.syncInProgress || syncMutation.isPending ? 'animate-spin' : ''}`} />
+                                                        <RefreshCw className={`w-3.5 h-3.5 ${syncStatus?.syncInProgress || syncMutation.isPending ? 'animate-spin' : ''}`} />
                                                         {syncMutation.isPending ? 'Starting...' : syncStatus?.syncInProgress ? 'Syncing...' : 'Sync'}
                                                     </button>
-                                                    <button onClick={() => router.push('/activities')} className="btn-secondary py-2 px-4">
-                                                        View All
+                                                    <button onClick={() => router.push('/activities')} className="btn-secondary py-1.5 px-3 text-xs sm:text-sm">
+                                                        All activities
                                                     </button>
                                                 </div>
                                             </div>
@@ -552,6 +644,11 @@ export function DashboardView({
                     onChange={saveCustomization}
                     onClose={() => setDrawerOpen(false)}
                     onRetry={() => saveCustomization(customization)}
+                    layoutMode={dashboardLayoutMode}
+                    onLayoutModeChange={handleLayoutModeChange}
+                    loadMetric={primaryLoadMetric}
+                    onLoadMetricChange={handleLoadMetricChange}
+                    onApplyPreset={handleApplyPreset}
                 />
             )}
 

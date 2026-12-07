@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CustomizeDashboardDrawer from '../CustomizeDashboardDrawer';
-import { normalizeDashboardCustomization } from '@/lib/preferences/dashboard';
+import { applyDashboardPreset, normalizeDashboardCustomization, type DashboardSportPresetId } from '@/lib/preferences/dashboard';
+import type { DashboardStatusLayoutMode, PrimaryLoadMetricMode } from '../TrainingStatusCard';
 
 beforeAll(() => {
     // jsdom does not implement the modal dialog methods.
@@ -19,7 +20,17 @@ afterAll(() => {
 
 function Example() {
     const [customization, setCustomization] = useState(normalizeDashboardCustomization);
+    const [layoutMode, setLayoutMode] = useState<DashboardStatusLayoutMode>('COMBINED_STRIP');
+    const [loadMetric, setLoadMetric] = useState<PrimaryLoadMetricMode>('TSS');
     const [open, setOpen] = useState(true);
+
+    const handleApplyPreset = (presetId: DashboardSportPresetId) => {
+        const applied = applyDashboardPreset(presetId, customization.density);
+        setCustomization(applied.customization);
+        setLayoutMode(applied.layoutMode);
+        setLoadMetric(applied.loadMetric);
+    };
+
     return open && (
         <CustomizeDashboardDrawer
             customization={customization}
@@ -27,6 +38,11 @@ function Example() {
             onChange={setCustomization}
             onClose={() => setOpen(false)}
             onRetry={jest.fn()}
+            layoutMode={layoutMode}
+            onLayoutModeChange={setLayoutMode}
+            loadMetric={loadMetric}
+            onLoadMetricChange={setLoadMetric}
+            onApplyPreset={handleApplyPreset}
         />
     );
 }
@@ -35,30 +51,30 @@ test('reorders widgets and disables moves beyond the list boundaries', async () 
     const user = userEvent.setup();
     render(<Example />);
 
-    expect(screen.getByRole('button', { name: 'Move Workout Schedule up' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Move Recent Activities down' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Move Workout Schedule down' }));
+    expect(screen.getByRole('button', { name: 'Move Workout schedule up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Recent activities down' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Move Workout schedule down' }));
 
     const [first, second] = screen.getAllByRole('listitem');
-    expect(within(first).getByText('Training Plan')).toBeInTheDocument();
-    expect(within(second).getByText('Workout Schedule')).toBeInTheDocument();
+    expect(within(first).getByText('Performance load (PMC)')).toBeInTheDocument();
+    expect(within(second).getByText('Workout schedule')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Move Workout Schedule up' }));
-    expect(within(screen.getAllByRole('listitem')[0]).getByText('Workout Schedule')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move Workout schedule up' }));
+    expect(within(screen.getAllByRole('listitem')[0]).getByText('Workout schedule')).toBeInTheDocument();
 });
 
 test('toggles visibility and keeps the last visible widget enabled', async () => {
     const user = userEvent.setup();
     render(<Example />);
 
-    for (const name of ['Workout Schedule', 'Training Plan', 'Training Status']) {
+    for (const name of ['Workout schedule', 'Performance load (PMC)', 'Training plan', 'Training status', 'Readiness & physiology']) {
         await user.click(screen.getByRole('button', { name: `Hide ${name}` }));
         expect(screen.getByRole('button', { name: `Show ${name}` })).toBeEnabled();
     }
-    expect(screen.getByRole('button', { name: 'Hide Recent Activities' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hide Recent activities' })).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: 'Show Training Plan' }));
-    expect(screen.getByRole('button', { name: 'Hide Recent Activities' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Show Training plan' }));
+    expect(screen.getByRole('button', { name: 'Hide Recent activities' })).toBeEnabled();
 });
 
 test('switches density', async () => {
@@ -71,19 +87,39 @@ test('switches density', async () => {
     expect(screen.getByRole('radio', { name: 'Standard' })).not.toBeChecked();
 });
 
+test('applies sport focus presets (Cycling, Running, Triathlon)', async () => {
+    const user = userEvent.setup();
+    render(<Example />);
+
+    await user.click(screen.getByRole('button', { name: /Cycling focus/i }));
+    expect(screen.getByRole('radio', { name: 'Cycling' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Show Training plan' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: /Triathlon \/ Hybrid/i }));
+    expect(screen.getByRole('radio', { name: 'Dual Cards' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Dual (TSS + TRIMP)' })).toBeChecked();
+});
+
 test('restores density, widget order, and visibility', async () => {
     const user = userEvent.setup();
     render(<Example />);
 
     await user.click(screen.getByRole('radio', { name: 'Compact' }));
-    await user.click(screen.getByRole('button', { name: 'Move Workout Schedule down' }));
-    await user.click(screen.getByRole('button', { name: 'Hide Workout Schedule' }));
+    await user.click(screen.getByRole('button', { name: 'Move Workout schedule down' }));
+    await user.click(screen.getByRole('button', { name: 'Hide Workout schedule' }));
     await user.click(screen.getByRole('button', { name: 'Restore defaults' }));
 
     expect(screen.getByRole('radio', { name: 'Standard' })).toBeChecked();
-    expect(screen.getAllByRole('button', { name: /^Hide / })).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: /^Hide / })).toHaveLength(6);
     expect(screen.getAllByRole('listitem').map((item) => within(item).getByRole('button', { name: /^Hide / }).getAttribute('aria-label')))
-        .toEqual(['Hide Workout Schedule', 'Hide Training Plan', 'Hide Training Status', 'Hide Recent Activities']);
+        .toEqual([
+            'Hide Workout schedule',
+            'Hide Performance load (PMC)',
+            'Hide Training plan',
+            'Hide Training status',
+            'Hide Readiness & physiology',
+            'Hide Recent activities',
+        ]);
 });
 
 test('closes on the native dialog cancel event issued for Escape', () => {

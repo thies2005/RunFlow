@@ -56,17 +56,21 @@ function ChatContent() {
                 {/* Mobile Header */}
                 <header className="topbar md:hidden flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] sticky top-0 z-50">
                     <button
+                        type="button"
+                        aria-label="Open chat history"
                         onClick={() => setIsMobileSidebarOpen(true)}
                         className="topbar-btn p-2 -ml-2"
                     >
-                        <Menu className="w-6 h-6" />
+                        <Menu className="w-5 h-5" aria-hidden="true" />
                     </button>
-                    <span className="font-semibold">AI Coach</span>
+                    <span className="font-semibold text-sm text-[color:var(--topbar-fg)]">Coach</span>
                     <button
+                        type="button"
+                        aria-label="Open prompt library"
                         onClick={() => setIsPromptLibraryOpen(true)}
                         className="topbar-btn p-2 -mr-2"
                     >
-                        <Book className="w-5 h-5" />
+                        <Book className="w-5 h-5" aria-hidden="true" />
                     </button>
                 </header>
 

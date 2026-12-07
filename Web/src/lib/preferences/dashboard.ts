@@ -1,7 +1,75 @@
-export const DASHBOARD_WIDGET_IDS = ['schedule', 'plan', 'training_status', 'recent_activities'] as const;
+import type { DashboardStatusLayoutMode, PrimaryLoadMetricMode } from '@/components/dashboard/TrainingStatusCard';
+
+export const DASHBOARD_WIDGET_IDS = [
+    'schedule',
+    'performance_load',
+    'plan',
+    'training_status',
+    'readiness',
+    'recent_activities',
+] as const;
 export type DashboardWidgetId = typeof DASHBOARD_WIDGET_IDS[number];
 export const DASHBOARD_DENSITIES = ['standard', 'compact'] as const;
 export type DashboardDensity = typeof DASHBOARD_DENSITIES[number];
+
+export type DashboardSportPresetId = 'running' | 'cycling' | 'triathlon';
+
+export interface DashboardSportPreset {
+    id: DashboardSportPresetId;
+    label: string;
+    summary: string;
+    layoutMode: DashboardStatusLayoutMode;
+    loadMetric: PrimaryLoadMetricMode;
+    widgets: Array<{ id: DashboardWidgetId; visible: boolean }>;
+}
+
+export const DASHBOARD_SPORT_PRESETS: DashboardSportPreset[] = [
+    {
+        id: 'running',
+        label: 'Running focus',
+        summary: 'VDOT, marathon shape, race countdown & run-only load',
+        layoutMode: 'CLASSIC_RUN',
+        loadMetric: 'TSS',
+        widgets: [
+            { id: 'schedule', visible: true },
+            { id: 'performance_load', visible: true },
+            { id: 'plan', visible: true },
+            { id: 'training_status', visible: true },
+            { id: 'readiness', visible: true },
+            { id: 'recent_activities', visible: true },
+        ],
+    },
+    {
+        id: 'cycling',
+        label: 'Cycling focus',
+        summary: 'Active FTP, W/kg, bike PMC curve & cycling TSS',
+        layoutMode: 'CYCLING_HERO',
+        loadMetric: 'TSS',
+        widgets: [
+            { id: 'performance_load', visible: true },
+            { id: 'training_status', visible: true },
+            { id: 'schedule', visible: true },
+            { id: 'readiness', visible: true },
+            { id: 'recent_activities', visible: true },
+            { id: 'plan', visible: false },
+        ],
+    },
+    {
+        id: 'triathlon',
+        label: 'Triathlon / Hybrid',
+        summary: 'Dual Run + Bike status cards, combined PMC & race block',
+        layoutMode: 'DUAL_BOXES',
+        loadMetric: 'DUAL',
+        widgets: [
+            { id: 'schedule', visible: true },
+            { id: 'plan', visible: true },
+            { id: 'training_status', visible: true },
+            { id: 'performance_load', visible: true },
+            { id: 'readiness', visible: true },
+            { id: 'recent_activities', visible: true },
+        ],
+    },
+];
 
 export type DashboardCustomization = {
     version: 1;
@@ -29,11 +97,30 @@ export function normalizeDashboardCustomization(value?: unknown): DashboardCusto
     }
 
     for (const id of DASHBOARD_WIDGET_IDS) {
-        if (!widgets.some((widget) => widget.id === id)) widgets.push({ id, visible: true });
+        if (!widgets.some((widget) => widget.id === id)) {
+            const recentIndex = widgets.findIndex((widget) => widget.id === 'recent_activities');
+            if (recentIndex >= 0 && id !== 'recent_activities') {
+                widgets.splice(recentIndex, 0, { id, visible: true });
+            } else {
+                widgets.push({ id, visible: true });
+            }
+        }
     }
     if (!widgets.some(({ visible }) => visible)) widgets[0].visible = true;
 
     return { version: 1, density: input?.density === 'compact' ? 'compact' : 'standard', widgets };
+}
+
+export function applyDashboardPreset(
+    presetId: DashboardSportPresetId,
+    density: DashboardDensity = 'standard',
+): { customization: DashboardCustomization; layoutMode: DashboardStatusLayoutMode; loadMetric: PrimaryLoadMetricMode } {
+    const preset = DASHBOARD_SPORT_PRESETS.find((p) => p.id === presetId) ?? DASHBOARD_SPORT_PRESETS[0];
+    return {
+        customization: normalizeDashboardCustomization({ version: 1, density, widgets: preset.widgets }),
+        layoutMode: preset.layoutMode,
+        loadMetric: preset.loadMetric,
+    };
 }
 
 export function moveWidget(widgets: Widgets, id: DashboardWidgetId, direction: 'up' | 'down'): Widgets {

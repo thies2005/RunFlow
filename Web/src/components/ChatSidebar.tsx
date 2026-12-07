@@ -97,8 +97,9 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
 
     return (
         <div className={`flex flex-col h-full bg-background-secondary border-r border-line ${className}`}>
-            <div className="p-4">
+            <div className="p-3 border-b border-line">
                 <button
+                    type="button"
                     onClick={() => {
                         if (onNewChat) {
                             onNewChat();
@@ -107,10 +108,10 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
                         }
                         if (onCloseMobile) onCloseMobile();
                     }}
-                    className="w-full flex items-center gap-3 px-4 py-3 bg-accent-orange hover:bg-accent-orange/90 text-white rounded-md transition-colors"
+                    className="btn-primary w-full flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm"
                 >
-                    <Plus className="w-5 h-5" />
-                    <span className="font-medium">New Chat</span>
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>New chat</span>
                 </button>
             </div>
 
@@ -128,14 +129,15 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
                         <Link
                             key={session.id}
                             href={`/chat?sessionId=${session.id}`}
+                            aria-current={sessionId === session.id ? 'page' : undefined}
                             onClick={onCloseMobile}
-                            className={`group flex items-center justify-between px-3 py-3 rounded-md text-sm transition-colors ${sessionId === session.id
-                                ? 'bg-background-tertiary text-foreground'
-                                : 'text-foreground-muted hover:bg-background-tertiary hover:text-foreground-secondary'
+                            className={`group flex items-center justify-between px-3 py-2.5 rounded-md text-sm transition-colors no-underline ${sessionId === session.id
+                                ? 'bg-[var(--accent-cobalt-soft)] text-foreground font-medium'
+                                : 'text-foreground-muted hover:bg-surface-hover hover:text-foreground'
                                 }`}
                         >
-                            <div className="flex items-center gap-3 overflow-hidden">
-                                <MessageSquare className={`w-4 h-4 flex-shrink-0 ${sessionId === session.id ? 'text-accent-orange' : 'text-foreground-muted'
+                            <div className="flex items-center gap-2.5 overflow-hidden">
+                                <MessageSquare className={`w-4 h-4 flex-shrink-0 ${sessionId === session.id ? 'text-[var(--accent-cobalt)]' : 'text-foreground-muted'
                                     }`} />
                                 <span className="truncate">{session.title}</span>
                             </div>
@@ -165,7 +167,7 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
                     className="w-full flex items-center justify-center gap-2 px-4 py-2 text-xs text-negative hover:bg-negative/10 rounded-md transition-colors"
                 >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete All History</span>
+                    <span>Delete all history</span>
                 </button>
             </div>
 

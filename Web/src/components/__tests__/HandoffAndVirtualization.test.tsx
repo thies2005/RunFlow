@@ -77,7 +77,7 @@ describe('Calendar workout handoff', () => {
 
 it('virtualizes a large selectable activity list and keeps selection and detail controls working', async () => {
     const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-        return this.getAttribute('role') === 'region' ? 600 : 160;
+        return this.getAttribute('role') === 'region' ? 560 : 56;
     });
     try {
         const user = userEvent.setup();
@@ -119,7 +119,7 @@ it('virtualizes a large selectable activity list and keeps selection and detail 
         await user.click(rows.getByRole('button', { name: 'View details for Run 0' }));
         expect(screen.getByRole('dialog')).toHaveTextContent('Run 0');
 
-        fireEvent.scroll(viewport, { target: { scrollTop: 17200 } });
+        fireEvent.scroll(viewport, { target: { scrollTop: 5600 } });
         expect(rows.getByRole('button', { name: 'View details for Run 100' })).toBeInTheDocument();
         expect(rows.queryByRole('checkbox', { name: 'Select Run 0' })).toBeNull();
 

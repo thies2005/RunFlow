@@ -253,4 +253,12 @@ class ReadinessSyncTest {
         val json = serverRecordJson.replace("\"date\": \"2026-10-07\"", "\"date\": \"07/10/2026\"")
         assertNull(reconcileReadiness(scope, null, decode(json)))
     }
+
+    @Test
+    fun `null loadJson is omitted from write body so server load metrics are preserved`() {
+        val remote = decode()
+        val android = reconcileReadiness(scope, null, remote)!!.copy(note = "feeling fresh", dirty = true)
+        val body = readinessWriteBody(android, remote, ReadinessPayload(date = android.date, loadJson = null))
+        assertFalse("loadJson" in body)
+    }
 }

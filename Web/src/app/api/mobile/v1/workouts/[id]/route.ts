@@ -6,7 +6,9 @@ import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { checkFieldConsistency, deriveMissingField } from '@/lib/plans/validate-workout';
 import { serializeWorkoutDates } from '@/lib/api/workoutSerializer';
-import { applyRevisionedWorkoutEdit, isRevisionedWorkoutEdit, revisionRequired } from '@/lib/plans/revisioned-move';
+import { applyRevisionedWorkoutEdit, isRevisionedWorkoutEdit, lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { WorkoutType } from '@/generated/prisma/enums';
 import { z } from 'zod';
 
@@ -34,7 +36,10 @@ export async function PATCH(
     }
 
     const body = await request.json();
-    if (body && typeof body === 'object' && isRevisionedWorkoutEdit(body)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return errorResponses.badRequest('Invalid workout edit payload');
+    }
+    if (isRevisionedWorkoutEdit(body)) {
       const { status, body: result } = await applyRevisionedWorkoutEdit({
         actorId: user.id,
         workoutId: id,
@@ -103,20 +108,42 @@ export async function PATCH(
       return errorResponses.badRequest('Invalid builder field type');
     }
 
-    if (body.linkedActivityId !== undefined) {
-      if (body.linkedActivityId !== null && typeof body.linkedActivityId === 'string' && body.linkedActivityId.trim() !== '' && prisma.activity) {
-        const activity = await prisma.activity.findFirst({
-          where: { id: body.linkedActivityId, userId: user.id },
-        });
-        if (!activity) {
-          return errorResponses.notFound('Activity');
-        }
+    const optionalRelationId = (v: unknown) => v === undefined || v === null || typeof v === 'string';
+    if (!optionalRelationId(body.linkedActivityId)) {
+      return errorResponses.badRequest('Invalid linkedActivityId');
+    }
+    if (!optionalRelationId(body.subGoalId)) {
+      return errorResponses.badRequest('Invalid subGoalId');
+    }
+    if (!optionalRelationId(body.groupId)) {
+      return errorResponses.badRequest('Invalid groupId');
+    }
+
+    const normalizedLinkedActivityId =
+      body.linkedActivityId === undefined
+        ? undefined
+        : body.linkedActivityId === null || body.linkedActivityId.trim() === ''
+          ? null
+          : body.linkedActivityId;
+    const normalizedSubGoalId =
+      body.subGoalId === undefined
+        ? undefined
+        : body.subGoalId === null || body.subGoalId.trim() === ''
+          ? null
+          : body.subGoalId;
+
+    if (normalizedLinkedActivityId && prisma.activity) {
+      const activity = await prisma.activity.findFirst({
+        where: { id: normalizedLinkedActivityId, userId: user.id },
+      });
+      if (!activity) {
+        return errorResponses.notFound('Activity');
       }
     }
 
-    if (typeof body.subGoalId === 'string' && body.subGoalId.trim() !== '') {
+    if (normalizedSubGoalId) {
       const subGoal = await prisma.goal.findFirst({
-        where: { id: String(body.subGoalId), userId: user.id, parentGoalId: workout.goalId, deletedAt: null },
+        where: { id: normalizedSubGoalId, userId: user.id, parentGoalId: workout.goalId, deletedAt: null },
         select: { id: true },
       });
       if (!subGoal) return NextResponse.json({ error: 'Sub-goal not found' }, { status: 404 });
@@ -134,10 +161,17 @@ export async function PATCH(
     const updateData: Record<string, unknown> = {};
     for (const field of allowedFields) {
       if (body[field] !== undefined) {
+        if (field !== 'structuredSteps' && body[field] !== null && typeof body[field] === 'object') {
+          return errorResponses.badRequest(`Invalid ${field}`);
+        }
         if (field === 'scheduledDate') {
           updateData[field] = body[field] ? new Date(body[field]) : undefined;
         } else if (field === 'completedAt') {
           updateData[field] = body[field] ? new Date(body[field]) : null;
+        } else if (field === 'linkedActivityId') {
+          updateData[field] = normalizedLinkedActivityId;
+        } else if (field === 'subGoalId') {
+          updateData[field] = normalizedSubGoalId;
         } else {
           updateData[field] = body[field];
         }
@@ -163,13 +197,24 @@ export async function PATCH(
       }
     }
 
-    const updated = adaptationType === undefined
-      ? await prisma.workout.update({ where: { id }, data: updateData })
-      : await prisma.$transaction(async (tx) => {
-        const saved = await tx.workout.update({
-          where: { id, goal: { userId: user.id, deletedAt: null } },
-          data: { ...updateData, adaptationType },
-        });
+    const txResult = await prisma.$transaction(async (tx) => {
+      const locked = await lockGoalForWorkoutWrite(tx, workout.goalId, { userId: user.id });
+      if (!locked) return { status: 404 as const };
+      if (locked.requireWorkoutRevisions) return { status: 428 as const };
+
+      if (adaptationType !== undefined && adaptationType !== null) {
+        await lockHealthDataUser(tx, user.id);
+        if (await healthDataConsentWithdrawn(user.id, tx)) {
+          return { status: 400 as const, error: HEALTH_DATA_WITHDRAWN_MESSAGE };
+        }
+      }
+
+      const saved = await tx.workout.update({
+        where: { id, goal: { userId: user.id, deletedAt: null } },
+        data: adaptationType === undefined ? updateData : { ...updateData, adaptationType },
+      });
+
+      if (adaptationType !== undefined) {
         const identity = { userId: user.id, originalWorkoutId: saved.id };
 
         if (adaptationType === null) {
@@ -198,9 +243,22 @@ export async function PATCH(
             update: applied,
           });
         }
+      }
 
-        return saved;
-      });
+      return { status: 200 as const, saved };
+    });
+
+    if (txResult.status === 404) {
+      return errorResponses.notFound('Workout');
+    }
+    if (txResult.status === 428) {
+      return NextResponse.json(revisionRequired, { status: 428 });
+    }
+    if (txResult.status === 400) {
+      return errorResponses.badRequest(txResult.error);
+    }
+
+    const updated = txResult.saved;
 
     await invalidateUserDashboardCache(user.id);
 

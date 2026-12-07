@@ -56,23 +56,22 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'workoutIds must contain at most 500 valid string IDs' }, { status: 400 });
         }
 
-        const workouts = await prisma.workout.findMany({
-            where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null } },
-        });
-
-        if (workouts.length !== workoutIds.length) {
-            const foundIds = new Set(workouts.map(w => w.id));
-            const missing = workoutIds.filter((id: string) => !foundIds.has(id));
-            return NextResponse.json({ error: `${missing.length} workout(s) not found in this plan` }, { status: 404 });
-        }
-
         const result = await prisma.$transaction(async (tx) => {
-            // Re-check under the Goal row lock (the revisioned-move lock
-            // order): the plan can be enrolled between the ownership read
-            // above and this transaction.
+            // Lock the owning Goal row BEFORE reading the workouts so concurrent
+            // bulk shifts/scales serialize and compute from fresh values.
             const locked = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
             if (!locked) return { rejected: 404 as const };
             if (locked.requireWorkoutRevisions) return { rejected: 428 as const };
+
+            const workouts = await tx.workout.findMany({
+                where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null } },
+            });
+
+            if (workouts.length !== workoutIds.length) {
+                const foundIds = new Set(workouts.map(w => w.id));
+                const missing = workoutIds.filter((id: string) => !foundIds.has(id));
+                return { missingCount: missing.length };
+            }
 
             await createSnapshot(goalId, `Before bulk ${operation}`, `bulk_${operation.toLowerCase()}`, tx);
             switch (operation) {
@@ -196,6 +195,9 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             return result.rejected === 428
                 ? NextResponse.json(revisionRequired, { status: 428 })
                 : NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+        if ('missingCount' in result) {
+            return NextResponse.json({ error: `${result.missingCount} workout(s) not found in this plan` }, { status: 404 });
         }
 
         return NextResponse.json({ success: true, ...result });

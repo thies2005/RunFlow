@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { PlanPhase, WorkoutType, type Prisma } from '@/generated/prisma/client';
+import { lockGoalForWorkoutWrite, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 
 export const wholePlanSnapshotFilter = {
     scope: 'plan',
@@ -96,27 +97,37 @@ export async function createSnapshot(
 }
 
 export async function restoreFromSnapshot(goalId: string, userId: string, snapshotId?: string, takeBackupSnapshot = false) {
-    const snapshot = await prisma.planSnapshot.findFirst({
-        where: {
-            goalId,
-            goal: { userId, deletedAt: null, requireWorkoutRevisions: false },
-            ...(snapshotId ? { id: snapshotId } : {}),
-            ...wholePlanSnapshotFilter,
-        },
-        orderBy: { createdAt: 'desc' },
-    });
-
-    if (!snapshot) {
-        throw new Error('No snapshot found');
-    }
-
-    if (!Array.isArray(snapshot.snapshot)) {
-        return false;
-    }
-
-    const workoutsData = snapshot.snapshot as Array<Record<string, unknown>>;
-
     return await prisma.$transaction(async (tx) => {
+        // Lock the owned, non-deleted Goal first so enrollment cannot commit
+        // between snapshot selection and whole-plan replacement.
+        const locked = await lockGoalForWorkoutWrite(tx, goalId, { userId });
+        if (!locked) {
+            throw new Error('No snapshot found');
+        }
+        if (locked.requireWorkoutRevisions) {
+            throw new WorkoutRevisionRequiredError();
+        }
+
+        const snapshot = await tx.planSnapshot.findFirst({
+            where: {
+                goalId,
+                goal: { userId, deletedAt: null },
+                ...(snapshotId ? { id: snapshotId } : {}),
+                ...wholePlanSnapshotFilter,
+            },
+            orderBy: { createdAt: 'desc' },
+        });
+
+        if (!snapshot) {
+            throw new Error('No snapshot found');
+        }
+
+        if (!Array.isArray(snapshot.snapshot)) {
+            return false;
+        }
+
+        const workoutsData = snapshot.snapshot as Array<Record<string, unknown>>;
+
         if (takeBackupSnapshot) {
             await createSnapshot(goalId, `Pre-restore backup before restoring snapshot ${snapshot.id}`, 'pre_restore_backup', tx);
         }

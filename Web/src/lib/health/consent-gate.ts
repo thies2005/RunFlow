@@ -45,7 +45,7 @@ export async function healthDataConsentWithdrawn(
         }),
         db.userConsent.findFirst({
             where: { userId, consentType: 'HEALTH_DATA' },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
     ]);
 

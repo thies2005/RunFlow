@@ -273,7 +273,7 @@ internal fun readinessWriteBody(
         }
         result[name] = JsonObject(merged)
     }
-    if (payload.loadJson == null) result["loadJson"] = JsonNull
+    if (payload.loadJson == null) result.remove("loadJson")
     return JsonObject(result)
 }
 

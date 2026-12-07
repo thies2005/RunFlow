@@ -606,8 +606,10 @@ class SyncManager(
                 val moveQueue = moves.ownsQueueType(item.entityType)
                 if (moveQueue && !moves.sendsQueueType(item.entityType)) continue
                 if (item.entityType in setOf(TYPE_WORKOUT_UPDATE, TYPE_WORKOUT_DELETE)) {
-                    if (moves.hasActiveEdit(item.localId) || db.syncQueueDao()
-                            .pendingFor(TYPE_WORKOUT_UPDATE, item.localId).any { it.id < item.id }) continue
+                    if (moves.hasActiveEdit(item.localId) ||
+                        db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty() ||
+                        db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, item.localId).any { it.id < item.id }
+                    ) continue
                 }
                 val now = System.currentTimeMillis()
                 try {

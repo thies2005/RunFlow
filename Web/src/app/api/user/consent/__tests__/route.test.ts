@@ -218,12 +218,28 @@ describe('POST /api/user/consent HEALTH_DATA withdrawal cascade', () => {
         expect(log[log.length - 1]).toBe('user.update');
     });
 
-    it.each([
-        { consents: [{ consentType: 'HEALTH_DATA', action: 'GRANTED' }] },
-        { consents: [{ consentType: 'TERMS', action: 'WITHDRAWN' }] },
-    ])('takes no health-data lock when nothing is withdrawn (%j)', async (payload) => {
-        await POST(buildRequest(payload));
+    it('takes the health-data lock for HEALTH_DATA grants as well to serialize transitions', async () => {
+        const res = await POST(buildRequest({ consents: [{ consentType: 'HEALTH_DATA', action: 'GRANTED' }] }));
+
+        expect(res.status).toBe(200);
+        expect(ENGINE.__log[0]).toBe(HEALTH_DATA_LOCK);
+    });
+
+    it('takes no health-data lock for non-HEALTH_DATA consent updates', async () => {
+        await POST(buildRequest({ consents: [{ consentType: 'TERMS', action: 'WITHDRAWN' }] }));
 
         expect(ENGINE.__log).not.toContain(HEALTH_DATA_LOCK);
+    });
+
+    it('rejects duplicate consent types in a single batch', async () => {
+        const res = await POST(buildRequest({
+            consents: [
+                { consentType: 'HEALTH_DATA', action: 'GRANTED' },
+                { consentType: 'HEALTH_DATA', action: 'WITHDRAWN' },
+            ],
+        }));
+
+        expect(res.status).toBe(400);
+        expect(ENGINE.$transaction).not.toHaveBeenCalled();
     });
 });

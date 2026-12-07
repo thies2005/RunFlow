@@ -15,7 +15,7 @@ import {
 import { regenerateGoalPlan } from '@/lib/services/plan-creation';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { replacementStart } from '@/lib/plans/replacement-scope';
-import { revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 const MAX_REGENERATE_WEEKS = 104;
@@ -281,7 +281,11 @@ export async function POST(req: Request, ctx: RouteContext) {
             return { subGoalId: sg.id, affectedWeeks };
         });
 
-        await prisma.$transaction(async (tx) => {
+        const phaseStatus = await prisma.$transaction(async (tx) => {
+            const locked = await lockGoalForWorkoutWrite(tx, goalId, { userId: session.user.id });
+            if (!locked) return 404 as const;
+            if (locked.requireWorkoutRevisions) return 428 as const;
+
             await tx.workout.updateMany({
                 where: { goalId, scheduledDate: { gte: startDate } },
                 data: { phase: 'BASE' as never },
@@ -301,7 +305,15 @@ export async function POST(req: Request, ctx: RouteContext) {
                     data: { phase: phase as never },
                 });
             }
+            return 200 as const;
         });
+
+        if (phaseStatus === 404) {
+            return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+        if (phaseStatus === 428) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
 
         return NextResponse.json({
             success: true,

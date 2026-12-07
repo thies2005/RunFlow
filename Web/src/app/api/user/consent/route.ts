@@ -15,7 +15,7 @@ export async function GET(_req: Request) {
 
         const consents = await prisma.userConsent.findMany({
             where: { userId: session.user.id },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
 
         // Get the latest active status for each consent type
@@ -70,7 +70,9 @@ export async function POST(req: Request) {
         const validConsentTypes = ['TERMS', 'PRIVACY', 'HEALTH_DATA', 'AGE_REQUIREMENT'];
         const validActions = ['GRANTED', 'WITHDRAWN'];
 
-        // Validate all updates first
+        // Validate all updates first and reject duplicate categories in a batch
+        // (rows created in one transaction share PostgreSQL's now() timestamp).
+        const seenTypes = new Set<string>();
         for (const update of updates) {
             if (!validConsentTypes.includes(update.consentType)) {
                 return NextResponse.json({ error: `Invalid consent type: ${update.consentType}` }, { status: 400 });
@@ -78,6 +80,10 @@ export async function POST(req: Request) {
             if (!validActions.includes(update.action)) {
                 return NextResponse.json({ error: `Invalid action: ${update.action}` }, { status: 400 });
             }
+            if (seenTypes.has(update.consentType)) {
+                return NextResponse.json({ error: `Duplicate consent type in batch: ${update.consentType}` }, { status: 400 });
+            }
+            seenTypes.add(update.consentType);
         }
 
         // Get user IP and user agent for audit purposes
@@ -87,11 +93,9 @@ export async function POST(req: Request) {
         // Prepare database operations
         const operations: Prisma.PrismaPromise<unknown>[] = [];
 
-        // Health-data intake takes the same per-user lock and re-reads the
-        // consent under it (lib/readiness/write.ts), so a concurrent intake
-        // either finishes before these deletes or refuses its write after
-        // them. The lock has to be the first statement of the transaction.
-        if (updates.some((update) => update.consentType === 'HEALTH_DATA' && update.action === 'WITHDRAWN')) {
+        // Serialize all HEALTH_DATA consent transitions (both GRANTED and
+        // WITHDRAWN) against health-data intake under the same per-user lock.
+        if (updates.some((update) => update.consentType === 'HEALTH_DATA')) {
             operations.push(lockHealthDataUser(prisma, session.user.id));
         }
 

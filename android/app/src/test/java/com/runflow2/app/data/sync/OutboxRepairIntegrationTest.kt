@@ -487,4 +487,29 @@ class OutboxRepairIntegrationTest {
         assertTrue(repo.undoWorkoutMove("local-plan", "legacy", moved.snapshotId) is WorkoutMoveResult.Saved)
         assertEquals(shown.toString(), db.workoutDao().byId("legacy")!!.scheduledDateLocal)
     }
+
+    @Test fun `workout update is deferred while its workout create is pending retry`() = runBlocking {
+        seedCreatedWorkout()
+        // First drain: create hits retryable 503. Update MUST be deferred rather than sent to temp local ID.
+        server.enqueue(MockResponse().setResponseCode(503))
+        manager.pushPendingNow("first attempt")
+        assertEquals(1, server.requestCount)
+        val firstReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", firstReq.method)
+        assertEquals(0, db.syncQueueDao().failedCount())
+        assertEquals(2, db.syncQueueDao().pendingCount())
+
+        // Second drain: create succeeds and remaps the queued update onto the server ID, which then PATCHes.
+        server.enqueue(createdResponse())
+        server.enqueue(MockResponse().setResponseCode(200)
+            .setBody("""{"id":"server-workout","scheduledDate":"2027-01-15","workoutType":"EASY"}"""))
+        manager.pushPendingNow("retry")
+        val createRetry = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val updateReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", createRetry.method)
+        assertEquals("PATCH", updateReq.method)
+        assertTrue(updateReq.path!!.contains("server-workout"))
+        assertEquals(0, db.syncQueueDao().pendingCount())
+        assertEquals(0, db.syncQueueDao().failedCount())
+    }
 }

@@ -169,7 +169,15 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
         }
 
-        await prisma.workout.delete({ where: { id } });
+        const result = await prisma.$transaction(async (tx) => {
+            const locked = await lockGoalForWorkoutWrite(tx, workout.goalId, { userId: user.id });
+            if (!locked) return 403 as const;
+            if (locked.requireWorkoutRevisions) return 428 as const;
+            await tx.workout.delete({ where: { id } });
+            return 200 as const;
+        });
+        if (result === 403) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+        if (result === 428) return NextResponse.json(revisionRequired, { status: 428 });
 
         return NextResponse.json({ success: true });
     } catch (error) {

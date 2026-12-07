@@ -384,6 +384,12 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             where: { id: receiptId, goalId, scope, actorId: userId, operation: 'apply_plan_change' },
         });
         if (!snapshot) return failure(404, 'PLAN_CHANGE_NOT_FOUND');
+        const metadata = (snapshot.editMetadata && typeof snapshot.editMetadata === 'object' && !Array.isArray(snapshot.editMetadata))
+            ? snapshot.editMetadata as Record<string, unknown>
+            : {};
+        if (metadata.undoResult && typeof metadata.undoResult === 'object') {
+            return metadata.undoResult as { status: 200; receiptId: string; undoneCount: number; planRevision: number };
+        }
         const images = imagesSchema.parse(snapshot.snapshot);
         const workouts = await tx.workout.findMany({
             where: { goalId, id: { in: images.map(image => image.workoutId) } },
@@ -428,6 +434,11 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
                 },
             });
         }
-        return { status: 200 as const, receiptId, undoneCount: images.length, ...await currentRevision(tx, goalId) };
+        const undoResult = { status: 200 as const, receiptId, undoneCount: images.length, ...await currentRevision(tx, goalId) };
+        await tx.planSnapshot.update({
+            where: { id: receiptId },
+            data: { editMetadata: { ...metadata, undoResult } as Prisma.InputJsonValue },
+        });
+        return undoResult;
     });
 }

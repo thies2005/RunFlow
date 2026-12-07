@@ -1,6 +1,7 @@
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
 import { applyPlanChange, previewPlanChange, undoPlanChange } from '@/lib/plans/plan-change';
+import { lockGoalForWorkoutWrite } from '@/lib/plans/revisioned-move';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import {
@@ -868,13 +869,20 @@ export const importPlanWorkoutsBatchTool: McpTool = {
         const ftpWatts = user?.ftpWatts || goal.ftpAtCreation || 200;
         const vdot = goal.currentVdot || 45;
 
-        const snapshot = await createSnapshot(goal.id, 'Before MCP batch calendar import', 'mcp_batch_import');
-
         const rows = params.workouts.map((raw: any, idx: number) =>
             buildCanonicalWorkoutData(raw, goal.id, vdot, ftpWatts, typeof raw.order === 'number' ? raw.order : idx)
         );
 
+        let batchSnapshotId: string | null = null;
         const createdWorkouts = await prisma.$transaction(async tx => {
+            if (typeof tx.$queryRaw === 'function') {
+                const locked = await lockGoalForWorkoutWrite(tx, goal.id, { userId });
+                if (locked?.requireWorkoutRevisions) {
+                    throw new McpUserError('This plan requires revision-checked workout edits (REVISION_REQUIRED). Use preview_plan_change / apply_plan_change instead of batch replacement.');
+                }
+            }
+            const snap = await createSnapshot(goal.id, 'Before MCP batch calendar import', 'mcp_batch_import', tx);
+            batchSnapshotId = snap?.id ?? null;
             if (params.replaceExistingUncompleted) {
                 const dates = rows.map((r: { scheduledDate: Date }) => r.scheduledDate.getTime());
                 const minDate = new Date(Math.min(...dates));
@@ -931,7 +939,7 @@ export const importPlanWorkoutsBatchTool: McpTool = {
         return {
             success: true,
             goalId: goal.id,
-            snapshotId: snapshot?.id ?? null,
+            snapshotId: batchSnapshotId,
             importedCount: rows.length,
             importedWorkoutIds: createdWorkouts,
             firstDate: rows[0]?.scheduledDate.toISOString().split('T')[0],

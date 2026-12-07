@@ -16,6 +16,10 @@ jest.mock('@/lib/mobile/auth', () => ({
 jest.mock('@/lib/db', () => ({
     prisma: {
         $transaction: jest.fn(),
+        $queryRaw: jest.fn(),
+        $executeRaw: jest.fn(),
+        user: { findUnique: jest.fn() },
+        userConsent: { findFirst: jest.fn() },
         adaptedWorkout: { upsert: jest.fn(), updateMany: jest.fn() },
         goal: { findFirst: jest.fn() },
         activity: { findFirst: jest.fn(), findUnique: jest.fn() },
@@ -71,6 +75,10 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'user-1' });
         (prisma.$transaction as jest.Mock).mockImplementation(callback => callback(prisma));
+        ((prisma as unknown as { $queryRaw: jest.Mock }).$queryRaw).mockResolvedValue([{ requireWorkoutRevisions: false }]);
+        ((prisma as unknown as { $executeRaw: jest.Mock }).$executeRaw).mockResolvedValue(1);
+        ((prisma as unknown as { user: { findUnique: jest.Mock } }).user.findUnique).mockResolvedValue({ healthTrackingEnabled: true });
+        ((prisma as unknown as { userConsent: { findFirst: jest.Mock } }).userConsent.findFirst).mockResolvedValue(null);
         (prisma.workout.findUnique as jest.Mock).mockResolvedValue(baseWorkout);
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue({ id: 'act-1', userId: 'user-1' });
         (prisma.activity.findUnique as jest.Mock).mockResolvedValue({ id: 'act-1', userId: 'user-1' });
@@ -143,7 +151,7 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
         expect(response.status).toBe(200);
         expect(prisma.workout.update).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: { id: 'wk-1' },
+                where: { id: 'wk-1', goal: { userId: 'user-1', deletedAt: null } },
                 data: expect.objectContaining({
                     customName: 'Thursday 400s',
                     targetHrZone: 4,
@@ -296,7 +304,7 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
 
         const omitted = await PATCH(buildRequest({ isCompleted: true }), { params });
         expect(await omitted.json()).toMatchObject({ isCompleted: true, adaptationType: 'REDUCE' });
-        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
         expect(prisma.adaptedWorkout.updateMany).not.toHaveBeenCalled();
         expect(adaptPlanFromRecentActivities).not.toHaveBeenCalled();
 
@@ -316,6 +324,14 @@ describe('PATCH /api/mobile/v1/workouts/[id] builder fields', () => {
         expect(response.status).toBe(500);
         expect(prisma.$transaction).toHaveBeenCalledTimes(1);
         expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
+    });
+
+    it('rejects Prisma scalar update objects in linkedActivityId to prevent cross-account linking', async () => {
+        const response = await PATCH(buildRequest({ linkedActivityId: { set: 'victim-activity' } }), {
+            params: Promise.resolve({ id: baseWorkout.id }),
+        });
+        expect(response.status).toBe(400);
+        expect(prisma.workout.update).not.toHaveBeenCalled();
     });
 
     it.each(['', 'UNKNOWN', 123])('rejects invalid adaptation type %p', async (adaptationType) => {

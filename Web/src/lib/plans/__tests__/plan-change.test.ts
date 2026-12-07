@@ -213,7 +213,11 @@ test('undo restores the exact timestamp and reduction before-image while preserv
     expect(await undoPlanChange(input)).toEqual({ status: 200, receiptId: 'receipt', undoneCount: 1, planRevision: 17 });
     expect(workouts[0]).toEqual({ ...originalWorkout(), revision: 9 });
     expect(workouts[1]).toBe(unrelated);
-    expect(await undoPlanChange(input)).toMatchObject({ status: 409, workoutId: 'w1' });
+    // Replaying an already-undone receipt returns the recorded undo result without touching the workout,
+    // even if a later edit moves or modifies the workout again.
+    workouts[0] = { ...workouts[0], revision: 10, description: 'Later independent edit' };
+    expect(await undoPlanChange(input)).toEqual({ status: 200, receiptId: 'receipt', undoneCount: 1, planRevision: 17 });
+    expect(workouts[0]).toMatchObject({ revision: 10, description: 'Later independent edit' });
 });
 
 test('undo checks every post-apply modified field before restoring any workout', async () => {

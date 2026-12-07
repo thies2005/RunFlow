@@ -394,6 +394,29 @@ class PlanUploadTest {
         assertEquals("not json", remap.reQueued.single().payloadJson)
     }
 
+    @Test
+    fun `workout moved during plan upload stays dirty and queues a follow-up update`() {
+        val moved = workout("w1").copy(scheduledDateLocal = "2026-06-05", dirty = false)
+        val unchanged = workout("w2").copy(scheduledDateLocal = "2026-06-03", dirty = false)
+        val remap = remapUploadedPlan(
+            goal = goal(),
+            workouts = listOf(moved, unchanged),
+            serverGoalId = "server-goal",
+            idMap = mapOf("w1" to "sw1", "w2" to "sw2"),
+            workoutQueueItems = emptyMap(),
+            goalQueueItems = emptyList(),
+            uploadedDates = mapOf("w1" to "2026-06-02", "w2" to "2026-06-03"),
+        )
+        val remappedMoved = remap.workouts.first { it.id == "sw1" }
+        val remappedUnchanged = remap.workouts.first { it.id == "sw2" }
+        assertTrue(remappedMoved.dirty)
+        assertFalse(remappedUnchanged.dirty)
+        val queued = remap.reQueued.single()
+        assertEquals("workout_update", queued.entityType)
+        assertEquals("sw1", queued.localId)
+        assertTrue(queued.payloadJson.contains("2026-06-05"))
+    }
+
     // ---- migration sanity ----
 
     @Test

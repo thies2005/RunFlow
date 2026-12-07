@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { restoreFromSnapshot, createSnapshot } from '@/lib/plans/snapshot';
+import { revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 
@@ -61,6 +62,9 @@ export async function POST(req: Request, ctx: RouteContext) {
 
         return NextResponse.json({ success: true, restoredFrom: snapshot.id, workoutCount: restoredWorkouts.length });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('Undo error:', error);
         const message = error instanceof Error ? error.message : 'Internal server error';
         if (message === 'No snapshot found') {

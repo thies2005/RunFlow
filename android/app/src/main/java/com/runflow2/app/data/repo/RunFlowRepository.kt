@@ -1294,6 +1294,7 @@ class RunFlowRepository(
         }
 
         val request = goal.toImportPlanRequest(workouts.mapIndexed { i, w -> w.toImportWorkoutRequest(i) })
+        val uploadedDates = request.workouts.associate { it.localId to it.scheduledDate }
 
         val response = try {
             network.api().importPlan(request, planImportIdempotencyKey(goal.id, request))
@@ -1343,6 +1344,7 @@ class RunFlowRepository(
                 idMap = response.idMap,
                 workoutQueueItems = workoutQueueItems,
                 goalQueueItems = goalQueueItems,
+                uploadedDates = uploadedDates,
             )
 
             // swap the local-only rows for their server-identified twins

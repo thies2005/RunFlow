@@ -126,7 +126,7 @@ export function CalendarWorkoutDetailDrawer({
         targetDuration: workout.targetDuration ?? null,
         targetDistance: workout.targetDistance ?? null,
         plannedTss: workout.plannedTss ?? null,
-    }, linkedActivity ?? null);
+    }, linkedActivity ?? null, { asOf: new Date() });
     const showCompliance = compliance.status !== 'UPCOMING' && compliance.status !== 'INCOMPLETE_DATA';
     const complianceBadge = COMPLIANCE_STYLE[compliance.status];
     const dateFormatted = workout.scheduledDate

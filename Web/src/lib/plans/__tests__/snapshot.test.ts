@@ -2,12 +2,14 @@ import { createSnapshot, restoreFromSnapshot } from '../snapshot';
 import { prisma } from '@/lib/db';
 
 jest.mock('@/lib/db', () => {
+    const planSnapshotFindFirst = jest.fn();
     const tx = {
+        $queryRaw: jest.fn(),
         adaptedWorkout: { updateMany: jest.fn() },
         activity: { findMany: jest.fn() },
         goal: { findMany: jest.fn() },
         intervalProgression: { findMany: jest.fn() },
-        planSnapshot: { create: jest.fn(), count: jest.fn() },
+        planSnapshot: { create: jest.fn(), count: jest.fn(), findFirst: planSnapshotFindFirst },
         workout: {
             findMany: jest.fn(),
             deleteMany: jest.fn(),
@@ -26,7 +28,7 @@ jest.mock('@/lib/db', () => {
                 count: jest.fn(),
                 findMany: jest.fn(),
                 findUnique: jest.fn(),
-                findFirst: jest.fn(),
+                findFirst: planSnapshotFindFirst,
                 deleteMany: jest.fn(),
             },
             $transaction: jest.fn(async (cb: (tx: any) => Promise<any>) => cb(tx)),
@@ -47,11 +49,12 @@ const mockPrisma = prisma as unknown as {
     };
     $transaction: jest.Mock;
     _tx: {
+        $queryRaw: jest.Mock;
         adaptedWorkout: { updateMany: jest.Mock };
         activity: { findMany: jest.Mock };
         goal: { findMany: jest.Mock };
         intervalProgression: { findMany: jest.Mock };
-        planSnapshot: { create: jest.Mock; count: jest.Mock };
+        planSnapshot: { create: jest.Mock; count: jest.Mock; findFirst: jest.Mock };
         workout: { findMany: jest.Mock; deleteMany: jest.Mock; create: jest.Mock };
     };
 };
@@ -62,6 +65,7 @@ describe('Plan Snapshot Service', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        mockPrisma._tx.$queryRaw.mockResolvedValue([{ requireWorkoutRevisions: false }]);
         mockPrisma._tx.workout.findMany.mockResolvedValue([]);
         mockPrisma._tx.workout.create.mockImplementation(async ({ data }) => data);
         mockPrisma._tx.activity.findMany.mockResolvedValue([{ id: 'act-ride-123' }]);
@@ -214,7 +218,7 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
-                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
+                    goal: { userId: USER_ID, deletedAt: null },
                     scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
@@ -233,13 +237,22 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
-                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
+                    goal: { userId: USER_ID, deletedAt: null },
                     id: 'snap-specific',
                     scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
                 },
                 orderBy: { createdAt: 'desc' },
             });
+        });
+
+        it('throws WorkoutRevisionRequiredError when goal is enrolled under lock', async () => {
+            mockPrisma._tx.$queryRaw.mockResolvedValue([{ requireWorkoutRevisions: true }]);
+
+            await expect(restoreFromSnapshot(GOAL_ID, USER_ID)).rejects.toThrow(
+                'This plan requires revision-checked workout edits',
+            );
+            expect(mockPrisma._tx.workout.deleteMany).not.toHaveBeenCalled();
         });
 
         it('throws when snapshot belongs to another goal or is not found', async () => {
@@ -250,7 +263,7 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
-                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
+                    goal: { userId: USER_ID, deletedAt: null },
                     id: 'foreign-snapshot',
                     scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
@@ -305,7 +318,7 @@ describe('Plan Snapshot Service', () => {
             expect(mockPrisma.planSnapshot.findFirst).toHaveBeenCalledWith({
                 where: {
                     goalId: GOAL_ID,
-                    goal: { userId: USER_ID, deletedAt: null, requireWorkoutRevisions: false },
+                    goal: { userId: USER_ID, deletedAt: null },
                     id: 'snap-target',
                     scope: 'plan',
                     OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],

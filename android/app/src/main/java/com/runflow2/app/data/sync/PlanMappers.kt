@@ -538,13 +538,18 @@ fun remapUploadedPlan(
     workoutQueueItems: Map<String, List<SyncQueueEntity>>,
     /** Pending goal_update / goal_delete items (localId = old goal id). */
     goalQueueItems: List<SyncQueueEntity>,
+    /** Wire dates sent in the import request per old workout id, to detect moves during upload. */
+    uploadedDates: Map<String, String> = emptyMap(),
 ): PlanRemap {
-    // Plan import creates the schedule only; completion/link state and
-    // adaptations must follow as a workout PATCH once the server workout IDs
-    // exist.
+    // Plan import creates the schedule only; completion/link state,
+    // adaptations, and any date move made while the upload was in flight
+    // must follow as a workout PATCH once the server workout IDs exist.
     val stateUpdates = workouts.filter { w ->
+        val dateChangedDuringUpload = uploadedDates[w.id]?.let { sentDate ->
+            planDayOnTheWire(w.scheduledDateLocal, w.scheduledDate) != sentDate
+        } == true
         idMap[w.id] != null &&
-            (w.isCompleted || w.activityId != null || w.adaptationType in SERVER_ADAPTATION_TYPES) &&
+            (w.isCompleted || w.activityId != null || w.adaptationType in SERVER_ADAPTATION_TYPES || dateChangedDuringUpload) &&
             workoutQueueItems[w.id].orEmpty().none { it.entityType == SyncManager.TYPE_WORKOUT_UPDATE }
     }
     val dirtyWorkoutIds = stateUpdates.mapTo(mutableSetOf()) { it.id }

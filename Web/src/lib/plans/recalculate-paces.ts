@@ -1,6 +1,6 @@
 import { calculateTrainingPaces, TrainingPaces } from '../metrics/vdot';
 import { getZoneTarget, resolveHrZones, type HrZoneInput } from '../metrics/hr-zones';
-import { lockGoalForWorkoutWrite } from './revisioned-move';
+import { lockGoalForWorkoutWrite, WorkoutRevisionRequiredError } from './revisioned-move';
 import type { Prisma, WorkoutType } from '@/generated/prisma/client';
 
 function getPaceForType(paces: TrainingPaces, type: string): number | null {
@@ -89,9 +89,11 @@ export async function recalculateWorkoutPaces(
     // Revisioned-move lock order: the owning Goal row is locked (FOR NO KEY
     // UPDATE) before the first Workout row is written, so a plan-wide pace
     // rewrite cannot interleave its Goal/Workout locks with a revisioned move
-    // or another plan-wide writer. Targets are not schedule edits, so the
-    // enrollment flag does not block the recalculation itself.
-    await lockGoalForWorkoutWrite(db, goalId, { includeDeleted: true });
+    // or another plan-wide writer, and enrolled strict plans are refused.
+    const locked = await lockGoalForWorkoutWrite(db, goalId, { includeDeleted: true });
+    if (locked?.requireWorkoutRevisions) {
+        throw new WorkoutRevisionRequiredError();
+    }
 
     await db.goal.update({
         where: { id: goalId },

@@ -43,8 +43,7 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
             },
             goal: { update: jest.fn().mockResolvedValue({}) },
             $executeRaw: jest.fn().mockResolvedValue(1),
-            // An enrolled plan does not block the recalculation: targets are not schedule edits.
-            $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: true }]),
+            $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         };
 
         await recalculateWorkoutPaces(GOAL_ID, 45, undefined, tx as unknown as typeof prisma);
@@ -62,6 +61,24 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         expect(goal).toBeLessThan(firstWorkout);
         expect(tx.workout.updateMany).toHaveBeenCalled();
         expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('refuses enrolled strict plans with WorkoutRevisionRequiredError under the Goal lock', async () => {
+        const tx = {
+            workout: {
+                findMany: jest.fn(),
+                updateMany: jest.fn(),
+            },
+            goal: { update: jest.fn() },
+            $executeRaw: jest.fn(),
+            $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: true }]),
+        };
+
+        await expect(
+            recalculateWorkoutPaces(GOAL_ID, 45, undefined, tx as unknown as typeof prisma),
+        ).rejects.toThrow('This plan requires revision-checked workout edits');
+        expect(tx.goal.update).not.toHaveBeenCalled();
+        expect(tx.workout.updateMany).not.toHaveBeenCalled();
     });
 
     it('executes SQL with 100m divisor for swim types and 1000m for other types', async () => {

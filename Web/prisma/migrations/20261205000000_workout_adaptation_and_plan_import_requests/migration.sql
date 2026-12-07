@@ -9,7 +9,8 @@ ALTER TABLE "Workout" ADD COLUMN "adaptationType" TEXT;
 UPDATE "Workout" AS w
 SET "adaptationType" = accepted."adaptationType"
 FROM (
-    SELECT h."originalWorkoutId",
+    SELECT h."userId",
+           h."originalWorkoutId",
            min(h."adaptationType") AS "adaptationType",
            min(h."adaptedType") AS "adaptedType",
            min(h."adaptedTargetDistance") AS "adaptedTargetDistance",
@@ -18,10 +19,12 @@ FROM (
     FROM "adapted_workouts" h
     WHERE h."isAccepted" = true
       AND h."adaptationType" IN ('REDUCE', 'RESCHEDULE')
-    GROUP BY h."originalWorkoutId"
+    GROUP BY h."userId", h."originalWorkoutId"
     HAVING count(*) = 1
 ) AS accepted
+JOIN "Goal" AS g ON g."userId" = accepted."userId"
 WHERE w."adaptationType" IS NULL
+  AND w."goalId" = g.id
   AND w.id = accepted."originalWorkoutId"
   AND w."workoutType"::text = accepted."adaptedType"
   AND w."targetDistance" IS NOT DISTINCT FROM accepted."adaptedTargetDistance"

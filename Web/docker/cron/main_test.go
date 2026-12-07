@@ -8,6 +8,18 @@ import (
 	"time"
 )
 
+func TestRunRejectsAmbiguousBaseURL(t *testing.T) {
+	for _, address := range []string{"http://app:3000/?", "http://app:3000/#"} {
+		t.Run(address, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if err := run(ctx, "reminders", address, ""); err == nil {
+				t.Fatal("expected a base URL validation error")
+			}
+		})
+	}
+}
+
 func TestRunFeedbackDoesNotForwardCredentialsOnRedirect(t *testing.T) {
 	type call struct {
 		method, path, authorization, internalSecret string

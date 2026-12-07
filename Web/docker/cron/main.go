@@ -70,7 +70,7 @@ func run(ctx context.Context, name, address, secret string) error {
 		address = "http://app:3000"
 	}
 	baseURL, err := url.Parse(address)
-	if err != nil || baseURL.Hostname() == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
+	if err != nil || baseURL.Hostname() == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.User != nil || strings.ContainsAny(address, "?#") {
 		return errors.New("APP_BASE_URL must be an HTTP(S) base URL without credentials, a query, or a fragment")
 	}
 	client := &http.Client{

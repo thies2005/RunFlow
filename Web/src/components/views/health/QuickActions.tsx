@@ -10,26 +10,29 @@ interface Props {
 
 export function QuickActions({ onOpenAiScan, onOpenBarcode, onOpenSearch, onOpenLibrary }: Props) {
     return (
-        <>
+        <div className="flex flex-col gap-3">
             <FastingWidget />
-            <div className="grid grid-cols-4 gap-3">
-                <button type="button" onClick={onOpenAiScan} className="glass-card glass-card-hover py-3 flex flex-col items-center gap-1.5">
-                    <ScanLine className="w-5 h-5 text-workout-tempo" />
-                    <span className="text-[10px] font-semibold text-foreground">AI Scan</span>
-                </button>
-                <button type="button" onClick={onOpenBarcode} className="glass-card glass-card-hover py-3 flex flex-col items-center gap-1.5">
-                    <Camera className="w-5 h-5 text-accent-blue" />
-                    <span className="text-[10px] font-semibold text-foreground">Barcode</span>
-                </button>
-                <button type="button" onClick={onOpenSearch} className="glass-card glass-card-hover py-3 flex flex-col items-center gap-1.5">
-                    <Search className="w-5 h-5 text-positive" />
-                    <span className="text-[10px] font-semibold text-foreground">Search</span>
-                </button>
-                <button type="button" onClick={onOpenLibrary} className="glass-card glass-card-hover py-3 flex flex-col items-center gap-1.5">
-                    <BookOpen className="w-5 h-5 text-workout-long-run" />
-                    <span className="text-[10px] font-semibold text-foreground">Library</span>
-                </button>
+            <div className="glass-card p-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground-muted px-1">Quick log</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onClick={onOpenSearch} className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+                        <Search className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" aria-hidden="true" />
+                        Search food
+                    </button>
+                    <button type="button" onClick={onOpenAiScan} className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+                        <ScanLine className="w-3.5 h-3.5 text-workout-tempo" aria-hidden="true" />
+                        AI scan
+                    </button>
+                    <button type="button" onClick={onOpenBarcode} className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+                        <Camera className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
+                        Barcode
+                    </button>
+                    <button type="button" onClick={onOpenLibrary} className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+                        <BookOpen className="w-3.5 h-3.5 text-foreground-secondary" aria-hidden="true" />
+                        Library
+                    </button>
+                </div>
             </div>
-        </>
+        </div>
     );
 }

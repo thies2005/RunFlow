@@ -1,4 +1,4 @@
-import { Activity, ActivitySquare, Droplets, Minus } from 'lucide-react';
+import { Activity, ActivitySquare, Droplets, Minus, Plus } from 'lucide-react';
 import { formatUtcDayKey } from '@/lib/health/dates';
 
 interface Props {
@@ -21,81 +21,90 @@ export function BodyMetricsCard({
     const weightLabel = dailyHealth?.isWeightCarriedForward && dailyHealth?.weightMeasurementDate
         ? `Latest from ${formatUtcDayKey(dailyHealth.weightMeasurementDate, { month: 'short', day: 'numeric' })}`
         : dailyHealth?.weight != null
-            ? 'Today'
+            ? 'Logged today'
             : 'No weight logged';
 
+    const waterGoal = targetData?.waterGoalMl || 2500;
+    const waterCurrent = dailyHealth?.waterIntake || 0;
+    const waterPct = Math.min(100, Math.round((waterCurrent / waterGoal) * 100));
+
     return (
-        <>
-            <div className={`grid gap-4 ${showSteps ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <div className="glass-card divide-y divide-line overflow-hidden">
+            <div className={`grid ${showSteps ? 'grid-cols-2 divide-x divide-line' : 'grid-cols-1'}`}>
                 {showSteps && (
                     <button
                         type="button"
                         onClick={() => onOpenTrend('steps')}
-                        className="glass-card glass-card-hover p-4 text-left"
+                        className="p-4 text-left hover:bg-surface-hover transition-colors cursor-pointer"
                     >
-                        <div className="flex items-center gap-2 text-positive font-medium mb-2">
-                            <ActivitySquare className="w-4 h-4" /> <span className="text-xs text-foreground-muted">Steps</span>
+                        <div className="flex items-center gap-1.5 text-xs text-foreground-muted mb-1.5">
+                            <ActivitySquare className="w-3.5 h-3.5 text-positive" aria-hidden="true" />
+                            <span>Steps</span>
                         </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className="text-2xl font-semibold font-mono tabular-nums text-foreground">{dailyHealth?.steps || 0}</span>
+                        <div className="text-xl font-semibold font-mono tabular-nums text-foreground">
+                            {(dailyHealth?.steps || 0).toLocaleString()}
                         </div>
+                        <p className="text-xs text-foreground-muted mt-1">Daily movement</p>
                     </button>
                 )}
                 <button
                     type="button"
                     onClick={() => onOpenTrend('weight')}
-                    className={`glass-card glass-card-hover p-4 text-left ${!showSteps ? 'col-span-1' : ''}`}
+                    className="p-4 text-left hover:bg-surface-hover transition-colors cursor-pointer"
                 >
-                    <div className="flex items-center gap-2 text-accent-blue font-medium mb-2">
-                        <Activity className="w-4 h-4" /> <span className="text-xs text-foreground-muted">Weight</span>
+                    <div className="flex items-center gap-1.5 text-xs text-foreground-muted mb-1.5">
+                        <Activity className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
+                        <span>Weight</span>
                     </div>
                     <div className="flex items-baseline gap-1">
-                        <span className="text-2xl font-semibold font-mono tabular-nums text-foreground">{dailyHealth?.weight != null ? dailyHealth.weight.toFixed(1) : '--'}</span>
-                        <span className="text-xs text-foreground-muted font-medium">kg</span>
+                        <span className="text-xl font-semibold font-mono tabular-nums text-foreground">
+                            {dailyHealth?.weight != null ? dailyHealth.weight.toFixed(1) : '—'}
+                        </span>
+                        <span className="text-xs text-foreground-muted font-mono">kg</span>
                     </div>
-                    <p className="text-[11px] text-foreground-muted mt-2">{weightLabel}</p>
+                    <p className="text-xs text-foreground-muted mt-1">{weightLabel}</p>
                 </button>
             </div>
 
             {targetData?.waterTrackingEnabled && (
-                <div className="glass-card p-4">
-                    <div className="flex items-center justify-between mb-3">
-                        <h4 className="text-xs font-semibold text-foreground-muted flex items-center gap-1.5">
-                            <Droplets className="w-4 h-4 text-accent-blue" />
-                            Water
+                <div className="p-4">
+                    <div className="flex items-center justify-between mb-2">
+                        <h4 className="text-xs font-medium text-foreground-muted flex items-center gap-1.5">
+                            <Droplets className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
+                            Hydration
                         </h4>
-                        <span className="text-xs font-semibold font-mono tabular-nums text-accent-blue">
-                            {((dailyHealth?.waterIntake || 0) / 1000).toFixed(1)}L / {((targetData?.waterGoalMl || 2500) / 1000).toFixed(1)}L
+                        <span className="text-xs font-semibold font-mono tabular-nums text-foreground">
+                            {(waterCurrent / 1000).toFixed(1)}L <span className="text-foreground-muted font-normal">/ {(waterGoal / 1000).toFixed(1)}L</span>
                         </span>
                     </div>
-                    <div className="h-2 w-full bg-background-tertiary rounded-full mb-3 overflow-hidden">
+                    <div className="h-1.5 w-full bg-background-tertiary rounded-[2px] mb-3 overflow-hidden">
                         <div
-                            className="h-full rounded-full bg-accent-blue transition-all duration-500"
-                            style={{ width: `${Math.min(100, ((dailyHealth?.waterIntake || 0) / (targetData?.waterGoalMl || 2500)) * 100)}%` }}
+                            className="h-full rounded-[2px] bg-accent-blue transition-all"
+                            style={{ width: `${waterPct}%` }}
                         />
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                         <button
                             type="button"
                             onClick={() => onAdjustWater(-250)}
-                            disabled={waterMutationPending || (dailyHealth?.waterIntake || 0) <= 0}
+                            disabled={waterMutationPending || waterCurrent <= 0}
                             aria-label="Remove one glass of water"
-                            className="w-10 h-10 rounded-full border border-line hover:bg-background-tertiary flex items-center justify-center disabled:opacity-30 transition-colors"
+                            className="btn-secondary w-9 h-9 p-0 inline-flex items-center justify-center disabled:opacity-35"
                         >
-                            <Minus className="w-4 h-4 text-foreground" />
+                            <Minus className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
                         </button>
                         <button
                             type="button"
                             onClick={() => onAdjustWater(250)}
                             disabled={waterMutationPending}
-                            className="flex-1 py-2 rounded-md bg-accent-blue/10 hover:bg-accent-blue/20 border border-accent-blue/30 text-accent-blue text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                            className="btn-secondary flex-1 py-2 px-3 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                         >
-                            <Droplets className="w-4 h-4" />
-                            {waterMutationPending ? 'Updating...' : '+1 glass (250ml)'}
+                            <Plus className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
+                            {waterMutationPending ? 'Updating...' : 'Add 250 ml'}
                         </button>
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }

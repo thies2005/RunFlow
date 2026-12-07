@@ -128,17 +128,17 @@ export function SupplementsSection({
 
     return (
         <div className="glass-card p-4 flex flex-col">
-            <div className="flex items-center justify-between mb-4">
-                <h3 className="font-semibold text-foreground flex items-center gap-2 text-sm">Daily Supplements</h3>
-                <div className="flex gap-2">
-                    <button type="button" onClick={onOpenAnalytics} className="bg-accent-blue/10 hover:bg-accent-blue/20 text-accent-blue flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-accent-blue/20 transition-colors">
-                        <BarChart3 className="w-3.5 h-3.5" /> Analytics
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-line">
+                <h3 className="font-semibold text-foreground text-sm">Daily supplements</h3>
+                <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={onOpenAnalytics} className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs">
+                        <BarChart3 className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" aria-hidden="true" /> Analytics
                     </button>
-                    <button type="button" onClick={onAddStack} className="bg-background-tertiary hover:bg-glass-bg-hover text-foreground flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-line transition-colors">
-                        <Plus className="w-3.5 h-3.5" /> Stack
+                    <button type="button" onClick={onAddStack} className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs">
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Stack
                     </button>
-                    <button type="button" onClick={onAddSupplement} className="bg-background-tertiary hover:bg-glass-bg-hover text-foreground flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors">
-                        <Plus className="w-3.5 h-3.5" /> Supp
+                    <button type="button" onClick={onAddSupplement} className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs">
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Supplement
                     </button>
                 </div>
             </div>
@@ -146,18 +146,14 @@ export function SupplementsSection({
             {isLoading ? (
                 <p className="text-xs text-foreground-muted">Loading supplements...</p>
             ) : supplements.length === 0 && stacks.length === 0 ? (
-                <div className="flex gap-3 mt-2">
-                    <button type="button" onClick={onAddSupplement} className="flex-1 text-center py-6 border border-dashed border-line hover:border-line-strong hover:bg-background-tertiary rounded-md transition-colors group flex flex-col items-center justify-center gap-2">
-                        <div className="w-10 h-10 rounded-full bg-background-tertiary flex items-center justify-center">
-                            <Plus className="w-5 h-5 text-foreground-muted" />
-                        </div>
-                        <p className="text-sm text-foreground-muted font-medium group-hover:text-foreground transition-colors">Add Supplement</p>
+                <div className="grid grid-cols-2 gap-2.5 mt-1">
+                    <button type="button" onClick={onAddSupplement} className="text-center py-5 px-3 border border-dashed border-line hover:border-line-strong hover:bg-background-tertiary rounded-md transition-colors group flex flex-col items-center justify-center gap-1.5">
+                        <Plus className="w-4 h-4 text-foreground-muted group-hover:text-foreground transition-colors" aria-hidden="true" />
+                        <p className="text-xs text-foreground-muted font-medium group-hover:text-foreground transition-colors">Add supplement</p>
                     </button>
-                    <button type="button" onClick={onAddStack} className="flex-1 text-center py-6 border border-dashed border-line hover:border-line-strong hover:bg-background-tertiary rounded-md transition-colors group flex flex-col items-center justify-center gap-2">
-                        <div className="w-10 h-10 rounded-full bg-accent-blue/10 flex items-center justify-center border border-accent-blue/20">
-                            <Plus className="w-5 h-5 text-accent-blue" />
-                        </div>
-                        <p className="text-sm text-foreground-muted font-medium group-hover:text-accent-blue transition-colors">Create Stack</p>
+                    <button type="button" onClick={onAddStack} className="text-center py-5 px-3 border border-dashed border-line hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-tint)] rounded-md transition-colors group flex flex-col items-center justify-center gap-1.5">
+                        <Plus className="w-4 h-4 text-[var(--accent-cobalt)]" aria-hidden="true" />
+                        <p className="text-xs text-foreground-muted font-medium group-hover:text-[var(--accent-cobalt)] transition-colors">Create stack</p>
                     </button>
                 </div>
             ) : (

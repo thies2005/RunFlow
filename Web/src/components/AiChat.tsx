@@ -503,16 +503,28 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
     if (!aiEnabled || adminAllowed === false) {
         return (
-            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-                <div className="w-12 h-12 bg-background-tertiary border border-line rounded-md flex items-center justify-center mb-4">
-                    <MessageSquare className="w-6 h-6 text-foreground-muted" aria-hidden="true" />
+            <div className="flex-1 flex flex-col items-center justify-center p-6">
+                <div className="glass-card border-l-[3px] border-l-[var(--accent-cobalt)] max-w-md w-full p-6 text-left">
+                    <div className="flex items-center gap-2.5 mb-2">
+                        <MessageSquare className="w-5 h-5 text-[var(--accent-cobalt)] shrink-0" aria-hidden="true" />
+                        <h2 className="text-base font-semibold text-foreground">
+                            {adminAllowed ? 'Configure AI coaching' : 'AI coaching access pending'}
+                        </h2>
+                    </div>
+                    <p className="text-sm text-foreground-muted mb-5 leading-relaxed">
+                        {adminAllowed
+                            ? 'Connect your preferred provider to analyze workouts, adjust training load, and plan race fueling using your live telemetry.'
+                            : 'AI coaching requires administrator approval for this account. Review your access status or request enablement below.'}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="btn-primary px-4 py-2.5 text-sm inline-flex items-center gap-2"
+                    >
+                        <Settings2 className="w-4 h-4" aria-hidden="true" />
+                        {adminAllowed ? 'Set up AI coaching' : 'View AI access'}
+                    </button>
                 </div>
-                <h2 className="text-xl font-semibold text-foreground mb-2">Coach</h2>
-                <p className="text-foreground-muted mb-6 max-w-sm">{adminAllowed ? 'Set up AI coaching to review workouts, adjust training load, and log nutrition.' : 'AI access requires approval from your administrator. View access details to learn more.'}</p>
-                <button onClick={onOpenSettings} className="px-6 py-3 bg-[var(--primary-button-bg)] hover:opacity-90 text-[var(--primary-button-fg)] rounded-md flex items-center gap-2 transition-opacity">
-                    <Settings2 className="w-5 h-5" aria-hidden="true" />
-                    {adminAllowed ? 'Set up AI features' : 'View AI access'}
-                </button>
             </div>
         );
     }
@@ -534,30 +546,45 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             >
                 <div className="max-w-5xl mx-auto w-full">
                     {messages.length === 0 ? (
-                        <div className="flex flex-col p-4 sm:p-8">
+                        <div className="flex flex-col p-4 sm:p-6">
                             <div className="mb-6 text-left border-b border-line pb-5">
-                                <div className="flex items-center gap-2 mb-1.5">
-                                    <span className="inline-flex items-center rounded-[3px] border border-line bg-background-tertiary px-2 py-0.5 text-xs font-mono font-medium text-foreground">
-                                        Coach
-                                    </span>
-                                    <span className="text-xs text-foreground-muted">Training &amp; nutrition context</span>
-                                </div>
-                                <p className="text-sm text-foreground-secondary max-w-xl">
-                                    Ask about recent workouts, pacing, weekly volume, or log a meal.
+                                <h2 className="text-lg font-semibold text-foreground tracking-tight">
+                                    Start a coaching review
+                                </h2>
+                                <p className="text-xs sm:text-sm text-foreground-muted mt-1 max-w-xl">
+                                    Ask about recent sessions, CTL/ATL load balance, race pacing, or log a post-workout meal.
                                 </p>
-                                <div className="flex flex-wrap gap-2 mt-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
                                     {[
-                                        'Analyze my most recent workout',
-                                        'How is my training load this week?',
-                                        'Log a post-run meal',
-                                    ].map((prompt) => (
+                                        {
+                                            title: 'Workout analysis',
+                                            desc: 'Pacing, HR drift & aerobic efficiency',
+                                            prompt: 'Analyze my most recent workout',
+                                        },
+                                        {
+                                            title: 'Training load check',
+                                            desc: 'Weekly volume, CTL/ATL & fatigue risk',
+                                            prompt: 'How is my training load this week?',
+                                        },
+                                        {
+                                            title: 'Race pacing & taper',
+                                            desc: 'Target splits from VDOT & shape',
+                                            prompt: 'Build a pacing strategy for my active race goal',
+                                        },
+                                        {
+                                            title: 'Post-run fueling',
+                                            desc: 'Log a meal or review daily macros',
+                                            prompt: 'Log a post-run meal',
+                                        },
+                                    ].map((item) => (
                                         <button
-                                            key={prompt}
+                                            key={item.title}
                                             type="button"
-                                            onClick={() => handleSend(null, prompt)}
-                                            className="px-3 py-1.5 rounded-[3px] border border-line bg-background-secondary hover:bg-surface-hover hover:border-line-strong text-xs text-foreground transition-colors text-left"
+                                            onClick={() => handleSend(null, item.prompt)}
+                                            className="glass-card glass-card-hover px-3.5 py-3 text-left transition-colors cursor-pointer"
                                         >
-                                            {prompt}
+                                            <p className="text-xs sm:text-sm font-semibold text-foreground">{item.title}</p>
+                                            <p className="text-xs text-foreground-muted mt-0.5">{item.desc}</p>
                                         </button>
                                     ))}
                                 </div>

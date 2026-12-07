@@ -41,70 +41,82 @@ export function NutritionSummary({
     onOpenMealSuggestion,
 }: Props) {
     const { openCoach } = useCoachDrawer();
+    const remaining = effectiveTarget - totalCalories;
+    const pct = Math.min(100, Math.round((totalCalories / (effectiveTarget || 1)) * 100));
 
     return (
-        <>
+        <div className="flex flex-col gap-3">
             {targetData?.isDefault ? (
-                <div className="glass-card border-negative/20 p-4 flex items-start gap-3">
-                    <Target className="w-5 h-5 text-negative shrink-0 mt-0.5" />
-                    <div className="flex-1">
-                        <h4 className="text-sm font-semibold text-negative mb-1">Set Your Nutrition Goals</h4>
-                        <p className="text-xs text-foreground-muted mb-3">Define your calorie and macro targets to unlock personalized insights and detailed adherence scoring.</p>
-                        <button
-                            type="button"
-                            onClick={onOpenGoals}
-                            className="bg-accent-orange text-white text-xs font-semibold px-4 py-2 rounded-md w-full hover:bg-accent-orange/90 transition-colors"
-                        >
-                            Setup Goals
-                        </button>
+                <div className="glass-card border-l-[3px] border-l-[var(--accent-cobalt)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                        <Target className="w-5 h-5 text-[var(--accent-cobalt)] shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="min-w-0">
+                            <h3 className="text-sm font-semibold text-foreground">Configure fueling targets</h3>
+                            <p className="text-xs text-foreground-muted mt-1 leading-relaxed">
+                                Set your daily calorie and macro targets so RunFlow can track training-day fueling and adherence.
+                            </p>
+                        </div>
                     </div>
+                    <button
+                        type="button"
+                        onClick={onOpenGoals}
+                        className="btn-primary px-4 py-2 text-xs sm:text-sm shrink-0 whitespace-nowrap"
+                    >
+                        Set targets
+                    </button>
                 </div>
             ) : (
                 <button
                     type="button"
                     onClick={onOpenAnalytics}
-                    className="w-full text-left glass-card glass-card-hover p-4"
+                    className="w-full text-left glass-card glass-card-hover p-5 transition-colors"
                 >
-                    <div className="flex justify-between items-end mb-3">
+                    <div className="flex justify-between items-start gap-3 mb-3">
                         <div>
-                            <h3 className="text-xs font-semibold text-foreground-muted mb-1">
-                                {(effectiveTarget - totalCalories) < 0 ? 'Calories Over' : 'Calories Remaining'}
+                            <h3 className="text-xs font-medium text-foreground-muted mb-1">
+                                {remaining < 0 ? 'Calories over target' : 'Calories remaining'}
                             </h3>
-                            <div className="flex items-baseline gap-1">
-                                <p className="text-3xl font-semibold font-mono tabular-nums text-foreground">{Math.abs(Math.round(effectiveTarget - totalCalories))}</p>
-                                <span className="text-sm text-foreground-muted font-normal">kcal</span>
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                                <p className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-foreground">
+                                    {Math.abs(Math.round(remaining))}
+                                </p>
+                                <span className="text-xs text-foreground-muted font-mono">kcal</span>
                                 {exerciseBudget > 0 && (
-                                    <span className="text-sm font-semibold font-mono text-positive ml-1 bg-positive/10 px-2 py-0.5 rounded-md border border-positive/20">
+                                    <span className="text-xs font-medium font-mono tabular-nums text-positive">
                                         +{exerciseBudget} active
                                     </span>
                                 )}
                             </div>
                         </div>
-                        <div className="text-right">
-                            <ChevronRight className="w-5 h-5 text-foreground-muted" />
-                        </div>
+                        <span className="inline-flex items-center gap-1 text-xs font-mono tabular-nums text-foreground-muted">
+                            {pct}%
+                            <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                        </span>
                     </div>
-                    <div className="h-2 w-full bg-background-tertiary rounded-full mb-3 overflow-hidden">
+
+                    <div className="h-1.5 w-full bg-background-tertiary rounded-[2px] mb-3 overflow-hidden">
                         <div
-                            className={`h-full rounded-full transition-all duration-500 ${(effectiveTarget - totalCalories) < 0 ? 'bg-negative' : 'bg-accent-orange'}`}
-                            style={{ width: `${Math.min(100, (totalCalories / (effectiveTarget || 1)) * 100)}%` }}
+                            className={`h-full rounded-[2px] transition-all ${remaining < 0 ? 'bg-negative' : 'bg-[var(--accent-cobalt)]'}`}
+                            style={{ width: `${pct}%` }}
                         />
                     </div>
+
                     {exerciseCalories > 0 ? (
-                        <div className="flex items-center justify-between text-xs text-foreground-muted mb-4 bg-background-tertiary rounded-md px-3 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-muted mb-4 pt-2 border-t border-line font-mono tabular-nums">
                             <div className="flex items-center gap-3">
-                                <span className="font-mono tabular-nums">{Math.round(totalCalories)} eaten</span>
-                                <span className="text-positive font-mono tabular-nums">-{Math.round(exerciseCalories)} burned</span>
-                                <span className="text-foreground-muted font-mono tabular-nums">x{exerciseFactor}</span>
+                                <span>{Math.round(totalCalories)} eaten</span>
+                                <span className="text-positive">-{Math.round(exerciseCalories)} burned</span>
+                                <span>x{exerciseFactor}</span>
                             </div>
-                            <span className="text-foreground font-medium font-mono tabular-nums">{Math.round(totalCalories - exerciseBudget)} net</span>
+                            <span className="text-foreground font-medium">{Math.round(totalCalories - exerciseBudget)} net</span>
                         </div>
                     ) : (
-                        <div className="flex items-center justify-between text-xs text-foreground-muted mb-4">
-                            <span className="font-mono tabular-nums">{Math.round(totalCalories)} / {Math.round(effectiveTarget)} kcal eaten</span>
+                        <div className="text-xs text-foreground-muted mb-4 font-mono tabular-nums">
+                            {Math.round(totalCalories)} / {Math.round(effectiveTarget)} kcal logged
                         </div>
                     )}
-                    <div className="flex justify-between">
+
+                    <div className="flex justify-around sm:justify-between pt-3 border-t border-line">
                         <MacroRing value={totalProtein} target={targetProtein} color="var(--negative)" label="Protein" />
                         <MacroRing value={totalCarbs} target={targetCarbs} color="var(--accent-blue)" label="Carbs" />
                         <MacroRing value={totalFats} target={targetFats} color="var(--workout-tempo)" label="Fats" />
@@ -112,43 +124,45 @@ export function NutritionSummary({
                 </button>
             )}
 
-            <button
-                type="button"
-                onClick={onOpenMealSuggestion}
-                className="glass-card glass-card-hover p-4 w-full flex items-center justify-between"
-            >
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-md bg-accent-blue/10 flex items-center justify-center flex-shrink-0 border border-accent-blue/20">
-                        <Utensils className="w-5 h-5 text-workout-tempo" aria-hidden="true" />
+            {/* Unified fueling assistant strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                    type="button"
+                    onClick={onOpenMealSuggestion}
+                    className="glass-card glass-card-hover px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <Utensils className="w-4 h-4 text-[var(--accent-cobalt)] shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-foreground truncate">Meal suggestions</p>
+                            <p className="text-xs text-foreground-muted truncate">Match remaining macros</p>
+                        </div>
                     </div>
-                    <div className="text-left font-sans">
-                        <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">What should I eat?</h3>
-                        <p className="text-xs text-foreground-muted mt-0.5">Perfect meals for your macros</p>
-                    </div>
-                </div>
-                <div className="w-8 h-8 rounded-full bg-background-tertiary flex items-center justify-center">
-                    <ChevronRight className="w-4 h-4 text-foreground-muted" />
-                </div>
-            </button>
+                    <ChevronRight className="w-4 h-4 text-foreground-muted shrink-0" aria-hidden="true" />
+                </button>
 
-            <button
-                type="button"
-                onClick={() =>
-                    openCoach({
-                        title: 'Fueling & macros',
-                        contextType: 'nutrition',
-                        prompt: `Today I have eaten ${Math.round(totalCalories)} of ${Math.round(effectiveTarget)} kcal (P: ${Math.round(totalProtein)}/${Math.round(targetProtein)}g, C: ${Math.round(totalCarbs)}/${Math.round(targetCarbs)}g, F: ${Math.round(totalFats)}/${Math.round(targetFats)}g). How should I fuel the rest of the day around my training?`,
-                        autoSend: true,
-                    })
-                }
-                className="w-full flex items-center justify-between px-4 py-2.5 rounded-[3px] border border-line bg-background-secondary hover:bg-surface-hover text-xs font-medium text-foreground transition-colors"
-            >
-                <span className="flex items-center gap-2">
-                    <MessageSquare className="w-3.5 h-3.5 text-accent-orange" aria-hidden="true" />
-                    Ask Coach about today&apos;s fueling
-                </span>
-                <ChevronRight className="w-4 h-4 text-foreground-muted" aria-hidden="true" />
-            </button>
-        </>
+                <button
+                    type="button"
+                    onClick={() =>
+                        openCoach({
+                            title: 'Fueling & macros',
+                            contextType: 'nutrition',
+                            prompt: `Today I have eaten ${Math.round(totalCalories)} of ${Math.round(effectiveTarget)} kcal (P: ${Math.round(totalProtein)}/${Math.round(targetProtein)}g, C: ${Math.round(totalCarbs)}/${Math.round(targetCarbs)}g, F: ${Math.round(totalFats)}/${Math.round(targetFats)}g). How should I fuel the rest of the day around my training?`,
+                            autoSend: true,
+                        })
+                    }
+                    className="glass-card glass-card-hover px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <MessageSquare className="w-4 h-4 text-[var(--accent-cobalt)] shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-foreground truncate">Ask Coach</p>
+                            <p className="text-xs text-foreground-muted truncate">Review today&apos;s fueling</p>
+                        </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-foreground-muted shrink-0" aria-hidden="true" />
+                </button>
+            </div>
+        </div>
     );
 }

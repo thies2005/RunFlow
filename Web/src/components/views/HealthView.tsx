@@ -366,12 +366,95 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         </div>
 
                         {activeHealthTab === 'today' && (
-                            <div
-                                id="health-panel-today"
-                                role="tabpanel"
-                                aria-labelledby="health-tab-today"
-                                className="health-dashboard flex flex-col gap-4"
-                            >
+                            <>
+                                {/* Unified 4-Cell Alpine Health KPI Strip */}
+                                {!isDailyLoading && !isTargetLoading && (() => {
+                                    const activeSupps = (supplements || []).filter(isSuppActiveToday);
+                                    const takenSupps = activeSupps.filter((s: Supplement) => getSupplementLog(s.id)?.taken).length;
+                                    const calPct = !targetData?.isDefault && effectiveTarget > 0
+                                        ? Math.min(100, Math.round((totalCalories / effectiveTarget) * 100))
+                                        : null;
+                                    return (
+                                        <section
+                                            aria-label="Health summary"
+                                            className="alpine-kpi-strip grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-line overflow-hidden"
+                                        >
+                                            <div className="px-4 py-3.5 min-w-0">
+                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
+                                                    <span className="truncate">Daily fueling</span>
+                                                    {calPct !== null && (
+                                                        <span className="font-mono tabular-nums text-[var(--accent-cobalt)] shrink-0">{calPct}%</span>
+                                                    )}
+                                                </div>
+                                                <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-foreground">
+                                                    {Math.round(totalCalories)}
+                                                    <span className="text-xs font-normal text-foreground-muted ml-1">
+                                                        {!targetData?.isDefault && effectiveTarget > 0 ? `/ ${Math.round(effectiveTarget)} kcal` : 'kcal'}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
+                                                    {targetData?.isDefault ? 'Targets not configured' : `${Math.max(0, Math.round(effectiveTarget - totalCalories))} kcal left`}
+                                                </div>
+                                            </div>
+
+                                            <div className="px-4 py-3.5 min-w-0 border-l lg:border-l-0 border-line">
+                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
+                                                    <span className="truncate">Macros</span>
+                                                    <span className="font-mono tabular-nums text-foreground-muted shrink-0">P · C · F</span>
+                                                </div>
+                                                <div className="mt-1 text-lg sm:text-xl font-semibold font-mono tabular-nums text-foreground truncate">
+                                                    {Math.round(totalProtein)}g · {Math.round(totalCarbs)}g · {Math.round(totalFats)}g
+                                                </div>
+                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
+                                                    {!targetData?.isDefault
+                                                        ? `Goal ${Math.round(targetProtein)}P · ${Math.round(targetCarbs)}C · ${Math.round(targetFats)}F`
+                                                        : 'Logged today'}
+                                                </div>
+                                            </div>
+
+                                            <div className="px-4 py-3.5 min-w-0 border-t lg:border-t-0 border-line">
+                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
+                                                    <span className="truncate">Body weight</span>
+                                                    {targetData?.waterTrackingEnabled && (
+                                                        <span className="font-mono tabular-nums text-accent-blue shrink-0">
+                                                            {((dailyHealth?.waterIntake || 0) / 1000).toFixed(1)}L
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-foreground">
+                                                    {dailyHealth?.weight != null ? dailyHealth.weight.toFixed(1) : '—'}
+                                                    <span className="text-xs font-normal text-foreground-muted ml-1">kg</span>
+                                                </div>
+                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
+                                                    {dailyHealth?.weight != null ? 'Latest measurement' : 'No weight logged'}
+                                                </div>
+                                            </div>
+
+                                            <div className="px-4 py-3.5 min-w-0 border-t lg:border-t-0 border-l lg:border-l-0 border-line">
+                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
+                                                    <span className="truncate">Supplements</span>
+                                                    <span className="font-mono tabular-nums text-positive shrink-0">
+                                                        {activeSupps.length > 0 ? `${Math.round((takenSupps / activeSupps.length) * 100)}%` : '—'}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-foreground">
+                                                    {takenSupps}
+                                                    <span className="text-xs font-normal text-foreground-muted ml-1">/ {activeSupps.length}</span>
+                                                </div>
+                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
+                                                    {activeSupps.length > 0 ? 'Scheduled today' : 'No active stack'}
+                                                </div>
+                                            </div>
+                                        </section>
+                                    );
+                                })()}
+
+                                <div
+                                    id="health-panel-today"
+                                    role="tabpanel"
+                                    aria-labelledby="health-tab-today"
+                                    className="health-dashboard flex flex-col gap-4"
+                                >
                                 <div className="health-nutrition flex min-w-0 flex-col gap-4">
                                     {isTargetLoading ? (
                                         <SectionLoadingCard label="Loading nutrition summary..." />
@@ -502,6 +585,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                     )}
                                 </div>
                             </div>
+                            </>
                         )}
 
                         {activeHealthTab === 'trends' && (

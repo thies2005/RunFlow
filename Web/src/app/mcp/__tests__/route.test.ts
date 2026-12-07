@@ -828,8 +828,12 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(res.status).toBe(200);
             const data = await res.json();
             expect(data.result.tools).toBeDefined();
-            expect(data.result.tools.length).toBe(35);
+            expect(data.result.tools.length).toBe(36);
             expect(data.result.tools).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'get_season_overview',
+                    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+                }),
                 expect.objectContaining({
                     name: 'get_plan_compliance',
                     annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },

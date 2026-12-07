@@ -1,4 +1,5 @@
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
+import { analyzeSeason } from '@/lib/plans/season';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
 import { createSnapshot, restoreFromSnapshot, wholePlanSnapshotFilter } from '@/lib/plans/snapshot';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
@@ -1050,8 +1051,29 @@ export const saveWeeklyCoachingSummaryTool: McpTool = {
     },
 };
 
+export const getSeasonOverviewTool: McpTool = {
+    name: 'get_season_overview',
+    description: 'List the athlete’s races, priorities, taper and recovery windows, and scheduling conflicts.',
+    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+    inputSchema: { type: 'object', properties: {} },
+    handler: async (_params, context) => {
+        const userId = context?.userId;
+        if (!userId) throw new McpUserError('Authentication required');
+
+        const goals = await prisma.goal.findMany({
+            where: { userId, deletedAt: null },
+            select: {
+                id: true, name: true, raceType: true, sport: true,
+                raceDate: true, raceDateLocal: true, isActive: true, parentGoalId: true, priority: true,
+            },
+        });
+        return analyzeSeason(goals, { asOf: new Date() });
+    },
+};
+
 export const PLAN_MCP_TOOLS: McpTool[] = [
     getTrainingPlanTool,
+    getSeasonOverviewTool,
     createTrainingPlanTool,
     createCustomTrainingPlanTool,
     updateTrainingPlanPhasesTool,

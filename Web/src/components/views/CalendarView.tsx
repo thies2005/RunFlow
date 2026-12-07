@@ -39,6 +39,8 @@ import { WeeklyView } from '@/components/Calendar/WeeklyView';
 import { SummaryStats } from '@/components/Calendar/SummaryStats';
 import { buildDays, buildWeeks, buildMonth, fillFitness } from '@/components/Calendar/metrics';
 import type { MockActivity, MockWorkout, WorkoutType } from '@/components/Calendar/mockData';
+import { SeasonTimelineCard } from '@/components/plan/SeasonTimelineCard';
+import { analyzeSeason, type SeasonGoal } from '@/lib/plans/season';
 import type { ActivityListItem } from '@/lib/types';
 import dynamic from 'next/dynamic';
 import { CalendarWorkoutDetailDrawer } from '@/components/Calendar/CalendarWorkoutDetailDrawer';
@@ -114,15 +116,13 @@ interface PlanResponse {
     };
 }
 
+interface CalendarGoal extends SeasonGoal {
+    deletedAt?: string | Date | null;
+    subGoals?: CalendarGoal[];
+}
+
 interface GoalsResponse {
-    goals: Array<{
-        id: string;
-        isActive: boolean;
-        raceDate: string | Date | null;
-        raceType: string | null;
-        parentGoalId: string | null;
-        deletedAt: string | Date | null;
-    }>;
+    goals: CalendarGoal[];
 }
 
 interface CalendarViewProps {
@@ -190,6 +190,12 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         const goals = goalsData?.goals ?? [];
         return goals.find((g) => g.isActive && !g.deletedAt) ?? null;
     }, [goalsData]);
+
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const season = useMemo(() => {
+        const goals = (goalsData?.goals ?? []).flatMap(goal => [goal, ...(goal.subGoals ?? [])]);
+        return analyzeSeason(goals.filter(goal => !goal.deletedAt), { asOf: today });
+    }, [goalsData, today]);
 
     // 2. Plan workouts (planned training) — only if there's an active goal
     const { data: planData } = useQuery<PlanResponse>({
@@ -483,6 +489,12 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                         />
                     )}
                 </div>
+
+                {season.events.length > 0 && (
+                    <div className="px-4 py-3">
+                        <SeasonTimelineCard season={season} />
+                    </div>
+                )}
 
                 {/* Workout Detail Slide-over Drawer */}
                 <CalendarWorkoutDetailDrawer

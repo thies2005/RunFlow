@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -52,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +81,7 @@ fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onLogin: () -> Unit,
+    showServerSetup: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
@@ -87,15 +91,20 @@ fun SettingsScreen(
     var showResetDialog by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var serverError by remember { mutableStateOf<String?>(null) }
+    var disconnectError by remember { mutableStateOf<String?>(null) }
     val guestWorkspace = container.workspace == WorkspaceKey.Guest
+    val serverSection = remember { BringIntoViewRequester() }
+    var serverSectionPositioned by remember { mutableStateOf(false) }
+    LaunchedEffect(showServerSetup, serverSectionPositioned) {
+        if (showServerSetup && serverSectionPositioned) serverSection.bringIntoView()
+    }
 
     fun disconnect() {
         scope.launch {
             try {
                 container.disconnect()
             } catch (e: IOException) {
-                serverError = e.message
+                disconnectError = e.message
             }
         }
     }
@@ -284,7 +293,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(onClick = onLogin, enabled = settings.connectionEnabled) { Text("Sign in") }
+                    OutlinedButton(onClick = onLogin) { Text("Sign in") }
                 } else {
                     Text(
                         auth.name ?: auth.email ?: "Signed in",
@@ -826,7 +835,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f),
                             )
-                            Button(onClick = onLogin, enabled = settings.connectionEnabled) { Text("Sign in") }
+                            Button(onClick = onLogin) { Text("Sign in") }
                         }
                         if (!settings.offlineModeChosen) {
                             TextButton(
@@ -970,24 +979,17 @@ fun SettingsScreen(
                 }
             }
 
-            SettingSection("Server connection") {
-                var serverUrl by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
-                OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it; serverError = null },
-                    label = { Text("Self-hosted server URL") }, placeholder = { Text("https://your-server.example") },
-                    isError = serverError != null, supportingText = { Text(serverError ?: "Optional. Enter your own server origin.") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { scope.launch {
-                    try {
-                        val normalized = com.runflow2.app.data.net.Api.normalizeServerUrl(serverUrl)
-                        require(normalized.isNotBlank()) { "Enter a server URL" }
-                        container.configureConnection(normalized)
-                        serverUrl = normalized
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        serverError = e.message ?: "Could not configure server connection"
-                    }
-                } }) { Text("Enable connection") }
+            SettingSection(
+                title = "Server connection",
+                modifier = Modifier
+                    .bringIntoViewRequester(serverSection)
+                    .onGloballyPositioned { serverSectionPositioned = true },
+            ) {
+                ServerConnectionForm(container, settings)
+                disconnectError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (!auth.loggedIn && settings.connectionEnabled && settings.serverUrl.isNotBlank()) {
+                    TextButton(onClick = onLogin) { Text("Sign in") }
+                }
                 if (settings.connectionEnabled || auth.loggedIn) {
                     TextButton(onClick = ::disconnect) { Text("Disconnect") }
                 }
@@ -1196,8 +1198,12 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun SettingSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Card(
             modifier = Modifier.fillMaxWidth(),

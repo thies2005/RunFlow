@@ -76,10 +76,7 @@ fun LoginScreen(
     var infoMessage by remember { mutableStateOf<String?>(null) }
     var showForgotDialog by remember { mutableStateOf(false) }
 
-    val connectionSettings by container.settings.settings.collectAsState(initial = com.runflow2.app.data.repo.AppSettings())
-    val connected = connectionSettings.connectionEnabled && connectionSettings.serverUrl.isNotBlank()
-    val oauthCode by container.authStore.pendingOAuthCode.collectAsState()
-    val oauthError by container.authStore.pendingOAuthError.collectAsState()
+    val loadedSettings by container.settings.settings.collectAsState(initial = null)
 
     fun completeSession(auth: com.runflow2.app.data.net.AuthResponse, generation: Long) {
         scope.launch {
@@ -98,16 +95,21 @@ fun LoginScreen(
     // The browser returned from the Strava consent page — exchange the code.
     // Runs from a stable-keyed collector: consuming the code re-emits null and
     // must NOT restart (and cancel) an in-flight exchange.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(container.authStore) {
         container.authStore.pendingOAuthCode.collect { code ->
             if (code == null) return@collect
             container.authStore.consumeOAuthCode()
             val codeVerifier = container.authStore.consumeOAuthCodeVerifier()
-            if (!connected) { error = "Enable a server connection in Settings first."; return@collect }
             busy = true
             error = null
             val generation = container.network.connectionGeneration()
             try {
+                val settings = container.settings.settingsOnce()
+                if (!settings.connectionEnabled || settings.serverUrl.isBlank()) {
+                    error = "Enable your server connection, then try Strava sign-in again."
+                    busy = false
+                    return@collect
+                }
                 val resp = container.network.api().stravaLogin(
                     StravaLoginRequest(
                         code = code,
@@ -137,7 +139,7 @@ fun LoginScreen(
     }
 
     // The deep link carried an error instead of a code.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(container.authStore) {
         container.authStore.pendingOAuthError.collect { err ->
             if (err == null) return@collect
             container.authStore.clearOAuthError()
@@ -177,7 +179,12 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            if (!connected) Text("Enable a self-hosted server connection in Settings to sign in.")
+            val settings = loadedSettings ?: return@Column
+            if (!settings.connectionEnabled || settings.serverUrl.isBlank()) {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                ServerConnectionForm(container, settings)
+                return@Column
+            }
             val context = androidx.compose.ui.platform.LocalContext.current
             OutlinedButton(
                 onClick = {
@@ -187,7 +194,7 @@ fun LoginScreen(
                     val opened = StravaAuth.openForAuthorization(context, container.network.baseUrl)
                     if (!opened) error = "No browser available to open Strava sign-in."
                 },
-                enabled = connected && !busy,
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Send, null)
@@ -262,7 +269,7 @@ fun LoginScreen(
 
                     if (!isRegisterMode) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { showForgotDialog = true }, enabled = connected) {
+                            TextButton(onClick = { showForgotDialog = true }) {
                                 Text("Forgot password?")
                             }
                         }
@@ -330,7 +337,7 @@ fun LoginScreen(
                                 }
                             }
                         },
-                        enabled = connected && !busy && email.isNotBlank() && password.isNotBlank(),
+                        enabled = !busy && email.isNotBlank() && password.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (busy) {

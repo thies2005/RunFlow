@@ -38,6 +38,7 @@ class AppContainer internal constructor(
     internal val workspace: WorkspaceKey,
     internal val origin: String,
     val authStore: AuthStore,
+    internal var openSignInOnActivation: Boolean = false,
 ) {
     val appContext: Application = app
     internal val activationId: String = UUID.randomUUID().toString()
@@ -229,8 +230,13 @@ class RunFlowApp : Application() {
         }
     }
 
-    private suspend fun activate(key: WorkspaceKey, origin: String, auth: AuthStore) {
-        val container = AppContainer(this, key, origin, auth)
+    private suspend fun activate(
+        key: WorkspaceKey,
+        origin: String,
+        auth: AuthStore,
+        openSignIn: Boolean = false,
+    ) {
+        val container = AppContainer(this, key, origin, auth, openSignInOnActivation = openSignIn)
         try {
             container.openDatabase()
             if (key == WorkspaceKey.Guest) container.settings.migrateGuestPresentationPreferences()
@@ -267,7 +273,7 @@ class RunFlowApp : Application() {
             val auth = newAuthStore()
             auth.clear()
             connectionSettings.configureConnection(normalized, enabled = true)
-            activate(WorkspaceKey.Guest, normalized, auth)
+            activate(WorkspaceKey.Guest, normalized, auth, openSignIn = true)
         }
     }
 

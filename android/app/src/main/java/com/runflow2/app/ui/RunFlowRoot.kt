@@ -46,18 +46,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.runflow2.app.AppContainer
-import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.data.repo.ThemeMode
 import com.runflow2.app.recording.RecStatus
 import com.runflow2.app.ui.screens.ActivitiesScreen
@@ -89,6 +91,7 @@ object Routes {
     const val WIZARD = "wizard"
     const val ACTIVITIES = "activities"
     const val SETTINGS = "settings"
+    const val SETTINGS_ROUTE = "$SETTINGS?configureServer={configureServer}"
     const val LOGIN = "login"
     const val DATA_SOURCE_SETUP = "data_source_setup"
     const val AI_COACH = "ai_coach"
@@ -134,6 +137,11 @@ fun RunFlowRoot(container: AppContainer) {
         amoledBlack = settings.amoledBlack,
     ) {
         val navController = rememberNavController()
+        val navigationScope = rememberCoroutineScope()
+        // Completing onboarding must leave the current graph and its back stack in place.
+        val startDestination = rememberSaveable {
+            if (settings.onboardingDone) Routes.DASHBOARD else Routes.ONBOARDING
+        }
         val backStack by navController.currentBackStackEntryAsState()
         val currentRoute = backStack?.destination?.route
 
@@ -161,12 +169,15 @@ fun RunFlowRoot(container: AppContainer) {
         val recState by container.recording.state.collectAsState()
         val recording = recState.status != RecStatus.IDLE
 
-        // A Strava OAuth deep link landed while not on the login screen —
-        // take the user there so the code exchange can complete.
         val pendingOAuthCode by container.authStore.pendingOAuthCode.collectAsState()
-        LaunchedEffect(pendingOAuthCode) {
-            if (pendingOAuthCode != null && currentRoute != Routes.LOGIN) {
-                navController.navigate(Routes.LOGIN) { launchSingleTop = true }
+        val pendingOAuthError by container.authStore.pendingOAuthError.collectAsState()
+        LaunchedEffect(container, currentRoute, pendingOAuthCode, pendingOAuthError) {
+            if (currentRoute != null && (container.openSignInOnActivation ||
+                    pendingOAuthCode != null || pendingOAuthError != null)) {
+                container.openSignInOnActivation = false
+                if (currentRoute != Routes.LOGIN) {
+                    navController.navigate(Routes.LOGIN) { launchSingleTop = true }
+                }
             }
         }
 
@@ -218,7 +229,7 @@ fun RunFlowRoot(container: AppContainer) {
                                     onClick = {
                                         if (currentRoute == tab.route) return@ShortNavigationBarItem
                                         navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.findStartDestination().id)
+                                            popUpTo(Routes.DASHBOARD)
                                             launchSingleTop = true
                                         }
                                     },
@@ -243,7 +254,7 @@ fun RunFlowRoot(container: AppContainer) {
         ) { padding ->
             NavHost(
                 navController = navController,
-                startDestination = if (settings.onboardingDone) Routes.DASHBOARD else Routes.ONBOARDING,
+                startDestination = startDestination,
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
@@ -293,23 +304,20 @@ fun RunFlowRoot(container: AppContainer) {
                 }
 
                 composable(Routes.DATA_SOURCE_SETUP) {
+                    fun finishOnboarding(configureServer: Boolean) {
+                        navigationScope.launch {
+                            container.settings.setOnboardingDone()
+                            if (navController.currentDestination?.route != Routes.DATA_SOURCE_SETUP) return@launch
+                            navController.navigate(Routes.DASHBOARD) {
+                                popUpTo(Routes.ONBOARDING) { inclusive = true }
+                            }
+                            if (configureServer) navController.navigate("${Routes.SETTINGS}?configureServer=true")
+                        }
+                    }
                     DataSourceSetupScreen(
                         container = container,
-                        onDone = {
-                            container.appScope.launch { container.settings.setOnboardingDone() }
-                            if (!settings.onboardingDone) {
-                                navController.navigate(Routes.DASHBOARD) {
-                                    popUpTo(Routes.ONBOARDING) { inclusive = true }
-                                }
-                            }
-                        },
-                        onSignIn = {
-                            container.appScope.launch { container.settings.setOnboardingDone() }
-                            navController.navigate(Routes.SETTINGS) {
-                                popUpTo(Routes.ONBOARDING) { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        },
+                        onDone = { finishOnboarding(configureServer = false) },
+                        onConfigureServer = { finishOnboarding(configureServer = true) },
                     )
                 }
 
@@ -398,11 +406,18 @@ fun RunFlowRoot(container: AppContainer) {
                     )
                 }
 
-                composable(Routes.SETTINGS) {
+                composable(
+                    Routes.SETTINGS_ROUTE,
+                    arguments = listOf(navArgument("configureServer") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    }),
+                ) { entry ->
                     SettingsScreen(
                         container = container,
                         onBack = { navController.popBackStack() },
                         onLogin = { navController.navigate(Routes.LOGIN) },
+                        showServerSetup = entry.arguments?.getBoolean("configureServer") == true,
                     )
                 }
 

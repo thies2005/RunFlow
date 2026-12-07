@@ -29,13 +29,13 @@ import kotlinx.coroutines.launch
 /**
  * Final onboarding step: pick how RunFlow gets its data. Reached from the
  * onboarding carousel; [onDone] completes onboarding into the dashboard,
- * [onSignIn] completes it into the login flow.
+ * [onConfigureServer] opens server connection setup.
  */
 @Composable
 fun DataSourceSetupScreen(
     container: AppContainer,
     onDone: () -> Unit,
-    onSignIn: () -> Unit,
+    onConfigureServer: () -> Unit,
 ) {
     val hc = container.healthConnect
     val availability = remember { hc.availability() }
@@ -150,7 +150,7 @@ fun DataSourceSetupScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
-                        onClick = onSignIn,
+                        onClick = onConfigureServer,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Configure server") }
                 }

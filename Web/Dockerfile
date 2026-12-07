@@ -69,7 +69,7 @@ RUN --mount=type=cache,target=/app/.next/cache \
 # Stage 2: Runner
 # ==================================
 FROM node:24-alpine3.24 AS runner
-RUN apk upgrade --no-cache && apk add --no-cache openssl libc6-compat wget curl postgresql16-client \
+RUN apk upgrade --no-cache && apk add --no-cache openssl libc6-compat postgresql16-client \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 WORKDIR /app
 
@@ -113,6 +113,6 @@ ENV HOSTNAME="0.0.0.0"
 
 # Health check - verify app is responding
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --start-interval=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider --method=HEAD http://127.0.0.1:3000/api/health || exit 1
+    CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health', { method: 'HEAD', signal: AbortSignal.timeout(8000) }).then(response => { process.exitCode = response.ok ? 0 : 1 }).catch(() => { process.exitCode = 1 })"]
 
 CMD ["node", "server.js"]

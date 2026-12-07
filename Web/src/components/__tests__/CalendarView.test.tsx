@@ -8,6 +8,10 @@ import { addDays, format, startOfWeek } from 'date-fns';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CalendarView } from '../views/CalendarView';
 
+jest.mock('next/navigation', () => ({
+    useRouter: () => ({ push: jest.fn() }),
+}));
+
 const fetchMock = jest.fn();
 
 function renderCalendar() {

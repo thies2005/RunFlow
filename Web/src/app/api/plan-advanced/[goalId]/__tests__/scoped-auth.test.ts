@@ -8,10 +8,6 @@ import { PATCH as bulk } from '../workouts/bulk/route';
 import { POST as undo } from '../undo/route';
 import { GET as plannedFitness } from '../planned-fitness/route';
 
-jest.mock('jose', () => {
-    // Use real jose through Node 24's native require(esm), bypassing Jest's CJS loader.
-    return process.getBuiltinModule('module')!.createRequire(process.cwd() + '/package.json')('jose');
-});
 jest.mock('@/auth', () => ({ auth: jest.fn() }));
 jest.mock('@/lib/rateLimit', () => ({
     checkRateLimitAsync: jest.fn(),

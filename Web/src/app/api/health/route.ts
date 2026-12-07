@@ -31,15 +31,8 @@ export async function GET(request: NextRequest) {
         }
 
         return NextResponse.json(health);
-    } catch (error) {
-        return NextResponse.json(
-            {
-                status: 'unhealthy',
-                timestamp: new Date().toISOString(),
-                error: error instanceof Error ? error.message : 'Unknown error',
-            },
-            { status: 503 }
-        );
+    } catch {
+        return NextResponse.json({ status: 'unhealthy' }, { status: 503 });
     }
 }
 

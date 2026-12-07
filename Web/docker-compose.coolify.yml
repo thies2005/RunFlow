@@ -79,8 +79,10 @@ services:
     healthcheck:
       test:
         [
-          "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:3000/api/health >/dev/null || exit 1",
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health', { signal: AbortSignal.timeout(8000) }).then(response => { process.exitCode = response.ok ? 0 : 1 }).catch(() => { process.exitCode = 1 })",
         ]
       interval: 15s
       timeout: 10s
@@ -104,7 +106,10 @@ services:
 
 
   db:
-    image: postgres:16-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecars
+      target: database
     restart: unless-stopped
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-runflow}
@@ -137,7 +142,10 @@ services:
         max-file: "3"
 
   redis:
-    image: redis:7-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecars
+      target: cache
     restart: unless-stopped
     command: >
       sh -c 'exec redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly yes --requirepass "$$REDIS_PASSWORD"'
@@ -170,7 +178,10 @@ services:
         max-file: "3"
 
   backup:
-    image: prodrigestivill/postgres-backup-local:16
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecars
+      target: backup
     exclude_from_hc: true
     restart: unless-stopped
     environment:
@@ -203,7 +214,7 @@ services:
         max-file: "3"
 
   reminder-cron:
-    image: alpine:3.22
+    image: alpine:3.25
     user: "65534:65534"
     read_only: true
     exclude_from_hc: true
@@ -237,7 +248,7 @@ services:
         max-file: "3"
 
   feedback-queue-cron:
-    image: alpine:3.22
+    image: alpine:3.25
     user: "65534:65534"
     read_only: true
     exclude_from_hc: true

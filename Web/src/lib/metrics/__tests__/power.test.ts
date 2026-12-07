@@ -1,3 +1,4 @@
+import { prisma } from '@/lib/db';
 import {
     calculateCogganPowerZones,
     calculateNormalizedPower,
@@ -12,6 +13,14 @@ import {
     calculateAerobicDecoupling,
     calculatePowerZoneTimes,
 } from '../power';
+
+jest.mock('@/lib/db', () => ({
+    prisma: {
+        user: { findUnique: jest.fn() },
+        activity: { findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn() },
+        dailyFitness: { findFirst: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+    },
+}));
 
 describe('Cycling Power Engine', () => {
     describe('calculateCogganPowerZones', () => {
@@ -345,13 +354,13 @@ describe('Cycling Power Engine', () => {
                 trimp: 85,
             };
 
-            const { prisma } = await import('@/lib/db');
-            process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://test:test@localhost:5432/test';
-            (prisma.user.findUnique as jest.Mock) = jest.fn().mockResolvedValue(mockUser);
-            (prisma.activity.findMany as jest.Mock) = jest.fn().mockResolvedValue([mockRide]);
-            (prisma.dailyFitness.findMany as jest.Mock) = jest.fn().mockResolvedValue([mockDailyFitness]);
-            (prisma.dailyFitness.findFirst as jest.Mock) = jest.fn().mockResolvedValue(mockDailyFitness);
-            (prisma.dailyFitness.createMany as jest.Mock) = jest.fn().mockResolvedValue({ count: 0 });
+            (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+            (prisma.activity.findMany as jest.Mock).mockResolvedValue([mockRide]);
+            (prisma.activity.findFirst as jest.Mock).mockResolvedValue(null);
+            (prisma.activity.count as jest.Mock).mockResolvedValue(1);
+            (prisma.dailyFitness.findMany as jest.Mock).mockResolvedValue([mockDailyFitness]);
+            (prisma.dailyFitness.findFirst as jest.Mock).mockResolvedValue(mockDailyFitness);
+            (prisma.dailyFitness.aggregate as jest.Mock).mockResolvedValue({ _max: { ctlBike: 25.2 } });
 
             const result = await getCyclingAnalytics('user-1', '90d');
 

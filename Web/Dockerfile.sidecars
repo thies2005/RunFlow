@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+
+FROM golang:1.26-alpine AS tools
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+# Rebuild the upstream versions with the patched Go standard library.
+# The gosu pseudo-version pins the upstream 1.20 tag.
+RUN go install github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4 \
+    && go install github.com/prodrigestivill/go-cron@v0.0.11
+
+FROM postgres:16-alpine AS database
+RUN apk upgrade --no-cache
+COPY --from=tools /go/bin/gosu /usr/local/bin/gosu
+
+FROM redis:7-alpine AS cache
+RUN apk upgrade --no-cache
+
+FROM prodrigestivill/postgres-backup-local:16-alpine AS backup
+RUN apk upgrade --no-cache
+COPY --from=tools /go/bin/gosu /usr/local/bin/gosu
+COPY --from=tools /go/bin/go-cron /usr/local/bin/go-cron

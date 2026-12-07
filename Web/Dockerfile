@@ -3,8 +3,8 @@
 # ==================================
 # Stage 1: Builder
 # ==================================
-FROM node:24-alpine AS builder
-# M-11 fix: Pin node version for reproducible builds
+# Keep both stages on the Alpine release that packages the PostgreSQL 16 client.
+FROM node:24-alpine3.24 AS builder
 
 # Install required packages and patch base image packages
 RUN apk upgrade --no-cache && apk add --no-cache libc6-compat openssl
@@ -68,7 +68,7 @@ RUN --mount=type=cache,target=/app/.next/cache \
 # ==================================
 # Stage 2: Runner
 # ==================================
-FROM node:24-alpine AS runner
+FROM node:24-alpine3.24 AS runner
 RUN apk upgrade --no-cache && apk add --no-cache openssl libc6-compat wget curl postgresql16-client \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 WORKDIR /app

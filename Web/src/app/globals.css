@@ -3,15 +3,19 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
-    RunFlow — "Race Timing" design system (Direction A)
+    RunFlow — "Alpine Pro Hub" design system
 
     Principles:
-    - Flat surfaces, 1px borders, no gradients, no glow, no glass.
-    - One signal orange (#E8501A) for: today's session, primary actions,
-      the critical series. Green/red carry delta direction only.
+    - Alpine Paper (light) & Night Telemetry (dark): crisp mineral surfaces,
+      1px hairlines, whisper elevation in light, flat tonal layers in dark.
+    - Deep Alpine Cobalt (#1B4D9E / #4D8EFF) for active navigation, primary
+      actions, and Fitness (CTL). Signal Terracotta (#C44D1B / #F08046) for
+      physiological load (ATL) and threshold effort. Alpine Pine for positive
+      readiness/form; Glacier Cyan for cycling power telemetry.
     - Words set in Archivo, numerals in IBM Plex Mono (tabular).
-    - Sentence-case labels — no uppercase, no letter-spacing tricks.
-    - Radius: 6px panels, 3px tags, 9999px only for pills/avatars.
+    - Strict sentence-case labels — uppercase only for sports-science acronyms.
+    - Radius: 6px panels & buttons, 4px inputs & tags, 2px bars, 9999px only
+      for avatars and status dots.
     - Motion only on state change; nothing animates on its own.
 */
 
@@ -24,6 +28,8 @@
     --color-foreground-muted: var(--foreground-muted);
     --color-foreground-secondary: var(--foreground-secondary);
 
+    --color-accent-cobalt: var(--accent-cobalt);
+    --color-accent-cobalt-soft: var(--accent-cobalt-soft);
     --color-accent-orange: var(--accent-orange);
     --color-accent-blue: var(--accent-blue);
 
@@ -124,118 +130,122 @@
 html,
 :root {
   color-scheme: light;
-  --background: #f6f7f5;
+  --background: #f3f5f7;
   --background-secondary: #ffffff;
-  --background-tertiary: #edefea;
+  --background-tertiary: #f7f9fa;
 
-  --foreground: #16181a;
-  --foreground-muted: #60676e;
-  --foreground-secondary: #3a4147;
+  --foreground: #10171f;
+  --foreground-muted: #5a6878;
+  --foreground-secondary: #394654;
 
-  --accent-orange: #e8501a;
-  --primary-button-bg: #b83b16;
+  --accent-cobalt: #1b4d9e;
+  --accent-cobalt-soft: rgba(27, 77, 158, 0.08);
+  --accent-orange: #c44d1b;
+  --primary-button-bg: #1b4d9e;
   --primary-button-fg: #ffffff;
-  --accent-red: #c0392f;
-  --accent-ink: #16181a;
-  --accent-green: #2e7d5b;
-  --accent-blue: #1f4fa8;
+  --accent-red: #b42318;
+  --accent-ink: #10171f;
+  --accent-green: #19734e;
+  --accent-blue: #0e7490;
 
-  --positive: #2e7d5b;
-  --negative: #c0392f;
+  --positive: #19734e;
+  --negative: #b42318;
 
-  --workout-long-run: #7a52be;
-  --workout-tempo: #b45309;
-  --workout-interval: #c0392f;
-  --workout-race: #9a6b00;
-  --workout-recovery: #2e7d5b;
-  --workout-strength: #1f4fa8;
-  --workout-easy: #6e747b;
+  --workout-long-run: #5b4bb7;
+  --workout-tempo: #a14a00;
+  --workout-interval: #c44d1b;
+  --workout-race: #855a00;
+  --workout-recovery: #19734e;
+  --workout-strength: #0e7490;
+  --workout-easy: #52606d;
 
-  --zone-1: #2e7d5b;
-  --zone-2: #65a30d;
-  --zone-3: #b45309;
-  --zone-4: #c2410c;
-  --zone-5: #c0392f;
+  --zone-1: #52606d;
+  --zone-2: #1d4ed8;
+  --zone-3: #166534;
+  --zone-4: #a14a00;
+  --zone-5: #b42318;
 
-  /* Header/ink-bar chrome (the dark rail of Direction A, as a top bar). */
-  --topbar-bg: #16181a;
-  --topbar-fg: #f6f7f5;
-  --topbar-muted: #a6aba5;
-  --topbar-line: #2a2d31;
+  /* Alpine topbar chrome: unified crisp surface matching the workbench. */
+  --topbar-bg: #ffffff;
+  --topbar-fg: #10171f;
+  --topbar-muted: #5a6878;
+  --topbar-line: #dce2e8;
 
   --panel-bg: #ffffff;
-  --panel-bg-hover: #fbfbfa;
-  --line: #d9ddd7;
-  --line-strong: #b9beb7;
+  --panel-bg-hover: #f8fafc;
+  --line: #dce2e8;
+  --line-strong: #c2cbd4;
 
-  /* Legacy glass tokens — now flat, opaque panels. */
+  /* Legacy glass tokens — mapped to crisp Alpine panels. */
   --glass-bg: #ffffff;
-  --glass-border: #d9ddd7;
-  --glass-bg-hover: #fbfbfa;
-  --glass-border-hover: #b9beb7;
+  --glass-border: #dce2e8;
+  --glass-bg-hover: #f8fafc;
+  --glass-border-hover: #c2cbd4;
 
-  --card-shadow: none;
-  --modal-backdrop-opacity: 0.55;
-  --scrollbar-track: #edefea;
-  --scrollbar-thumb: #c9cec7;
-  --scrollbar-thumb-hover: #a8ada6;
+  --card-shadow: 0 1px 2px rgba(16, 23, 31, 0.04);
+  --modal-backdrop-opacity: 0.52;
+  --scrollbar-track: #edf1f5;
+  --scrollbar-thumb: #c6d0da;
+  --scrollbar-thumb-hover: #a6b4c2;
 }
 
 html.dark,
 .dark {
   color-scheme: dark;
-  --background: #121417;
-  --background-secondary: #1a1d21;
-  --background-tertiary: #22262b;
+  --background: #0d1116;
+  --background-secondary: #141a21;
+  --background-tertiary: #1b222c;
 
-  --foreground: #f6f7f5;
-  --foreground-muted: #a6aba5;
-  --foreground-secondary: #d9ddd7;
+  --foreground: #e7edf3;
+  --foreground-muted: #8a99aa;
+  --foreground-secondary: #bac5d1;
 
-  --accent-orange: #ff6a3c;
-  --primary-button-bg: #ff6a3c;
-  --primary-button-fg: #121417;
-  --accent-red: #e06552;
-  --accent-ink: #f6f7f5;
-  --accent-green: #4caf82;
-  --accent-blue: #7fa8e8;
+  --accent-cobalt: #4d8eff;
+  --accent-cobalt-soft: rgba(77, 142, 255, 0.13);
+  --accent-orange: #f08046;
+  --primary-button-bg: #2563eb;
+  --primary-button-fg: #ffffff;
+  --accent-red: #e86c65;
+  --accent-ink: #e7edf3;
+  --accent-green: #34c78a;
+  --accent-blue: #38bdf8;
 
-  --positive: #4caf82;
-  --negative: #e06552;
+  --positive: #34c78a;
+  --negative: #e86c65;
 
-  --workout-long-run: #a78bdb;
+  --workout-long-run: #9e8fe8;
   --workout-tempo: #e3a24b;
-  --workout-interval: #e06552;
+  --workout-interval: #f08046;
   --workout-race: #e3c46b;
-  --workout-recovery: #4caf82;
-  --workout-strength: #7fa8e8;
-  --workout-easy: #9aa09b;
+  --workout-recovery: #34c78a;
+  --workout-strength: #38bdf8;
+  --workout-easy: #8a99aa;
 
-  --zone-1: #4caf82;
-  --zone-2: #a3c24d;
-  --zone-3: #e3c46b;
-  --zone-4: #f08a4b;
-  --zone-5: #e06552;
+  --zone-1: #94a3b8;
+  --zone-2: #4d8eff;
+  --zone-3: #34c78a;
+  --zone-4: #f0a030;
+  --zone-5: #e86c65;
 
-  --topbar-bg: #0e1013;
-  --topbar-fg: #f6f7f5;
-  --topbar-muted: #a6aba5;
-  --topbar-line: #26292e;
+  --topbar-bg: #10151c;
+  --topbar-fg: #e7edf3;
+  --topbar-muted: #8a99aa;
+  --topbar-line: #232d38;
 
-  --panel-bg: #1a1d21;
-  --panel-bg-hover: #22262b;
-  --line: #2a2d31;
-  --line-strong: #3a3e44;
+  --panel-bg: #141a21;
+  --panel-bg-hover: #1b222c;
+  --line: #232d38;
+  --line-strong: #344252;
 
-  --glass-bg: #1a1d21;
-  --glass-border: #2a2d31;
-  --glass-bg-hover: #22262b;
-  --glass-border-hover: #3a3e44;
+  --glass-bg: #141a21;
+  --glass-border: #232d38;
+  --glass-bg-hover: #1b222c;
+  --glass-border-hover: #344252;
 
   --card-shadow: none;
-  --scrollbar-track: #1a1d21;
-  --scrollbar-thumb: #3a3e44;
-  --scrollbar-thumb-hover: #4a4f56;
+  --scrollbar-track: #141a21;
+  --scrollbar-thumb: #2b3746;
+  --scrollbar-thumb-hover: #3b4b5e;
 }
 
 * {
@@ -262,7 +272,7 @@ body {
   background: var(--panel-bg);
   border: 1px solid var(--line);
   border-radius: 6px;
-  box-shadow: none;
+  box-shadow: var(--card-shadow);
 }
 
 .glass-card-hover:hover {
@@ -270,7 +280,15 @@ body {
   border-color: var(--line-strong);
 }
 
-/* Ink-bar header: the Direction A rail translated to a top bar. */
+/* Unified Alpine KPI Strip — single bordered surface divided by hairlines. */
+.alpine-kpi-strip {
+  background: var(--panel-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--card-shadow);
+}
+
+/* Alpine header bar: clean surface matching the active theme. */
 .topbar {
   background: var(--topbar-bg);
   color: var(--topbar-fg);
@@ -280,6 +298,7 @@ body {
 .topbar a,
 .topbar button {
   color: var(--topbar-muted);
+  text-decoration: none;
 }
 
 .topbar a:hover,
@@ -289,7 +308,7 @@ body {
 
 .topbar a.on,
 .topbar button.on {
-  color: var(--accent-orange);
+  color: var(--topbar-fg);
 }
 
 .topbar .brand {
@@ -298,26 +317,28 @@ body {
 }
 
 .topbar .brand span {
-  color: var(--accent-orange);
+  color: var(--accent-cobalt);
 }
 
 .topbar-btn {
   background: transparent;
   color: var(--topbar-muted);
   font-weight: 500;
-  padding: 0.5rem 0.875rem;
+  padding: 0.45rem 0.75rem;
   border-radius: 6px;
   border: 1px solid transparent;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
   cursor: pointer;
 }
 
 .topbar-btn:hover {
   color: var(--topbar-fg);
+  background: var(--panel-bg-hover);
 }
 
 .topbar-btn.on {
-  color: var(--accent-orange);
+  color: var(--topbar-fg);
+  background: var(--accent-cobalt-soft);
 }
 
 /* Timeline (setup flows): flat dots and rules. */
@@ -360,10 +381,10 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 1rem);
 }
 
-/* Key-workout marker: a signal-orange left rule, the "today" language. */
+/* Key-workout marker: an Alpine Cobalt left rule for today's active session. */
 .intensity-border {
   position: relative;
-  border-left: 3px solid var(--accent-orange);
+  border-left: 3px solid var(--accent-cobalt);
 }
 
 .intensity-border::before {
@@ -580,14 +601,14 @@ textarea {
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent-orange);
+  outline: 2px solid var(--accent-cobalt);
   outline-offset: 0;
-  border-color: var(--accent-orange);
+  border-color: var(--accent-cobalt);
 }
 
 .dark select option {
-  background-color: #1a1d21;
-  color: #f6f7f5;
+  background-color: #141a21;
+  color: #e7edf3;
 }
 
 body.barcode-scanner-active {
@@ -641,7 +662,8 @@ dialog::backdrop {
 }
 
 [data-density="compact"] .dashboard-cockpit-header,
-[data-density="compact"] .dashboard-widget-heading {
+[data-density="compact"] .dashboard-widget-heading,
+[data-density="compact"] .alpine-kpi-strip {
   margin-bottom: var(--dashboard-widget-gap);
 }
 

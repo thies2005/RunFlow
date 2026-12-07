@@ -61,22 +61,22 @@ export function AppTopBar({ rightSlot, className = '' }: AppTopBarProps) {
                 <div className="flex items-center justify-between h-14 gap-4">
                     <Link
                         href="/"
-                        className="flex items-center gap-2.5 shrink-0 text-[color:var(--topbar-fg)] hover:opacity-90 transition-opacity"
+                        className="flex items-center gap-2.5 shrink-0 text-[color:var(--topbar-fg)] hover:opacity-90 transition-opacity no-underline"
                     >
                         <Image
                             src="/icons/app-icon-192.png"
                             alt="RunFlow"
-                            width={32}
-                            height={32}
+                            width={28}
+                            height={28}
                             priority
-                            className="rounded-sm"
+                            className="rounded-[4px]"
                         />
-                        <span className="text-lg font-bold tracking-tight brand">
+                        <span className="text-base sm:text-lg font-bold tracking-tight brand">
                             Run<span>Flow</span>
                         </span>
                     </Link>
 
-                    <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+                    <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
                         {NAV_ITEMS.map((item) => {
                             const Icon = item.icon;
                             const isActive = item.match(pathname);
@@ -84,14 +84,18 @@ export function AppTopBar({ rightSlot, className = '' }: AppTopBarProps) {
                                 <Link
                                     key={item.href}
                                     href={item.href}
+                                    aria-label={item.label}
                                     aria-current={isActive ? 'page' : undefined}
-                                    className={`topbar-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+                                    className={`topbar-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap transition-colors no-underline ${
                                         isActive
-                                            ? 'on border-accent-orange text-[color:var(--topbar-fg)]'
-                                            : 'border-transparent text-[color:var(--topbar-muted)] hover:text-[color:var(--topbar-fg)]'
+                                            ? 'on text-[color:var(--topbar-fg)]'
+                                            : 'text-[color:var(--topbar-muted)] hover:text-[color:var(--topbar-fg)]'
                                     }`}
                                 >
-                                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                    <Icon
+                                        className={`w-4 h-4 shrink-0 ${isActive ? 'text-[color:var(--accent-cobalt)]' : ''}`}
+                                        aria-hidden="true"
+                                    />
                                     <span className="hidden sm:inline">{item.label}</span>
                                 </Link>
                             );

@@ -297,6 +297,7 @@ export interface UserSettings {
 // ============================================
 
 export interface AnalyticsStats {
+    uiPreferences?: Record<string, unknown> | null;
     currentWeekMileage: number;
     /** Performance VDOT (best effort) — drives planning, paces and projections */
     vdot: number;

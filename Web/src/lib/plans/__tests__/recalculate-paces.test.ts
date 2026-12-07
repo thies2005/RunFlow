@@ -6,19 +6,21 @@ jest.mock('@/lib/db', () => ({
     prisma: {
         workout: {
             findMany: jest.fn(),
-            update: jest.fn(),
+            updateMany: jest.fn(),
         },
         goal: {
             update: jest.fn(),
         },
         $executeRaw: jest.fn(),
+        $queryRaw: jest.fn(),
     },
 }));
 
 const mockPrisma = prisma as unknown as {
-    workout: { findMany: jest.Mock; update: jest.Mock };
+    workout: { findMany: jest.Mock; updateMany: jest.Mock };
     goal: { update: jest.Mock };
     $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
 };
 
 describe('recalculateWorkoutPaces & Swim Duration Math', () => {
@@ -27,13 +29,60 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockPrisma.workout.findMany.mockResolvedValue([]);
-        mockPrisma.workout.update.mockResolvedValue({});
+        mockPrisma.workout.updateMany.mockResolvedValue({ count: 1 });
         mockPrisma.goal.update.mockResolvedValue({});
         mockPrisma.$executeRaw.mockResolvedValue(1);
+        mockPrisma.$queryRaw.mockResolvedValue([{ requireWorkoutRevisions: false }]);
+    });
+
+    it('locks the Goal row before it is written and before any workout is touched', async () => {
+        const tx = {
+            workout: {
+                findMany: jest.fn().mockResolvedValue([{ id: 'future-run', targetHrZone: null }]),
+                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            },
+            goal: { update: jest.fn().mockResolvedValue({}) },
+            $executeRaw: jest.fn().mockResolvedValue(1),
+            $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
+        };
+
+        await recalculateWorkoutPaces(GOAL_ID, 45, undefined, tx as unknown as typeof prisma);
+
+        // Tagged-template call: (strings, goalId, Prisma.empty, Prisma.empty)
+        const [strings, goalId] = tx.$queryRaw.mock.calls[0];
+        expect(strings.join('?')).toContain('FROM "Goal"');
+        expect(strings.join('?')).toContain('FOR NO KEY UPDATE');
+        expect(goalId).toBe(GOAL_ID);
+
+        const lock = tx.$queryRaw.mock.invocationCallOrder[0];
+        const goal = tx.goal.update.mock.invocationCallOrder[0];
+        const firstWorkout = tx.workout.updateMany.mock.invocationCallOrder[0];
+        expect(lock).toBeLessThan(goal);
+        expect(goal).toBeLessThan(firstWorkout);
+        expect(tx.workout.updateMany).toHaveBeenCalled();
+        expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('refuses enrolled strict plans with WorkoutRevisionRequiredError under the Goal lock', async () => {
+        const tx = {
+            workout: {
+                findMany: jest.fn(),
+                updateMany: jest.fn(),
+            },
+            goal: { update: jest.fn() },
+            $executeRaw: jest.fn(),
+            $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: true }]),
+        };
+
+        await expect(
+            recalculateWorkoutPaces(GOAL_ID, 45, undefined, tx as unknown as typeof prisma),
+        ).rejects.toThrow('This plan requires revision-checked workout edits');
+        expect(tx.goal.update).not.toHaveBeenCalled();
+        expect(tx.workout.updateMany).not.toHaveBeenCalled();
     });
 
     it('executes SQL with 100m divisor for swim types and 1000m for other types', async () => {
-        await recalculateWorkoutPaces(GOAL_ID, 45);
+        await recalculateWorkoutPaces(GOAL_ID, 45, undefined, prisma);
 
         expect(mockPrisma.$executeRaw).toHaveBeenCalled();
         const callArgs = mockPrisma.$executeRaw.mock.calls[0];
@@ -44,6 +93,39 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         expect(rawSql).toContain('"workoutType" IN (\'SWIM\', \'SWIM_DRILL\', \'OPEN_WATER_SWIM\')');
         expect(rawSql).toContain('("targetDistance" / 100.0) * "targetPace"');
         expect(rawSql).toContain('("targetDistance" / 1000.0) * "targetPace"');
+    });
+
+    it('scopes every write to incomplete workouts at or after the cutoff on the transaction client', async () => {
+        const cutoff = new Date('2026-12-05T00:00:00Z');
+        const pending = { goalId: GOAL_ID, isCompleted: false, scheduledDate: { gte: cutoff } };
+        const tx = {
+            workout: {
+                findMany: jest.fn(),
+                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            },
+            goal: { update: jest.fn() },
+            $executeRaw: jest.fn(),
+            $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
+        };
+        tx.workout.findMany.mockImplementation(async ({ where }) => where.workoutType === 'EASY'
+            ? [{ id: 'future-run', targetHrZone: 2 }]
+            : where.targetHrZone ? [{ id: 'future-swim', targetHrZone: 2 }] : []
+        );
+
+        await recalculateWorkoutPaces(GOAL_ID, 45, { hrMax: 190, hrRest: 52 }, tx as unknown as typeof prisma, cutoff);
+
+        for (const [query] of tx.workout.findMany.mock.calls) {
+            expect(query.where).toMatchObject(pending);
+        }
+        expect(tx.workout.updateMany).toHaveBeenCalledTimes(2);
+        for (const [query] of tx.workout.updateMany.mock.calls) {
+            expect(query.where).toMatchObject(pending);
+        }
+        expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual([GOAL_ID, cutoff]);
+        expect(tx.$executeRaw.mock.calls[0][0].join(' ')).toContain('"scheduledDate" >=');
+        expect(tx.goal.update).toHaveBeenCalledWith({ where: { id: GOAL_ID }, data: { currentVdot: 45 } });
+        expect(mockPrisma.workout.findMany).not.toHaveBeenCalled();
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
     });
 
     describe('deriveMissingField swim vs non-swim duration math', () => {

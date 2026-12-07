@@ -1,3 +1,5 @@
+import { DASHBOARD_DENSITIES, DASHBOARD_WIDGET_IDS } from '@/lib/preferences/dashboard';
+import { BIOMETRIC_RANGES } from '@/lib/units/biometrics';
 import { z } from 'zod'
 import { RaceType } from '@/generated/prisma/browser'
 import { PASSWORD_POLICY } from '@/lib/constants'
@@ -72,6 +74,14 @@ export const goalSchema = z.object({
 export const primaryLoadMetricSchema = z.enum(['TSS', 'DUAL', 'TRIMP']);
 
 export const uiPreferencesSchema = z.object({
+  dashboardDensity: z.enum(DASHBOARD_DENSITIES).optional(),
+  dashboardWidgets: z.array(z.object({
+    id: z.enum(DASHBOARD_WIDGET_IDS),
+    visible: z.boolean(),
+  })).length(DASHBOARD_WIDGET_IDS.length)
+    .refine((widgets) => new Set(widgets.map(({ id }) => id)).size === widgets.length, 'Widget IDs must be unique')
+    .refine((widgets) => widgets.some(({ visible }) => visible), 'At least one widget must be visible')
+    .optional(),
   workoutCardStyle: z.string().optional(),
   countdownStyle: z.string().optional(),
   effortCardMode: z.string().optional(),
@@ -80,8 +90,10 @@ export const uiPreferencesSchema = z.object({
 }).passthrough();
 
 export const userSettingsSchema = z.object({
-  weight: z.number().positive().optional(),
-  height: z.number().positive().optional(),
+  // Wire/storage units are always kg and cm, regardless of useImperial.
+  // Validate supplied fields only; unrelated partial saves remain supported.
+  weight: z.number().min(BIOMETRIC_RANGES.weight.min).max(BIOMETRIC_RANGES.weight.max).optional(),
+  height: z.number().min(BIOMETRIC_RANGES.height.min).max(BIOMETRIC_RANGES.height.max).optional(),
   thresholdHeartRate: z.number().int().positive().optional(),
   thresholdPace: z.number().int().positive().optional(),
   hrZone1Max: z.number().int().positive().optional(),

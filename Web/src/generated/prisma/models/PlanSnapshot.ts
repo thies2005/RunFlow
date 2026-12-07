@@ -29,6 +29,10 @@ export type PlanSnapshotMinAggregateOutputType = {
   goalId: string | null
   description: string | null
   operation: string | null
+  scope: string | null
+  actorId: string | null
+  requestKey: string | null
+  requestHash: string | null
   createdAt: Date | null
 }
 
@@ -37,6 +41,10 @@ export type PlanSnapshotMaxAggregateOutputType = {
   goalId: string | null
   description: string | null
   operation: string | null
+  scope: string | null
+  actorId: string | null
+  requestKey: string | null
+  requestHash: string | null
   createdAt: Date | null
 }
 
@@ -46,6 +54,12 @@ export type PlanSnapshotCountAggregateOutputType = {
   snapshot: number
   description: number
   operation: number
+  scope: number
+  actorId: number
+  requestKey: number
+  requestHash: number
+  editMetadata: number
+  result: number
   createdAt: number
   _all: number
 }
@@ -56,6 +70,10 @@ export type PlanSnapshotMinAggregateInputType = {
   goalId?: true
   description?: true
   operation?: true
+  scope?: true
+  actorId?: true
+  requestKey?: true
+  requestHash?: true
   createdAt?: true
 }
 
@@ -64,6 +82,10 @@ export type PlanSnapshotMaxAggregateInputType = {
   goalId?: true
   description?: true
   operation?: true
+  scope?: true
+  actorId?: true
+  requestKey?: true
+  requestHash?: true
   createdAt?: true
 }
 
@@ -73,6 +95,12 @@ export type PlanSnapshotCountAggregateInputType = {
   snapshot?: true
   description?: true
   operation?: true
+  scope?: true
+  actorId?: true
+  requestKey?: true
+  requestHash?: true
+  editMetadata?: true
+  result?: true
   createdAt?: true
   _all?: true
 }
@@ -155,6 +183,12 @@ export type PlanSnapshotGroupByOutputType = {
   snapshot: runtime.JsonValue
   description: string | null
   operation: string | null
+  scope: string
+  actorId: string | null
+  requestKey: string | null
+  requestHash: string | null
+  editMetadata: runtime.JsonValue | null
+  result: runtime.JsonValue | null
   createdAt: Date
   _count: PlanSnapshotCountAggregateOutputType | null
   _min: PlanSnapshotMinAggregateOutputType | null
@@ -185,6 +219,12 @@ export type PlanSnapshotWhereInput = {
   snapshot?: Prisma.JsonFilter<"PlanSnapshot">
   description?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
   operation?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  scope?: Prisma.StringFilter<"PlanSnapshot"> | string
+  actorId?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  requestKey?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  requestHash?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  editMetadata?: Prisma.JsonNullableFilter<"PlanSnapshot">
+  result?: Prisma.JsonNullableFilter<"PlanSnapshot">
   createdAt?: Prisma.DateTimeFilter<"PlanSnapshot"> | Date | string
   goal?: Prisma.XOR<Prisma.GoalScalarRelationFilter, Prisma.GoalWhereInput>
 }
@@ -195,12 +235,19 @@ export type PlanSnapshotOrderByWithRelationInput = {
   snapshot?: Prisma.SortOrder
   description?: Prisma.SortOrderInput | Prisma.SortOrder
   operation?: Prisma.SortOrderInput | Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  actorId?: Prisma.SortOrderInput | Prisma.SortOrder
+  requestKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  requestHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  editMetadata?: Prisma.SortOrderInput | Prisma.SortOrder
+  result?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   goal?: Prisma.GoalOrderByWithRelationInput
 }
 
 export type PlanSnapshotWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  actorId_requestKey?: Prisma.PlanSnapshotActorIdRequestKeyCompoundUniqueInput
   AND?: Prisma.PlanSnapshotWhereInput | Prisma.PlanSnapshotWhereInput[]
   OR?: Prisma.PlanSnapshotWhereInput[]
   NOT?: Prisma.PlanSnapshotWhereInput | Prisma.PlanSnapshotWhereInput[]
@@ -208,9 +255,15 @@ export type PlanSnapshotWhereUniqueInput = Prisma.AtLeast<{
   snapshot?: Prisma.JsonFilter<"PlanSnapshot">
   description?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
   operation?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  scope?: Prisma.StringFilter<"PlanSnapshot"> | string
+  actorId?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  requestKey?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  requestHash?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  editMetadata?: Prisma.JsonNullableFilter<"PlanSnapshot">
+  result?: Prisma.JsonNullableFilter<"PlanSnapshot">
   createdAt?: Prisma.DateTimeFilter<"PlanSnapshot"> | Date | string
   goal?: Prisma.XOR<Prisma.GoalScalarRelationFilter, Prisma.GoalWhereInput>
-}, "id">
+}, "id" | "actorId_requestKey">
 
 export type PlanSnapshotOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -218,6 +271,12 @@ export type PlanSnapshotOrderByWithAggregationInput = {
   snapshot?: Prisma.SortOrder
   description?: Prisma.SortOrderInput | Prisma.SortOrder
   operation?: Prisma.SortOrderInput | Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  actorId?: Prisma.SortOrderInput | Prisma.SortOrder
+  requestKey?: Prisma.SortOrderInput | Prisma.SortOrder
+  requestHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  editMetadata?: Prisma.SortOrderInput | Prisma.SortOrder
+  result?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.PlanSnapshotCountOrderByAggregateInput
   _max?: Prisma.PlanSnapshotMaxOrderByAggregateInput
@@ -233,6 +292,12 @@ export type PlanSnapshotScalarWhereWithAggregatesInput = {
   snapshot?: Prisma.JsonWithAggregatesFilter<"PlanSnapshot">
   description?: Prisma.StringNullableWithAggregatesFilter<"PlanSnapshot"> | string | null
   operation?: Prisma.StringNullableWithAggregatesFilter<"PlanSnapshot"> | string | null
+  scope?: Prisma.StringWithAggregatesFilter<"PlanSnapshot"> | string
+  actorId?: Prisma.StringNullableWithAggregatesFilter<"PlanSnapshot"> | string | null
+  requestKey?: Prisma.StringNullableWithAggregatesFilter<"PlanSnapshot"> | string | null
+  requestHash?: Prisma.StringNullableWithAggregatesFilter<"PlanSnapshot"> | string | null
+  editMetadata?: Prisma.JsonNullableWithAggregatesFilter<"PlanSnapshot">
+  result?: Prisma.JsonNullableWithAggregatesFilter<"PlanSnapshot">
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"PlanSnapshot"> | Date | string
 }
 
@@ -241,6 +306,12 @@ export type PlanSnapshotCreateInput = {
   snapshot: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: string | null
   operation?: string | null
+  scope?: string
+  actorId?: string | null
+  requestKey?: string | null
+  requestHash?: string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   goal: Prisma.GoalCreateNestedOneWithoutSnapshotsInput
 }
@@ -251,6 +322,12 @@ export type PlanSnapshotUncheckedCreateInput = {
   snapshot: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: string | null
   operation?: string | null
+  scope?: string
+  actorId?: string | null
+  requestKey?: string | null
+  requestHash?: string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -259,6 +336,12 @@ export type PlanSnapshotUpdateInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   goal?: Prisma.GoalUpdateOneRequiredWithoutSnapshotsNestedInput
 }
@@ -269,6 +352,12 @@ export type PlanSnapshotUncheckedUpdateInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -278,6 +367,12 @@ export type PlanSnapshotCreateManyInput = {
   snapshot: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: string | null
   operation?: string | null
+  scope?: string
+  actorId?: string | null
+  requestKey?: string | null
+  requestHash?: string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -286,6 +381,12 @@ export type PlanSnapshotUpdateManyMutationInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -295,6 +396,12 @@ export type PlanSnapshotUncheckedUpdateManyInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -308,12 +415,23 @@ export type PlanSnapshotOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
 }
 
+export type PlanSnapshotActorIdRequestKeyCompoundUniqueInput = {
+  actorId: string
+  requestKey: string
+}
+
 export type PlanSnapshotCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   goalId?: Prisma.SortOrder
   snapshot?: Prisma.SortOrder
   description?: Prisma.SortOrder
   operation?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  actorId?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrder
+  requestHash?: Prisma.SortOrder
+  editMetadata?: Prisma.SortOrder
+  result?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -322,6 +440,10 @@ export type PlanSnapshotMaxOrderByAggregateInput = {
   goalId?: Prisma.SortOrder
   description?: Prisma.SortOrder
   operation?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  actorId?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrder
+  requestHash?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -330,6 +452,10 @@ export type PlanSnapshotMinOrderByAggregateInput = {
   goalId?: Prisma.SortOrder
   description?: Prisma.SortOrder
   operation?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
+  actorId?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrder
+  requestHash?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -380,6 +506,12 @@ export type PlanSnapshotCreateWithoutGoalInput = {
   snapshot: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: string | null
   operation?: string | null
+  scope?: string
+  actorId?: string | null
+  requestKey?: string | null
+  requestHash?: string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -388,6 +520,12 @@ export type PlanSnapshotUncheckedCreateWithoutGoalInput = {
   snapshot: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: string | null
   operation?: string | null
+  scope?: string
+  actorId?: string | null
+  requestKey?: string | null
+  requestHash?: string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -426,6 +564,12 @@ export type PlanSnapshotScalarWhereInput = {
   snapshot?: Prisma.JsonFilter<"PlanSnapshot">
   description?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
   operation?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  scope?: Prisma.StringFilter<"PlanSnapshot"> | string
+  actorId?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  requestKey?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  requestHash?: Prisma.StringNullableFilter<"PlanSnapshot"> | string | null
+  editMetadata?: Prisma.JsonNullableFilter<"PlanSnapshot">
+  result?: Prisma.JsonNullableFilter<"PlanSnapshot">
   createdAt?: Prisma.DateTimeFilter<"PlanSnapshot"> | Date | string
 }
 
@@ -434,6 +578,12 @@ export type PlanSnapshotCreateManyGoalInput = {
   snapshot: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: string | null
   operation?: string | null
+  scope?: string
+  actorId?: string | null
+  requestKey?: string | null
+  requestHash?: string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
 }
 
@@ -442,6 +592,12 @@ export type PlanSnapshotUpdateWithoutGoalInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -450,6 +606,12 @@ export type PlanSnapshotUncheckedUpdateWithoutGoalInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -458,6 +620,12 @@ export type PlanSnapshotUncheckedUpdateManyWithoutGoalInput = {
   snapshot?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   operation?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  actorId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  requestHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  editMetadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  result?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -469,6 +637,12 @@ export type PlanSnapshotSelect<ExtArgs extends runtime.Types.Extensions.Internal
   snapshot?: boolean
   description?: boolean
   operation?: boolean
+  scope?: boolean
+  actorId?: boolean
+  requestKey?: boolean
+  requestHash?: boolean
+  editMetadata?: boolean
+  result?: boolean
   createdAt?: boolean
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["planSnapshot"]>
@@ -479,6 +653,12 @@ export type PlanSnapshotSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   snapshot?: boolean
   description?: boolean
   operation?: boolean
+  scope?: boolean
+  actorId?: boolean
+  requestKey?: boolean
+  requestHash?: boolean
+  editMetadata?: boolean
+  result?: boolean
   createdAt?: boolean
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["planSnapshot"]>
@@ -489,6 +669,12 @@ export type PlanSnapshotSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   snapshot?: boolean
   description?: boolean
   operation?: boolean
+  scope?: boolean
+  actorId?: boolean
+  requestKey?: boolean
+  requestHash?: boolean
+  editMetadata?: boolean
+  result?: boolean
   createdAt?: boolean
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["planSnapshot"]>
@@ -499,10 +685,16 @@ export type PlanSnapshotSelectScalar = {
   snapshot?: boolean
   description?: boolean
   operation?: boolean
+  scope?: boolean
+  actorId?: boolean
+  requestKey?: boolean
+  requestHash?: boolean
+  editMetadata?: boolean
+  result?: boolean
   createdAt?: boolean
 }
 
-export type PlanSnapshotOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "goalId" | "snapshot" | "description" | "operation" | "createdAt", ExtArgs["result"]["planSnapshot"]>
+export type PlanSnapshotOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "goalId" | "snapshot" | "description" | "operation" | "scope" | "actorId" | "requestKey" | "requestHash" | "editMetadata" | "result" | "createdAt", ExtArgs["result"]["planSnapshot"]>
 export type PlanSnapshotInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   goal?: boolean | Prisma.GoalDefaultArgs<ExtArgs>
 }
@@ -524,6 +716,12 @@ export type $PlanSnapshotPayload<ExtArgs extends runtime.Types.Extensions.Intern
     snapshot: runtime.JsonValue
     description: string | null
     operation: string | null
+    scope: string
+    actorId: string | null
+    requestKey: string | null
+    requestHash: string | null
+    editMetadata: runtime.JsonValue | null
+    result: runtime.JsonValue | null
     createdAt: Date
   }, ExtArgs["result"]["planSnapshot"]>
   composites: {}
@@ -954,6 +1152,12 @@ export interface PlanSnapshotFieldRefs {
   readonly snapshot: Prisma.FieldRef<"PlanSnapshot", 'Json'>
   readonly description: Prisma.FieldRef<"PlanSnapshot", 'String'>
   readonly operation: Prisma.FieldRef<"PlanSnapshot", 'String'>
+  readonly scope: Prisma.FieldRef<"PlanSnapshot", 'String'>
+  readonly actorId: Prisma.FieldRef<"PlanSnapshot", 'String'>
+  readonly requestKey: Prisma.FieldRef<"PlanSnapshot", 'String'>
+  readonly requestHash: Prisma.FieldRef<"PlanSnapshot", 'String'>
+  readonly editMetadata: Prisma.FieldRef<"PlanSnapshot", 'Json'>
+  readonly result: Prisma.FieldRef<"PlanSnapshot", 'Json'>
   readonly createdAt: Prisma.FieldRef<"PlanSnapshot", 'DateTime'>
 }
     

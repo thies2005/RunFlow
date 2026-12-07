@@ -1,7 +1,9 @@
 package com.runflow2.app.data.net
 
 import com.runflow2.app.core.util.AppLog
+import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.data.repo.SettingsRepository
+import com.runflow2.app.data.repo.mayUploadHealthDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +32,24 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class ReadinessRequestScope(
+    val generation: Long,
+    val origin: String,
+    val userId: String,
+    val upload: ReadinessUploadPolicy? = null,
+)
+
+data class ReadinessUploadPolicy(val date: String?, val consentSince: Long, val includeHistory: Boolean) {
+    internal fun permits(policy: AppSettings): Boolean =
+        policy.healthMetricsSyncEnabled && policy.healthMetricsConsentSince == consentSince &&
+            policy.uploadExistingHealthEnabled == includeHistory &&
+            if (date == null) includeHistory else policy.mayUploadHealthDate(date)
+}
+
 /**
  * OkHttp + Retrofit wiring: bearer-token header injection, single-flight 401
- * refresh with one automatic retry, and a hot-swappable base URL (settings).
+ * refresh with one automatic retry, and origin validation. A workspace client
+ * keeps its origin and authenticated identity for its entire lifetime.
  */
 class NetworkClient(
     private val authStore: SessionTokenStore?,
@@ -40,6 +57,8 @@ class NetworkClient(
     private val settings: SettingsRepository? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     serverUrlFlow: Flow<String>? = settings?.settings?.map { it.serverUrl },
+    private val workspaceBound: Boolean = false,
+    private val workspaceUserId: String? = null,
 ) {
     @Volatile
     var previousBaseUrl: String? = Api.normalizeServerUrl(initialBaseUrl)
@@ -56,6 +75,21 @@ class NetworkClient(
     private val apiLock = Any()
     private val generation = AtomicLong(0)
     private val lifecycleMutex = Mutex()
+    @Volatile private var retired = false
+    private data class RequestGeneration(val value: Long)
+
+    internal fun retire() {
+        retired = true
+        invalidateConnection()
+    }
+
+    private fun matchesWorkspace(origin: String): Boolean {
+        if (retired || baseUrl != origin) return false
+        if (!workspaceBound) return true
+        val session = (authStore as? AuthStore)?.state?.value ?: return false
+        return session.initialized && if (workspaceUserId == null) !session.loggedIn
+        else session.loggedIn && session.userId == workspaceUserId && session.origin == origin
+    }
 
     fun connectionGeneration(): Long = generation.get()
     fun invalidateConnection() {
@@ -64,7 +98,9 @@ class NetworkClient(
     }
     suspend fun <T> withConnectionFence(expected: Long, block: suspend () -> T): T = lifecycleMutex.withLock {
         val policy = settings?.settingsOnce()
-        if (generation.get() != expected || (policy != null && (!policy.connectionEnabled || policy.serverUrl.isBlank()))) {
+        if (generation.get() != expected || !matchesWorkspace(baseUrl) ||
+            (policy != null && (!policy.connectionEnabled || policy.serverUrl.isBlank() ||
+                (workspaceBound && Api.normalizeServerUrl(policy.serverUrl) != baseUrl)))) {
             throw IOException("Server connection changed")
         }
         block()
@@ -74,18 +110,13 @@ class NetworkClient(
     private val originReady = CompletableDeferred<Unit>()
     private val originState = MutableStateFlow<Result<String>?>(null)
 
-    init {
-        if (serverUrlFlow == null) {
-            originState.value = Result.success(baseUrl)
-            originReady.complete(Unit)
-        }
-        else observeServerUrl(serverUrlFlow, scope)
-        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) okHttp.dispatcher.cancelAll() } } }
-    }
-
     suspend fun awaitReady() = originReady.await()
 
     suspend fun awaitOrigin(serverUrls: Flow<String>) {
+        if (workspaceBound) {
+            if (!matchesWorkspace(Api.normalizeServerUrl(serverUrls.first()))) throw IOException("Workspace changed")
+            return
+        }
         combine(originState, serverUrls) { origin, url -> origin to Api.normalizeServerUrl(url) }
             .first { (origin, desired) -> origin != null && (origin.isFailure || origin.getOrNull() == desired) }
             .first!!.getOrThrow()
@@ -143,6 +174,13 @@ class NetworkClient(
             path.endsWith("/auth/forgot-password") ||
             path.endsWith("/auth/reset-password")
 
+    private fun permitsReadiness(request: Request, origin: String, policy: AppSettings?): Boolean {
+        val scope = request.tag(ReadinessRequestScope::class.java) ?: return true
+        return scope.origin == origin && scope.generation == generation.get() &&
+            (authStore as? AuthStore)?.state?.value?.userId == scope.userId &&
+            policy?.healthMetricsSyncEnabled == true && scope.upload?.permits(policy) != false
+    }
+
     private val authHeaderInterceptor = Interceptor { chain ->
         val request = chain.request()
         val requestGeneration = generation.get()
@@ -151,21 +189,30 @@ class NetworkClient(
         val origin = request.url.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/")
         if (policy != null && Api.normalizeServerUrl(policy.serverUrl) != origin) throw IOException("Server origin changed")
         if (policy != null && !requestAllowed(policy, request.method, request.url.encodedPath)) throw IOException("Upload consent is disabled")
-        val authed = synchronized(apiLock) {
-            if (request.url.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/") != baseUrl) {
-                throw IOException("Server origin changed; retry the request")
-            }
+        fun addAuthorization(): Request = synchronized(apiLock) {
+            if (origin != baseUrl) throw IOException("Server origin changed; retry the request")
+            if (requestGeneration != generation.get() || !matchesWorkspace(origin)) throw IOException("Workspace changed")
+            val authEndpoint = isAuthEndpoint(request.url.encodedPath)
             val token = authStore?.accessToken()
-            val skipAuth = isAuthEndpoint(request.url.encodedPath)
-            if (!skipAuth && !token.isNullOrEmpty()) {
-                request.newBuilder().header("Authorization", "Bearer $token").build()
-            } else {
-                request
+            if (workspaceBound && !authEndpoint && token.isNullOrEmpty()) throw IOException("Sign in first")
+            val builder = request.newBuilder().tag(RequestGeneration::class.java, RequestGeneration(requestGeneration))
+            if (!authEndpoint && !token.isNullOrEmpty()) builder.header("Authorization", "Bearer $token")
+            else if (workspaceBound) builder.removeHeader("Authorization")
+            builder.build()
+        }
+        val readiness = request.tag(ReadinessRequestScope::class.java)
+        val authed = if (readiness == null) addAuthorization() else runBlocking {
+            // Readiness additionally fences the active upload policy at bearer capture.
+            withConnectionFence(readiness.generation) {
+                if (!permitsReadiness(request, origin, settings?.settingsOnce())) {
+                    throw IOException("Readiness sync scope or consent changed")
+                }
+                addAuthorization()
             }
         }
         val response = chain.proceed(authed)
         val currentPolicy = settings?.let { runBlocking { it.settingsOnce() } }
-        if (generation.get() != requestGeneration || (currentPolicy != null &&
+        if (!matchesWorkspace(origin) || !permitsReadiness(request, origin, currentPolicy) || generation.get() != requestGeneration || (currentPolicy != null &&
                 (!currentPolicy.connectionEnabled || currentPolicy.serverUrl.isBlank() || Api.normalizeServerUrl(currentPolicy.serverUrl) != origin ||
                     !requestAllowed(currentPolicy, request.method, request.url.encodedPath)))) {
             response.close()
@@ -185,25 +232,33 @@ class NetworkClient(
             val requestUrl = response.request.url
             val requestOrigin = requestUrl.newBuilder().encodedPath("/").query(null).fragment(null).build()
             val origin = requestOrigin.toString().removeSuffix("/")
-            if (baseUrl != origin) return null
+            if (!matchesWorkspace(origin)) return null
             // Bind refresh to the server which issued the 401, never a later setting.
             val originalApi = createApi(requestOrigin.toString())
             AppLog.i("Net", "401 on ${requestUrl.encodedPath} — refreshing session")
-            val refreshGeneration = generation.get()
+            val refreshGeneration = response.request.tag(RequestGeneration::class.java)?.value ?: return null
             val newToken = runBlocking {
                 try {
                     withConnectionFence(refreshGeneration) {
-                        authStore?.refreshWith {
+                        val tagged = response.request.tag(ReadinessRequestScope::class.java) != null
+                        if (tagged && !permitsReadiness(response.request, origin, settings?.settingsOnce())) {
+                            throw IOException("Readiness sync scope or consent changed")
+                        }
+                        val updated = authStore?.refreshWith {
                             if (baseUrl != origin) throw IOException("Server origin changed during refresh")
                             originalApi
                         }
+                        if (tagged && !permitsReadiness(response.request, origin, settings?.settingsOnce())) {
+                            throw IOException("Readiness sync scope or consent changed")
+                        }
+                        updated
                     }
                 } catch (_: IOException) { null }
             } ?: run {
                 AppLog.w("Net", "token refresh failed — request left unauthenticated")
                 return null
             }
-            if (baseUrl != origin) return null
+            if (!matchesWorkspace(origin) || generation.get() != refreshGeneration) return null
             return response.request.newBuilder()
                 .header("Authorization", "Bearer $newToken")
                 .build()
@@ -230,7 +285,17 @@ class NetworkClient(
         .authenticator(tokenAuthenticator)
         .build() }
 
+    init {
+        if (serverUrlFlow == null) {
+            originState.value = Result.success(baseUrl)
+            originReady.complete(Unit)
+        }
+        else observeServerUrl(serverUrlFlow, scope)
+        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) okHttp.dispatcher.cancelAll() } } }
+    }
+
     fun api(): RunFlowApi {
+        if (retired) throw IOException("Workspace changed")
         if (baseUrl.isBlank()) throw IOException("No server configured")
         cachedApi?.let { return it }
         synchronized(apiLock) {

@@ -7,12 +7,14 @@ import {
     Area,
     Line,
     Bar,
+    CartesianGrid,
     XAxis,
     YAxis,
     Tooltip,
     Legend,
     ReferenceLine,
 } from 'recharts';
+import { chartAxis, chartGrid, chartTooltip, SERIES_COLORS } from '@/components/charts/chartTheme';
 import { format } from 'date-fns';
 import { BarChart2, Layers } from 'lucide-react';
 
@@ -96,7 +98,7 @@ function CustomPmcTooltip({ active, payload, label, viewMode }: CustomTooltipPro
     }
 
     return (
-        <div className="bg-background-secondary border border-line rounded-md p-3 text-xs space-y-1.5 min-w-[200px]">
+        <div className={`${chartTooltip.panelClassName} space-y-1.5 min-w-[200px]`}>
             <div className="font-semibold text-foreground border-b border-line pb-1 flex justify-between items-center">
                 <span>{dateFormatted}</span>
                 {tsbVal !== null && viewMode !== 'split' && (
@@ -111,12 +113,12 @@ function CustomPmcTooltip({ active, payload, label, viewMode }: CustomTooltipPro
                     <div key={idx} className="flex items-center justify-between gap-4">
                         <span className="flex items-center gap-1.5 text-foreground-muted">
                             <span
-                                className="w-2.5 h-2.5 rounded-full inline-block"
-                                style={{ backgroundColor: item.color }}
+                                className={chartTooltip.swatchClassName}
+                                style={{ backgroundColor: item.dataKey?.startsWith('tsb') && item.value < 0 ? SERIES_COLORS.negativeTsb : item.color }}
                             />
                             {item.name}:
                         </span>
-                        <span className="font-mono font-semibold text-foreground">
+                        <span className="font-mono tabular-nums font-semibold text-foreground">
                             {typeof item.value === 'number' ? item.value.toFixed(1) : item.value}
                         </span>
                     </div>
@@ -349,40 +351,29 @@ function SplitPmcChartComponent({
                     <ComposedChart data={chartData} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
                         <defs>
                             <linearGradient id="ctlCombinedGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                                <stop offset="5%" stopColor={SERIES_COLORS.ctl} stopOpacity={0.3} />
+                                <stop offset="95%" stopColor={SERIES_COLORS.ctl} stopOpacity={0.0} />
                             </linearGradient>
                             <linearGradient id="ctlRunGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                                <stop offset="5%" stopColor={SERIES_COLORS.ctl} stopOpacity={0.3} />
+                                <stop offset="95%" stopColor={SERIES_COLORS.ctl} stopOpacity={0.0} />
                             </linearGradient>
                             <linearGradient id="ctlBikeGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                                <stop offset="5%" stopColor={SERIES_COLORS.ctl} stopOpacity={0.3} />
+                                <stop offset="95%" stopColor={SERIES_COLORS.ctl} stopOpacity={0.0} />
                             </linearGradient>
                         </defs>
 
-                        <XAxis
+                        <CartesianGrid {...chartGrid} />
+                        <XAxis {...chartAxis}
                             dataKey="dateFormatted"
-                            stroke="var(--foreground-muted)"
-                            tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
-                            axisLine={{ stroke: 'var(--line)' }}
-                            tickLine={false}
                         />
-                        <YAxis
+                        <YAxis {...chartAxis}
                             yAxisId="left"
-                            stroke="var(--foreground-muted)"
-                            tick={{ fill: 'var(--foreground-muted)', fontSize: 11 }}
-                            axisLine={{ stroke: 'var(--line)' }}
-                            tickLine={false}
                         />
-                        <YAxis
+                        <YAxis {...chartAxis} fontSize={10}
                             yAxisId="right"
                             orientation="right"
-                            stroke="var(--foreground-muted)"
-                            tick={{ fill: 'var(--foreground-muted)', fontSize: 10 }}
-                            axisLine={false}
-                            tickLine={false}
                             domain={[0, 'dataMax + 40']}
                             hide
                         />
@@ -410,7 +401,7 @@ function SplitPmcChartComponent({
                                 yAxisId="right"
                                 dataKey="combinedTss"
                                 name="Daily TSS"
-                                fill="#64748b"
+                                fill="var(--foreground-muted)"
                                 opacity={0.35}
                                 maxBarSize={8}
                             />
@@ -421,7 +412,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="ctlCombined"
                                 name="Fitness (CTL)"
-                                stroke="#3b82f6"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2.5}
                                 fill="url(#ctlCombinedGrad)"
                                 dot={false}
@@ -433,7 +424,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="atlCombined"
                                 name="Fatigue (ATL)"
-                                stroke="#f97316"
+                                stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.8}
                                 dot={false}
                             />
@@ -444,7 +435,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="tsbCombined"
                                 name="Form (TSB)"
-                                stroke="#10b981"
+                                stroke={SERIES_COLORS.tsb}
                                 strokeWidth={1.8}
                                 strokeDasharray="3 3"
                                 dot={false}
@@ -457,7 +448,7 @@ function SplitPmcChartComponent({
                                 yAxisId="right"
                                 dataKey="runTss"
                                 name="Run rTSS"
-                                fill="#3b82f6"
+                                fill={SERIES_COLORS.ctl}
                                 opacity={0.35}
                                 maxBarSize={8}
                             />
@@ -468,7 +459,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="ctlRunning"
                                 name="Running CTL"
-                                stroke="#3b82f6"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2.5}
                                 fill="url(#ctlRunGrad)"
                                 dot={false}
@@ -480,7 +471,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="atlRunning"
                                 name="Running ATL"
-                                stroke="#f97316"
+                                stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.8}
                                 dot={false}
                             />
@@ -491,7 +482,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="tsbRunning"
                                 name="Running TSB"
-                                stroke="#10b981"
+                                stroke={SERIES_COLORS.tsb}
                                 strokeWidth={1.8}
                                 strokeDasharray="3 3"
                                 dot={false}
@@ -504,7 +495,7 @@ function SplitPmcChartComponent({
                                 yAxisId="right"
                                 dataKey="bikeTss"
                                 name="Bike TSS"
-                                fill="#64748b"
+                                fill="var(--foreground-muted)"
                                 opacity={0.35}
                                 maxBarSize={8}
                             />
@@ -515,7 +506,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="ctlBike"
                                 name="Cycling CTL"
-                                stroke="#3b82f6"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2.5}
                                 fill="url(#ctlBikeGrad)"
                                 dot={false}
@@ -527,7 +518,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="atlBike"
                                 name="Cycling ATL"
-                                stroke="#f97316"
+                                stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.8}
                                 dot={false}
                             />
@@ -538,7 +529,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="tsbBike"
                                 name="Cycling TSB"
-                                stroke="#10b981"
+                                stroke={SERIES_COLORS.tsb}
                                 strokeWidth={1.8}
                                 strokeDasharray="3 3"
                                 dot={false}
@@ -552,7 +543,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="ctlRunning"
                                 name="Running CTL"
-                                stroke="#3b82f6"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2.5}
                                 dot={false}
                             />
@@ -563,7 +554,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="ctlBike"
                                 name="Cycling CTL"
-                                stroke="#3b82f6"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2.5}
                                 strokeDasharray="6 3"
                                 dot={false}
@@ -575,7 +566,7 @@ function SplitPmcChartComponent({
                                 type="monotone"
                                 dataKey="ctlCombined"
                                 name="Combined CTL"
-                                stroke="#3b82f6"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2}
                                 strokeDasharray="4 4"
                                 dot={false}

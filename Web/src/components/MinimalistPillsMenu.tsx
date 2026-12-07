@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { evictAuthBoundCaches } from '@/lib/pwa/authCacheEviction';
 import { useTheme } from 'next-themes';
+import Link from 'next/link';
 import {
     ChevronLeft, ChevronRight, LogOut, Sun, Moon, Monitor,
     Trophy, Heart, Activity, Sliders, Link2, Bell, Settings,
@@ -162,6 +163,10 @@ function MobilePanel({
                         <div className="h-px bg-line mx-5" />
 
                         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
+                            <Link href="/settings" onClick={onClose} className="flex items-center gap-3 rounded-md bg-surface px-3.5 py-3 text-sm font-medium text-foreground hover:bg-surface-hover">
+                                <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                All Settings
+                            </Link>
                             {menuItems.map((item) => (
                                 <button
                                     key={item.id}
@@ -290,6 +295,10 @@ function DesktopPopover({
             </div>
 
             <div className="max-h-[65vh] overflow-y-auto p-2 space-y-1">
+                <Link href="/settings" onClick={onClose} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-foreground hover:bg-surface-hover">
+                    <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    All Settings
+                </Link>
                 {menuItems.map((item) => (
                     <button
                         key={item.id}

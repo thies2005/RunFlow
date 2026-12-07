@@ -6,6 +6,7 @@ import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders
 import { errorResponses } from '@/lib/api/apiResponse';
 import { serializeBaseline } from '@/lib/readiness/serialization';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET(request: NextRequest) {
     try {
@@ -47,30 +48,35 @@ export async function PUT(request: NextRequest) {
             return errorResponses.unauthorized();
         }
 
-        // Re-ingestion gate for withdrawn HEALTH_DATA consent (p3:
-        // HEALTH_DATA_WITHDRAWN_INCOMPLETE_CASCADE): withdrawal deletes the
-        // user's readiness baseline, so silently re-upserting it must be
-        // refused.
-        if (await healthDataConsentWithdrawn(authUser.id)) {
-            return errorResponses.badRequest(HEALTH_DATA_WITHDRAWN_MESSAGE);
-        }
-
         const body = await request.json();
 
-        const baseline = await prisma.readinessBaseline.upsert({
-            where: { userId: authUser.id },
-            create: {
-                userId: authUser.id,
-                rhrMedian30Day: body.rhrMedian30Day,
-                sleepAverage28Day: body.sleepAverage28Day,
-                lastUpdated: new Date(),
-            },
-            update: {
-                rhrMedian30Day: body.rhrMedian30Day,
-                sleepAverage28Day: body.sleepAverage28Day,
-                lastUpdated: new Date(),
-            },
+        // Take the shared per-user health-data lock and re-read consent inside
+        // the write transaction so a concurrent withdrawal cannot be defeated
+        // by an in-flight baseline sync.
+        const baseline = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, authUser.id);
+            if (await healthDataConsentWithdrawn(authUser.id, tx)) {
+                return null;
+            }
+            return tx.readinessBaseline.upsert({
+                where: { userId: authUser.id },
+                create: {
+                    userId: authUser.id,
+                    rhrMedian30Day: body.rhrMedian30Day,
+                    sleepAverage28Day: body.sleepAverage28Day,
+                    lastUpdated: new Date(),
+                },
+                update: {
+                    rhrMedian30Day: body.rhrMedian30Day,
+                    sleepAverage28Day: body.sleepAverage28Day,
+                    lastUpdated: new Date(),
+                },
+            });
         });
+
+        if (!baseline) {
+            return errorResponses.badRequest(HEALTH_DATA_WITHDRAWN_MESSAGE);
+        }
 
         return NextResponse.json(serializeBaseline(baseline), { headers: rateLimitHeaders(rateLimitResult) });
     } catch (error) {

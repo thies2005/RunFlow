@@ -5,11 +5,18 @@ import { auth } from '@/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { RaceType, PlanSport } from '@/generated/prisma/browser';
+// Prisma.TransactionClient is only exported by the server entry point.
+import type { Prisma } from '@/generated/prisma/client';
 import {
     TRIATHLON_RACE_TYPES,
     type PlanConfig,
 } from '@/lib/plans';
 import { regenerateGoalPlan } from '@/lib/services/plan-creation';
+import {
+    isConcurrentWrite,
+    revisionRequired,
+    WorkoutRevisionRequiredError,
+} from '@/lib/plans/revisioned-move';
 
 export async function GET() {
     try {
@@ -262,21 +269,18 @@ export async function POST(req: NextRequest) {
             },
         });
 
-        // Update user if there's anything to update
-        if (Object.keys(userUpdateData).length > 0) {
-            await prisma.user.update({
-                where: { id: session.user.id },
-                data: userUpdateData
+        // The profile update and the plan rewrite commit together or not at
+        // all (see the transaction below): a transient conflict while the
+        // plan is re-derived must not leave the saved thresholds out of step
+        // with the plan they describe.
+        const recomputePlan = async (tx: Prisma.TransactionClient) => {
+            // 3. Find Active Goal
+            const activeGoal = await tx.goal.findFirst({
+                where: { userId: session.user.id, isActive: true },
             });
-        }
 
+            if (!activeGoal) return null;
 
-        // 3. Find Active Goal
-        const activeGoal = await prisma.goal.findFirst({
-            where: { userId: session.user.id, isActive: true },
-        });
-
-        if (activeGoal) {
             const runs = runsPerWeek || 4;
             const rides = ridesPerWeek || 0;
             const swims = swimsPerWeek || 0;
@@ -308,7 +312,7 @@ export async function POST(req: NextRequest) {
             // Regenerate Plan
 
             // Preserve the current plan anchor by reusing the earliest pending workout date.
-            const firstPendingWorkout = await prisma.workout.findFirst({
+            const firstPendingWorkout = await tx.workout.findFirst({
                 where: {
                     goalId: activeGoal.id,
                     isCompleted: false,
@@ -352,7 +356,7 @@ export async function POST(req: NextRequest) {
                 const nextRaceDate = (raceDate ? new Date(raceDate) : null) || activeGoal.raceDate || new Date(startDate.getTime() + 12 * MS_PER_WEEK);
                 const totalWeeks = Math.max(4, Math.ceil((new Date(nextRaceDate).getTime() - new Date(startDate).getTime()) / MS_PER_WEEK));
 
-                const userThresholds = await prisma.user.findUnique({
+                const userThresholds = await tx.user.findUnique({
                     where: { id: session.user.id },
                     select: { ftpWatts: true, swimCssSecPer100m: true },
                 });
@@ -407,15 +411,20 @@ export async function POST(req: NextRequest) {
                     hrRest: typeof restingHeartRate === 'number' ? Math.round(restingHeartRate) : currentUser?.hrRest ?? null,
                 };
 
+                // Joins this transaction: an enrolled plan throws
+                // WorkoutRevisionRequiredError under the Goal lock, which rolls
+                // the whole settings update back.
                 await regenerateGoalPlan({
                     goalId: activeGoal.id,
                     planConfig,
                     updatePlanStartDate: true,
                     firstPendingDate: firstPendingWorkout?.scheduledDate ?? null,
+                    db: tx,
                 });
+                return null;
             } else {
                 // Update Goal Settings (currentVdot is set inside recalculateWorkoutPaces)
-                await prisma.goal.update({
+                await tx.goal.update({
                     where: { id: activeGoal.id },
                     data: {
                         runsPerWeek: runs,
@@ -434,7 +443,7 @@ export async function POST(req: NextRequest) {
                     }
                 });
 
-                const result = await recalculateWorkoutPaces(activeGoal.id, newVdot, {
+                return recalculateWorkoutPaces(activeGoal.id, newVdot, {
                     thresholdHeartRate: typeof thresholdHeartRate === 'number' ? Math.round(thresholdHeartRate) : currentUser?.thresholdHeartRate ?? null,
                     hrZone1Max: typeof hrZone1Max === 'number' ? Math.round(hrZone1Max) : currentUser?.hrZone1Max ?? null,
                     hrZone2Max: typeof hrZone2Max === 'number' ? Math.round(hrZone2Max) : currentUser?.hrZone2Max ?? null,
@@ -444,9 +453,39 @@ export async function POST(req: NextRequest) {
                     hrZone6Max: typeof hrZone6Max === 'number' ? Math.round(hrZone6Max) : currentUser?.hrZone6Max ?? null,
                     hrMax: typeof maxHeartRate === 'number' ? Math.round(maxHeartRate) : currentUser?.hrMax ?? null,
                     hrRest: typeof restingHeartRate === 'number' ? Math.round(restingHeartRate) : currentUser?.hrRest ?? null,
-                });
-                console.log(`Pace recalculation complete: ${result.updatedCount} updated, ${result.skippedCount} skipped`);
+                }, tx);
             }
+        };
+
+        let paceResult: Awaited<ReturnType<typeof recalculateWorkoutPaces>> | null = null;
+        // Deadlocks between concurrent plan writers are transient: retry the
+        // whole transaction, never a part of it.
+        for (let attempt = 0; ; attempt++) {
+            try {
+                paceResult = await prisma.$transaction(async (tx) => {
+                    const plan = await recomputePlan(tx);
+
+                    // Update user if there's anything to update. It shares the
+                    // plan's transaction and runs last, so the User row lock
+                    // is held only until commit.
+                    if (Object.keys(userUpdateData).length > 0) {
+                        await tx.user.update({
+                            where: { id: session.user.id },
+                            data: userUpdateData
+                        });
+                    }
+                    return plan;
+                }, { timeout: 30_000 });
+                break;
+            } catch (error) {
+                if (error instanceof WorkoutRevisionRequiredError) {
+                    return NextResponse.json(revisionRequired, { status: 428 });
+                }
+                if (!isConcurrentWrite(error) || attempt === 2) throw error;
+            }
+        }
+        if (paceResult) {
+            console.log(`Pace recalculation complete: ${paceResult.updatedCount} updated, ${paceResult.skippedCount} skipped`);
         }
 
         return NextResponse.json({ success: true, vdot: newVdot });

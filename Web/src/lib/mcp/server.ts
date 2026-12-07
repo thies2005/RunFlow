@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 export { applyPlanDefaults, type PlanDefaultsOverrides, type AppliedPlanDefaults } from '@/lib/plans/defaults';
 
 export interface McpToolAnnotation {
@@ -20,11 +20,39 @@ export interface McpTool {
     handler: (params: any, context?: any) => Promise<any> | any;
 }
 
+export interface McpPromptArgument {
+    name: string;
+    description?: string;
+    required?: boolean;
+}
+
+export interface McpPromptMessage {
+    role: 'user' | 'assistant';
+    content: { type: 'text'; text: string };
+}
+
+export interface McpPrompt {
+    name: string;
+    description?: string;
+    arguments?: McpPromptArgument[];
+    handler: (args: Record<string, string>, context?: any) => Promise<{ description?: string; messages: McpPromptMessage[] }> | { description?: string; messages: McpPromptMessage[] };
+}
+
+export interface McpResource {
+    uri: string;
+    name: string;
+    description?: string;
+    mimeType?: string;
+    handler: (context?: any) => Promise<string> | string;
+}
+
 export interface McpServerOptions {
     name: string;
     version?: string;
     instructions?: string;
     tools?: McpTool[];
+    prompts?: McpPrompt[];
+    resources?: McpResource[];
 }
 
 export interface JsonRpcRequest {
@@ -76,6 +104,8 @@ export class McpServer {
     public readonly version: string;
     public readonly instructions?: string;
     private tools: Map<string, McpTool> = new Map();
+    private prompts: Map<string, McpPrompt> = new Map();
+    private resources: Map<string, McpResource> = new Map();
 
     constructor(options: McpServerOptions) {
         this.name = options.name;
@@ -84,6 +114,16 @@ export class McpServer {
         if (options.tools) {
             for (const tool of options.tools) {
                 this.registerTool(tool);
+            }
+        }
+        if (options.prompts) {
+            for (const prompt of options.prompts) {
+                this.registerPrompt(prompt);
+            }
+        }
+        if (options.resources) {
+            for (const resource of options.resources) {
+                this.registerResource(resource);
             }
         }
     }
@@ -95,6 +135,24 @@ export class McpServer {
 
     public getTools(): McpTool[] {
         return Array.from(this.tools.values());
+    }
+
+    public registerPrompt(prompt: McpPrompt): this {
+        this.prompts.set(prompt.name, prompt);
+        return this;
+    }
+
+    public getPrompts(): McpPrompt[] {
+        return Array.from(this.prompts.values());
+    }
+
+    public registerResource(resource: McpResource): this {
+        this.resources.set(resource.uri, resource);
+        return this;
+    }
+
+    public getResources(): McpResource[] {
+        return Array.from(this.resources.values());
     }
 
     public async handleSingleRequest(request: any, context?: any): Promise<JsonRpcResponse | null> {
@@ -117,13 +175,18 @@ export class McpServer {
                 case 'initialize': {
                     const clientVersion = request.params?.protocolVersion;
                     const protocolVersion = clientVersion === '2025-03-26' ? '2025-03-26' : '2025-06-18';
+                    const capabilities: Record<string, { listChanged: boolean }> = {
+                        tools: { listChanged: false },
+                    };
+                    if (this.prompts.size > 0) {
+                        capabilities.prompts = { listChanged: false };
+                    }
+                    if (this.resources.size > 0) {
+                        capabilities.resources = { listChanged: false };
+                    }
                     const result = {
                         protocolVersion,
-                        capabilities: {
-                            tools: { listChanged: false },
-                            prompts: { listChanged: false },
-                            resources: { listChanged: false },
-                        },
+                        capabilities,
                         serverInfo: {
                             name: this.name,
                             version: this.version,
@@ -217,6 +280,120 @@ export class McpServer {
                         };
                         return isNotification ? null : { jsonrpc: '2.0', id, result: callResult };
                     }
+                }
+
+                case 'prompts/list': {
+                    if (this.prompts.size === 0) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.METHOD_NOT_FOUND, message: 'Method not found: prompts/list' },
+                        };
+                    }
+                    const result = {
+                        prompts: this.getPrompts().map(p => ({
+                            name: p.name,
+                            ...(p.description ? { description: p.description } : {}),
+                            ...(p.arguments ? { arguments: p.arguments } : {}),
+                        })),
+                    };
+                    return isNotification ? null : { jsonrpc: '2.0', id, result };
+                }
+
+                case 'prompts/get': {
+                    if (this.prompts.size === 0) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.METHOD_NOT_FOUND, message: 'Method not found: prompts/get' },
+                        };
+                    }
+                    const params = request.params;
+                    if (!params || typeof params !== 'object' || typeof params.name !== 'string') {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.INVALID_PARAMS, message: 'Invalid params: name is required' },
+                        };
+                    }
+                    const prompt = this.prompts.get(params.name);
+                    if (!prompt) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.INVALID_PARAMS, message: `Unknown prompt: ${params.name}` },
+                        };
+                    }
+                    const promptResult = await prompt.handler(params.arguments || {}, context);
+                    return isNotification ? null : { jsonrpc: '2.0', id, result: promptResult };
+                }
+
+                case 'resources/list': {
+                    if (this.resources.size === 0) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.METHOD_NOT_FOUND, message: 'Method not found: resources/list' },
+                        };
+                    }
+                    const result = {
+                        resources: this.getResources().map(r => ({
+                            uri: r.uri,
+                            name: r.name,
+                            ...(r.description ? { description: r.description } : {}),
+                            ...(r.mimeType ? { mimeType: r.mimeType } : {}),
+                        })),
+                    };
+                    return isNotification ? null : { jsonrpc: '2.0', id, result };
+                }
+
+                case 'resources/templates/list': {
+                    if (this.resources.size === 0) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.METHOD_NOT_FOUND, message: 'Method not found: resources/templates/list' },
+                        };
+                    }
+                    return isNotification ? null : { jsonrpc: '2.0', id, result: { resourceTemplates: [] } };
+                }
+
+                case 'resources/read': {
+                    if (this.resources.size === 0) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.METHOD_NOT_FOUND, message: 'Method not found: resources/read' },
+                        };
+                    }
+                    const params = request.params;
+                    if (!params || typeof params !== 'object' || typeof params.uri !== 'string') {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.INVALID_PARAMS, message: 'Invalid params: uri is required' },
+                        };
+                    }
+                    const resource = this.resources.get(params.uri);
+                    if (!resource) {
+                        return isNotification ? null : {
+                            jsonrpc: '2.0',
+                            id,
+                            error: { code: JSON_RPC_ERRORS.INVALID_PARAMS, message: `Unknown resource: ${params.uri}` },
+                        };
+                    }
+                    const text = await resource.handler(context);
+                    return isNotification ? null : {
+                        jsonrpc: '2.0',
+                        id,
+                        result: {
+                            contents: [{
+                                uri: resource.uri,
+                                mimeType: resource.mimeType || 'text/plain',
+                                text,
+                            }],
+                        },
+                    };
                 }
 
                 default: {

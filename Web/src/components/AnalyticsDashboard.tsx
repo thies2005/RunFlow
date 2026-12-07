@@ -6,6 +6,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
     AreaChart, Area, LineChart, Line, PieChart, Pie, Cell
 } from 'recharts';
+import { chartAxis, chartGrid, SERIES_COLORS } from '@/components/charts/chartTheme';
 import { predictRaceTime, formatTime, formatPace } from '@/lib/metrics/vdot';
 import { calculateAllRacePredictions } from '@/lib/metrics/runalyze';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
@@ -54,9 +55,9 @@ const ZoneTrendChart = memo(({ data }: { data: HistoryResponse['zoneTrend'] }) =
         <div className="h-64" role="img" aria-label="Training Zone Trend Chart">
             <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={data}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                    <XAxis dataKey="date" stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 60 ? `${Math.round(v / 60)}h` : `${v}m`} />
+                    <CartesianGrid {...chartGrid} />
+                    <XAxis {...chartAxis} fontSize={12} dataKey="date" />
+                    <YAxis {...chartAxis} fontSize={12} tickFormatter={(v) => v >= 60 ? `${Math.round(v / 60)}h` : `${v}m`} />
                     <Tooltip content={<ChartTooltip formatter={(value: string | number) => {
                         const numVal = typeof value === 'number' ? value : parseFloat(String(value));
                         if (numVal >= 60) {
@@ -66,11 +67,11 @@ const ZoneTrendChart = memo(({ data }: { data: HistoryResponse['zoneTrend'] }) =
                         }
                         return `${Math.round(numVal)}m`;
                     }} />} />
-                    <Area type="monotone" dataKey="Z1" stackId="1" stroke="var(--zone-1)" fill="var(--zone-1)" name="Z1 Recovery" />
-                    <Area type="monotone" dataKey="Z2" stackId="1" stroke="var(--zone-2)" fill="var(--zone-2)" name="Z2 Aerobic" />
-                    <Area type="monotone" dataKey="Z3" stackId="1" stroke="var(--zone-3)" fill="var(--zone-3)" name="Z3 Tempo" />
-                    <Area type="monotone" dataKey="Z4" stackId="1" stroke="var(--zone-4)" fill="var(--zone-4)" name="Z4 Threshold" />
-                    <Area type="monotone" dataKey="Z5" stackId="1" stroke="var(--zone-5)" fill="var(--zone-5)" name="Z5 VO2max" />
+                    <Area type="monotone" dataKey="Z1" stackId="1" stroke={SERIES_COLORS.Z1} fill={SERIES_COLORS.Z1} name="Z1 Recovery" />
+                    <Area type="monotone" dataKey="Z2" stackId="1" stroke={SERIES_COLORS.Z2} fill={SERIES_COLORS.Z2} name="Z2 Aerobic" />
+                    <Area type="monotone" dataKey="Z3" stackId="1" stroke={SERIES_COLORS.Z3} fill={SERIES_COLORS.Z3} name="Z3 Tempo" />
+                    <Area type="monotone" dataKey="Z4" stackId="1" stroke={SERIES_COLORS.Z4} fill={SERIES_COLORS.Z4} name="Z4 Threshold" />
+                    <Area type="monotone" dataKey="Z5" stackId="1" stroke={SERIES_COLORS.Z5} fill={SERIES_COLORS.Z5} name="Z5 VO2max" />
                     <Area type="monotone" dataKey="Z6" stackId="1" stroke="var(--workout-strength)" fill="var(--workout-strength)" name="Z6 Anaerobic" />
                     <Area type="monotone" dataKey="Z7" stackId="1" stroke="var(--workout-long-run)" fill="var(--workout-long-run)" name="Z7 Neuromuscular" />
                 </AreaChart>
@@ -87,9 +88,9 @@ const WeeklyVolumeChart = memo(({ data }: { data: HistoryResponse['weeklyVolume'
         <div className="h-64" role="img" aria-label="Weekly Volume Chart">
             <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                    <XAxis dataKey="date" stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} unit="km" />
+                    <CartesianGrid {...chartGrid} />
+                    <XAxis {...chartAxis} fontSize={12} dataKey="date" />
+                    <YAxis {...chartAxis} fontSize={12} unit="km" />
                     <Tooltip cursor={{ fill: 'var(--background-tertiary)' }} content={<ChartTooltip />} />
                     <Bar dataKey="km" fill="var(--foreground-muted)" radius={[4, 4, 0, 0]} />
                 </BarChart>
@@ -115,11 +116,11 @@ const ZonePieChart = memo(({ zoneTrend }: { zoneTrend: HistoryResponse['zoneTren
         const total = zoneTotals.Z1 + zoneTotals.Z2 + zoneTotals.Z3 + zoneTotals.Z4 + zoneTotals.Z5 + zoneTotals.Z6 + zoneTotals.Z7;
 
         const pieData = [
-            { name: 'Z1 Recovery', value: zoneTotals.Z1, color: 'var(--zone-1)' },
-            { name: 'Z2 Aerobic', value: zoneTotals.Z2, color: 'var(--zone-2)' },
-            { name: 'Z3 Tempo', value: zoneTotals.Z3, color: 'var(--zone-3)' },
-            { name: 'Z4 Threshold', value: zoneTotals.Z4, color: 'var(--zone-4)' },
-            { name: 'Z5 VO2max', value: zoneTotals.Z5, color: 'var(--zone-5)' },
+            { name: 'Z1 Recovery', value: zoneTotals.Z1, color: SERIES_COLORS.Z1 },
+            { name: 'Z2 Aerobic', value: zoneTotals.Z2, color: SERIES_COLORS.Z2 },
+            { name: 'Z3 Tempo', value: zoneTotals.Z3, color: SERIES_COLORS.Z3 },
+            { name: 'Z4 Threshold', value: zoneTotals.Z4, color: SERIES_COLORS.Z4 },
+            { name: 'Z5 VO2max', value: zoneTotals.Z5, color: SERIES_COLORS.Z5 },
             { name: 'Z6 Anaerobic', value: zoneTotals.Z6, color: 'var(--workout-strength)' },
             { name: 'Z7 Neuromuscular', value: zoneTotals.Z7, color: 'var(--workout-long-run)' },
         ].filter(d => d.value > 0);
@@ -195,9 +196,9 @@ const VDOTTrendChart = memo(({ data }: { data: HistoryResponse['vdotTrend'] }) =
         <div className="h-64" role="img" aria-label="Aerobic Fitness (VO2max) Trend Line Chart">
             <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={data}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                    <XAxis dataKey="date" stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} domain={['dataMin - 1', 'dataMax + 1']} />
+                    <CartesianGrid {...chartGrid} />
+                    <XAxis {...chartAxis} fontSize={12} dataKey="date" />
+                    <YAxis {...chartAxis} fontSize={12} domain={['dataMin - 1', 'dataMax + 1']} />
                     <Tooltip content={<ChartTooltip formatter={(value: string | number) => (typeof value === 'number' ? value : parseFloat(String(value))).toFixed(1)} />} />
                     <Line type="monotone" dataKey="vdot" stroke="var(--positive)" strokeWidth={2} dot={{ fill: 'var(--positive)' }} name="Aerobic Fitness (VO2max)" />
                 </LineChart>
@@ -214,13 +215,13 @@ const FitnessTrendChart = memo(({ data }: { data: HistoryResponse['fitnessTrend'
         <div className="h-64" role="img" aria-label="Fitness Tracking Chart showing CTL, ATL, and TSB">
             <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={data}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                    <XAxis dataKey="date" stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--foreground-muted)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(val) => Math.round(val).toString()} />
+                    <CartesianGrid {...chartGrid} />
+                    <XAxis {...chartAxis} fontSize={12} dataKey="date" />
+                    <YAxis {...chartAxis} fontSize={12} tickFormatter={(val) => Math.round(val).toString()} />
                     <Tooltip content={<ChartTooltip formatter={(value: string | number) => (typeof value === 'number' ? value : parseFloat(String(value))).toFixed(1)} />} />
-                    <Line type="monotone" dataKey="ctl" stroke="var(--accent-blue)" strokeWidth={2} name="Fitness (CTL)" dot={false} />
-                    <Line type="monotone" dataKey="atl" stroke="var(--workout-tempo)" strokeWidth={2} name="Fatigue (ATL)" dot={false} />
-                    <Line type="monotone" dataKey="tsb" stroke="var(--accent-orange)" strokeWidth={2} name="Form (TSB)" dot={false} />
+                    <Line type="monotone" dataKey="ctl" stroke={SERIES_COLORS.ctl} strokeWidth={2} name="Fitness (CTL)" dot={false} />
+                    <Line type="monotone" dataKey="atl" stroke={SERIES_COLORS.atl} strokeWidth={2} name="Fatigue (ATL)" dot={false} />
+                    <Line type="monotone" dataKey="tsb" stroke={SERIES_COLORS.tsb} strokeWidth={2} name="Form (TSB)" dot={false} />
                 </LineChart>
             </ResponsiveContainer>
         </div>

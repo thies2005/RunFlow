@@ -1,40 +1,136 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { X, CheckCircle2, Circle, ArrowUpRight, Flame, Target as TargetIcon, Clock, MapPin, Download } from 'lucide-react';
 import { colorsFor } from './workoutColors';
-import { parseStructuredWorkout, type StructuredWorkoutV2, type StepNode, type StructuredStep } from '@/lib/plans/structured';
+import { parseStructuredWorkout, summarizeStructuredWorkout, type StructuredWorkoutV2, type StepNode, type StructuredStep } from '@/lib/plans/structured';
 import { generateMyWhooshZwoXml } from '@/lib/plans/zwoExporter';
 import { fmtDuration, fmtKm, fmtPace } from './metrics';
 import type { MockWorkout } from './mockData';
+import { calendarDate } from '@/lib/plans/calendar-date';
+import { calendarMoveButton } from './CalendarMoveNotice';
+import { PlanChangeReviewBar } from './PlanChangeReviewBar';
+import { evaluateWorkoutCompliance, type ComplianceActivity, type ComplianceStatus } from '@/lib/metrics/compliance';
+
+const COMPLIANCE_STYLE: Record<ComplianceStatus, { label: string; className: string }> = {
+    ON_TARGET: { label: 'On target', className: 'border-positive/30 bg-positive/10 text-positive' },
+    UNDER: { label: 'Under target', className: 'border-workout-tempo/30 bg-workout-tempo/10 text-workout-tempo' },
+    OVER: { label: 'Over target', className: 'border-accent-orange/30 bg-accent-orange/10 text-accent-orange' },
+    SUBSTITUTED: { label: 'Substituted', className: 'border-accent-blue/30 bg-accent-blue/10 text-accent-blue' },
+    MISSED: { label: 'Missed', className: 'border-negative/30 bg-negative/10 text-negative' },
+    COMPLETED_UNLINKED: { label: 'Completed (unlinked)', className: 'border-line bg-background-tertiary text-foreground-muted' },
+    INCOMPLETE_DATA: { label: 'Insufficient data', className: 'border-line bg-background-tertiary text-foreground-muted' },
+    UPCOMING: { label: 'Upcoming', className: 'border-line bg-background-tertiary text-foreground-muted' },
+};
 
 export interface CalendarWorkoutDetailDrawerProps {
     workout: MockWorkout | null;
+    linkedActivity?: ComplianceActivity | null;
     goalId?: string | null;
+    calendarView?: 'week' | 'month';
+    calendarCursor?: string;
     isOpen: boolean;
     onClose: () => void;
+    fallbackFocus?: RefObject<HTMLElement | null>;
     onToggleComplete?: (_workoutId: string, _currentCompleted: boolean) => void;
+    onMove?: (_workoutId: string, _day: string) => void;
+    moveUnavailable?: boolean;
+    moveDisabled?: boolean;
+    moveNotice?: ReactNode;
+    onPlanChanged?: (_goalId: string) => void;
 }
 
 export function CalendarWorkoutDetailDrawer({
     workout,
+    linkedActivity,
     goalId,
+    calendarView,
+    calendarCursor,
     isOpen,
     onClose,
+    fallbackFocus,
     onToggleComplete,
+    onMove,
+    moveUnavailable,
+    moveDisabled = false,
+    moveNotice,
+    onPlanChanged,
 }: CalendarWorkoutDetailDrawerProps) {
     const parsedV2: StructuredWorkoutV2 | null = useMemo(() => {
         if (!workout?.structuredSteps) return null;
         return parseStructuredWorkout(workout.structuredSteps, workout.type);
     }, [workout]);
 
-    if (!isOpen || !workout) return null;
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const showDrawer = isOpen && !!workout;
+    useEffect(() => {
+        if (!showDrawer) return;
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const trigger = document.activeElement;
+        const fallback = fallbackFocus?.current;
+        if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+        } else {
+            dialog.setAttribute('open', '');
+            dialog.querySelector('button')?.focus();
+        }
+        return () => {
+            if (typeof dialog.close === 'function') dialog.close();
+            else dialog.removeAttribute('open');
+            if (trigger instanceof HTMLElement && trigger.isConnected && trigger !== document.body) {
+                trigger.focus();
+            } else {
+                fallback?.focus();
+            }
+        };
+    }, [showDrawer, fallbackFocus]);
 
+    const reduceButton = useRef<HTMLButtonElement>(null);
+    const restoreReduceFocus = useRef(false);
+    const [reduction, setReduction] = useState<{ goalId: string; workoutId: string; targetDurationSeconds: number } | null>(null);
+    useEffect(() => {
+        setReduction(null);
+    }, [showDrawer, goalId, workout?.id]);
+
+    useEffect(() => {
+        if (!reduction && restoreReduceFocus.current) {
+            reduceButton.current?.focus();
+            restoreReduceFocus.current = false;
+        }
+    }, [reduction]);
+
+    const [returnTo, setReturnTo] = useState('');
+    useEffect(() => {
+        if (!showDrawer) return;
+        const { pathname, search } = window.location;
+        const params = new URLSearchParams(search);
+        if (calendarView) params.set('view', calendarView);
+        if (calendarCursor) params.set('date', calendarCursor);
+        setReturnTo(calendarView || calendarCursor ? `${pathname}?${params}` : pathname + search);
+    }, [showDrawer, calendarView, calendarCursor]);
+
+    if (!showDrawer || !workout) return null;
+
+    const review = reduction?.goalId === goalId && reduction?.workoutId === workout.id ? reduction : null;
+    const targetDuration = workout.targetDuration ?? 0;
     const colors = colorsFor(workout.type);
+    const compliance = evaluateWorkoutCompliance({
+        scheduledDate: workout.scheduledDate,
+        sport: workout.sport ?? null,
+        workoutType: workout.type,
+        isCompleted: workout.completed,
+        linkedActivityId: linkedActivity ? 'linked' : null,
+        targetDuration: workout.targetDuration ?? null,
+        targetDistance: workout.targetDistance ?? null,
+        plannedTss: workout.plannedTss ?? null,
+    }, linkedActivity ?? null, { asOf: new Date() });
+    const showCompliance = compliance.status !== 'UPCOMING' && compliance.status !== 'INCOMPLETE_DATA';
+    const complianceBadge = COMPLIANCE_STYLE[compliance.status];
     const dateFormatted = workout.scheduledDate
-        ? format(new Date(workout.scheduledDate), 'EEEE, MMMM d, yyyy')
+        ? format(calendarDate(workout.scheduledDate), 'EEEE, MMMM d, yyyy')
         : '';
 
     const isBike = workout.type === 'RIDE' || workout.sport === 'BIKE';
@@ -64,13 +160,17 @@ export function CalendarWorkoutDetailDrawer({
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 animate-fade-in">
-            <div
-                className="w-full max-w-md h-full bg-background-secondary border-l border-line flex flex-col animate-slide-left overflow-hidden"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Planned Workout Details"
-            >
+        <dialog
+            ref={dialogRef}
+            className="fixed inset-y-0 right-0 left-auto z-50 m-0 h-full max-h-none w-full max-w-md bg-background-secondary border-l border-line animate-slide-left overflow-hidden"
+            aria-modal="true"
+            aria-label="Planned Workout Details"
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
+        >
+            <div className="h-full flex flex-col">
                 {/* Header */}
                 <div className="p-4 border-b border-line flex items-start justify-between bg-background-tertiary">
                     <div>
@@ -99,7 +199,8 @@ export function CalendarWorkoutDetailDrawer({
                     {/* Completion Status Toggle */}
                     <button
                         onClick={() => onToggleComplete?.(workout.id, workout.completed)}
-                        className={`w-full flex items-center justify-between p-3 rounded-md border text-sm font-medium transition-colors ${
+                        disabled={!onToggleComplete}
+                        className={`disabled:opacity-70 w-full flex items-center justify-between p-3 rounded-md border text-sm font-medium transition-colors ${
                             workout.completed
                                 ? 'bg-positive/10 border-positive/30 text-positive'
                                 : 'bg-background-tertiary border-line text-foreground hover:bg-background'
@@ -114,9 +215,70 @@ export function CalendarWorkoutDetailDrawer({
                             {workout.completed ? 'Completed' : 'Mark as Complete'}
                         </span>
                         <span className="text-xs text-foreground-muted font-normal">
-                            {workout.completed ? 'Click to uncomplete' : 'Click to complete'}
+                            {onToggleComplete ? (workout.completed ? 'Click to uncomplete' : 'Click to complete') : 'Completion editing unavailable'}
                         </span>
                     </button>
+
+                    {showCompliance && (
+                        <div className="rounded-md border border-line bg-background p-3 space-y-1.5" data-testid="workout-compliance-summary">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-foreground-muted">Execution compliance</span>
+                                <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-medium border font-mono tabular-nums ${complianceBadge.className}`}>
+                                    {complianceBadge.label}
+                                    {compliance.overallScore !== null ? ` · ${Math.round(compliance.overallScore)}%` : ''}
+                                </span>
+                            </div>
+                            {(compliance.durationPct !== null || compliance.distancePct !== null || compliance.tssPct !== null) && (
+                                <div className="flex flex-wrap gap-3 text-xs font-mono tabular-nums text-foreground-muted">
+                                    {compliance.durationPct !== null && <span>Duration {Math.round(compliance.durationPct)}%</span>}
+                                    {compliance.distancePct !== null && <span>Distance {Math.round(compliance.distancePct)}%</span>}
+                                    {compliance.tssPct !== null && <span>Load {Math.round(compliance.tssPct)}%</span>}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {onMove && (
+                        <WorkoutMoveForm
+                            key={workout.id}
+                            day={format(calendarDate(workout.scheduledDate), 'yyyy-MM-dd')}
+                            disabled={moveDisabled}
+                            onMove={(day) => onMove(workout.id, day)}
+                        />
+                    )}
+                    {moveUnavailable && <p className="text-sm text-foreground-muted">Move is unavailable for this workout.</p>}
+                    {moveNotice}
+                    {review && goalId ? (
+                        <PlanChangeReviewBar
+                            key={`${goalId}:${workout.id}`}
+                            goalId={goalId}
+                            operation={{ type: 'REDUCE', workoutId: review.workoutId, targetDurationSeconds: review.targetDurationSeconds }}
+                            onCancel={() => {
+                                restoreReduceFocus.current = true;
+                                setReduction(null);
+                            }}
+                            onChanged={() => onPlanChanged?.(goalId)}
+                        />
+                    ) : goalId && !workout.completed && (targetDuration > 0 || workout.structuredSteps) ? (
+                        <button
+                            type="button"
+                            ref={reduceButton}
+                            className={`${calendarMoveButton} border border-line text-foreground-muted hover:text-foreground`}
+                            disabled={moveDisabled}
+                            onClick={() => {
+                                const duration = targetDuration > 0 || !parsedV2
+                                    ? targetDuration
+                                    : summarizeStructuredWorkout(parsedV2, null, null, workout.sport).totalDurationSeconds;
+                                setReduction({
+                                    goalId,
+                                    workoutId: workout.id,
+                                    targetDurationSeconds: Math.max(60, Math.round(duration * 0.75)),
+                                });
+                            }}
+                        >
+                            Reduce 25%
+                        </button>
+                    ) : null}
 
                     {/* Target Strip */}
                     <div className="grid grid-cols-2 gap-2.5">
@@ -226,7 +388,10 @@ export function CalendarWorkoutDetailDrawer({
                     )}
                     {goalId && (
                         <Link
-                            href={`/plan-advanced/${goalId}?workoutId=${workout.id}`}
+                            href={{
+                                pathname: `/plan-advanced/${goalId}`,
+                                query: { workoutId: workout.id, returnTo },
+                            }}
                             className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-md bg-accent-orange text-white font-semibold text-sm hover:bg-accent-orange/90 transition-colors shadow-sm"
                         >
                             Open in Advanced Plan Studio
@@ -235,7 +400,49 @@ export function CalendarWorkoutDetailDrawer({
                     )}
                 </div>
             </div>
-        </div>
+        </dialog>
+    );
+}
+
+function WorkoutMoveForm({
+    day,
+    disabled,
+    onMove,
+}: {
+    day: string;
+    disabled: boolean;
+    onMove: (_day: string) => void;
+}) {
+    const inputId = useId();
+    const [draft, setDraft] = useState<string | null>(null);
+    const chosenDay = draft ?? day;
+
+    return (
+        <form className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-background-tertiary p-3"
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (disabled || !chosenDay || chosenDay === day) return;
+                onMove(chosenDay);
+                setDraft(null);
+            }}>
+            <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor={inputId} className="text-xs font-medium text-foreground">Move to date</label>
+                <input
+                    id={inputId}
+                    type="date"
+                    required
+                    value={chosenDay}
+                    onChange={(event) => setDraft(event.target.value)}
+                    disabled={disabled}
+                    className="min-h-9 rounded-md border border-line bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-orange"
+                />
+            </div>
+            <button type="submit"
+                className={`${calendarMoveButton} border border-accent-orange/40 text-accent-orange`}
+                disabled={disabled || !chosenDay || chosenDay === day}>
+                Move workout
+            </button>
+        </form>
     );
 }
 

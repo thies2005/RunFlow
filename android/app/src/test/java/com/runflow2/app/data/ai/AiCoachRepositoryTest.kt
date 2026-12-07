@@ -50,7 +50,7 @@ class AiCoachRepositoryTest {
         auth.saveSession(AuthResponse("qa-token", "qa-refresh", user = UserDto("user1")))
         client = NetworkClient(auth, settings = settings)
         client.awaitReady()
-        coach = AiCoachRepository(db, client, auth, settings)
+        coach = AiCoachRepository(db, client, settings)
     }
 
     @After

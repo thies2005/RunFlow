@@ -1,16 +1,17 @@
 import { prisma } from '@/lib/db';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { restoreFromSnapshot, createSnapshot } from '@/lib/plans/snapshot';
+import { revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 
 export async function POST(req: Request, ctx: RouteContext) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(req);
+        if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -26,7 +27,7 @@ export async function POST(req: Request, ctx: RouteContext) {
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: session.user.id },
+            where: { id: goalId, userId: user.id, deletedAt: null },
         });
 
         if (!goal) {
@@ -34,14 +35,20 @@ export async function POST(req: Request, ctx: RouteContext) {
         }
 
         let snapshotId: string | undefined;
-        try {
-            const body = await req.json();
-            snapshotId = body?.snapshotId;
-        } catch {
-            // Empty body or not JSON: default to undefined which restores the latest snapshot
+        const rawBody = await req.text();
+        if (rawBody.trim()) {
+            try {
+                const value: unknown = JSON.parse(rawBody)?.snapshotId;
+                if (value != null && typeof value !== 'string') {
+                    return NextResponse.json({ error: 'Invalid snapshotId' }, { status: 400 });
+                }
+                snapshotId = typeof value === 'string' && value.length > 0 ? value : undefined;
+            } catch {
+                return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+            }
         }
 
-        const snapshot = await restoreFromSnapshot(goalId, snapshotId);
+        const snapshot = await restoreFromSnapshot(goalId, user.id, snapshotId);
         if (!snapshot) {
             return NextResponse.json({ error: 'Corrupt snapshot' }, { status: 400 });
         }
@@ -55,6 +62,9 @@ export async function POST(req: Request, ctx: RouteContext) {
 
         return NextResponse.json({ success: true, restoredFrom: snapshot.id, workoutCount: restoredWorkouts.length });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('Undo error:', error);
         const message = error instanceof Error ? error.message : 'Internal server error';
         if (message === 'No snapshot found') {

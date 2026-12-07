@@ -3,7 +3,9 @@ import { auth } from '@/auth';
 import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
-import { createSnapshot } from '@/lib/plans/snapshot';
+import { createSnapshot, wholePlanSnapshotFilter } from '@/lib/plans/snapshot';
+import { goalScheduleFields } from '@/lib/plans/revisioned-move';
+import { dateLabel } from '@/lib/api/workoutSerializer';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
@@ -54,6 +56,7 @@ export async function GET(req: Request, ctx: RouteContext) {
                 },
                 paceProfile: true,
                 snapshots: {
+                    where: wholePlanSnapshotFilter,
                     orderBy: { createdAt: 'desc' },
                     take: 5,
                     select: { id: true, description: true, operation: true, createdAt: true },
@@ -76,6 +79,7 @@ export async function GET(req: Request, ctx: RouteContext) {
             }
             return {
                 ...w,
+                scheduledDateLocal: w.scheduledDateLocal ? dateLabel(w.scheduledDateLocal) : null,
                 linkedActivity: safeLinkedActivity,
             };
         });
@@ -83,6 +87,7 @@ export async function GET(req: Request, ctx: RouteContext) {
         return NextResponse.json({
             plan: {
                 ...goal,
+                ...goalScheduleFields(goal),
                 workouts: transformedWorkouts,
             },
         }, { headers: { 'Cache-Control': 'private, no-store' } });

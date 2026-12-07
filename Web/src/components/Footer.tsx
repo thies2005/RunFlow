@@ -8,7 +8,7 @@ export const Footer: React.FC = () => {
     return (
         <footer className="border-t border-line mt-12 py-8">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col items-center gap-4">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
                     <PoweredByStravaLogo className="h-4" />
                     <span className="text-foreground-secondary text-xs">|</span>
                     <Link href="/support" className="text-foreground-muted hover:text-foreground text-xs transition-colors">

@@ -6,12 +6,14 @@ import {
     ComposedChart,
     Area,
     Line,
+    CartesianGrid,
     XAxis,
     YAxis,
     Tooltip,
     Legend,
     ReferenceLine,
 } from 'recharts';
+import { chartAxis, chartGrid, chartTooltip } from '@/components/charts/chartTheme';
 import { Zap, Loader2 } from 'lucide-react';
 
 export interface PowerDurationCurveChartProps {
@@ -60,35 +62,35 @@ function CustomPowerTooltip({ active, payload }: CustomTooltipProps) {
     const pctFtp = ftp && rangePower > 0 ? Math.round((rangePower / ftp) * 100) : null;
 
     return (
-        <div className="bg-background-secondary border border-line rounded-md p-3 text-xs space-y-1.5 min-w-[170px]">
+        <div className={`${chartTooltip.panelClassName} space-y-1.5 min-w-[170px]`}>
             <div className="font-semibold text-foreground border-b border-line pb-1 flex justify-between">
                 <span>Duration: {durationLabel}</span>
                 {pctFtp !== null && (
-                    <span className="text-accent-orange font-mono font-medium">{pctFtp}% FTP</span>
+                    <span className="text-foreground font-mono tabular-nums font-medium">{pctFtp}% FTP</span>
                 )}
             </div>
             <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-foreground-muted">
-                    <span className="w-2.5 h-2.5 rounded-full bg-accent-orange inline-block" />
+                    <span className={`${chartTooltip.swatchClassName} bg-accent-orange`} />
                     Selected Period:
                 </span>
-                <span className="font-mono font-bold text-foreground">
+                <span className="font-mono tabular-nums font-bold text-foreground">
                     {rangePower > 0 ? `${rangePower} ${unit}` : '-'}
                 </span>
             </div>
             <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-foreground-muted">
-                    <span className="w-2.5 h-2.5 rounded-full bg-foreground inline-block" />
+                    <span className={`${chartTooltip.swatchClassName} bg-workout-long-run`} />
                     All-Time Best:
                 </span>
-                <span className="font-mono font-medium text-foreground-muted">
+                <span className="font-mono tabular-nums font-medium text-foreground-muted">
                     {allTimePower > 0 ? `${allTimePower} ${unit}` : '-'}
                 </span>
             </div>
             {ftp !== null && (
                 <div className="flex items-center justify-between gap-3 pt-1 border-t border-line text-[11px] text-foreground-muted">
                     <span>Active FTP:</span>
-                    <span className="font-mono text-positive">{ftp} {unit}</span>
+                    <span className="font-mono tabular-nums text-accent-blue">{ftp} {unit}</span>
                 </div>
             )}
         </div>
@@ -217,22 +219,15 @@ export default function PowerDurationCurveChart({
                         <ComposedChart data={chartData} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
                             <defs>
                                 <linearGradient id="powerRangeGrad" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor="#f97316" stopOpacity={0.35} />
-                                    <stop offset="95%" stopColor="#f97316" stopOpacity={0.0} />
+                                    <stop offset="5%" stopColor="var(--accent-orange)" stopOpacity={0.35} />
+                                    <stop offset="95%" stopColor="var(--accent-orange)" stopOpacity={0.0} />
                                 </linearGradient>
                             </defs>
-                            <XAxis
+                            <CartesianGrid {...chartGrid} />
+                            <XAxis {...chartAxis} fontSize={12}
                                 dataKey="durationLabel"
-                                stroke="var(--foreground-muted)"
-                                tick={{ fill: 'var(--foreground-muted)', fontSize: 12 }}
-                                axisLine={{ stroke: 'var(--line)' }}
-                                tickLine={false}
                             />
-                            <YAxis
-                                stroke="var(--foreground-muted)"
-                                tick={{ fill: 'var(--foreground-muted)', fontSize: 12 }}
-                                axisLine={{ stroke: 'var(--line)' }}
-                                tickLine={false}
+                            <YAxis {...chartAxis} fontSize={12}
                                 domain={['dataMin - 10', 'auto']}
                             />
                             <Tooltip content={<CustomPowerTooltip />} />
@@ -245,12 +240,12 @@ export default function PowerDurationCurveChart({
                             {activeFtp && activeFtp > 0 && (
                                 <ReferenceLine
                                     y={activeFtp}
-                                    stroke="#06b6d4"
+                                    stroke="var(--accent-blue)"
                                     strokeDasharray="4 4"
                                     strokeWidth={1.5}
                                     label={{
                                         value: `FTP ${activeFtp} ${unitMode === 'wkg' ? 'W/kg' : 'W'}`,
-                                        fill: '#06b6d4',
+                                        fill: 'var(--accent-blue)',
                                         fontSize: 11,
                                         position: 'insideTopRight',
                                     }}
@@ -260,22 +255,22 @@ export default function PowerDurationCurveChart({
                                 type="monotone"
                                 dataKey="rangePower"
                                 name="Selected Range"
-                                stroke="#f97316"
+                                stroke="var(--accent-orange)"
                                 strokeWidth={2.5}
                                 fillOpacity={1}
                                 fill="url(#powerRangeGrad)"
-                                dot={{ fill: '#f97316', r: 3.5, strokeWidth: 0 }}
-                                activeDot={{ r: 5, fill: '#f97316', stroke: '#fff', strokeWidth: 2 }}
+                                dot={{ fill: 'var(--accent-orange)', r: 3.5, strokeWidth: 0 }}
+                                activeDot={{ r: 5, fill: 'var(--accent-orange)', stroke: 'var(--panel-bg)', strokeWidth: 2 }}
                             />
                             <Line
                                 type="monotone"
                                 dataKey="allTimePower"
                                 name="All-Time Record"
-                                stroke="#a855f7"
+                                stroke="var(--workout-long-run)"
                                 strokeWidth={2}
                                 strokeDasharray="3 3"
-                                dot={{ fill: '#a855f7', r: 2.5 }}
-                                activeDot={{ r: 4, fill: '#a855f7' }}
+                                dot={{ fill: 'var(--workout-long-run)', r: 2.5 }}
+                                activeDot={{ r: 4, fill: 'var(--workout-long-run)' }}
                             />
                         </ComposedChart>
                     </ResponsiveContainer>

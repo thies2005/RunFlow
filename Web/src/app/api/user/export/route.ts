@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync } from '@/lib/rateLimit';
+import { buildArchiveManifest, getArchiveSections, redactSensitiveFields } from '@/lib/export/archive';
 
 export async function GET() {
     try {
@@ -260,7 +261,6 @@ export async function GET() {
                 },
                 pushSubscriptions: {
                     select: {
-                        endpoint: true,
                         createdAt: true,
                     },
                 },
@@ -391,16 +391,12 @@ export async function GET() {
             return NextResponse.json({ error: 'User not found' }, { status: 404 });
         }
 
-        const dateStr = new Date().toISOString().split('T')[0];
-        const filename = `runflow-data-export-${dateStr}.json`;
+        const payload = redactSensitiveFields(safeUserData);
+        const manifest = buildArchiveManifest(getArchiveSections(payload));
+        const filename = `runflow-data-export-${manifest.exportedAt.slice(0, 10)}.json`;
 
-        // Create response with JSON download headers, handling BigInt serialization
         return new NextResponse(
-            JSON.stringify(
-                safeUserData,
-                (key, value) => (typeof value === 'bigint' ? value.toString() : value),
-                2
-            ),
+            JSON.stringify({ ...payload, manifest }, null, 2),
             {
                 status: 200,
                 headers: {

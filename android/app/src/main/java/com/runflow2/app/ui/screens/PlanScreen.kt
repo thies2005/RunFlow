@@ -1,5 +1,10 @@
 package com.runflow2.app.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
@@ -62,34 +68,49 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.runflow2.app.AppContainer
 import com.runflow2.app.core.math.VdotMath
 import com.runflow2.app.core.util.DistanceUnit
 import com.runflow2.app.core.export.PlanFitExporter
 import com.runflow2.app.core.util.Format
+import com.runflow2.app.data.parsePlanDate
+import com.runflow2.app.data.hasVerifiedDate
+import com.runflow2.app.data.raceDay
+import com.runflow2.app.data.scheduledDay
 import com.runflow2.app.data.db.GoalEntity
 import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.repo.AppSettings
+import com.runflow2.app.data.repo.WorkoutMoveChoice
+import com.runflow2.app.data.repo.WorkoutMoveResult
+import com.runflow2.app.data.repo.WorkoutMoveState
 import com.runflow2.app.data.repo.raceType
+import com.runflow2.app.data.sync.SyncManager
 import com.runflow2.app.domain.model.PlanPhase
 import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.person.Personalization
@@ -98,13 +119,13 @@ import com.runflow2.app.domain.plan.ComplianceCalculator
 import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import com.runflow2.app.ui.components.InfoChip
 import com.runflow2.app.ui.components.WorkoutVisuals
-import android.widget.Toast
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.time.DayOfWeek
+import java.time.Instant
 import com.runflow2.app.ui.theme.semanticColors
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -119,7 +140,8 @@ fun PlanScreen(
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
     val scope = rememberCoroutineScope()
-    val today = remember { LocalDate.now() }
+    val today = rememberPlanToday()
+    val snackbar = remember { SnackbarHostState() }
 
     val goal by container.repository.activeGoal.collectAsState(initial = null)
     val workouts = goal?.let { g ->
@@ -129,8 +151,21 @@ fun PlanScreen(
     val undoCount = goal?.let { g ->
         container.repository.snapshotCountForGoal(g.id).collectAsState(initial = 0).value
     } ?: 0
+    val moveStates = goal?.let { g ->
+        remember(g.id, container) { container.repository.workoutMoveStates(g.id) }
+            .collectAsState(initial = emptyList()).value
+    }.orEmpty()
+    // Edits of this plan the server set aside because it requires
+    // revision-checked edits (HTTP 428); listed so they are not lost from view.
+    val revisionRequired = goal?.let { g ->
+        remember(g.id, container) { container.repository.revisionRequiredEdits(g.id) }
+            .collectAsState(initial = emptyList()).value
+    }.orEmpty()
 
-    var selectedWorkout by remember { mutableStateOf<WorkoutEntity?>(null) }
+    var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    var moveWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDateWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reviewMoveId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showCompleteSheetForWorkout by remember { mutableStateOf<WorkoutEntity?>(null) }
     var showRaceResult by remember { mutableStateOf(false) }
     var showAddWorkout by remember { mutableStateOf(false) }
@@ -157,8 +192,53 @@ fun PlanScreen(
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
+    fun undoMove(goalId: String, workoutId: String, snapshotId: Long) {
+        scope.launch {
+            when (val undone = container.repository.undoWorkoutMove(goalId, workoutId, snapshotId)) {
+                is WorkoutMoveResult.Saved -> snackbar.showSnackbar(if (undone.pending) "Undo waiting to sync" else "Move undone")
+                is WorkoutMoveResult.Blocked -> snackbar.showSnackbar(undone.message)
+                WorkoutMoveResult.NoChange -> Unit
+            }
+        }
+    }
+
+    fun moveWorkout(workout: WorkoutEntity, date: LocalDate) {
+        selectedWorkoutId = null
+        moveWorkoutId = null
+        scope.launch {
+            when (val moved = container.repository.moveWorkout(workout.id, date)) {
+                is WorkoutMoveResult.Saved -> {
+                    val notice = if (moved.pending) "Moved on this device · Waiting to sync" else "Workout moved"
+                    if (snackbar.showSnackbar(notice, actionLabel = "Undo", withDismissAction = true) == SnackbarResult.ActionPerformed) {
+                        undoMove(workout.goalId, workout.id, moved.snapshotId)
+                    }
+                }
+                is WorkoutMoveResult.Blocked -> snackbar.showSnackbar(moved.message)
+                WorkoutMoveResult.NoChange -> Unit
+            }
+        }
+    }
+
+    /** A legacy date is confirmed with the day the user picks; a Move unlocks once it is. */
+    fun confirmWorkoutDate(workout: WorkoutEntity, date: LocalDate) {
+        selectedWorkoutId = null
+        confirmDateWorkoutId = null
+        scope.launch {
+            when (val confirmed = container.repository.confirmWorkoutDate(workout.id, date)) {
+                is WorkoutMoveResult.Saved -> {
+                    if (snackbar.showSnackbar("Date confirmed", actionLabel = "Undo", withDismissAction = true) == SnackbarResult.ActionPerformed) {
+                        undoMove(workout.goalId, workout.id, confirmed.snapshotId)
+                    }
+                }
+                is WorkoutMoveResult.Blocked -> snackbar.showSnackbar(confirmed.message)
+                WorkoutMoveResult.NoChange -> Unit
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Training Plan", fontWeight = FontWeight.SemiBold) },
@@ -217,7 +297,7 @@ fun PlanScreen(
                     val blockStart = currentWeekMonday.minusWeeks(3)
                     val blockEnd = currentWeekMonday.plusDays(6)
                     val blockWorkouts = workouts.filter {
-                        val d = Format.localDate(it.scheduledDate)
+                        val d = it.scheduledDay()
                         !d.isBefore(blockStart) && !d.isAfter(blockEnd)
                     }.ifEmpty { workouts.take(28) }
                     val blockCompliance = if (blockWorkouts.isNotEmpty()) {
@@ -227,8 +307,8 @@ fun PlanScreen(
                     GoalHeaderCard(
                         goalName = g.name,
                         raceLabel = g.raceType().label,
-                        raceDate = Format.localDate(g.raceDate),
-                        daysToGo = ChronoUnit.DAYS.between(today, Format.localDate(g.raceDate)),
+                        raceDate = g.raceDay(),
+                        daysToGo = ChronoUnit.DAYS.between(today, g.raceDay()),
                         done = workouts.count { it.isCompleted },
                         total = workouts.size,
                         weeklyKm = g.weeklyKmGoal,
@@ -271,9 +351,48 @@ fun PlanScreen(
                     }
                 }
 
-                val firstWeek = workouts.minOfOrNull { Format.localDate(it.scheduledDate) }?.with(DayOfWeek.MONDAY)
+                moveStates.forEach { state ->
+                    item(key = "move_${state.snapshotId}") {
+                        when (state) {
+                            is WorkoutMoveState.Pending -> ListItem(
+                                headlineContent = { Text(if (state.undo) "Undo waiting to sync" else "Workout move waiting to sync") },
+                                supportingContent = { Text(formatMoveDate(state.intendedDate)) },
+                                trailingContent = {
+                                    if (!state.undo) {
+                                        TextButton(onClick = { undoMove(g.id, state.workoutId, state.snapshotId) }) {
+                                            Text("Undo")
+                                        }
+                                    }
+                                },
+                            )
+                            is WorkoutMoveState.Review -> ListItem(
+                                headlineContent = { Text("Workout date changed on the server") },
+                                trailingContent = {
+                                    TextButton(onClick = { reviewMoveId = state.snapshotId }) { Text("Review") }
+                                },
+                            )
+                            is WorkoutMoveState.Failed -> ListItem(
+                                headlineContent = { Text("Workout move could not sync") },
+                                supportingContent = { Text(state.message) },
+                            )
+                        }
+                    }
+                }
+
+                revisionRequired.forEach { edit ->
+                    item(key = "revision_required_${edit.rowId}") {
+                        ListItem(
+                            headlineContent = { Text("${edit.action} needs review") },
+                            supportingContent = {
+                                Text("${edit.subject} · ${SyncManager.REVISION_REQUIRED_MESSAGE} Your edit is kept on this device.")
+                            },
+                        )
+                    }
+                }
+
+                val firstWeek = workouts.minOfOrNull { it.scheduledDay() }?.with(DayOfWeek.MONDAY)
                 val grouped = workouts
-                    .groupBy { Format.localDate(it.scheduledDate).with(DayOfWeek.MONDAY) }
+                    .groupBy { it.scheduledDay().with(DayOfWeek.MONDAY) }
                     .toSortedMap()
                 grouped.forEach { (weekMonday, weekWorkouts) ->
                     item(key = "week_$weekMonday") {
@@ -297,13 +416,13 @@ fun PlanScreen(
                             loadMetric = loadMetric,
                         )
                     }
-                    weekWorkouts.sortedBy { it.scheduledDate }.forEach { w ->
+                    weekWorkouts.sortedWith(compareBy({ it.scheduledDay() }, { it.sortIndex }, { it.id })).forEach { w ->
                         item(key = w.id) {
                             WorkoutCard(
                                 workout = w,
                                 today = today,
                                 unit = unit,
-                                onClick = { selectedWorkout = w },
+                                onClick = { selectedWorkoutId = w.id },
                             )
                         }
                     }
@@ -314,47 +433,122 @@ fun PlanScreen(
     }
 
     // ---- workout action sheet ----
-    selectedWorkout?.let { selected ->
-        val liveWorkout = workouts.firstOrNull { it.id == selected.id } ?: selected
-        ModalBottomSheet(onDismissRequest = { selectedWorkout = null }) {
+    workouts.firstOrNull { it.id == selectedWorkoutId }?.let { liveWorkout ->
+        val revisioned = goal?.let { it.isLocalOnly || it.revisionedMoveAvailable } == true
+        val waiting = moveStates.any { it.workoutId == liveWorkout.id }
+        val legacyShift = goal?.requireWorkoutRevisions == false && !revisioned
+        // The server refuses every revisionless workout write on a plan that
+        // requires revisions (HTTP 428); only the revisioned Move is supported
+        // there. The other edits say so now instead of failing later in sync.
+        val revisionlessWritesBlocked = goal?.requireWorkoutRevisions == true && goal?.isLocalOnly != true
+        // The day shown is this device's reading of legacy millis recorded in
+        // an unknown zone. It is confirmed once, as it stands, before anything
+        // moves — never shifted a day at a time from a guess.
+        val unconfirmedDate = goal?.isLocalOnly == true && !liveWorkout.hasVerifiedDate
+        ModalBottomSheet(onDismissRequest = { selectedWorkoutId = null }) {
             WorkoutActionSheet(
+                workspaceStorageKey = container.workspace.storageKey,
                 workout = liveWorkout,
                 unit = unit,
                 onStart = {
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                     onStartWorkout(liveWorkout.id)
                 },
                 onComplete = {
                     val target = liveWorkout
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                     showCompleteSheetForWorkout = target
                 },
                 onUncomplete = {
                     scope.launch { container.repository.uncompleteWorkout(liveWorkout.id) }
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                 },
                 onLinkActivity = {
                     val target = liveWorkout
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                     showCompleteSheetForWorkout = target
                 },
-                onShift = { days ->
-                    scope.launch { container.repository.shiftWorkoutDate(liveWorkout.id, days) }
+                onPickDate = when {
+                    waiting -> null
+                    unconfirmedDate -> ({
+                        selectedWorkoutId = null
+                        confirmDateWorkoutId = liveWorkout.id
+                    })
+                    revisioned -> ({
+                        selectedWorkoutId = null
+                        moveWorkoutId = liveWorkout.id
+                    })
+                    else -> null
+                },
+                onShift = when {
+                    waiting || unconfirmedDate -> null
+                    revisioned -> { days -> moveWorkout(liveWorkout, liveWorkout.scheduledDay().plusDays(days.toLong())) }
+                    legacyShift -> { days -> scope.launch { container.repository.shiftWorkoutDate(liveWorkout.id, days) } }
+                    else -> null
                 },
                 onDelete = {
                     scope.launch { container.repository.deleteWorkout(liveWorkout.id) }
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                 },
                 onSaveEdit = { updated ->
                     scope.launch { container.repository.saveWorkout(updated) }
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                 },
                 onEditIntervals = {
-                    selectedWorkout = null
+                    selectedWorkoutId = null
                     onEditIntervals(liveWorkout.id)
                 },
+                revisionlessWritesBlocked = revisionlessWritesBlocked,
+                dateNeedsConfirmation = unconfirmedDate,
             )
         }
+    }
+
+    workouts.firstOrNull { it.id == moveWorkoutId }?.let { workout ->
+        WorkoutDatePickerDialog(
+            initialDate = workout.scheduledDay(),
+            confirmLabel = "Move",
+            onDismissRequest = { moveWorkoutId = null },
+            onConfirm = { moveWorkout(workout, it) },
+        )
+    }
+
+    workouts.firstOrNull { it.id == confirmDateWorkoutId }?.let { workout ->
+        WorkoutDatePickerDialog(
+            initialDate = workout.scheduledDay(),
+            confirmLabel = "Confirm date",
+            onDismissRequest = { confirmDateWorkoutId = null },
+            onConfirm = { confirmWorkoutDate(workout, it) },
+        )
+    }
+
+    moveStates.filterIsInstance<WorkoutMoveState.Review>().firstOrNull { it.snapshotId == reviewMoveId }?.conflict?.let { conflict ->
+        fun resolve(choice: WorkoutMoveChoice) {
+            reviewMoveId = null
+            scope.launch {
+                when (val result = container.repository.resolveWorkoutMoveConflict(conflict, choice)) {
+                    is WorkoutMoveResult.Saved -> if (result.pending) snackbar.showSnackbar("Workout move waiting to sync") else Unit
+                    is WorkoutMoveResult.Blocked -> snackbar.showSnackbar(result.message)
+                    WorkoutMoveResult.NoChange -> Unit
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { reviewMoveId = null },
+            title = { Text("Review workout date") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Server date · ${formatMoveDate(conflict.canonical.scheduledDate)}")
+                    Text("Your date · ${formatMoveDate(conflict.intendedDate)}")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resolve(WorkoutMoveChoice.KEEP_SERVER) }) { Text("Keep server date") }
+            },
+            confirmButton = {
+                TextButton(onClick = { resolve(WorkoutMoveChoice.REVIEW_AND_APPLY) }) { Text("Apply my date") }
+            },
+        )
     }
 
     // ---- complete / link workout sheet ----
@@ -413,6 +607,29 @@ fun PlanScreen(
             dismissButton = { TextButton(onClick = { showDeletePlan = false }) { Text("Cancel") } },
         )
     }
+}
+
+private fun formatMoveDate(date: String): String = parsePlanDate(date)?.let(Format::dateWithYear) ?: "Date unavailable"
+
+@Composable
+private fun rememberPlanToday(): LocalDate {
+    val context = LocalContext.current
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    DisposableEffect(context) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                today = LocalDate.now()
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return today
 }
 
 @Composable
@@ -633,7 +850,7 @@ private fun WorkoutCard(
 ) {
     val type = runCatching { WorkoutType.valueOf(workout.workoutType) }.getOrDefault(WorkoutType.EASY)
     val visual = WorkoutVisuals.themedForType(type)
-    val date = Format.localDate(workout.scheduledDate)
+    val date = workout.scheduledDay()
     Card(
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
@@ -699,23 +916,37 @@ val STRUCTURED_WORKOUT_TYPES = setOf(
     WorkoutType.INTERVALS, WorkoutType.REPETITIONS, WorkoutType.TEMPO, WorkoutType.FARTLEK,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+// The clickable ListItem overloads (which own `enabled`) are Expressive APIs.
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WorkoutActionSheet(
+    workspaceStorageKey: String,
     workout: WorkoutEntity,
     unit: DistanceUnit,
     onStart: () -> Unit,
     onComplete: () -> Unit,
     onUncomplete: () -> Unit,
-    onShift: (Int) -> Unit,
+    onPickDate: (() -> Unit)?,
+    onShift: ((Int) -> Unit)?,
     onDelete: () -> Unit,
     onSaveEdit: (WorkoutEntity) -> Unit,
     onEditIntervals: () -> Unit,
     onLinkActivity: () -> Unit = {},
+    /** The plan requires revision-checked edits, which only the revisioned Move carries from here. */
+    revisionlessWritesBlocked: Boolean = false,
+    /** The day shown is this device's reading of legacy millis, not a confirmed date. */
+    dateNeedsConfirmation: Boolean = false,
 ) {
     val type = runCatching { WorkoutType.valueOf(workout.workoutType) }.getOrDefault(WorkoutType.EASY)
     val visual = WorkoutVisuals.themedForType(type)
     var editMode by remember { mutableStateOf(false) }
+    // Complete, link, target edits and deletes are revisionless writes. On a
+    // plan that requires revisions the server answers each with HTTP 428, so
+    // they are spelled out and switched off rather than queued to fail.
+    val writes = !revisionlessWritesBlocked
+    // Unspecified lets a disabled row take ListItem's disabled colours.
+    val rowTint = if (writes) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
+    val deleteTint = if (writes) MaterialTheme.colorScheme.error else Color.Unspecified
 
     Column(
         Modifier
@@ -742,13 +973,22 @@ private fun WorkoutActionSheet(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    Format.relativeDay(Format.localDate(workout.scheduledDate)),
+                    Format.relativeDay(workout.scheduledDay()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         Text(Format.workoutInstructions(workout.description, unit, workout.webWorkoutType != null), style = MaterialTheme.typography.bodyMedium)
+        if (revisionlessWritesBlocked) {
+            Text(
+                "This plan requires revision-checked edits, so completing, activity links, target edits" +
+                    " and deletes are unavailable on this device. Move the workout instead, or make those" +
+                    " changes on the web.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -775,72 +1015,49 @@ private fun WorkoutActionSheet(
                 }
             }
             ListItem(
-                headlineContent = {
-                    Text(if (!workout.isCompleted) "Mark complete" else "Mark incomplete")
-                },
+                onClick = { if (!workout.isCompleted) onComplete() else onUncomplete() },
+                enabled = writes,
                 leadingContent = {
                     Icon(
                         Icons.Outlined.CheckCircle,
                         contentDescription = null,
-                        tint = if (workout.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (!writes) Color.Unspecified
+                        else if (workout.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        if (!workout.isCompleted) onComplete() else onUncomplete()
-                    },
-            )
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (!workout.isCompleted) "Mark complete" else "Mark incomplete")
+            }
             ListItem(
-                headlineContent = {
-                    Text(if (workout.activityId != null) "Relink activity (🔗)" else "Link activity (🔗)")
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Link,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
+                onClick = onLinkActivity,
+                enabled = writes,
+                leadingContent = { Icon(Icons.Outlined.Link, contentDescription = null, tint = rowTint) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onLinkActivity() },
-            )
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (workout.activityId != null) "Relink activity (🔗)" else "Link activity (🔗)")
+            }
             ListItem(
-                headlineContent = { Text("Edit targets (km, pace, type)") },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
+                onClick = { editMode = true },
+                enabled = writes,
+                leadingContent = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = rowTint) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { editMode = true },
-            )
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Edit targets (km, pace, type)")
+            }
             if (type in STRUCTURED_WORKOUT_TYPES) {
                 ListItem(
-                    headlineContent = { Text("Edit intervals (structured)") },
-                    leadingContent = {
-                        Icon(
-                            Icons.Outlined.Tune,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
+                    onClick = onEditIntervals,
+                    enabled = writes,
+                    leadingContent = { Icon(Icons.Outlined.Tune, contentDescription = null, tint = rowTint) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onEditIntervals() },
-                )
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Edit intervals (structured)")
+                }
             }
             val canExportZwo = workout.structuredStepsJson != null ||
                 workout.sport.equals("BIKE", ignoreCase = true) ||
@@ -865,7 +1082,7 @@ private fun WorkoutActionSheet(
                                 val activeFtp = workout.targetPowerWatts?.let { w ->
                                     workout.targetFtpPercent?.takeIf { it > 0 }?.let { pct -> (w * 100.0 / pct).toInt() }
                                 } ?: 200
-                                val file = com.runflow2.app.core.export.PlanZwoExporter.exportToCache(context, workout, activeFtp)
+                                val file = com.runflow2.app.core.export.PlanZwoExporter.exportToCache(context, workout, activeFtp, workspaceStorageKey)
                                 val uri = androidx.core.content.FileProvider.getUriForFile(
                                     context,
                                     "${context.packageName}.fileprovider",
@@ -898,52 +1115,52 @@ private fun WorkoutActionSheet(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable {
                         runCatching {
-                            PlanFitExporter.exportWorkoutToFit(context, workout)
+                            PlanFitExporter.share(context, workout, workspaceStorageKey = workspaceStorageKey)
                         }.onFailure {
                             Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
                         }
                     },
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = { onShift(-1) },
-                    modifier = Modifier.weight(1f),
+            if (onPickDate != null) {
+                ListItem(
+                    headlineContent = { Text(if (dateNeedsConfirmation) "Confirm date" else "Move workout") },
+                    supportingContent = if (dateNeedsConfirmation) ({
+                        Text(
+                            "This date comes from an older version and can differ by a day after a time-zone" +
+                                " change. Confirm the day it is on before moving the workout.",
+                        )
+                    }) else null,
+                    leadingContent = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onPickDate),
+                )
+            }
+            onShift?.let { shift ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Day earlier")
-                }
-                FilledTonalButton(
-                    onClick = { onShift(1) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("Day later")
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    FilledTonalButton(onClick = { shift(-1) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Day earlier")
+                    }
+                    FilledTonalButton(onClick = { shift(1) }, modifier = Modifier.weight(1f)) {
+                        Text("Day later")
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
             ListItem(
-                headlineContent = {
-                    Text("Delete workout", color = MaterialTheme.colorScheme.error)
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                },
+                onClick = onDelete,
+                enabled = writes,
+                leadingContent = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = deleteTint) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onDelete() },
-            )
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Delete workout", color = deleteTint)
+            }
         } else {
             EditWorkoutFields(workout = workout, onSave = onSaveEdit, onCancel = { editMode = false })
         }
@@ -1042,6 +1259,36 @@ fun parseDuration(text: String): Int? {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun WorkoutDatePickerDialog(
+    initialDate: LocalDate,
+    confirmLabel: String,
+    onDismissRequest: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+        yearRange = minOf(1900, initialDate.year)..maxOf(2100, initialDate.year),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            TextButton(
+                enabled = state.selectedDateMillis != null,
+                onClick = {
+                    state.selectedDateMillis?.let {
+                        onConfirm(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate())
+                    }
+                },
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismissRequest) { Text("Cancel") } },
+    ) {
+        DatePicker(state = state)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun AddWorkoutDialog(
     goal: GoalEntity,
     workouts: List<WorkoutEntity>,
@@ -1057,25 +1304,15 @@ private fun AddWorkoutDialog(
     var kmText by remember { mutableStateOf("") }
 
     if (showPicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli(),
-        )
-        DatePickerDialog(
+        WorkoutDatePickerDialog(
+            initialDate = date,
+            confirmLabel = "OK",
             onDismissRequest = { showPicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { ms ->
-                            date = java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.of("UTC")).toLocalDate()
-                        }
-                        showPicker = false
-                    },
-                ) { Text("OK") }
+            onConfirm = {
+                date = it
+                showPicker = false
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
-        ) {
-            DatePicker(state = pickerState)
-        }
+        )
     }
 
     AlertDialog(
@@ -1131,7 +1368,7 @@ private fun AddWorkoutDialog(
             TextButton(
                 onClick = {
                     val phase = workouts
-                        .filter { Format.localDate(it.scheduledDate) < date }
+                        .filter { it.scheduledDay() < date }
                         .maxByOrNull { it.scheduledDate }
                         ?.let { runCatching { PlanPhase.valueOf(it.phase) }.getOrNull() }
                         ?: PlanPhase.BASE
@@ -1223,10 +1460,6 @@ private fun RaceResultDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-private fun PlanFitExporter.exportWorkoutToFit(context: android.content.Context, workout: WorkoutEntity) {
-    share(context, workout)
 }
 
 @Composable

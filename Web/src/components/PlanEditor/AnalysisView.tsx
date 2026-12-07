@@ -17,6 +17,7 @@ import {
     ReferenceLine,
     CartesianGrid,
 } from 'recharts';
+import { chartAxis, chartGrid, chartTooltip, SERIES_COLORS } from '@/components/charts/chartTheme';
 import { LazyChartWrapper } from '@/components/LazyChartWrapper';
 import { AiSummaryBar } from '@/app/plan-advanced/[goalId]/components/Analysis/AiSummaryBar';
 import { ChartCard } from '@/app/plan-advanced/[goalId]/components/Analysis/ChartCard';
@@ -44,6 +45,15 @@ import {
     type ProjectedFitnessPoint,
 } from '@/lib/metrics/plannedTss';
 import type { Workout } from './WorkoutDetailPanel';
+
+const POWER_ZONE_CHART_COLORS: Record<number, string> = {
+    1: SERIES_COLORS.Z1,
+    2: SERIES_COLORS.Z2,
+    3: SERIES_COLORS.Z3,
+    4: SERIES_COLORS.Z4,
+    5: SERIES_COLORS.Z5,
+    6: 'var(--workout-long-run)',
+};
 
 interface AnalysisViewProps {
     workouts: Workout[];
@@ -189,41 +199,33 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                 <LazyChartWrapper height="18rem">
                     <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart data={projectedPmcData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="var(--line, rgba(255,255,255,0.08))" />
-                            <XAxis
+                            <CartesianGrid {...chartGrid} vertical />
+                            <XAxis {...chartAxis} fontSize={10}
                                 dataKey="date"
-                                tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }}
                                 interval="preserveStartEnd"
                             />
-                            <YAxis
-                                tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }}
+                            <YAxis {...chartAxis} fontSize={10}
                             />
-                            <Tooltip
-                                contentStyle={{
-                                    backgroundColor: 'var(--background-secondary, #1a1a1a)',
-                                    borderColor: 'var(--glass-border, #333)',
-                                    borderRadius: '6px',
-                                    fontSize: '11px',
-                                }}
-                            />
+                            <Tooltip contentStyle={chartTooltip.contentStyle} />
                             <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                            <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
-                            <ReferenceLine y={25} stroke="rgba(16,185,129,0.3)" strokeDasharray="2 2" />
-                            <ReferenceLine y={-20} stroke="rgba(239,68,68,0.3)" strokeDasharray="2 2" />
+                            <ReferenceLine y={0} stroke="var(--line-strong)" />
+                            <ReferenceLine y={25} stroke={SERIES_COLORS.tsb} strokeOpacity={0.3} strokeDasharray="2 2" />
+                            <ReferenceLine y={-20} stroke={SERIES_COLORS.negativeTsb} strokeOpacity={0.3} strokeDasharray="2 2" />
 
                             <Area
                                 type="monotone"
                                 dataKey="tsb"
                                 name="Form (TSB)"
-                                fill="rgba(232, 80, 26, 0.15)"
-                                stroke="#E8501A"
+                                fill={SERIES_COLORS.tsb}
+                                fillOpacity={0.15}
+                                stroke={SERIES_COLORS.tsb}
                                 strokeWidth={1.5}
                             />
                             <Line
                                 type="monotone"
                                 dataKey="ctl"
                                 name="Fitness (CTL)"
-                                stroke="#0284c7"
+                                stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2}
                                 dot={false}
                             />
@@ -231,7 +233,7 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                 type="monotone"
                                 dataKey="atl"
                                 name="Fatigue (ATL)"
-                                stroke="#f59e0b"
+                                stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.5}
                                 strokeDasharray="4 4"
                                 dot={false}
@@ -253,25 +255,16 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                         <LazyChartWrapper height="16rem">
                             <ResponsiveContainer width="100%" height="100%">
                                 <ComposedChart data={tssData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line, rgba(255,255,255,0.08))" />
-                                    <XAxis
+                                    <CartesianGrid {...chartGrid} vertical />
+                                    <XAxis {...chartAxis} fontSize={10}
                                         dataKey="weekLabel"
-                                        tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }}
                                     />
-                                    <YAxis
-                                        tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }}
+                                    <YAxis {...chartAxis} fontSize={10}
                                     />
-                                    <Tooltip
-                                        contentStyle={{
-                                            backgroundColor: 'var(--background-secondary, #1a1a1a)',
-                                            borderColor: 'var(--glass-border, #333)',
-                                            borderRadius: '6px',
-                                            fontSize: '11px',
-                                        }}
-                                    />
+                                    <Tooltip contentStyle={chartTooltip.contentStyle} />
                                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                    <Bar dataKey="plannedTss" name="Planned TSS" fill="#3b82f6" fillOpacity={0.6} radius={[4, 4, 0, 0]} />
-                                    <Line type="monotone" dataKey="actualTss" name="Completed TSS" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                                    <Bar dataKey="plannedTss" name="Planned TSS" fill="var(--accent-blue)" fillOpacity={0.6} radius={[4, 4, 0, 0]} />
+                                    <Line type="monotone" dataKey="actualTss" name="Completed TSS" stroke="var(--accent-green)" strokeWidth={2} dot={{ r: 3 }} />
                                 </ComposedChart>
                             </ResponsiveContainer>
                         </LazyChartWrapper>
@@ -290,26 +283,17 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                             <LazyChartWrapper height="16rem">
                                 <ResponsiveContainer width="100%" height="100%">
                                     <ComposedChart data={cyclingVolumeData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                        <CartesianGrid strokeDasharray="3 3" stroke="var(--line, rgba(255,255,255,0.08))" />
-                                        <XAxis
+                                        <CartesianGrid {...chartGrid} vertical />
+                                        <XAxis {...chartAxis} fontSize={10}
                                             dataKey="weekLabel"
-                                            tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }}
                                         />
-                                        <YAxis
-                                            tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }}
+                                        <YAxis {...chartAxis} fontSize={10}
                                             unit="km"
                                         />
-                                        <Tooltip
-                                            contentStyle={{
-                                                backgroundColor: 'var(--background-secondary, #1a1a1a)',
-                                                borderColor: 'var(--glass-border, #333)',
-                                                borderRadius: '6px',
-                                                fontSize: '11px',
-                                            }}
-                                        />
+                                        <Tooltip contentStyle={chartTooltip.contentStyle} />
                                         <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                        <Bar dataKey="km" name="Planned Ride (km)" fill="#06b6d4" fillOpacity={0.7} radius={[4, 4, 0, 0]} />
-                                        <Line type="monotone" dataKey="actualKm" name="Completed (km)" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                                        <Bar dataKey="km" name="Planned Ride (km)" fill="var(--accent-blue)" fillOpacity={0.7} radius={[4, 4, 0, 0]} />
+                                        <Line type="monotone" dataKey="actualKm" name="Completed (km)" stroke="var(--accent-green)" strokeWidth={2} dot={{ r: 3 }} />
                                     </ComposedChart>
                                 </ResponsiveContainer>
                             </LazyChartWrapper>
@@ -380,20 +364,16 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                             <LazyChartWrapper height="14rem">
                                 <ResponsiveContainer width="100%" height="100%">
                                     <ComposedChart data={powerZoneData} layout="vertical" margin={{ top: 10, right: 20, left: 40, bottom: 0 }}>
-                                        <CartesianGrid strokeDasharray="3 3" stroke="var(--line, rgba(255,255,255,0.08))" />
-                                        <XAxis type="number" unit="h" tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }} />
-                                        <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: 'var(--foreground-muted, #888)' }} />
-                                        <Tooltip
-                                            contentStyle={{
-                                                backgroundColor: 'var(--background-secondary, #1a1a1a)',
-                                                borderColor: 'var(--glass-border, #333)',
-                                                borderRadius: '6px',
-                                                fontSize: '11px',
-                                            }}
-                                        />
-                                        <Bar dataKey="hours" name="Hours" fill="#3b82f6" radius={[0, 4, 4, 0]}>
+                                        <CartesianGrid {...chartGrid} vertical />
+                                        <XAxis {...chartAxis} fontSize={10} type="number" unit="h" />
+                                        <YAxis {...chartAxis} fontSize={10} type="category" dataKey="name" />
+                                        <Tooltip contentStyle={chartTooltip.contentStyle} />
+                                        <Bar dataKey="hours" name="Hours" fill="var(--accent-blue)" radius={[0, 4, 4, 0]}>
                                             {powerZoneData.map((entry) => (
-                                                <Cell key={`power-zone-${entry.zone}`} fill={entry.color} />
+                                                <Cell
+                                                    key={`power-zone-${entry.zone}`}
+                                                    fill={POWER_ZONE_CHART_COLORS[entry.zone] ?? entry.color}
+                                                />
                                             ))}
                                         </Bar>
                                     </ComposedChart>

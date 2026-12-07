@@ -74,8 +74,8 @@ class PlanCsvExporter {
 }
 
 /** Writes the plan CSV into `cache/exports/` (same naming as the PDF export). */
-fun exportCsvToCache(context: Context, goal: GoalEntity, workouts: List<WorkoutEntity>): File {
-    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+fun exportCsvToCache(context: Context, goal: GoalEntity, workouts: List<WorkoutEntity>, workspaceStorageKey: String? = null): File {
+    val dir = exportDirectory(context, workspaceStorageKey)
     val file = File(dir, PlanCsvExporter.fileName(goal))
     require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
         "Export path escapes cache directory"

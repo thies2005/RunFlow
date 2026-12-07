@@ -71,4 +71,27 @@ describe('healthDataConsentWithdrawn', () => {
         await healthDataConsentWithdrawn('user-42');
         expect(ENGINE.__state.lastConsentQuery).toEqual({ userId: 'user-42', consentType: 'HEALTH_DATA' });
     });
+
+    it('re-reads consent and tracking through the supplied write transaction', async () => {
+        // The root client still sees the pre-withdrawal state; only the
+        // transaction opened after the withdrawal observes it.
+        ENGINE.__state.consent = { action: 'GRANTED' };
+        ENGINE.__state.lastConsentQuery = undefined;
+        const tx = {
+            user: { findUnique: jest.fn(async () => ({ healthTrackingEnabled: false })) },
+            userConsent: { findFirst: jest.fn(async () => ({ action: 'WITHDRAWN' })) },
+        };
+
+        await expect(healthDataConsentWithdrawn('u1', tx as never)).resolves.toBe(true);
+
+        expect(tx.user.findUnique).toHaveBeenCalledWith({
+            where: { id: 'u1' },
+            select: { healthTrackingEnabled: true },
+        });
+        expect(tx.userConsent.findFirst).toHaveBeenCalledWith({
+            where: { userId: 'u1', consentType: 'HEALTH_DATA' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        });
+        expect(ENGINE.__state.lastConsentQuery).toBeUndefined();
+    });
 });

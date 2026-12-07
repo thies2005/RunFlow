@@ -11,11 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,6 +34,7 @@ data class AuthState(
     val userId: String? = null,
     val email: String? = null,
     val name: String? = null,
+    val origin: String? = null,
 )
 
 /**
@@ -123,11 +122,13 @@ interface TokenCipher {
 class AuthStore(
     internal val context: Context,
     private val cipher: TokenCipher = TokenCipher.DEFAULT,
+    private val restoreOnInit: Boolean = true,
 ) : SessionTokenStore {
 
     private object Keys {
         val ACCESS = stringPreferencesKey("access_token")
         val REFRESH = stringPreferencesKey("refresh_token")
+        val ORIGIN = stringPreferencesKey("server_origin")
         val USER_ID = stringPreferencesKey("user_id")
         val EMAIL = stringPreferencesKey("email")
         val NAME = stringPreferencesKey("name")
@@ -135,6 +136,7 @@ class AuthStore(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
+    @Volatile private var retired = false
     @Volatile private var cachedAccess: String? = null
     @Volatile private var cachedRefresh: String? = null
 
@@ -160,8 +162,6 @@ class AuthStore(
                 // and dropped — no session change, no parked code.
                 val matchedFlow = StravaAuth.consumeMatchingFlow(result.state)
                 if (matchedFlow == null) {
-                    pendingOAuthCode.value = null
-                    pendingOAuthCodeVerifier.value = null
                     AppLog.w("Auth", "OAuth callback rejected: state does not match an in-app authorization flow (possible forged deep link)")
                     return
                 }
@@ -203,82 +203,91 @@ class AuthStore(
     }
 
     init {
-        scope.launch {
-            val p = context.authDataStore.data.first()
-            val rawAccess = p[Keys.ACCESS]
-            val rawRefresh = p[Keys.REFRESH]
-            val access = rawAccess?.let { cipher.decrypt(it) }
-            val refresh = rawRefresh?.let { cipher.decrypt(it) }
-            if ((!rawAccess.isNullOrEmpty() && access == null) || (!rawRefresh.isNullOrEmpty() && refresh == null)) {
-                // Keystore invalidation or corrupted ciphertext: clear cleanly
-                context.authDataStore.edit { it.clear() }
-                cachedAccess = null
-                cachedRefresh = null
-                _state.value = AuthState(initialized = true)
-                return@launch
+        if (restoreOnInit) scope.launch { restoreSession() }
+    }
+
+    internal suspend fun restoreSession() = refreshMutex.withLock {
+        if (retired) return@withLock
+        val p = context.authDataStore.data.first()
+        val rawAccess = p[Keys.ACCESS]
+        val rawRefresh = p[Keys.REFRESH]
+        val access = rawAccess?.let { cipher.decrypt(it) }
+        val refresh = rawRefresh?.let { cipher.decrypt(it) }
+        if ((!rawAccess.isNullOrEmpty() && access == null) || (!rawRefresh.isNullOrEmpty() && refresh == null)) {
+            // Keystore invalidation or corrupted ciphertext: clear cleanly
+            context.authDataStore.edit { it.clear() }
+            cachedAccess = null
+            cachedRefresh = null
+            _state.value = AuthState(initialized = true)
+            return@withLock
+        }
+        if ((!rawAccess.isNullOrEmpty() && !cipher.isEncrypted(rawAccess) && access != null) ||
+            (!rawRefresh.isNullOrEmpty() && !cipher.isEncrypted(rawRefresh) && refresh != null)
+        ) {
+            // One-time transparent migration from plaintext to encrypted storage
+            context.authDataStore.edit { prefs ->
+                access?.let { prefs[Keys.ACCESS] = cipher.encrypt(it) }
+                refresh?.let { prefs[Keys.REFRESH] = cipher.encrypt(it) }
             }
-            if ((!rawAccess.isNullOrEmpty() && !cipher.isEncrypted(rawAccess) && access != null) ||
-                (!rawRefresh.isNullOrEmpty() && !cipher.isEncrypted(rawRefresh) && refresh != null)
-            ) {
-                // One-time transparent migration from plaintext to encrypted storage
-                context.authDataStore.edit { prefs ->
-                    access?.let { prefs[Keys.ACCESS] = cipher.encrypt(it) }
-                    refresh?.let { prefs[Keys.REFRESH] = cipher.encrypt(it) }
-                }
-            }
-            cachedAccess = access
-            cachedRefresh = refresh
-            _state.value = if (!access.isNullOrEmpty()) {
-                AuthState(
-                    initialized = true,
-                    loggedIn = true,
-                    userId = p[Keys.USER_ID],
-                    email = p[Keys.EMAIL],
-                    name = p[Keys.NAME],
-                )
-            } else {
-                AuthState(initialized = true)
-            }
+        }
+        cachedAccess = access
+        cachedRefresh = refresh
+        _state.value = if (!access.isNullOrEmpty()) {
+            AuthState(
+                initialized = true,
+                loggedIn = true,
+                userId = p[Keys.USER_ID],
+                email = p[Keys.EMAIL],
+                name = p[Keys.NAME],
+                origin = p[Keys.ORIGIN],
+            )
+        } else {
+            AuthState(initialized = true)
         }
     }
 
-    val stateFlow: Flow<AuthState> = context.authDataStore.data.map { p ->
-        val access = p[Keys.ACCESS]?.let { cipher.decrypt(it) }
-        if (access.isNullOrEmpty()) AuthState(initialized = true)
-        else AuthState(
-            initialized = true,
-            loggedIn = true,
-            userId = p[Keys.USER_ID],
-            email = p[Keys.EMAIL],
-            name = p[Keys.NAME],
-        )
-    }
-
-    override fun accessToken(): String? = cachedAccess
+    override fun accessToken(): String? = if (retired) null else cachedAccess
     fun refreshToken(): String? = cachedRefresh
 
-    suspend fun saveSession(auth: AuthResponse) {
-        cachedAccess = auth.accessToken
-        cachedRefresh = auth.refreshToken
+    suspend fun saveSession(auth: AuthResponse, origin: String? = null) = refreshMutex.withLock {
+        check(!retired) { "Session has changed" }
+        val user = auth.user
+        if (origin != null) {
+            require(!user?.id.isNullOrBlank() && auth.accessToken.isNotBlank()) { "Sign-in response is missing an account identity" }
+        }
         val encAccess = cipher.encrypt(auth.accessToken)
         val encRefresh = cipher.encrypt(auth.refreshToken)
         context.authDataStore.edit { p ->
+            p.clear()
             p[Keys.ACCESS] = encAccess
             p[Keys.REFRESH] = encRefresh
-            auth.user?.let { u ->
-                p[Keys.USER_ID] = u.id
-                u.email?.let { p[Keys.EMAIL] = it }
-                u.name?.let { p[Keys.NAME] = it }
-            }
+            origin?.let { p[Keys.ORIGIN] = it }
+            user?.id?.let { p[Keys.USER_ID] = it }
+            user?.email?.let { p[Keys.EMAIL] = it }
+            user?.name?.let { p[Keys.NAME] = it }
         }
+        cachedAccess = auth.accessToken
+        cachedRefresh = auth.refreshToken
         _state.value = AuthState(
             initialized = true,
             loggedIn = true,
-            userId = auth.user?.id,
-            email = auth.user?.email,
-            name = auth.user?.name,
+            userId = user?.id,
+            email = user?.email,
+            name = user?.name,
+            origin = origin,
         )
-        AppLog.i("Auth", "signed in (userId=${auth.user?.id ?: "unknown"})")
+        AppLog.i("Auth", "signed in")
+    }
+
+    /** Old holders of this instance can no longer read credentials or change the persisted session. */
+    internal suspend fun retire() = refreshMutex.withLock {
+        retired = true
+        cachedAccess = null
+        cachedRefresh = null
+        _state.value = AuthState(initialized = true)
+        pendingOAuthCode.value = null
+        pendingOAuthCodeVerifier.value = null
+        pendingOAuthError.value = null
     }
 
     /**
@@ -286,14 +295,14 @@ class AuthStore(
      * Strava account whose email only reached the server after a later
      * sign-in with the profile:read_all scope.
      */
-    suspend fun updateEmailIfMissing(email: String?) {
-        if (email.isNullOrBlank() || !_state.value.loggedIn || !_state.value.email.isNullOrBlank()) return
+    suspend fun updateEmailIfMissing(email: String?) = refreshMutex.withLock {
+        if (retired || email.isNullOrBlank() || !_state.value.loggedIn || !_state.value.email.isNullOrBlank()) return@withLock
         context.authDataStore.edit { p -> p[Keys.EMAIL] = email }
         _state.value = _state.value.copy(email = email)
         AppLog.i("Auth", "account email backfilled from server profile")
     }
 
-    suspend fun updateTokens(access: String, refresh: String) {
+    private suspend fun updateTokens(access: String, refresh: String) {
         cachedAccess = access
         cachedRefresh = refresh
         val encAccess = cipher.encrypt(access)
@@ -305,10 +314,11 @@ class AuthStore(
     }
 
     override suspend fun clear() = refreshMutex.withLock {
+        if (retired) return@withLock
+        context.authDataStore.edit { it.clear() }
         cachedAccess = null
         cachedRefresh = null
         _state.value = AuthState(initialized = true)
-        context.authDataStore.edit { it.clear() }
         AppLog.i("Auth", "signed out — session cleared")
     }
 
@@ -317,9 +327,11 @@ class AuthStore(
      * result. Returns the new access token or null when the session is gone.
      */
     override suspend fun refreshWith(apiProvider: suspend () -> RunFlowApi): String? = refreshMutex.withLock {
+        if (retired) return@withLock null
         val refresh = refreshToken() ?: return@withLock null
         return@withLock try {
             val resp = apiProvider().refresh(RefreshRequest(refreshToken = refresh))
+            if (resp.user != null && resp.user.id != _state.value.userId) return@withLock null
             updateTokens(resp.accessToken, resp.refreshToken)
             AppLog.i("Auth", "token refreshed")
             resp.accessToken

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
 
 /**
  * Shared re-ingestion gate for withdrawn HEALTH_DATA consent
@@ -25,19 +26,26 @@ export const HEALTH_DATA_WITHDRAWN_MESSAGE =
  * Returns true while the user's HEALTH_DATA consent is in the withdrawn
  * state: the newest UserConsent record for the category says WITHDRAWN and
  * the user has not explicitly re-enabled health tracking since.
+ *
+ * Pass the open write transaction as `db` to re-check under its lock: a
+ * pre-check on the root client can race a withdrawal that commits between
+ * the check and the write.
  */
-export async function healthDataConsentWithdrawn(userId: string): Promise<boolean> {
-    if (!prisma.user?.findUnique || !prisma.userConsent?.findFirst) {
+export async function healthDataConsentWithdrawn(
+    userId: string,
+    db: Prisma.TransactionClient = prisma,
+): Promise<boolean> {
+    if (!db.user?.findUnique || !db.userConsent?.findFirst) {
         return false;
     }
     const [user, latestConsent] = await Promise.all([
-        prisma.user.findUnique({
+        db.user.findUnique({
             where: { id: userId },
             select: { healthTrackingEnabled: true },
         }),
-        prisma.userConsent.findFirst({
+        db.userConsent.findFirst({
             where: { userId, consentType: 'HEALTH_DATA' },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
     ]);
 

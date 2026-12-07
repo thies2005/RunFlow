@@ -62,6 +62,7 @@ export async function GET(req: Request, ctx: RouteContext) {
                 linkedActivity: {
                     select: {
                         id: true,
+                        userId: true,
                         stravaId: true,
                         type: true,
                         name: true,
@@ -78,8 +79,19 @@ export async function GET(req: Request, ctx: RouteContext) {
 
         const transformed = workouts.map(w => ({
             ...w,
-            linkedActivity: w.linkedActivity
-                ? { ...w.linkedActivity, stravaId: w.linkedActivity.stravaId.toString() }
+            linkedActivity: w.linkedActivity && w.linkedActivity.userId === user.id
+                ? {
+                    id: w.linkedActivity.id,
+                    stravaId: w.linkedActivity.stravaId.toString(),
+                    type: w.linkedActivity.type,
+                    name: w.linkedActivity.name,
+                    startDate: w.linkedActivity.startDate,
+                    distance: w.linkedActivity.distance,
+                    movingTime: w.linkedActivity.movingTime,
+                    averageSpeed: w.linkedActivity.averageSpeed,
+                    averageHr: w.linkedActivity.averageHr,
+                    totalElevation: w.linkedActivity.totalElevation,
+                }
                 : null,
         }));
 

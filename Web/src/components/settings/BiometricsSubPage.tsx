@@ -1,13 +1,48 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
+import { BIOMETRIC_RANGES, fromBiometricDisplay, toBiometricDisplay, type Biometric } from '@/lib/units/biometrics';
+
+// Keep the canonical value separate from the editable text: switching units must
+// not round stored measurements or turn a temporarily empty input into a default.
+function useBiometricDraft(kind: Biometric, useImperial: boolean) {
+    const [draft, setDraft] = useState<{ value: number | null; text: string; dirty: boolean }>({ value: null, text: '', dirty: false });
+    const format = (value: number | null, imperial: boolean) => value === null ? ''
+        : String(imperial ? Number(toBiometricDisplay(value, kind, true).toFixed(2)) : value);
+    const range = BIOMETRIC_RANGES[kind];
+    const min = toBiometricDisplay(range.min, kind, useImperial);
+    const max = toBiometricDisplay(range.max, kind, useImperial);
+    const minLabel = useImperial ? (Math.ceil(min * 100) / 100).toFixed(2) : min;
+    const maxLabel = useImperial ? (Math.floor(max * 100) / 100).toFixed(2) : max;
+    const error = draft.dirty && (draft.value === null || draft.value < range.min || draft.value > range.max)
+        ? `Enter ${minLabel}–${maxLabel} ${useImperial ? range.imperialUnit : range.unit}.`
+        : undefined;
+    return {
+        ...draft,
+        error,
+        load(value: unknown, imperial: boolean) {
+            const canonical = typeof value === 'number' && Number.isFinite(value) ? value : null;
+            setDraft({ value: canonical, text: format(canonical, imperial), dirty: false });
+        },
+        edit(text: string) {
+            const value = text.trim() === '' ? null : fromBiometricDisplay(Number(text), kind, useImperial);
+            setDraft({ text, value: value !== null && Number.isFinite(value) ? value : null, dirty: true });
+        },
+        switchUnits(imperial: boolean) {
+            setDraft(prev => ({ ...prev, text: format(prev.value, imperial) }));
+        },
+        markSaved() { setDraft(prev => ({ ...prev, dirty: false })); },
+        min,
+        max,
+    };
+}
 
 export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
     const queryClient = useQueryClient();
-    const { data: settingsData } = useQuery({
+    const { data: settingsData, isError: settingsError, refetch } = useQuery({
         queryKey: ['user-settings'],
         queryFn: async () => {
             const res = await fetch('/api/settings/update-vdot');
@@ -17,10 +52,11 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
         refetchOnWindowFocus: false,
     });
 
-    const [weight, setWeight] = useState(70);
-    const [height, setHeight] = useState(175);
+    const profileDirty = useRef(false);
     const [includeCrossTraining, setIncludeCrossTraining] = useState(false);
     const [useImperial, setUseImperial] = useState(false);
+    const weight = useBiometricDraft('weight', useImperial);
+    const height = useBiometricDraft('height', useImperial);
     const [healthTrackingEnabled, setHealthTrackingEnabled] = useState(false);
     const [effectiveVo2maxCorrectionFactor, setEffectiveVo2maxCorrectionFactor] = useState(1.0);
     const [vdotCorrectionFactor, setVdotCorrectionFactor] = useState(1.0);
@@ -28,10 +64,13 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
 
     useEffect(() => {
         if (settingsData) {
-            setWeight(settingsData.weight || 70);
-            setHeight(settingsData.height || 175);
-            if (typeof settingsData.includeCrossTraining === 'boolean') setIncludeCrossTraining(settingsData.includeCrossTraining);
-            if (typeof settingsData.useImperial === 'boolean') setUseImperial(settingsData.useImperial);
+            if (!profileDirty.current) {
+                const imperial = settingsData.useImperial === true;
+                weight.load(settingsData.weight, imperial);
+                height.load(settingsData.height, imperial);
+                setIncludeCrossTraining(settingsData.includeCrossTraining === true);
+                setUseImperial(imperial);
+            }
             if (typeof settingsData.healthTrackingEnabled === 'boolean') setHealthTrackingEnabled(settingsData.healthTrackingEnabled);
             if (typeof settingsData.effectiveVo2maxCorrectionFactor === 'number' && settingsData.effectiveVo2maxCorrectionFactor > 0) {
                 setEffectiveVo2maxCorrectionFactor(settingsData.effectiveVo2maxCorrectionFactor);
@@ -40,22 +79,35 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 setVdotCorrectionFactor(settingsData.vdotCorrectionFactor);
             }
         }
+    // Hydrate only on a server response; draft changes must not reset the editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [settingsData]);
 
     const saveMutation = useMutation({
         mutationFn: async () => {
+            if (!settingsData || weight.error || height.error) throw new Error('Check the profile fields.');
             const res = await fetch('/api/settings/profile', {
                 method: 'POST',
-                body: JSON.stringify({ weight, height, includeCrossTraining, useImperial }),
+                body: JSON.stringify({
+                    ...(weight.dirty && { weight: weight.value }),
+                    ...(height.dirty && { height: height.value }),
+                    includeCrossTraining,
+                    useImperial,
+                }),
                 headers: { 'Content-Type': 'application/json' },
             });
             if (!res.ok) throw new Error('Failed to update');
             return res.json();
         },
         onSuccess: () => {
+            profileDirty.current = false;
+            weight.markSaved();
+            height.markSaved();
             setMessage('Profile updated!');
             queryClient.invalidateQueries({ queryKey: ['user-settings'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['cycling-settings'] });
+            queryClient.invalidateQueries({ queryKey: ['cycling-analytics'] });
             setTimeout(() => setMessage(''), 2000);
         },
         onError: () => setMessage('Error updating profile.'),
@@ -105,30 +157,34 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
     return (
         <div className="p-5 space-y-5">
             <h3 className="text-lg font-bold text-foreground">Biometrics</h3>
-            <p className="text-sm text-foreground-secondary">Profile fields are saved with Save Profile. Display choices update immediately; calibration has its own Save Factor button.</p>
+            <p className="text-sm text-foreground-secondary">Profile fields and unit preferences are saved with Save Profile. Calibration has its own Save Factor button.</p>
 
-            <div className="grid grid-cols-2 gap-4">
+            {settingsError && <p role="alert" className="text-sm text-negative">Unable to load profile. <button type="button" onClick={() => refetch()}>Retry</button></p>}
+            {!settingsData && !settingsError && <p role="status">Loading profile…</p>}
+            <fieldset disabled={!settingsData || saveMutation.isPending} className="grid grid-cols-2 gap-4">
                 <Input
                     label={useImperial ? 'Weight (lbs)' : 'Weight (kg)'}
                     id="weight"
                     type="number"
-                    value={weight}
-                    onChange={e => setWeight(parseInt(e.target.value) || 70)}
-                    min="30"
-                    max="200"
-                    placeholder="70"
+                    value={weight.text}
+                    onChange={e => { profileDirty.current = true; weight.edit(e.target.value); setMessage(''); }}
+                    min={weight.min}
+                    max={weight.max}
+                    step="any"
+                    error={weight.error}
                 />
                 <Input
                     label={useImperial ? 'Height (in)' : 'Height (cm)'}
                     id="height"
                     type="number"
-                    value={height}
-                    onChange={e => setHeight(parseInt(e.target.value) || 175)}
-                    min="100"
-                    max="250"
-                    placeholder="175"
+                    value={height.text}
+                    onChange={e => { profileDirty.current = true; height.edit(e.target.value); setMessage(''); }}
+                    min={height.min}
+                    max={height.max}
+                    step="any"
+                    error={height.error}
                 />
-            </div>
+            </fieldset>
 
             <div className="space-y-3 pt-2 border-t border-line">
                 <h4 className="text-xs text-accent-orange font-semibold">Marathon Shape</h4>
@@ -139,7 +195,8 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                     </div>
                     <button
                         type="button"
-                        onClick={() => setIncludeCrossTraining(!includeCrossTraining)}
+                        onClick={() => { profileDirty.current = true; setIncludeCrossTraining(!includeCrossTraining); }}
+                        disabled={!settingsData || saveMutation.isPending}
                         role="switch" aria-checked={includeCrossTraining} aria-label="Include cross-training"
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${includeCrossTraining ? 'bg-accent-orange' : 'bg-line-strong'}`}
                     >
@@ -238,12 +295,19 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 <h4 className="text-xs text-accent-orange font-semibold">Display</h4>
                 <div className="flex items-center justify-between p-3 rounded-md bg-surface border border-line">
                     <div>
-                        <p className="text-sm text-foreground">Use Miles</p>
-                        <p className="text-[10px] text-foreground-muted">Distance and pace in miles</p>
+                        <p className="text-sm text-foreground">Use Imperial Units</p>
+                        <p className="text-[10px] text-foreground-muted">Miles, pounds and inches</p>
                     </div>
                     <button
                         type="button"
-                        onClick={() => setUseImperial(!useImperial)}
+                        onClick={() => {
+                            profileDirty.current = true;
+                            weight.switchUnits(!useImperial);
+                            height.switchUnits(!useImperial);
+                            setUseImperial(!useImperial);
+                        }}
+                        disabled={!settingsData || saveMutation.isPending}
+                        role="switch" aria-checked={useImperial} aria-label="Use imperial units"
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${useImperial ? 'bg-accent-orange' : 'bg-line-strong'}`}
                     >
                         <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${useImperial ? 'translate-x-6' : 'translate-x-1'}`} />
@@ -270,14 +334,14 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
             </div>
 
             {message && (
-                <div className={`p-3 rounded-lg text-sm ${message.includes('Error') ? 'bg-negative/10 text-negative' : 'bg-positive/10 text-positive'}`}>
+                <div role="status" className={`p-3 rounded-lg text-sm ${message.includes('Error') ? 'bg-negative/10 text-negative' : 'bg-positive/10 text-positive'}`}>
                     {message}
                 </div>
             )}
 
             <button
                 onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending}
+                disabled={!settingsData || saveMutation.isPending || !!weight.error || !!height.error}
                 className="btn-primary w-full flex items-center justify-center gap-2 py-3"
             >
                 {saveMutation.isPending ? <Save className="animate-spin w-4 h-4" /> : <Save className="w-4 h-4" />}

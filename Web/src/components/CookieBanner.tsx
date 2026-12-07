@@ -23,28 +23,27 @@ export default function CookieBanner() {
     if (!isVisible) return null;
 
     return (
-        <div className="fixed bottom-0 left-0 right-0 z-50 p-4 bg-background-secondary border-y border-line animate-slide-up">
-            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex-1 text-sm text-foreground-muted">
+        <div className="fixed bottom-0 left-0 right-0 sm:left-auto sm:right-4 sm:bottom-4 sm:max-w-lg z-50 p-4 bg-background-secondary border-t sm:border border-line sm:rounded-md">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex-1 text-xs sm:text-sm text-foreground-muted">
                     <p>
                         We use strictly necessary cookies to keep you logged in and secure your session.
-                        By using RunFlow, you agree to our use of these essential cookies.
                         Read our <Link href="/privacy" className="text-accent-orange hover:underline">Privacy Policy</Link> to learn more.
                     </p>
                 </div>
-                <div className="flex items-center gap-4 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                     <button
                         onClick={handleAcknowledge}
-                        className="btn-primary py-2 px-6 text-sm whitespace-nowrap"
+                        className="btn-primary py-1.5 px-4 text-xs sm:text-sm whitespace-nowrap"
                     >
-                        Got it!
+                        Got it
                     </button>
                     <button
                         onClick={handleAcknowledge}
-                        className="p-2 text-foreground-muted hover:text-foreground transition-colors"
+                        className="p-1.5 text-foreground-muted hover:text-foreground transition-colors"
                         aria-label="Close banner"
                     >
-                        <X className="w-5 h-5" />
+                        <X className="w-4 h-4" />
                     </button>
                 </div>
             </div>

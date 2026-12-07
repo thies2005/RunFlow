@@ -61,6 +61,12 @@ import com.runflow2.app.BuildConfig
 import com.runflow2.app.core.export.LocalBackupManager
 import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.data.repo.ThemeMode
+import com.runflow2.app.data.sync.profileRecoveryDirectory
+import com.runflow2.app.data.workspace.WorkspaceKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import com.runflow2.app.ui.components.PixelSwitch
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -81,6 +87,18 @@ fun SettingsScreen(
     var showResetDialog by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var serverError by remember { mutableStateOf<String?>(null) }
+    val guestWorkspace = container.workspace == WorkspaceKey.Guest
+
+    fun disconnect() {
+        scope.launch {
+            try {
+                container.disconnect()
+            } catch (e: IOException) {
+                serverError = e.message
+            }
+        }
+    }
     if (showCustomization) CustomizationEditor(container) { showCustomization = false }
     val context = LocalContext.current
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -100,7 +118,7 @@ fun SettingsScreen(
     }
     var restoringProfile by remember { mutableStateOf(false) }
     var profileRecoveryMessage by remember { mutableStateOf<String?>(null) }
-    fun latestProfileBackup(): java.io.File? = java.io.File(context.filesDir, "profile-recovery")
+    fun latestProfileBackup(): java.io.File? = profileRecoveryDirectory(context, container.workspace.storageKey)
         .listFiles()?.filter { it.isFile && it.extension == "json" }?.maxByOrNull { it.lastModified() }
     var profileBackup by remember { mutableStateOf(latestProfileBackup()) }
     val profileBackupLauncher = rememberLauncherForActivityResult(
@@ -143,6 +161,73 @@ fun SettingsScreen(
         }
     }
 
+    val legacyExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null && guestWorkspace) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use { output ->
+                        container.legacyRecovery.export(output)
+                    }
+                }
+                backupStatusMessage = "Raw legacy database archive saved. RunFlow cannot restore it; keep it only as a copy or for support."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                backupStatusMessage = "Could not export the legacy database archive."
+            }
+        }
+    }
+
+    // The importable path. Preparation finishes, and its private copy is removed, before the
+    // picker opens. Importing stays a separate, explicit Restore backup.
+    var legacyBackup by remember {
+        mutableStateOf<com.runflow2.app.data.workspace.LegacyWorkspaceRecovery.Backup?>(null)
+    }
+    var preparingLegacyBackup by remember { mutableStateOf(false) }
+    var legacyMessage by remember { mutableStateOf<String?>(null) }
+    var legacyFailed by remember { mutableStateOf(false) }
+    val legacyBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val prepared = legacyBackup
+        legacyBackup = null
+        when {
+            uri == null -> Unit
+            prepared == null || !guestWorkspace -> {
+                legacyFailed = true
+                legacyMessage = "The legacy backup is no longer available. Export it again from the offline workspace."
+            }
+            else -> scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(context.contentResolver.openOutputStream(uri)).use { prepared.writeTo(it) }
+                    }
+                    val summary = prepared.summary
+                    fun counted(count: Int, singular: String, plural: String) =
+                        "$count ${if (count == 1) singular else plural}"
+                    legacyFailed = false
+                    legacyMessage = if (summary.totalCount == 0) {
+                        "Legacy backup saved. The older data contained no records."
+                    } else {
+                        "Legacy backup saved with " + listOf(
+                            counted(summary.activitiesCount, "activity", "activities"),
+                            counted(summary.goalsCount, "plan", "plans"),
+                            counted(summary.workoutsCount, "workout", "workouts"),
+                            counted(summary.dailyEntriesCount, "readiness day", "readiness days"),
+                        ).joinToString(", ") + ". Restore it with Restore backup."
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    legacyFailed = true
+                    legacyMessage = "Could not save the legacy backup. Try again."
+                }
+            }
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -151,15 +236,10 @@ fun SettingsScreen(
                 runCatching {
                     val manager = LocalBackupManager(container.database, container.settings)
                     val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val content = requireNotNull(context.contentResolver.openInputStream(uri)) { "Could not open backup" }
-                            .bufferedReader().use { it.readText() }
-                        manager.prepareImport(content)
+                        requireNotNull(context.contentResolver.openInputStream(uri)) { "Could not open backup" }
+                            .use { manager.prepareImportFrom(it) }
                     }
-                    container.syncManager.disconnect(restore = true)
-                    val summary = manager.applyPrepared(prepared)
-                    container.repository.invalidateAnalyticsCache()
-                    container.settings.finishRestore()
-                    summary
+                    container.restoreLocalBackup { manager.applyPrepared(prepared) }
                 }.onSuccess { summary ->
                     importSummaryDialog = summary
                     backupStatusMessage = "Restored ${summary?.totalCount ?: 0} records."
@@ -291,9 +371,9 @@ fun SettingsScreen(
                                 } else {
                                     com.runflow2.app.core.util.DistanceUnit.METRIC
                                 }
-                                com.runflow2.app.core.export.PlanPdfExporter(unit).exportToCache(context, g, workouts)
+                                com.runflow2.app.core.export.PlanPdfExporter(unit).exportToCache(context, g, workouts, container.workspace.storageKey)
                             } else {
-                                com.runflow2.app.core.export.exportCsvToCache(context, g, workouts)
+                                com.runflow2.app.core.export.exportCsvToCache(context, g, workouts, container.workspace.storageKey)
                             }
                         }
                         note?.let { exportNote = it }
@@ -578,7 +658,7 @@ fun SettingsScreen(
                                 pending = container.database.syncQueueDao().pendingCount(),
                                 failed = container.database.syncQueueDao().failedCount(),
                             ),
-                            com.runflow2.app.core.util.AppLog.recent(),
+                            container.recentLogs(),
                         )
                         runCatching {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -606,7 +686,7 @@ fun SettingsScreen(
                 if (expanded) {
                 var logRevision by remember { mutableStateOf(0) }
                 val logs = remember(logRevision, syncStatus.lastMessage, settings.lastSyncAt) {
-                    com.runflow2.app.core.util.AppLog.recentNewestFirst(50)
+                    container.recentLogs().asReversed().take(50)
                 }
                 Text(
                     "Recent app, sign-in and sync events (same lines appear in logcat under RunFlow/*).",
@@ -841,7 +921,7 @@ fun SettingsScreen(
                             scope.launch {
                                 importRunning = true
                                 importError = null
-                                when (val result = hc.importIfEnabled()) {
+                                when (val result = container.runWorkspaceTask { hc.importIfEnabled() }) {
                                     is com.runflow2.app.data.health.HealthConnectManager.ImportResult.NoPermission ->
                                         importError = "Health Connect permission is missing — grant access and try again."
                                     is com.runflow2.app.data.health.HealthConnectManager.ImportResult.Failed ->
@@ -870,27 +950,28 @@ fun SettingsScreen(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Sync",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    SwitchRow(
-                        title = "Upload new health metrics",
-                        subtitle = "Upload readiness days after today to your server",
-                        checked = settings.healthMetricsSyncEnabled,
-                        onChecked = { scope.launch { container.settings.setHealthMetricsSyncEnabled(it) } },
-                    )
-                    SwitchRow(title = "Upload existing health history", subtitle = "Include earlier health days and historical baselines",
-                        checked = settings.uploadExistingHealthEnabled,
-                        onChecked = { if (settings.healthMetricsSyncEnabled) scope.launch { container.settings.setUploadExistingHealthEnabled(it) } })
+                if (auth.loggedIn) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Sync",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        SwitchRow(
+                            title = "Upload new health metrics",
+                            subtitle = "Upload readiness days after today to your server",
+                            checked = settings.healthMetricsSyncEnabled,
+                            onChecked = { scope.launch { container.settings.setHealthMetricsSyncEnabled(it) } },
+                        )
+                        SwitchRow(title = "Upload existing health history", subtitle = "Include earlier health days and historical baselines",
+                            checked = settings.uploadExistingHealthEnabled,
+                            onChecked = { if (settings.healthMetricsSyncEnabled) scope.launch { container.settings.setUploadExistingHealthEnabled(it) } })
+                    }
                 }
             }
 
             SettingSection("Server connection") {
                 var serverUrl by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
-                var serverError by remember { mutableStateOf<String?>(null) }
                 OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it; serverError = null },
                     label = { Text("Self-hosted server URL") }, placeholder = { Text("https://your-server.example") },
                     isError = serverError != null, supportingText = { Text(serverError ?: "Optional. Enter your own server origin.") },
@@ -899,26 +980,83 @@ fun SettingsScreen(
                     try {
                         val normalized = com.runflow2.app.data.net.Api.normalizeServerUrl(serverUrl)
                         require(normalized.isNotBlank()) { "Enter a server URL" }
-                        container.syncManager.disconnect()
-                        container.settings.setServerUrl(normalized)
-                        container.settings.setConnectionEnabled(true)
+                        container.configureConnection(normalized)
                         serverUrl = normalized
-                    } catch (e: Exception) { serverError = e.message ?: "Invalid server URL" }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        serverError = e.message ?: "Could not configure server connection"
+                    }
                 } }) { Text("Enable connection") }
-                if (settings.connectionEnabled) TextButton(onClick = { scope.launch {
-                    container.syncManager.disconnect()
-                } }) { Text("Disconnect") }
-                SwitchRow(title = "Upload new activities", subtitle = "Upload activities started after enabling this option", checked = settings.uploadActivitiesEnabled,
-                    onChecked = { scope.launch { container.settings.setUploadActivitiesEnabled(it) } })
-                SwitchRow(title = "Upload existing activities", subtitle = "Also upload earlier and restored activities, including Health Connect imports", checked = settings.uploadExistingActivitiesEnabled,
-                    onChecked = { if (settings.uploadActivitiesEnabled) scope.launch { container.settings.setUploadExistingActivitiesEnabled(it) } })
-                SwitchRow(title = "Upload new plans and profile", subtitle = "Upload plans created after enabling this option, and profile changes", checked = settings.uploadPlansEnabled,
-                    onChecked = { scope.launch { container.settings.setUploadPlansEnabled(it) } })
-                SwitchRow(title = "Upload existing plans", subtitle = "Also upload plans already on this device, including restored plans", checked = settings.uploadExistingPlansEnabled,
-                    onChecked = { if (settings.uploadPlansEnabled) scope.launch { container.settings.setUploadExistingPlansEnabled(it) } })
+                if (settings.connectionEnabled || auth.loggedIn) {
+                    TextButton(onClick = ::disconnect) { Text("Disconnect") }
+                }
+                if (auth.loggedIn) {
+                    SwitchRow(title = "Upload new activities", subtitle = "Upload activities started after enabling this option", checked = settings.uploadActivitiesEnabled,
+                        onChecked = { scope.launch { container.settings.setUploadActivitiesEnabled(it) } })
+                    SwitchRow(title = "Upload existing activities", subtitle = "Also upload earlier and restored activities, including Health Connect imports", checked = settings.uploadExistingActivitiesEnabled,
+                        onChecked = { if (settings.uploadActivitiesEnabled) scope.launch { container.settings.setUploadExistingActivitiesEnabled(it) } })
+                    SwitchRow(title = "Upload new plans and profile", subtitle = "Upload plans created after enabling this option, and profile changes", checked = settings.uploadPlansEnabled,
+                        onChecked = { scope.launch { container.settings.setUploadPlansEnabled(it) } })
+                    SwitchRow(title = "Upload existing plans", subtitle = "Also upload plans already on this device, including restored plans", checked = settings.uploadExistingPlansEnabled,
+                        onChecked = { if (settings.uploadPlansEnabled) scope.launch { container.settings.setUploadExistingPlansEnabled(it) } })
+                }
             }
 
             SettingSection("Data & backups") {
+                if (guestWorkspace && container.legacyRecovery.available) {
+                    Text(
+                        "Older local data from before account workspaces is still on this device. Turn it into a RunFlow backup, " +
+                            "then use Restore backup to bring it into this offline workspace. The raw database archive is only " +
+                            "for keeping or sharing with support; RunFlow cannot restore it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (preparingLegacyBackup) return@OutlinedButton
+                            preparingLegacyBackup = true
+                            legacyMessage = null
+                            scope.launch {
+                                val prepared = try {
+                                    container.legacyRecovery.prepareBackup()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: com.runflow2.app.data.workspace.LegacyRecoveryException) {
+                                    legacyFailed = true
+                                    legacyMessage = e.message
+                                    null
+                                } catch (_: Exception) {
+                                    legacyFailed = true
+                                    legacyMessage = "Could not read the older data."
+                                    null
+                                } finally {
+                                    preparingLegacyBackup = false
+                                }
+                                if (prepared != null) {
+                                    legacyBackup = prepared
+                                    legacyBackupLauncher.launch("runflow-legacy-${java.time.LocalDate.now()}.runflow.json")
+                                }
+                            }
+                        },
+                        enabled = !preparingLegacyBackup,
+                    ) {
+                        Text(if (preparingLegacyBackup) "Reading older data…" else "Export legacy data as backup")
+                    }
+                    OutlinedButton(onClick = { legacyExportLauncher.launch("runflow-legacy-database.zip") }) {
+                        Text("Export raw database archive (not importable)")
+                    }
+                    legacyMessage?.let { message ->
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.run { if (legacyFailed) error else primary },
+                        )
+                    }
+                }
+                if (!guestWorkspace) {
+                    Text("Disconnect to restore a backup into the guest workspace.")
+                }
                 if (settings.restoreInProgress) {
                     Text(
                         "A restore did not finish. Server access remains disabled. Select Restore backup and retry to finish restoring your data.",
@@ -955,6 +1093,7 @@ fun SettingsScreen(
                         onClick = {
                             importLauncher.launch(arrayOf("application/json", "*/*"))
                         },
+                        enabled = guestWorkspace,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -991,10 +1130,11 @@ fun SettingsScreen(
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false }, title = { Text("Disconnect?") },
-            text = { Text("Your training data stays on this device.") },
-            confirmButton = { TextButton(onClick = { showLogoutDialog = false; scope.launch {
-                container.syncManager.disconnect()
-            } }) { Text("Disconnect") } },
+            text = { Text("Your training data and pending changes stay in this account’s workspace.") },
+            confirmButton = { TextButton(onClick = {
+                showLogoutDialog = false
+                disconnect()
+            }) { Text("Disconnect") } },
             dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") } },
         )
     }

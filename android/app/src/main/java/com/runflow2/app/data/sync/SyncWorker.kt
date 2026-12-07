@@ -18,8 +18,10 @@ class SyncWorker(appContext: Context, params: WorkerParameters) :
     CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val container = (applicationContext as RunFlowApp).container
-        val result = container.syncManager.syncNow("worker")
+        val container = (applicationContext as RunFlowApp).activeWorkspace.value ?: return Result.retry()
+        val activation = inputData.getString(ACTIVATION)
+        if (activation != null && activation != container.activationId) return Result.success()
+        val result = container.runWorkspaceTask { container.syncManager.syncNow("worker") }
         val outcome = when {
             result.skipped -> Result.success() // not logged in / offline — nothing to do
             result.failed > 0 -> Result.retry()
@@ -30,6 +32,7 @@ class SyncWorker(appContext: Context, params: WorkerParameters) :
     }
 
     companion object {
+        private const val ACTIVATION = "workspace_activation"
         private const val UNIQUE_NAME = "runflow_periodic_sync"
 
         fun schedule(context: Context) {
@@ -50,8 +53,9 @@ class SyncWorker(appContext: Context, params: WorkerParameters) :
         }
 
         /** Immediate one-shot sync (e.g. right after saving a run). */
-        fun syncNow(context: Context) {
+        fun syncNow(context: Context, activationId: String) {
             val request = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>()
+                .setInputData(androidx.work.workDataOf(ACTIVATION to activationId))
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

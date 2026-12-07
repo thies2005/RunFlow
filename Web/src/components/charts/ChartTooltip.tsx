@@ -1,4 +1,5 @@
 import React from 'react';
+import { chartTooltip } from './chartTheme';
 
 type PayloadEntry = { name?: string; value?: number | string; color?: string; stroke?: string; fill?: string; dataKey?: string; unit?: string };
 
@@ -13,7 +14,7 @@ export interface ChartTooltipProps {
 export function ChartTooltip({ active, payload, label, labelFormatter, formatter }: ChartTooltipProps) {
     if (active && payload && payload.length) {
         return (
-            <div className="glass-card p-4 border border-line">
+            <div className={chartTooltip.panelClassName}>
                 {label !== undefined && (
                     <p className="text-foreground-muted text-sm mb-2">
                         {labelFormatter ? labelFormatter(label) : label}
@@ -34,14 +35,19 @@ export function ChartTooltip({ active, payload, label, labelFormatter, formatter
                             }
                         }
 
+                        const isNegativeTsb = entry.dataKey === 'tsb' && typeof entry.value === 'number' && entry.value < 0;
+
                         return (
-                            <div key={index} className="flex items-center gap-2 text-sm">
-                                <div
-                                    className="w-2 h-2 rounded-full min-w-2"
-                                    style={{ backgroundColor: entry.color || entry.fill || entry.stroke }}
+                            <div key={index} className="flex items-center gap-2">
+                                <span
+                                    aria-hidden="true"
+                                    className={chartTooltip.swatchClassName}
+                                    style={{
+                                        backgroundColor: entry.color || entry.fill || entry.stroke || 'var(--foreground-muted)',
+                                    }}
                                 />
-                                <span className="text-foreground-muted">{name}:</span>
-                                <span className="text-foreground font-medium font-mono tabular-nums">
+                                <span className="mr-auto text-foreground-muted">{name}:</span>
+                                <span className={`${isNegativeTsb ? 'text-negative' : 'text-foreground'} font-medium ${chartTooltip.valueClassName}`}>
                                     {val}{entry.unit || ''}
                                 </span>
                             </div>

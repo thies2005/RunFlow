@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
@@ -13,7 +15,7 @@ export async function GET(_req: Request) {
 
         const consents = await prisma.userConsent.findMany({
             where: { userId: session.user.id },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
 
         // Get the latest active status for each consent type
@@ -68,7 +70,9 @@ export async function POST(req: Request) {
         const validConsentTypes = ['TERMS', 'PRIVACY', 'HEALTH_DATA', 'AGE_REQUIREMENT'];
         const validActions = ['GRANTED', 'WITHDRAWN'];
 
-        // Validate all updates first
+        // Validate all updates first and reject duplicate categories in a batch
+        // (rows created in one transaction share PostgreSQL's now() timestamp).
+        const seenTypes = new Set<string>();
         for (const update of updates) {
             if (!validConsentTypes.includes(update.consentType)) {
                 return NextResponse.json({ error: `Invalid consent type: ${update.consentType}` }, { status: 400 });
@@ -76,6 +80,10 @@ export async function POST(req: Request) {
             if (!validActions.includes(update.action)) {
                 return NextResponse.json({ error: `Invalid action: ${update.action}` }, { status: 400 });
             }
+            if (seenTypes.has(update.consentType)) {
+                return NextResponse.json({ error: `Duplicate consent type in batch: ${update.consentType}` }, { status: 400 });
+            }
+            seenTypes.add(update.consentType);
         }
 
         // Get user IP and user agent for audit purposes
@@ -83,7 +91,13 @@ export async function POST(req: Request) {
         const userAgent = req.headers.get('user-agent') || 'unknown';
 
         // Prepare database operations
-        const operations = [];
+        const operations: Prisma.PrismaPromise<unknown>[] = [];
+
+        // Serialize all HEALTH_DATA consent transitions (both GRANTED and
+        // WITHDRAWN) against health-data intake under the same per-user lock.
+        if (updates.some((update) => update.consentType === 'HEALTH_DATA')) {
+            operations.push(lockHealthDataUser(prisma, session.user.id));
+        }
 
         for (const update of updates) {
              operations.push(prisma.userConsent.create({

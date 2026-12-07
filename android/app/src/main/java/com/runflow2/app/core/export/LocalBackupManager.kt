@@ -44,7 +44,10 @@ import java.io.OutputStream
  * - WorkoutEntity
  * - ActivityEntity
  * - DailyEntryEntity
- * - PlanSnapshotEntity
+ * - PlanSnapshotEntity — whole-plan undo history only. A targeted Move
+ *   snapshot records one request of the account sync (its key and receipt);
+ *   the sync queue is not part of a backup, so it could never be replayed
+ *   after a restore, and its before-image is not a whole-plan snapshot.
  */
 class LocalBackupManager(
     private val db: AppDatabase,
@@ -165,9 +168,12 @@ class LocalBackupManager(
     }
 
     suspend fun importFrom(inputStream: InputStream): Result<Summary> = runCatching {
-        val content = readBoundedUtf8(inputStream, MAX_BACKUP_BYTES)
-        applyPrepared(prepareImport(content))
+        applyPrepared(prepareImportFrom(inputStream))
     }
+
+    /** Reads and validates before the caller disconnects or starts a restore. Does not close the stream. */
+    fun prepareImportFrom(inputStream: InputStream): PreparedBackup =
+        prepareImport(readBoundedUtf8(inputStream, MAX_BACKUP_BYTES))
 
     private fun readBoundedUtf8(inputStream: InputStream, maxBytes: Int): String {
         val out = java.io.ByteArrayOutputStream()
@@ -207,7 +213,14 @@ class LocalBackupManager(
         val workoutElements = root["workouts"]?.jsonArray.orEmpty()
         val activityElements = root["activities"]?.jsonArray.orEmpty()
         val dailyEntryElements = root["dailyEntries"]?.jsonArray.orEmpty()
-        val snapshotElements = root["planSnapshots"]?.jsonArray.orEmpty()
+        // A backup made after a Move may still carry targeted snapshots. They
+        // are not undo history and cannot be restored as whole-plan rows, so
+        // they are left out instead of failing the whole restore. Files that
+        // do not state a scope predate targeted snapshots and are kept whole.
+        val snapshotElements = root["planSnapshots"]?.jsonArray.orEmpty().filter { element ->
+            val scope = runCatching { element.jsonObject["scope"]?.jsonPrimitive?.content }.getOrNull()
+            scope == null || scope == PlanSnapshotEntity.WHOLE_PLAN
+        }
 
         fun requireFields(rows: List<JsonElement>, fields: List<String>) {
             require(rows.all { row -> row is JsonObject && fields.all { row[it] is JsonPrimitive && row[it] !is JsonNull } }) {
@@ -371,9 +384,12 @@ class LocalBackupManager(
         return list
     }
 
+    /** Whole-plan undo history only; see the class note on targeted Move snapshots. */
     private fun readAllPlanSnapshots(): List<PlanSnapshotEntity> {
         val list = mutableListOf<PlanSnapshotEntity>()
-        val cursor = db.openHelper.readableDatabase.query("SELECT * FROM plan_snapshots ORDER BY id ASC")
+        val cursor = db.openHelper.readableDatabase.query(
+            "SELECT * FROM plan_snapshots WHERE scope = 'whole_plan' ORDER BY id ASC",
+        )
         cursor.use { c ->
             while (c.moveToNext()) {
                 list.add(cursorToPlanSnapshot(c))

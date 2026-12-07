@@ -1,7 +1,8 @@
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
+import { applyPlanChange, previewPlanChange, undoPlanChange } from '@/lib/plans/plan-change';
+import { lockGoalForWorkoutWrite } from '@/lib/plans/revisioned-move';
 import { createSnapshot } from '@/lib/plans/snapshot';
-import { adaptPlanAfterCompletion } from '@/lib/plans/adapt';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import {
     parseStructuredWorkout,
@@ -868,13 +869,20 @@ export const importPlanWorkoutsBatchTool: McpTool = {
         const ftpWatts = user?.ftpWatts || goal.ftpAtCreation || 200;
         const vdot = goal.currentVdot || 45;
 
-        const snapshot = await createSnapshot(goal.id, 'Before MCP batch calendar import', 'mcp_batch_import');
-
         const rows = params.workouts.map((raw: any, idx: number) =>
             buildCanonicalWorkoutData(raw, goal.id, vdot, ftpWatts, typeof raw.order === 'number' ? raw.order : idx)
         );
 
+        let batchSnapshotId: string | null = null;
         const createdWorkouts = await prisma.$transaction(async tx => {
+            if (typeof tx.$queryRaw === 'function') {
+                const locked = await lockGoalForWorkoutWrite(tx, goal.id, { userId });
+                if (locked?.requireWorkoutRevisions) {
+                    throw new McpUserError('This plan requires revision-checked workout edits (REVISION_REQUIRED). Use preview_plan_change / apply_plan_change instead of batch replacement.');
+                }
+            }
+            const snap = await createSnapshot(goal.id, 'Before MCP batch calendar import', 'mcp_batch_import', tx);
+            batchSnapshotId = snap?.id ?? null;
             if (params.replaceExistingUncompleted) {
                 const dates = rows.map((r: { scheduledDate: Date }) => r.scheduledDate.getTime());
                 const minDate = new Date(Math.min(...dates));
@@ -931,7 +939,7 @@ export const importPlanWorkoutsBatchTool: McpTool = {
         return {
             success: true,
             goalId: goal.id,
-            snapshotId: snapshot?.id ?? null,
+            snapshotId: batchSnapshotId,
             importedCount: rows.length,
             importedWorkoutIds: createdWorkouts,
             firstDate: rows[0]?.scheduledDate.toISOString().split('T')[0],
@@ -1337,6 +1345,12 @@ export const deleteWorkoutsBatchTool: McpTool = {
     },
 };
 
+const completionAdaptationAdvice = {
+    adapted: false,
+    available: true,
+    reason: 'To update future workout targets, request an explicit threshold recalculation.',
+};
+
 export const markWorkoutStatusTool: McpTool = {
     name: 'mark_workout_status',
     description:
@@ -1392,20 +1406,12 @@ export const markWorkoutStatusTool: McpTool = {
             },
         });
 
-        let adaptationResult: any = null;
-        if (params.isCompleted) {
-            adaptationResult = await adaptPlanAfterCompletion(workout.goalId, userId).catch(err => {
-                console.warn('Adaptation after completion error:', err);
-                return null;
-            });
-        }
-
         const safetyAdvisory = await evaluatePlanSafety(workout.goalId);
 
         return {
             success: true,
             workout: updated,
-            adaptationResult,
+            adaptationResult: params.isCompleted ? completionAdaptationAdvice : null,
             safetyAdvisory,
         };
     },
@@ -1490,11 +1496,6 @@ export const markWorkoutsStatusBatchTool: McpTool = {
             )
         );
 
-        let adaptationResult: any = null;
-        if (params.items.some((i: any) => i.isCompleted)) {
-            adaptationResult = await adaptPlanAfterCompletion(goalId, userId).catch(() => null);
-        }
-
         const safetyAdvisory = await evaluatePlanSafety(goalId);
 
         return {
@@ -1503,13 +1504,105 @@ export const markWorkoutsStatusBatchTool: McpTool = {
             snapshotId: snapshot?.id ?? null,
             updatedCount: updatedWorkouts.length,
             workouts: updatedWorkouts,
-            adaptationResult,
+            adaptationResult: updatedWorkouts.some(workout => workout.isCompleted) ? completionAdaptationAdvice : null,
             safetyAdvisory,
         };
     },
 };
 
+const planChangeGoal = { type: 'string', description: 'Owned plan goal ID' };
+const planChangeOperations = {
+    type: 'array',
+    minItems: 1,
+    maxItems: 200,
+    items: {
+        oneOf: [
+            {
+                type: 'object',
+                additionalProperties: false,
+                required: ['type', 'workoutId', 'scheduledDate'],
+                properties: {
+                    type: { const: 'MOVE' },
+                    workoutId: { type: 'string' },
+                    scheduledDate: { type: 'string', format: 'date' },
+                },
+            },
+            {
+                type: 'object',
+                additionalProperties: false,
+                required: ['type', 'workoutId', 'targetDurationSeconds'],
+                properties: {
+                    type: { const: 'REDUCE' },
+                    workoutId: { type: 'string' },
+                    targetDurationSeconds: { type: 'integer', minimum: 1 },
+                },
+            },
+        ],
+    },
+};
+
+async function unwrapPlanChange<T extends { status: number }>(promise: Promise<T>): Promise<T> {
+    const result = await promise;
+    if (result.status !== 200) {
+        throw new McpUserError(JSON.stringify(result));
+    }
+    return result;
+}
+
+const previewPlanChangeTool: McpTool = {
+    name: 'preview_plan_change',
+    description: 'Preview moves and absolute duration reductions for incomplete workouts. Returns the diff, plan revision and proposal hash for review.',
+    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+    inputSchema: {
+        type: 'object',
+        required: ['goalId', 'operations'],
+        properties: { goalId: planChangeGoal, operations: planChangeOperations },
+    },
+    handler: (params, context) => unwrapPlanChange(previewPlanChange({
+        userId: context?.userId, goalId: params.goalId, operations: params.operations,
+    })),
+};
+
+const applyPlanChangeTool: McpTool = {
+    name: 'apply_plan_change',
+    description: 'Apply an approved preview atomically. Use the same operations, base plan revision, proposal hash and a stable idempotency key.',
+    annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
+    inputSchema: {
+        type: 'object',
+        required: ['goalId', 'operations', 'expectedPlanRevision', 'proposalHash', 'idempotencyKey'],
+        properties: {
+            goalId: planChangeGoal,
+            operations: planChangeOperations,
+            expectedPlanRevision: { type: 'integer', minimum: 0 },
+            proposalHash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+            idempotencyKey: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[\\w.:-]{1,128}$' },
+        },
+    },
+    handler: (params, context) => unwrapPlanChange(applyPlanChange({
+        userId: context?.userId, goalId: params.goalId, operations: params.operations,
+        expectedPlanRevision: params.expectedPlanRevision, proposalHash: params.proposalHash,
+        idempotencyKey: params.idempotencyKey,
+    })),
+};
+
+const undoPlanChangeTool: McpTool = {
+    name: 'undo_plan_change',
+    description: 'Restore the workout fields changed by a plan-change receipt. Returns a conflict if an affected workout has since changed.',
+    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
+    inputSchema: {
+        type: 'object',
+        required: ['goalId', 'receiptId'],
+        properties: { goalId: planChangeGoal, receiptId: { type: 'string' } },
+    },
+    handler: (params, context) => unwrapPlanChange(undoPlanChange({
+        userId: context?.userId, goalId: params.goalId, receiptId: params.receiptId,
+    })),
+};
+
 export const WORKOUT_MCP_TOOLS: McpTool[] = [
+    previewPlanChangeTool,
+    applyPlanChangeTool,
+    undoPlanChangeTool,
     createStructuredWorkoutTool,
     modifyWorkoutTool,
     modifyWorkoutsBatchTool,

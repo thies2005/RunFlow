@@ -7,6 +7,16 @@ import com.runflow2.app.data.db.*
 import com.runflow2.app.data.sync.toSnapshotJson
 import com.runflow2.app.data.sync.parseSnapshotJson
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -85,4 +95,99 @@ class LocalBackupRoomTest {
             assertEquals(1, db.syncQueueDao().pendingCount())
         }
     }
+    @Test fun `stream preparation accepts exact byte limit and rejects one extra byte before restore mutations`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = com.runflow2.app.data.repo.SettingsRepository(context)
+        settings.setServerUrl("https://runflow.test")
+        settings.finishRestore()
+        settings.setConnectionEnabled(true)
+        db.profileDao().upsert(ProfileEntity(name = "Keep local profile"))
+        db.syncQueueDao().insert(SyncQueueEntity(entityType = "profile_update", localId = "1", payloadJson = "{}"))
+        val manager = LocalBackupManager(db, settings)
+        val header = manager.exportToString().toByteArray(Charsets.UTF_8)
+        // A provider with no size metadata and no available-byte estimate.
+        fun stream(size: Int) = object : java.io.InputStream() {
+            var position = 0
+            override fun available() = 0
+            override fun read(): Int = if (position == size) -1 else {
+                val next = if (position < header.size) header[position].toInt() and 255 else 32
+                position++
+                next
+            }
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                if (position == size) return -1
+                val count = minOf(length, size - position)
+                repeat(count) { bytes[offset + it] = read().toByte() }
+                return count
+            }
+        }
+        val prepared = stream(LocalBackupManager.MAX_BACKUP_BYTES).use { manager.prepareImportFrom(it) }
+        assertEquals("Keep local profile", prepared.profiles.single().name)
+        val error = runCatching {
+            stream(LocalBackupManager.MAX_BACKUP_BYTES + 1).use { manager.prepareImportFrom(it) }
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error!!.message!!.contains("too large"))
+        assertEquals("Keep local profile", db.profileDao().get()!!.name)
+        assertEquals(1, db.syncQueueDao().pendingCount())
+        assertTrue(settings.settingsOnce().connectionEnabled)
+        assertFalse(settings.settingsOnce().restoreInProgress)
+    }
+
+    private fun plainWorkout(id: String = "w") = WorkoutEntity(id = id, goalId = "g", scheduledDate = 123,
+        workoutType = "EASY", phase = "BASE", description = "", targetDistanceKm = null,
+        targetPaceSecPerKm = null, targetDurationSec = null)
+
+    @Test fun `backup taken after a Move restores because targeted snapshots stay out of it`() = runTest {
+        val workout = plainWorkout()
+        db.workoutDao().upsertAll(listOf(workout))
+        val whole = db.planSnapshotDao().insertSnapshot(PlanSnapshotEntity(goalId = "g", createdAtEpochMs = 1,
+            workoutsJson = listOf(workout).toSnapshotJson()))
+        // What a Move records: the before-image of one workout, under its own scope.
+        val targeted = db.planSnapshotDao().insertSnapshot(PlanSnapshotEntity(
+            goalId = "g", createdAtEpochMs = 2, scope = PlanSnapshotEntity.TARGETED_WORKOUT, targetWorkoutId = "w",
+            workoutsJson = """[{"id":"w","scheduledDate":123,"scheduledDateLocal":"1970-01-01","scheduledDateSource":null}]""",
+            changedFieldsJson = """["scheduledDate"]""",
+        ))
+        val manager = LocalBackupManager(db)
+        val backup = manager.exportToString()
+        val exported = Json.parseToJsonElement(backup).jsonObject.getValue("planSnapshots").jsonArray
+        assertEquals(listOf(whole), exported.map { it.jsonObject.getValue("id").jsonPrimitive.long })
+        // …which is why a file that carried it could not be restored: it is no whole-plan snapshot.
+        assertNull(parseSnapshotJson(db.planSnapshotDao().targetedById(targeted, "g", "w")!!.workoutsJson))
+
+        db.planSnapshotDao().deleteAllForGoal("g")
+        db.workoutDao().clear()
+        val summary = manager.applyPrepared(manager.prepareImport(backup))
+        assertEquals(1, summary.planSnapshotsCount)
+        assertEquals(1, summary.workoutsCount)
+        assertEquals(listOf(whole), db.planSnapshotDao().latestForGoal("g", 5).map { it.id })
+        assertNull(db.planSnapshotDao().targetedById(targeted, "g", "w"))
+    }
+
+    @Test fun `restore drops snapshots a backup marks as targeted and keeps ones marked whole-plan`() = runTest {
+        val workout = plainWorkout()
+        db.workoutDao().upsertAll(listOf(workout))
+        db.planSnapshotDao().insertSnapshot(PlanSnapshotEntity(goalId = "g", createdAtEpochMs = 1,
+            workoutsJson = listOf(workout).toSnapshotJson()))
+        val manager = LocalBackupManager(db)
+        fun row(id: Long, scope: String, workoutsJson: String) = buildJsonObject {
+            put("id", JsonPrimitive(id))
+            put("goalId", JsonPrimitive("g"))
+            put("createdAtEpochMs", JsonPrimitive(id))
+            put("scope", JsonPrimitive(scope))
+            put("workoutsJson", JsonPrimitive(workoutsJson))
+        }
+        val root = Json.parseToJsonElement(manager.exportToString()).jsonObject.toMutableMap()
+        root["planSnapshots"] = JsonArray(listOf(
+            row(900, "targeted_workout", """[{"id":"w","scheduledDate":123}]"""),
+            row(901, "whole_plan", listOf(workout).toSnapshotJson()),
+        ))
+        val prepared = manager.prepareImport(JsonObject(root).toString())
+        assertEquals(listOf(901L), prepared.planSnapshots.map { it.id })
+        db.planSnapshotDao().deleteAllForGoal("g")
+        manager.applyPrepared(prepared)
+        assertEquals(listOf(901L), db.planSnapshotDao().latestForGoal("g", 5).map { it.id })
+    }
+
 }

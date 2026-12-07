@@ -124,6 +124,14 @@ data class GoalEntity(
     val ftpAtCreation: Int? = null,
     val swimCssAtCreation: Int? = null,
     val phaseBlocksJson: String? = null,
+    // Unknown server bases stay null. Zero is a valid known revision.
+    val planRevision: Int? = null,
+    val raceDateLocal: String? = null,
+    val raceDateSource: String? = null,
+    val planStartDateLocal: String? = null,
+    val planStartDateSource: String? = null,
+    @ColumnInfo(defaultValue = "0") val requireWorkoutRevisions: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val revisionedMoveAvailable: Boolean = false,
 )
 
 @Entity(
@@ -133,7 +141,7 @@ data class GoalEntity(
 data class WorkoutEntity(
     @PrimaryKey val id: String,
     val goalId: String,
-    val scheduledDate: Long, // epoch millis at midnight local
+    val scheduledDate: Long, // legacy epoch millis, may include a time of day
     val workoutType: String, // WorkoutType name
     val phase: String, // PlanPhase name
     val description: String,
@@ -179,6 +187,9 @@ data class WorkoutEntity(
     val suggestedActivityId: String? = null,
     val dismissedActivityId: String? = null,
     val adaptationType: String? = null,
+    val revision: Int? = null,
+    val scheduledDateLocal: String? = null,
+    val scheduledDateSource: String? = null,
 )
 
 @Entity(tableName = "profile")
@@ -228,6 +239,12 @@ data class SyncQueueEntity(
     val dead: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val lastAttemptAt: Long? = null,
+    // Revisioned edits store their immutable body in payloadJson.
+    val idempotencyKey: String? = null,
+    val expectedPlanRevision: Int? = null,
+    val expectedWorkoutRevision: Int? = null,
+    val workspaceGeneration: Long? = null,
+    val snapshotId: Long? = null,
 )
 
 @Entity(tableName = "chat_messages", indices = [Index("activityId")])
@@ -244,10 +261,9 @@ data class ChatMessageEntity(
 )
 
 /**
- * Local undo history for plan edits (v6, web: src/lib/plan/snapshot.ts):
- * one row per pre-mutation snapshot of a goal's workouts, stored as a JSON
- * array (WorkoutSnapshotDto). Undo consumes the newest row; inserts prune
- * the goal's history back to MAX_PLAN_SNAPSHOTS_PER_GOAL.
+ * Before-images are stored as workout arrays (WorkoutSnapshotDto).
+ * Whole-plan Undo uses the newest whole-plan snapshot for its goal.
+ * A targeted edit has one workout and its own revision and request metadata.
  */
 @Entity(tableName = "plan_snapshots", indices = [Index("goalId")])
 data class PlanSnapshotEntity(
@@ -255,7 +271,24 @@ data class PlanSnapshotEntity(
     val goalId: String,
     val createdAtEpochMs: Long,
     val workoutsJson: String, // JSON array of WorkoutSnapshotDto
-)
+    @ColumnInfo(defaultValue = "'whole_plan'") val scope: String = WHOLE_PLAN,
+    val targetWorkoutId: String? = null,
+    val changedFieldsJson: String? = null,
+    val requestKey: String? = null,
+    val requestHash: String? = null,
+    val actorId: String? = null,
+    val basePlanRevision: Int? = null,
+    val baseWorkoutRevision: Int? = null,
+    val resultPlanRevision: Int? = null,
+    val resultWorkoutRevision: Int? = null,
+    val serverSnapshotId: String? = null,
+    val canonicalResponseJson: String? = null,
+) {
+    companion object {
+        const val WHOLE_PLAN = "whole_plan"
+        const val TARGETED_WORKOUT = "targeted_workout"
+    }
+}
 
 /**
  * Daily recovery entry powering the readiness score (v11): one row per local
@@ -289,6 +322,7 @@ data class DailyEntryEntity(
     val state: String?,
     val confidence: String?,
     val componentScoresJson: String?,
+    val readinessSyncJson: String? = null,
 )
 
 @Dao
@@ -455,6 +489,19 @@ interface SyncQueueDao {
     @Query("SELECT * FROM sync_queue WHERE dead = 0 ORDER BY id ASC LIMIT :limit")
     suspend fun nextBatch(limit: Int): List<SyncQueueEntity>
 
+    @Query("""SELECT * FROM sync_queue WHERE dead = 0 AND id > :afterId
+        AND ((:activityCreates = 1 AND entityType = 'activity_create')
+            OR (:activityCreates = 0 AND entityType != 'activity_create'))
+        ORDER BY id ASC LIMIT :limit""")
+    suspend fun nextBatchAfter(afterId: Long, limit: Int, activityCreates: Boolean): List<SyncQueueEntity>
+
+    @Query("DELETE FROM sync_queue WHERE entityType = :type AND dead = 0 AND localId = :localId AND lastAttemptAt IS NULL")
+    suspend fun deleteUnattemptedFor(type: String, localId: String)
+
+    @Query("""DELETE FROM sync_queue WHERE id = :id AND snapshotId = :snapshotId
+        AND dead = 0 AND lastAttemptAt IS NULL""")
+    suspend fun deleteUnattemptedSnapshotEdit(id: Long, snapshotId: Long): Int
+
     @Query("SELECT * FROM sync_queue WHERE id = :id AND dead = 0")
     suspend fun pendingById(id: Long): SyncQueueEntity?
 
@@ -469,6 +516,16 @@ interface SyncQueueDao {
 
     @Query("UPDATE sync_queue SET dead = 1, lastAttemptAt = :now WHERE id = :id")
     suspend fun markDead(id: Long, now: Long)
+
+    /**
+     * Sets a pending row aside for review under [status] with [payload] instead
+     * of dead-lettering it (HTTP 428 on a plan write). It is no longer
+     * drained; the request stays readable in the payload. Returns 0 when the
+     * row was no longer pending.
+     */
+    @Query("""UPDATE sync_queue SET entityType = :status, payloadJson = :payload, dead = 1, lastAttemptAt = :now
+        WHERE id = :id AND dead = 0""")
+    suspend fun markRevisionRequired(id: Long, status: String, payload: String, now: Long): Int
 
     @Query("SELECT COUNT(*) FROM sync_queue WHERE dead = 0")
     fun observePendingCount(): Flow<Int>
@@ -538,31 +595,52 @@ interface PlanSnapshotDao {
     suspend fun insertSnapshot(snapshot: PlanSnapshotEntity): Long
 
     /** Newest first (autoincrement id is monotonic, matching web's createdAt sort). */
-    @Query("SELECT * FROM plan_snapshots WHERE goalId = :goalId ORDER BY id DESC LIMIT :limit")
+    @Query("SELECT * FROM plan_snapshots WHERE goalId = :goalId AND scope = 'whole_plan' ORDER BY id DESC LIMIT :limit")
     suspend fun latestForGoal(goalId: String, limit: Int): List<PlanSnapshotEntity>
 
-    @Query("SELECT COUNT(*) FROM plan_snapshots WHERE goalId = :goalId")
+    @Query("SELECT * FROM plan_snapshots WHERE id = :id AND goalId = :goalId AND scope = 'whole_plan'")
+    suspend fun wholePlanById(id: Long, goalId: String): PlanSnapshotEntity?
+
+    @Query("""SELECT * FROM plan_snapshots WHERE id = :id AND goalId = :goalId
+        AND targetWorkoutId = :workoutId AND scope = 'targeted_workout'""")
+    suspend fun targetedById(id: Long, goalId: String, workoutId: String): PlanSnapshotEntity?
+
+    @Query("""UPDATE plan_snapshots SET resultPlanRevision = :planRevision,
+        resultWorkoutRevision = :workoutRevision, serverSnapshotId = :serverSnapshotId,
+        canonicalResponseJson = :responseJson WHERE id = :id AND goalId = :goalId
+        AND targetWorkoutId = :workoutId AND scope = 'targeted_workout'""")
+    suspend fun recordTargetedResult(
+        id: Long,
+        goalId: String,
+        workoutId: String,
+        planRevision: Int,
+        workoutRevision: Int,
+        serverSnapshotId: String,
+        responseJson: String,
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM plan_snapshots WHERE goalId = :goalId AND scope = 'whole_plan'")
     fun snapshotCountForGoal(goalId: String): Flow<Int>
 
     /** Deletes everything but the newest :keep snapshots of a goal (undo depth cap). */
     @Query(
         "DELETE FROM plan_snapshots WHERE goalId = :goalId AND id IN (" +
-            "SELECT id FROM plan_snapshots WHERE goalId = :goalId ORDER BY id DESC LIMIT -1 OFFSET :keep)"
+            "SELECT id FROM plan_snapshots WHERE goalId = :goalId AND scope = 'whole_plan' ORDER BY id DESC LIMIT -1 OFFSET :keep)"
     )
     suspend fun deleteOldestBeyond(goalId: String, keep: Int)
 
-    @Query("DELETE FROM plan_snapshots WHERE id = :id")
+    @Query("DELETE FROM plan_snapshots WHERE id = :id AND scope = 'whole_plan'")
     suspend fun delete(id: Long)
 
     @Query("DELETE FROM plan_snapshots WHERE goalId = :goalId")
     suspend fun deleteAllForGoal(goalId: String)
 
-    /** Re-points undo history after a plan upload remaps the goal id. */
-    @Query("UPDATE plan_snapshots SET goalId = :newGoalId WHERE goalId = :oldGoalId")
+    /** Re-points whole-plan undo history after a plan upload remaps the goal id. */
+    @Query("UPDATE plan_snapshots SET goalId = :newGoalId WHERE goalId = :oldGoalId AND scope = 'whole_plan'")
     suspend fun repointGoal(oldGoalId: String, newGoalId: String)
 
     /** Rewrites a snapshot's workout entries after an upload remaps their ids. */
-    @Query("UPDATE plan_snapshots SET workoutsJson = :json WHERE id = :id")
+    @Query("UPDATE plan_snapshots SET workoutsJson = :json WHERE id = :id AND scope = 'whole_plan'")
     suspend fun updateWorkoutsJson(id: Long, json: String)
 }
 
@@ -587,9 +665,8 @@ interface DailyEntryDao {
     @Query("SELECT * FROM daily_entries WHERE dirty = 1")
     suspend fun dirtyEntries(): List<DailyEntryEntity>
 
-    /** Clears the push flag after the server accepted the listed dates. */
-    @Query("UPDATE daily_entries SET dirty = 0 WHERE date IN (:dates)")
-    suspend fun markClean(dates: List<String>)
+    @Query("SELECT * FROM daily_entries WHERE dirty = 1 AND readinessSyncJson IS NOT NULL ORDER BY date DESC")
+    fun observeReadinessEdits(): Flow<List<DailyEntryEntity>>
 
     @Query("DELETE FROM daily_entries")
     suspend fun clear()
@@ -643,8 +720,8 @@ interface ActivitySyncCursorDao {
         SyncQueueEntity::class, ChatMessageEntity::class, PlanSnapshotEntity::class,
         DailyEntryEntity::class, ActivitySyncCursor::class, ActivitySyncUnseen::class,
     ],
-    version = 18,
-    exportSchema = false,
+    version = 19,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun activityDao(): ActivityDao
@@ -927,6 +1004,40 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_17_18: Migration = object : Migration(17, 18) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE activities ADD COLUMN hcSourceSnapshotJson TEXT")
+            }
+        }
+        val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_entries ADD COLUMN readinessSyncJson TEXT")
+                // v18 never recorded original zones or authoritative date labels.
+                // Keep its legacy millis and JSON intact until evidence is available.
+                db.execSQL("ALTER TABLE goals ADD COLUMN planRevision INTEGER")
+                db.execSQL("ALTER TABLE goals ADD COLUMN raceDateLocal TEXT")
+                db.execSQL("ALTER TABLE goals ADD COLUMN raceDateSource TEXT")
+                db.execSQL("ALTER TABLE goals ADD COLUMN planStartDateLocal TEXT")
+                db.execSQL("ALTER TABLE goals ADD COLUMN planStartDateSource TEXT")
+                db.execSQL("ALTER TABLE goals ADD COLUMN requireWorkoutRevisions INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE goals ADD COLUMN revisionedMoveAvailable INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE workouts ADD COLUMN revision INTEGER")
+                db.execSQL("ALTER TABLE workouts ADD COLUMN scheduledDateLocal TEXT")
+                db.execSQL("ALTER TABLE workouts ADD COLUMN scheduledDateSource TEXT")
+                db.execSQL("ALTER TABLE sync_queue ADD COLUMN idempotencyKey TEXT")
+                db.execSQL("ALTER TABLE sync_queue ADD COLUMN expectedPlanRevision INTEGER")
+                db.execSQL("ALTER TABLE sync_queue ADD COLUMN expectedWorkoutRevision INTEGER")
+                db.execSQL("ALTER TABLE sync_queue ADD COLUMN workspaceGeneration INTEGER")
+                db.execSQL("ALTER TABLE sync_queue ADD COLUMN snapshotId INTEGER")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN scope TEXT NOT NULL DEFAULT 'whole_plan'")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN targetWorkoutId TEXT")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN changedFieldsJson TEXT")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN requestKey TEXT")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN requestHash TEXT")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN actorId TEXT")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN basePlanRevision INTEGER")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN baseWorkoutRevision INTEGER")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN resultPlanRevision INTEGER")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN resultWorkoutRevision INTEGER")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN serverSnapshotId TEXT")
+                db.execSQL("ALTER TABLE plan_snapshots ADD COLUMN canonicalResponseJson TEXT")
             }
         }
 

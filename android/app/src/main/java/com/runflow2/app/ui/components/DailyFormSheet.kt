@@ -21,6 +21,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.runflow2.app.AppContainer
 import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.DailyEntryEntity
+import com.runflow2.app.data.sync.ReadinessChoice
+import com.runflow2.app.data.sync.readinessConflictValues
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -57,22 +60,52 @@ fun DailyFormSheet(
 ) {
     var base by remember { mutableStateOf<DailyEntryEntity?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    val conflicts by container.repository.readinessConflicts.collectAsState(initial = emptyList())
+    var selectedConflict by remember { mutableStateOf<String?>(null) }
+    var hideConflicts by remember { mutableStateOf(false) }
+    LaunchedEffect(conflicts.isEmpty()) {
         base = container.repository.dailyEntryByDate(LocalDate.now().toString())
         loaded = true
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        if (!loaded) {
+        val conflict = conflicts.firstOrNull { it.date == selectedConflict } ?: conflicts.firstOrNull()
+        if (conflict != null && !hideConflicts) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Recovery edits on ${conflict.date}", style = MaterialTheme.typography.titleLarge)
+                for (value in conflict.readinessConflictValues()) {
+                    Text("${value.label} · Device ${value.local ?: "No value"} · Account ${value.server ?: "No value"}")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        container.appScope.launch {
+                            container.repository.resolveReadinessConflict(conflict, ReadinessChoice.LOCAL)
+                        }
+                    }) { Text("Keep device values") }
+                    TextButton(onClick = {
+                        container.appScope.launch {
+                            container.repository.resolveReadinessConflict(conflict, ReadinessChoice.SERVER)
+                        }
+                    }) { Text("Keep account values") }
+                }
+                TextButton(onClick = { hideConflicts = true }) { Text("Review later") }
+                if (conflicts.size > 1) {
+                    TextButton(onClick = {
+                        selectedConflict = conflicts[(conflicts.indexOf(conflict) + 1) % conflicts.size].date
+                    }) { Text("Next conflicting day") }
+                }
+            }
+        } else if (!loaded) {
             PixelLoadingBox(message = "Loading daily metrics…")
         } else {
             DailyFormContent(
                 base = base,
                 onSave = { entry ->
-                    // Process-lifetime scope: the save must survive the sheet
-                    // leaving composition the moment onDismiss() fires.
                     container.appScope.launch {
-                        container.repository.saveManualDailyEntry(entry)
+                        container.repository.saveManualDailyEntry(entry, base)
                     }
                     onDismiss()
                 },

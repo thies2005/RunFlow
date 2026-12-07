@@ -7,6 +7,9 @@ import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import { estimateBikeFtpFromVdot } from '@/lib/plans/bike-zones';
 import { estimateSwimPaceFromVdot } from '@/lib/plans/swim-pace';
 import { WorkoutType, RaceType, PlanSport, PlanCreationMode, GoalPriority, Prisma } from '@/generated/prisma/browser';
+// Prisma.TransactionClient is only exported by the server entry point.
+import type { Prisma as ServerPrisma } from '@/generated/prisma/client';
+import { lockGoalForWorkoutWrite, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 import { logger } from '@/lib/logging/logger';
 import { z } from 'zod';
 import { getRaceDefaults } from '@/lib/plans/defaults';
@@ -1341,6 +1344,8 @@ export interface RegenerateGoalPlanParams {
     updatePlanStartDate?: boolean;
     preserveAfterCutoff?: Date;
     firstPendingDate?: Date | null;
+    /** Joins the caller's open transaction instead of opening its own. */
+    db?: ServerPrisma.TransactionClient;
 }
 
 export interface RegenerateGoalPlanResult {
@@ -1349,7 +1354,7 @@ export interface RegenerateGoalPlanResult {
 }
 
 export async function regenerateGoalPlan(params: RegenerateGoalPlanParams): Promise<RegenerateGoalPlanResult> {
-    const { goalId, planConfig, updatePlanStartDate, preserveAfterCutoff, firstPendingDate } = params;
+    const { goalId, planConfig, updatePlanStartDate, preserveAfterCutoff, firstPendingDate, db } = params;
 
     const generated = generateTrainingPlan(planConfig);
     for (const w of generated) {
@@ -1368,29 +1373,36 @@ export async function regenerateGoalPlan(params: RegenerateGoalPlanParams): Prom
     const phaseBlocks = buildPlanPhaseBlocks(planConfig, generated);
     const weeklyGoals = computePlanWeeklyVolumeGoals(planConfig, generated);
 
-    const lastCompletedWorkout = prisma.workout?.findFirst
-        ? await prisma.workout.findFirst({
-              where: preserveAfterCutoff
-                  ? { goalId, OR: [{ isCompleted: true }, { linkedActivityId: { not: null } }] }
-                  : { goalId, isCompleted: true },
-              orderBy: { scheduledDate: 'desc' },
-              select: { scheduledDate: true },
-          })
-        : null;
+    const replacePlan = async (tx: ServerPrisma.TransactionClient): Promise<RegenerateGoalPlanResult> => {
+        // Revisioned-move lock order: the Goal row is locked before any
+        // Workout row is touched. Regeneration replaces the plan without
+        // revision checks, so an enrolled plan is refused here, under that
+        // lock, instead of halfway through the replacement.
+        const locked = await lockGoalForWorkoutWrite(tx, goalId, { includeDeleted: true });
+        if (locked?.requireWorkoutRevisions) throw new WorkoutRevisionRequiredError();
 
-    const workoutsToInsert = preserveAfterCutoff
-        ? lastCompletedWorkout?.scheduledDate
-            ? generated.filter(
-                  (w) =>
-                      new Date(w.date).getTime() >= preserveAfterCutoff.getTime() &&
-                      new Date(w.date).getTime() > new Date(lastCompletedWorkout.scheduledDate).getTime()
-              )
-            : generated.filter((w) => new Date(w.date).getTime() >= preserveAfterCutoff.getTime())
-        : lastCompletedWorkout?.scheduledDate && lastCompletedWorkout.scheduledDate !== firstPendingDate
-          ? generated.filter((w) => new Date(w.date).getTime() > new Date(lastCompletedWorkout.scheduledDate).getTime())
-          : generated;
+        const lastCompletedWorkout = tx.workout.findFirst
+            ? await tx.workout.findFirst({
+                  where: preserveAfterCutoff
+                      ? { goalId, OR: [{ isCompleted: true }, { linkedActivityId: { not: null } }] }
+                      : { goalId, isCompleted: true },
+                  orderBy: { scheduledDate: 'desc' },
+                  select: { scheduledDate: true },
+              })
+            : null;
 
-    await prisma.$transaction(async (tx) => {
+        const workoutsToInsert = preserveAfterCutoff
+            ? lastCompletedWorkout?.scheduledDate
+                ? generated.filter(
+                      (w) =>
+                          new Date(w.date).getTime() >= preserveAfterCutoff.getTime() &&
+                          new Date(w.date).getTime() > new Date(lastCompletedWorkout.scheduledDate).getTime()
+                  )
+                : generated.filter((w) => new Date(w.date).getTime() >= preserveAfterCutoff.getTime())
+            : lastCompletedWorkout?.scheduledDate && lastCompletedWorkout.scheduledDate !== firstPendingDate
+              ? generated.filter((w) => new Date(w.date).getTime() > new Date(lastCompletedWorkout.scheduledDate).getTime())
+              : generated;
+
         await tx.workout.deleteMany({
             where: preserveAfterCutoff
                 ? {
@@ -1440,10 +1452,9 @@ export async function regenerateGoalPlan(params: RegenerateGoalPlanParams): Prom
                 data: mapWorkoutsForDb(workoutsToInsert, { goalId, ftpWatts: planConfig.ftpWatts }),
             });
         }
-    });
 
-    return {
-        generatedCount: generated.length,
-        insertedCount: workoutsToInsert.length,
+        return { generatedCount: generated.length, insertedCount: workoutsToInsert.length };
     };
+
+    return db ? replacePlan(db) : prisma.$transaction(replacePlan);
 }

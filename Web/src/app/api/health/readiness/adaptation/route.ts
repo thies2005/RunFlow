@@ -111,10 +111,14 @@ export async function PATCH(request: NextRequest) {
         const updated = await prisma.$transaction(async (tx) => {
             if (action === 'APPLY' || action === 'SWAP') {
                 if (workout) {
+                    const marker = existing.adaptationType === 'REDUCE' || existing.adaptationType === 'RESCHEDULE'
+                        ? existing.adaptationType
+                        : null;
                     await tx.workout.update({
                         where: { id: workout.id },
                         data: {
                             workoutType: toWorkoutType(existing.adaptedType, workout.workoutType),
+                            adaptationType: marker,
                             ...(existing.adaptedTargetDistance != null
                                 ? { targetDistance: existing.adaptedTargetDistance }
                                 : {}),
@@ -138,6 +142,7 @@ export async function PATCH(request: NextRequest) {
                     await tx.workout.update({
                         where: { id: workout.id },
                         data: {
+                            adaptationType: 'REDUCE',
                             ...(workout.targetDistance != null
                                 ? { targetDistance: Math.round(workout.targetDistance * 0.75) }
                                 : {}),
@@ -162,6 +167,7 @@ export async function PATCH(request: NextRequest) {
                         where: { id: workout.id },
                         data: {
                             workoutType: toWorkoutType(existing.originalType, workout.workoutType),
+                            adaptationType: null,
                             ...(existing.originalTargetDistance > 0
                                 ? { targetDistance: existing.originalTargetDistance }
                                 : {}),

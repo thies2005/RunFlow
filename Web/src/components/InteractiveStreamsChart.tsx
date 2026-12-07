@@ -12,7 +12,8 @@ import {
     Legend
 } from 'recharts';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
-import { Heart, TrendingUp, Mountain, Zap } from 'lucide-react';
+import { chartAxis, chartGrid } from '@/components/charts/chartTheme';
+import { Heart, TrendingUp, Mountain, Zap, Layers, AlignJustify } from 'lucide-react';
 
 interface Streams {
     time: number[];
@@ -48,6 +49,7 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
         elevation: true,
         cadence: false
     });
+    const [layoutMode, setLayoutMode] = useState<'stacked' | 'overlay'>('stacked');
 
     // Process stream data - useMemo MUST be called unconditionally (before any returns)
     const data = useMemo(() => {
@@ -155,23 +157,39 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
         return `${mins}m`;
     };
 
-    const _formatPaceAxis = (val: number) => {
-        if (val === null || val === undefined || val === 0) return '';
-        const mins = Math.floor(val);
-        const secs = Math.round((val - mins) * 60);
-        return `${mins}:${secs.toString().padStart(2, '0')}`;
-    };
+    const tooltipContent = (
+        <ChartTooltip
+            labelFormatter={(label: any) => `${Math.floor(label / 60)}m ${label % 60 > 0 ? `${label % 60}s` : ''}`}
+            formatter={(value: any, name: string) => {
+                if (name === 'Speed') return [`${Number(value).toFixed(1)} km/h`, name];
+                if (name === 'Pace' || name === 'GAP') return [formatPaceTooltip(value) + '/km', name];
+                if (name === 'Heart Rate') return [Math.round(value) + ' bpm', name];
+                if (name === 'Elevation') return [Math.round(value) + ' m', name];
+                if (name === 'Cadence') return [Math.round(value) + (isRide ? ' rpm' : ' spm'), name];
+                return value;
+            }}
+        />
+    );
+
+    const activeTracks = [
+        enabledMetrics.heartrate && hasHeartrate ? 'heartrate' : null,
+        (enabledMetrics.pace && hasPace) || (enabledMetrics.gap && hasGap) ? 'pace' : null,
+        enabledMetrics.elevation && hasElevation ? 'elevation' : null,
+        enabledMetrics.cadence && hasCadence ? 'cadence' : null,
+    ].filter((t): t is string => t !== null);
 
     return (
         <div className="space-y-4">
-            {/* Toggles */}
-            <div className="flex flex-wrap gap-4 justify-center">
+            {/* Toggles & Layout Mode */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2">
                 {hasHeartrate && (
                     <button
+                        type="button"
                         onClick={() => setEnabledMetrics(p => ({ ...p, heartrate: !p.heartrate }))}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.heartrate
-                            ? 'bg-negative/10 text-negative border-negative/20'
-                            : 'bg-transparent text-foreground-muted border-foreground/20 hover:text-foreground-muted'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.heartrate
+                            ? 'bg-negative/10 text-negative border-negative/25'
+                            : 'bg-transparent text-foreground-muted border-line hover:text-foreground'
                             }`}
                     >
                         <Heart className="w-3 h-3" /> Heart Rate
@@ -179,10 +197,11 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                 )}
                 {hasPace && (
                     <button
+                        type="button"
                         onClick={() => setEnabledMetrics(p => ({ ...p, pace: !p.pace }))}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.pace
-                            ? 'bg-accent-blue/10 text-accent-blue border-accent-blue/20'
-                            : 'bg-transparent text-foreground-muted border-foreground/20 hover:text-foreground-muted'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.pace
+                            ? 'bg-accent-blue/10 text-accent-blue border-accent-blue/25'
+                            : 'bg-transparent text-foreground-muted border-line hover:text-foreground'
                             }`}
                     >
                         <TrendingUp className="w-3 h-3" /> {isRide ? 'Speed' : 'Pace'}
@@ -190,10 +209,11 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                 )}
                 {hasGap && (
                     <button
+                        type="button"
                         onClick={() => setEnabledMetrics(p => ({ ...p, gap: !p.gap }))}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.gap
-                            ? 'bg-workout-tempo/10 text-workout-tempo border-workout-tempo/20'
-                            : 'bg-transparent text-foreground-muted border-foreground/20 hover:text-foreground-muted'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.gap
+                            ? 'bg-workout-tempo/10 text-workout-tempo border-workout-tempo/25'
+                            : 'bg-transparent text-foreground-muted border-line hover:text-foreground'
                             }`}
                     >
                         <Mountain className="w-3 h-3" /> GAP
@@ -201,10 +221,11 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                 )}
                 {hasElevation && (
                     <button
+                        type="button"
                         onClick={() => setEnabledMetrics(p => ({ ...p, elevation: !p.elevation }))}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.elevation
-                            ? 'bg-positive/10 text-positive border-positive/20'
-                            : 'bg-transparent text-foreground-muted border-foreground/20 hover:text-foreground-muted'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.elevation
+                            ? 'bg-positive/10 text-positive border-positive/25'
+                            : 'bg-transparent text-foreground-muted border-line hover:text-foreground'
                             }`}
                     >
                         <Mountain className="w-3 h-3" /> Elevation
@@ -212,41 +233,150 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                 )}
                 {hasCadence && (
                     <button
+                        type="button"
                         onClick={() => setEnabledMetrics(p => ({ ...p, cadence: !p.cadence }))}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.cadence
-                            ? 'bg-foreground-muted/10 text-foreground-secondary border-foreground-muted/20'
-                            : 'bg-transparent text-foreground-muted border-foreground/20 hover:text-foreground-muted'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.cadence
+                            ? 'bg-foreground-muted/10 text-foreground border-line-strong'
+                            : 'bg-transparent text-foreground-muted border-line hover:text-foreground'
                             }`}
                     >
                         <Zap className="w-3 h-3" /> Cadence
                     </button>
                 )}
+                </div>
+
+                <div className="inline-flex rounded-md border border-line bg-background p-0.5 text-xs" role="group" aria-label="Stream chart layout">
+                    <button
+                        type="button"
+                        aria-pressed={layoutMode === 'stacked'}
+                        onClick={() => setLayoutMode('stacked')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm font-medium transition-colors ${layoutMode === 'stacked' ? 'bg-background-secondary text-foreground border border-line' : 'text-foreground-muted hover:text-foreground'}`}
+                    >
+                        <AlignJustify className="w-3 h-3" /> Stacked
+                    </button>
+                    <button
+                        type="button"
+                        aria-pressed={layoutMode === 'overlay'}
+                        onClick={() => setLayoutMode('overlay')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm font-medium transition-colors ${layoutMode === 'overlay' ? 'bg-background-secondary text-foreground border border-line' : 'text-foreground-muted hover:text-foreground'}`}
+                    >
+                        <Layers className="w-3 h-3" /> Overlay
+                    </button>
+                </div>
             </div>
 
+            {layoutMode === 'stacked' ? (
+                <div className="space-y-2" data-testid="streams-stacked-tracks">
+                    {activeTracks.length === 0 ? (
+                        <div className="flex items-center justify-center h-40 bg-background-secondary rounded-md border border-line text-sm text-foreground-muted">
+                            Enable at least one stream above to inspect telemetry.
+                        </div>
+                    ) : (
+                        <>
+                            {enabledMetrics.heartrate && hasHeartrate && (
+                                <div className="bg-background-secondary rounded-md border border-line px-3 pt-2.5 pb-1">
+                                    <div className="flex items-center justify-between text-xs mb-1">
+                                        <span className="font-medium text-foreground flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-negative" /> Heart Rate
+                                        </span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">bpm</span>
+                                    </div>
+                                    <div className="h-[115px] w-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <LineChart data={data} syncId="activity-streams" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis dataKey="time" tickFormatter={formatXAxis} {...chartAxis} hide={activeTracks[activeTracks.length - 1] !== 'heartrate'} minTickGap={30} />
+                                                <YAxis {...chartAxis} width={40} domain={['dataMin - 5', 'dataMax + 5']} tickFormatter={(v: number) => `${Math.round(v)}`} />
+                                                <Tooltip content={tooltipContent} />
+                                                <Line type="monotone" dataKey="heartrate" name="Heart Rate" stroke="var(--negative)" strokeWidth={1.75} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
+                                            </LineChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+                            )}
+                            {((enabledMetrics.pace && hasPace) || (enabledMetrics.gap && hasGap)) && (
+                                <div className="bg-background-secondary rounded-md border border-line px-3 pt-2.5 pb-1">
+                                    <div className="flex items-center justify-between text-xs mb-1">
+                                        <span className="font-medium text-foreground flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-accent-blue" /> {isRide ? 'Speed' : 'Pace'}{enabledMetrics.gap && hasGap ? ' + GAP' : ''}
+                                        </span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">{isRide ? 'km/h' : 'min/km'}</span>
+                                    </div>
+                                    <div className="h-[115px] w-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <LineChart data={data} syncId="activity-streams" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis dataKey="time" tickFormatter={formatXAxis} {...chartAxis} hide={activeTracks[activeTracks.length - 1] !== 'pace'} minTickGap={30} />
+                                                <YAxis {...chartAxis} width={40} domain={isRide ? ['dataMin - 2', 'dataMax + 2'] : ['dataMin - 0.3', 'dataMax + 0.3']} reversed={!isRide} tickFormatter={(v: number) => isRide ? `${Math.round(v)}` : formatPaceTooltip(v)} />
+                                                <Tooltip content={tooltipContent} />
+                                                {enabledMetrics.pace && hasPace && (
+                                                    <Line type="monotone" dataKey="pace" name={isRide ? 'Speed' : 'Pace'} stroke="var(--accent-blue)" strokeWidth={1.75} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
+                                                )}
+                                                {enabledMetrics.gap && hasGap && (
+                                                    <Line type="monotone" dataKey="gap" name="GAP" stroke="var(--workout-tempo)" strokeWidth={1.5} strokeDasharray="4 3" dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
+                                                )}
+                                            </LineChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+                            )}
+                            {enabledMetrics.elevation && hasElevation && (
+                                <div className="bg-background-secondary rounded-md border border-line px-3 pt-2.5 pb-1">
+                                    <div className="flex items-center justify-between text-xs mb-1">
+                                        <span className="font-medium text-foreground flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-positive" /> Elevation
+                                        </span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">m</span>
+                                    </div>
+                                    <div className="h-[100px] w-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <LineChart data={data} syncId="activity-streams" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis dataKey="time" tickFormatter={formatXAxis} {...chartAxis} hide={activeTracks[activeTracks.length - 1] !== 'elevation'} minTickGap={30} />
+                                                <YAxis {...chartAxis} width={40} domain={['dataMin', 'dataMax']} tickFormatter={(v: number) => `${Math.round(v)}`} />
+                                                <Tooltip content={tooltipContent} />
+                                                <Line type="monotone" dataKey="elevation" name="Elevation" stroke="var(--positive)" strokeWidth={1.75} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
+                                            </LineChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+                            )}
+                            {enabledMetrics.cadence && hasCadence && (
+                                <div className="bg-background-secondary rounded-md border border-line px-3 pt-2.5 pb-1">
+                                    <div className="flex items-center justify-between text-xs mb-1">
+                                        <span className="font-medium text-foreground flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-foreground-muted" /> Cadence
+                                        </span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">{isRide ? 'rpm' : 'spm'}</span>
+                                    </div>
+                                    <div className="h-[100px] w-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <LineChart data={data} syncId="activity-streams" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis dataKey="time" tickFormatter={formatXAxis} {...chartAxis} minTickGap={30} />
+                                                <YAxis {...chartAxis} width={40} domain={isRide ? [40, 130] : [120, 220]} tickFormatter={(v: number) => `${Math.round(v)}`} />
+                                                <Tooltip content={tooltipContent} />
+                                                <Line type="monotone" dataKey="cadence" name="Cadence" stroke="var(--foreground-muted)" strokeWidth={1.5} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
+                                            </LineChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            ) : (
             <div className="h-[300px] md:h-[400px] w-full bg-background-secondary rounded-md border border-line p-4">
                 <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+                        <CartesianGrid {...chartGrid} />
                         <XAxis
                             dataKey="time"
                             tickFormatter={formatXAxis}
-                            stroke="var(--foreground-muted)"
-                            fontSize={12}
-                            tickLine={false}
-                            axisLine={false}
+                            {...chartAxis}
                             minTickGap={30}
                         />
-                        <Tooltip content={<ChartTooltip
-                            labelFormatter={(label: any) => `${Math.floor(label / 60)}m ${label % 60 > 0 ? `${label % 60}s` : ''}`}
-                            formatter={(value: any, name: string) => {
-                                if (name === 'Speed') return [`${Number(value).toFixed(1)} km/h`, name];
-                                if (name === 'Pace' || name === 'GAP') return [formatPaceTooltip(value) + '/km', name];
-                                if (name === 'Heart Rate') return [Math.round(value) + ' bpm', name];
-                                if (name === 'Elevation') return [Math.round(value) + ' m', name];
-                                if (name === 'Cadence') return [Math.round(value) + (isRide ? ' rpm' : ' spm'), name];
-                                return value;
-                            }}
-                        />} />
+                        <Tooltip content={tooltipContent} />
                         <Legend wrapperStyle={{ paddingTop: '10px' }} />
 
                         {enabledMetrics.heartrate && hasHeartrate && (
@@ -349,6 +479,7 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                     </LineChart>
                 </ResponsiveContainer>
             </div>
+            )}
         </div>
     );
 }

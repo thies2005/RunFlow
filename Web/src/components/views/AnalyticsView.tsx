@@ -8,6 +8,7 @@ import {
     LineChart, Line, AreaChart, Area,
     XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
+import { chartAxis, chartGrid, SERIES_COLORS } from '@/components/charts/chartTheme';
 import RacePredictionChart from '@/components/RacePredictionChart';
 import RacePredictionTimeChart from '@/components/RacePredictionTimeChart';
 import CombinedAnalyticsChart, { TimeRange } from '@/components/CombinedAnalyticsChart';
@@ -18,18 +19,10 @@ import { Footer } from '@/components';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
 import { formatTime, formatPace } from '@/lib/metrics/vdot';
 
-interface TooltipEntry {
-    name?: string;
-    value?: number;
-    color?: string;
-    stroke?: string;
-    dataKey?: string;
-}
-interface AnalyticsTooltipProps {
-    active?: boolean;
-    payload?: TooltipEntry[];
-    label?: string;
-}
+import { ChartTooltip } from '@/components/charts/ChartTooltip';
+
+const formatAnalyticsValue = (value: string | number) => typeof value === 'number' ? value.toFixed(1) : value;
+
 interface RunalyzeDetails {
     avgWeeklyKm: number;
     targetWeeklyKm: number;
@@ -79,34 +72,6 @@ const timeRangeToPmcRange = (range: TimeRange): PmcRange =>
                 : range === '1Y' ? '1y'
                     : 'all';
 
-const AnalyticsTooltip = ({ active, payload, label }: AnalyticsTooltipProps) => {
-    if (active && payload && payload.length) {
-        return (
-            <div className="glass-card p-4 border border-line">
-                {label && (
-                    <p className="text-foreground-muted text-sm mb-2">
-                        {label}
-                    </p>
-                )}
-                <div className="space-y-1">
-                    {payload.map((entry: TooltipEntry, index: number) => (
-                        <div key={index} className="flex items-center gap-2 text-sm">
-                            <div
-                                className="w-2 h-2 rounded-full"
-                                style={{ backgroundColor: entry.color || entry.stroke }}
-                            />
-                            <span className="text-foreground-muted">{entry.name}:</span>
-                            <span className="text-foreground font-medium font-mono tabular-nums">
-                                {typeof entry.value === 'number' ? entry.value.toFixed(1) : entry.value}
-                            </span>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-    return null;
-};
 
 interface AnalyticsViewProps {
     runalyzeMetrics: {
@@ -606,10 +571,10 @@ export function AnalyticsView({
                                     <div className="h-64">
                                         <ResponsiveContainer width="100%" height="100%">
                                             <LineChart data={vo2TrendData}>
-                                                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                                                <XAxis dataKey="date" stroke="var(--foreground-muted)" fontSize={11} tickLine={false} />
-                                                <YAxis stroke="var(--foreground-muted)" fontSize={11} tickLine={false} domain={['auto', 'auto']} />
-                                                <Tooltip content={<AnalyticsTooltip />} />
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis {...chartAxis} dataKey="date" />
+                                                <YAxis {...chartAxis} domain={['auto', 'auto']} />
+                                                <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
                                                 <Line type="monotone" dataKey="vo2Rolling" stroke="var(--positive)" strokeWidth={2} dot={false} name="Aerobic Fitness (VO2max)" />
                                             </LineChart>
                                         </ResponsiveContainer>
@@ -624,10 +589,10 @@ export function AnalyticsView({
                                     <div className="h-64">
                                         <ResponsiveContainer width="100%" height="100%">
                                             <AreaChart data={shapeTrendData}>
-                                                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                                                <XAxis dataKey="week" stroke="var(--foreground-muted)" fontSize={11} tickLine={false} />
-                                                <YAxis stroke="var(--foreground-muted)" fontSize={11} tickLine={false} domain={[0, 120]} />
-                                                <Tooltip content={<AnalyticsTooltip />} />
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis {...chartAxis} dataKey="week" />
+                                                <YAxis {...chartAxis} domain={[0, 120]} />
+                                                <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
                                                 <Area type="monotone" dataKey="shape" stroke="var(--accent-blue)" fill="var(--accent-blue)" fillOpacity={0.08} name="Shape %" />
                                             </AreaChart>
                                         </ResponsiveContainer>
@@ -643,14 +608,14 @@ export function AnalyticsView({
                                 <div className="h-72">
                                     <ResponsiveContainer width="100%" height="100%">
                                         <LineChart data={fitnessData}>
-                                            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                                            <XAxis dataKey="date" stroke="var(--foreground-muted)" fontSize={11} tickLine={false} />
-                                            <YAxis stroke="var(--foreground-muted)" fontSize={11} tickLine={false} />
-                                            <Tooltip content={<AnalyticsTooltip />} />
+                                            <CartesianGrid {...chartGrid} />
+                                            <XAxis {...chartAxis} dataKey="date" />
+                                            <YAxis {...chartAxis} />
+                                            <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
                                             <Legend />
-                                            <Line type="monotone" dataKey="ctl" stroke="var(--accent-blue)" strokeWidth={2} dot={false} name="Fitness (CTL)" />
-                                            <Line type="monotone" dataKey="atl" stroke="var(--workout-tempo)" strokeWidth={2} dot={false} name="Fatigue (ATL)" />
-                                            <Line type="monotone" dataKey="tsb" stroke="var(--accent-orange)" strokeWidth={2} dot={false} name="Form (TSB)" />
+                                            <Line type="monotone" dataKey="ctl" stroke={SERIES_COLORS.ctl} strokeWidth={2} dot={false} name="Fitness (CTL)" />
+                                            <Line type="monotone" dataKey="atl" stroke={SERIES_COLORS.atl} strokeWidth={2} dot={false} name="Fatigue (ATL)" />
+                                            <Line type="monotone" dataKey="tsb" stroke={SERIES_COLORS.tsb} strokeWidth={2} dot={false} name="Form (TSB)" />
                                         </LineChart>
                                     </ResponsiveContainer>
                                 </div>

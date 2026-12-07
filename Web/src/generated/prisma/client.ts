@@ -147,6 +147,11 @@ export type DailyHealthLog = Prisma.DailyHealthLogModel
  */
 export type Goal = Prisma.GoalModel
 /**
+ * Model PlanImportRequest
+ *
+ */
+export type PlanImportRequest = Prisma.PlanImportRequestModel
+/**
  * Model RaceResult
  * 
  */

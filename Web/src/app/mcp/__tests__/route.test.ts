@@ -9,6 +9,7 @@ import { POST as registerClient } from '@/app/mcp/oauth/register/route';
 import { GET as authorizeGet, POST as authorizePost } from '@/app/mcp/oauth/authorize/route';
 import { POST as tokenPost } from '@/app/mcp/oauth/token/route';
 import { GET as mcpGet, POST as mcpPost } from '@/app/mcp/route';
+import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
 import { createConsentCsrfToken, isAllowedMcpRedirectUri, getPublicOrigin } from '@/lib/mcp/oauth';
 
@@ -116,7 +117,7 @@ jest.mock('@/lib/metrics/fitnessCache', () => ({
 }));
 
 jest.mock('@/lib/plans/adapt', () => ({
-    adaptPlanAfterCompletion: jest.fn().mockResolvedValue({ adapted: true }),
+    adaptPlanFromRecentActivities: jest.fn().mockResolvedValue({ adapted: true }),
 }));
 
 jest.mock('@/lib/plans/recalculate-paces', () => ({
@@ -827,7 +828,29 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(res.status).toBe(200);
             const data = await res.json();
             expect(data.result.tools).toBeDefined();
-            expect(data.result.tools.length).toBe(31);
+            expect(data.result.tools.length).toBe(36);
+            expect(data.result.tools).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'get_season_overview',
+                    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+                }),
+                expect.objectContaining({
+                    name: 'get_plan_compliance',
+                    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+                }),
+                expect.objectContaining({
+                    name: 'preview_plan_change',
+                    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+                }),
+                expect.objectContaining({
+                    name: 'apply_plan_change',
+                    annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
+                }),
+                expect.objectContaining({
+                    name: 'undo_plan_change',
+                    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
+                }),
+            ]));
         });
 
         it('authenticates via personal API Key (rf_...)', async () => {
@@ -970,6 +993,61 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
         });
     });
 
+    describe('get_plan_compliance', () => {
+        it('scopes goal and activity lookups to the caller and returns coverage metadata', async () => {
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-1',
+                userId: 'user-paid-1',
+                expiresAt: new Date(Date.now() + 86400000),
+                revokedAt: null,
+                user: { id: 'user-paid-1', isAdmin: true, aiSettings: { usageTier: 'tier3' } },
+            });
+            mockDb.goal.findFirst.mockResolvedValue({ id: 'goal-1' });
+            mockDb.workout.findMany.mockResolvedValue([{
+                id: 'workout-1',
+                scheduledDate: new Date(),
+                sport: 'RUN',
+                isCompleted: true,
+                linkedActivityId: 'activity-1',
+                targetDuration: 1200,
+                targetDistance: 4000,
+                plannedTss: 30,
+            }]);
+            mockDb.activity.findMany.mockResolvedValue([{
+                id: 'activity-1', type: 'RUN', movingTime: 1200, distance: 4000, runningTss: null,
+            }]);
+
+            const response = await mcpPost(makeRequest(
+                'https://runflow.schuelken.uk/mcp',
+                'POST',
+                {
+                    jsonrpc: '2.0',
+                    id: 21,
+                    method: 'tools/call',
+                    params: { name: 'get_plan_compliance', arguments: { goalId: 'goal-1' } },
+                },
+                { Authorization: 'Bearer rf_mcp_pro' },
+            ));
+
+            expect(mockDb.goal.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+                where: { userId: 'user-paid-1', id: 'goal-1', deletedAt: null },
+            }));
+            expect(mockDb.workout.findMany).toHaveBeenCalledWith(expect.objectContaining({
+                where: expect.objectContaining({ goalId: 'goal-1' }),
+            }));
+            expect(mockDb.activity.findMany).toHaveBeenCalledWith(expect.objectContaining({
+                where: { userId: 'user-paid-1', id: { in: ['activity-1'] } },
+            }));
+            expect((await response.json()).result.structuredContent).toMatchObject({
+                goalId: 'goal-1',
+                window: { days: 14 },
+                coverageStatus: 'PARTIAL',
+                plannedCount: 1,
+                results: [{ workoutId: 'workout-1', status: 'ON_TARGET', tssPct: null }],
+            });
+        });
+    });
+
     describe('4. Tools: Strava Scrubbing Compliance (get_recent_activities)', () => {
         it('strictly scrubs Strava-synced activities and attaches compliance notice', async () => {
             mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
@@ -1090,6 +1168,8 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
                 workouts: [],
             });
 
+            mockDb.workout.findMany.mockResolvedValue([]);
+
             const batchReq = makeRequest(
                 'https://runflow.schuelken.uk/mcp',
                 'POST',
@@ -1160,6 +1240,34 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
                     aiSettings: { usageTier: 'tier3' },
                 },
             });
+        });
+
+        it.each([
+            ['mark_workout_status', { workoutId: 'w-1', isCompleted: true }],
+            ['mark_workouts_status_batch', { items: [{ workoutId: 'w-1', isCompleted: true }] }],
+        ])('%s completes with advice and no pace recalculation', async (name, args) => {
+            const goal = { id: 'goal-1', userId: 'user-paid-1', workouts: [] };
+            const workout = { id: 'w-1', goalId: goal.id, goal, scheduledDate: new Date('2026-12-05') };
+            mockDb.goal.findUnique.mockResolvedValue(goal);
+            mockDb.goal.findFirst.mockResolvedValue(goal);
+            mockDb.workout.findUnique.mockResolvedValue(workout);
+            mockDb.workout.findMany.mockResolvedValue([workout]);
+            mockDb.workout.update.mockResolvedValue({ ...workout, isCompleted: true });
+            mockDb.planSnapshot.create.mockResolvedValue({ id: 'snap-completion' });
+
+            const response = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                jsonrpc: '2.0',
+                id: 29,
+                method: 'tools/call',
+                params: { name, arguments: args },
+            }, { Authorization: 'Bearer rf_mcp_pro' }));
+
+            expect((await response.json()).result.structuredContent).toMatchObject({
+                success: true,
+                adaptationResult: { adapted: false, available: true, reason: expect.any(String) },
+            });
+            expect(mockDb.workout.update).toHaveBeenCalledTimes(1);
+            expect(recalculateWorkoutPaces).not.toHaveBeenCalled();
         });
 
         it('create_structured_workout creates snapshot and returns safetyAdvisory', async () => {
@@ -1294,7 +1402,12 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
                 userId: 'user-paid-1',
                 currentVdot: 48,
             });
-            mockDb.workout.findMany.mockResolvedValue([]);
+            mockDb.workout.findMany.mockImplementation(async ({ where }: { where: { sport?: string } }) =>
+                where.sport === 'BIKE'
+                    ? [{ id: 'future-bike', plannedTss: 68, structuredSteps: { lockedPlannedTss: 68 }, targetFtpPercent: 80 }]
+                    : [],
+            );
+            mockDb.workout.updateMany.mockResolvedValue({ count: 1 });
             mockDb.planSnapshot.create.mockResolvedValue({ id: 'snap-recal' });
             mockDb.goal.findUnique.mockResolvedValue({ id: 'goal-active', userId: 'user-paid-1', workouts: [] });
 
@@ -1321,6 +1434,17 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(res.status).toBe(200);
             const data = await res.json();
             expect(data.result.structuredContent.success).toBe(true);
+            expect(recalculateWorkoutPaces).toHaveBeenCalledWith(
+                'goal-active', 52.5, expect.objectContaining({ thresholdHeartRate: 168 }), mockDb, expect.any(Date),
+            );
+            expect(mockDb.workout.updateMany).toHaveBeenCalledWith({
+                where: {
+                    id: 'future-bike', goalId: 'goal-active', sport: 'BIKE',
+                    isCompleted: false, scheduledDate: { gte: expect.any(Date) },
+                },
+                data: { plannedTss: 68, targetPowerWatts: 220 },
+            });
+            expect(data.result.structuredContent.preservedTssCount).toBe(1);
             expect(mockDb.user.update).toHaveBeenCalledWith(
                 expect.objectContaining({
                     data: expect.objectContaining({
@@ -1961,6 +2085,52 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
                     where: { familyId: 'fam-compromised-1', revokedAt: null },
                 })
             );
+        });
+
+        it('serves advertised MCP prompts and resources cleanly', async () => {
+            mockDb.mcpOAuthToken.findUnique.mockResolvedValue({
+                id: 'tok-cap-1',
+                userId: 'user-cap-1',
+                scope: 'mcp:full',
+                revokedAt: null,
+                accessExpiresAt: new Date(Date.now() + 3600_000),
+                user: { id: 'user-cap-1', name: 'Runner', isAdmin: false, aiSettings: { usageTier: 'tier2' } },
+            });
+
+            const authHeaders = { Authorization: 'Bearer rf_mcp_cap_test' };
+
+            const initRes = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                jsonrpc: '2.0', id: 301, method: 'initialize', params: { protocolVersion: '2025-06-18' },
+            }, authHeaders));
+            const initData = await initRes.json();
+            expect(initData.result.capabilities.prompts).toEqual({ listChanged: false });
+            expect(initData.result.capabilities.resources).toEqual({ listChanged: false });
+
+            const promptsRes = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                jsonrpc: '2.0', id: 302, method: 'prompts/list',
+            }, authHeaders));
+            const promptsData = await promptsRes.json();
+            expect(promptsData.result.prompts.map((p: any) => p.name)).toEqual(
+                expect.arrayContaining(['weekly_review', 'race_taper_check', 'return_from_illness'])
+            );
+
+            const getPromptRes = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                jsonrpc: '2.0', id: 303, method: 'prompts/get', params: { name: 'weekly_review', arguments: { focus: 'marathon build' } },
+            }, authHeaders));
+            const getPromptData = await getPromptRes.json();
+            expect(getPromptData.result.messages[0].content.text).toContain('marathon build');
+
+            const resourcesRes = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                jsonrpc: '2.0', id: 304, method: 'resources/list',
+            }, authHeaders));
+            const resourcesData = await resourcesRes.json();
+            expect(resourcesData.result.resources[0].uri).toBe('runflow://coaching/protocol');
+
+            const readRes = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                jsonrpc: '2.0', id: 305, method: 'resources/read', params: { uri: 'runflow://coaching/protocol' },
+            }, authHeaders));
+            const readData = await readRes.json();
+            expect(readData.result.contents[0].text).toContain('LOW-FATIGUE AGENT EXECUTION PROTOCOL');
         });
     });
 });

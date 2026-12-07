@@ -13,6 +13,8 @@ import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { z } from 'zod';
+import { serializeWorkoutDates } from '@/lib/api/workoutSerializer';
+import { goalScheduleFields } from '@/lib/plans/revisioned-move';
 
 export async function GET(
     request: NextRequest,
@@ -49,17 +51,12 @@ export async function GET(
 
         const serialized = {
             ...goal,
+            ...goalScheduleFields(goal),
             raceDate: goal.raceDate?.toISOString() ?? null,
             createdAt: goal.createdAt.toISOString(),
             updatedAt: goal.updatedAt.toISOString(),
             completedAt: goal.completedAt?.toISOString() || null,
-            workouts: goal.workouts.map(w => ({
-                ...w,
-                scheduledDate: w.scheduledDate.toISOString(),
-                createdAt: w.createdAt.toISOString(),
-                updatedAt: w.updatedAt.toISOString(),
-                completedAt: w.completedAt?.toISOString() || null
-            }))
+            workouts: goal.workouts.map(serializeWorkoutDates)
         };
 
         return NextResponse.json({ goal: serialized }, { headers: rateLimitHeaders(rateLimitResult) });
@@ -134,6 +131,7 @@ export async function PUT(
         return NextResponse.json({
             goal: {
                 ...goal,
+                ...goalScheduleFields(goal),
                 raceDate: goal.raceDate?.toISOString() ?? null,
                 createdAt: goal.createdAt.toISOString(),
                 updatedAt: goal.updatedAt.toISOString(),

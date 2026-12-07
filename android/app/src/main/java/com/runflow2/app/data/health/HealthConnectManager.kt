@@ -423,20 +423,7 @@ class HealthConnectManager(
 
         var written = 0
         for (day in (rhrByDay.keys + hrvByDay.keys + sleepByDay.keys).sorted()) {
-            val existing = repository.dailyEntryByDate(day.toString())
-            val merged = HealthConnectMapping.mergeIntoEntry(
-                existing = existing,
-                day = day,
-                rhr = rhrByDay[day],
-                hrv = hrvByDay[day],
-                sleep = sleepByDay[day],
-            )
-            // mergeIntoEntry returns the row unchanged when there is nothing
-            // new — only write (and count) days that actually changed.
-            if (merged != existing) {
-                repository.saveDailyEntry(merged)
-                written++
-            }
+            if (repository.importDailyHealthMetrics(day, rhrByDay[day], hrvByDay[day], sleepByDay[day])) written++
         }
 
         if (rhrByDay.isNotEmpty()) summary += "RHR ${rhrByDay.size}d"

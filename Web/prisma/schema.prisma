@@ -50,6 +50,7 @@ model User {
   swimCssSecPer100m         Int?
   primaryLoadMetric     String               @default("TSS")
   uiPreferences         Json?
+  trainingTimezone      String?
   mcpOAuthCodes             McpOAuthCode[]
   mcpOAuthTokens            McpOAuthToken[]
   lastSyncAt            DateTime?
@@ -518,7 +519,11 @@ model Goal {
   name                  String
   raceType              RaceType?
   raceDate              DateTime?
+  raceDateLocal         DateTime?           @db.Date
   planStartDate         DateTime?
+  planStartDateLocal    DateTime?           @db.Date
+  planRevision          Int                 @default(0)
+  requireWorkoutRevisions Boolean           @default(false)
   targetTime            Int?
   currentVdot           Float?
   predictedTime         Int?
@@ -554,6 +559,7 @@ model Goal {
   guidanceLevel         String              @default("none")
   importKey             String?
   importIdMap           Json?
+  importRequests        PlanImportRequest[]
   parentGoalId          String?
   priority              GoalPriority        @default(PRIMARY)
   trainingFocus         String?
@@ -577,6 +583,18 @@ model Goal {
 
   @@unique([userId, importKey])
   @@index([userId, isActive])
+}
+
+// User-scoped request keys can replay the same source-ID import independently.
+model PlanImportRequest {
+  userId      String
+  key         String
+  payloadHash String
+  goalId      String
+  goal        Goal   @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([goalId])
 }
 
 model RaceResult {
@@ -605,6 +623,9 @@ model Workout {
   id                      String                @id @default(cuid())
   goalId                  String
   scheduledDate           DateTime
+  // Filled by the database trigger. Optional in Prisma for legacy create callers.
+  scheduledDateLocal      DateTime?             @db.Date
+  revision                Int                   @default(0)
   workoutType             WorkoutType
   description             String
   phase                   PlanPhase             @default(BASE)
@@ -642,6 +663,7 @@ model Workout {
   sport                   String                @default("RUN")
   displayDesc             String?
   intensityZone           String?
+  adaptationType          String?
   plannedTss              Float?
   goal                    Goal                  @relation(fields: [goalId], references: [id], onDelete: Cascade)
   linkedActivity          Activity?             @relation(fields: [linkedActivityId], references: [id])
@@ -1257,14 +1279,21 @@ model WeeklyReconciliationRecord {
 }
 
 model PlanSnapshot {
-  id          String   @id @default(cuid())
-  goalId      String
-  snapshot    Json
-  description String?
-  operation   String?
-  createdAt   DateTime @default(now())
-  goal        Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  id           String   @id @default(cuid())
+  goalId       String
+  snapshot     Json
+  description  String?
+  operation    String?
+  scope        String   @default("plan")
+  actorId      String?
+  requestKey   String?
+  requestHash  String?
+  editMetadata Json?
+  result       Json?
+  createdAt    DateTime @default(now())
+  goal         Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
 
+  @@unique([actorId, requestKey])
   @@index([goalId, createdAt])
 }
 

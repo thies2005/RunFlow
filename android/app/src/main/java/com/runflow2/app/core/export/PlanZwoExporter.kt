@@ -117,8 +117,8 @@ object PlanZwoExporter {
         .replace("\"", "&quot;")
         .replace("'", "&apos;")
 
-    fun exportToCache(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200): File {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    fun exportToCache(context: Context, workout: WorkoutEntity, ftpWatts: Int = 200, workspaceStorageKey: String? = null): File {
+        val dir = exportDirectory(context, workspaceStorageKey)
         val slug = (workout.customName ?: workout.workoutType)
             .lowercase(Locale.ENGLISH)
             .replace(Regex("[^a-z0-9]+"), "-")

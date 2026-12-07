@@ -5,11 +5,11 @@ import { Download } from 'lucide-react';
 
 export function ExportDataButton() {
     const [isExporting, setIsExporting] = useState(false);
-    const [message, setMessage] = useState('');
+    const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
 
     const handleExportData = async () => {
         setIsExporting(true);
-        setMessage('');
+        setFeedback(null);
         try {
             const res = await fetch('/api/user/export');
             if (!res.ok) {
@@ -28,6 +28,11 @@ export function ExportDataButton() {
             }
 
             const blob = await res.blob();
+            const archive = JSON.parse(await blob.text());
+            const counts = archive.manifest?.recordCounts;
+            const summary = counts
+                ? `Download started. Workouts: ${counts.workouts ?? 0}. Activities: ${counts.activities ?? 0}. Health logs: ${counts.dailyHealthLogs ?? 0}. Readiness records: ${counts.readinessRecords ?? 0}.`
+                : 'Download started.';
             const windowUrl = window.URL || window.webkitURL;
             const url = windowUrl.createObjectURL(blob);
             const a = document.createElement('a');
@@ -35,12 +40,13 @@ export function ExportDataButton() {
             a.download = filename;
             document.body.appendChild(a);
             a.click();
-            windowUrl.revokeObjectURL(url);
+            window.setTimeout(() => windowUrl.revokeObjectURL(url), 0);
             document.body.removeChild(a);
 
-            setMessage('Data exported successfully!');
-        } catch (error: any) {
-            setMessage(`Export failed: ${error.message}`);
+            setFeedback({ text: summary, error: false });
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : 'Please try again.';
+            setFeedback({ text: `Export failed. ${detail}`, error: true });
         } finally {
             setIsExporting(false);
         }
@@ -58,12 +64,16 @@ export function ExportDataButton() {
                 </div>
                 <div className="flex-1 text-left">
                     <div className="text-sm font-medium text-foreground">Export Data</div>
-                    <div className="text-[11px] text-foreground-muted">{isExporting ? 'Generating export...' : 'Download all your data as JSON'}</div>
+                    <div className="text-[11px] text-foreground-muted">
+                        {isExporting
+                            ? 'Preparing your download…'
+                            : 'Includes your profile and training zones, plans and workouts, activities, health and readiness logs, and preferences. Passwords and tokens are excluded.'}
+                    </div>
                 </div>
             </button>
-            {message && (
-                <p className={`text-xs px-3.5 ${message.includes('failed') ? 'text-negative' : 'text-positive'}`}>{message}</p>
-            )}
+            <p role="status" className={`text-xs px-3.5 ${feedback?.error ? 'text-negative' : 'text-positive'}`}>
+                {feedback?.text}
+            </p>
         </>
     );
 }

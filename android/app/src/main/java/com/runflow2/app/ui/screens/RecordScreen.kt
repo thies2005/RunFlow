@@ -119,7 +119,7 @@ fun RecordScreen(
 
     var pendingStart by remember { mutableStateOf(false) }
     fun startSession() {
-        RecordingService.start(context, container.recording.pendingWorkoutId, settings.autoPause, settings.voiceCoach)
+        RecordingService.start(context, container.activationId, container.recording.pendingWorkoutId, settings.autoPause, settings.voiceCoach)
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -175,14 +175,14 @@ fun RecordScreen(
             rec = rec,
             unit = unit,
             onPauseResume = {
-                RecordingService.send(context, if (rec.status == RecStatus.RUNNING) RecordingService.ACTION_PAUSE else RecordingService.ACTION_RESUME)
+                RecordingService.send(context, container.activationId, if (rec.status == RecStatus.RUNNING) RecordingService.ACTION_PAUSE else RecordingService.ACTION_RESUME)
             },
             onStop = {
                 container.recording.beginFinish()
                 showStopDialog = true
             },
             onLap = {
-                RecordingService.lap(context)
+                RecordingService.lap(context, container.activationId)
             },
         )
     }
@@ -200,7 +200,7 @@ fun RecordScreen(
                 TextButton(
                     onClick = {
                         showStopDialog = false
-                        RecordingService.send(context, RecordingService.ACTION_STOP)
+                        RecordingService.send(context, container.activationId, RecordingService.ACTION_STOP)
                     },
                 ) { Text("Save") }
             },
@@ -209,7 +209,7 @@ fun RecordScreen(
                     TextButton(
                         onClick = {
                             showStopDialog = false
-                            RecordingService.send(context, RecordingService.ACTION_DISCARD)
+                            RecordingService.send(context, container.activationId, RecordingService.ACTION_DISCARD)
                         },
                         colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,

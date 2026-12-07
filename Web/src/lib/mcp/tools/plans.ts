@@ -1,6 +1,7 @@
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
+import { analyzeSeason } from '@/lib/plans/season';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
-import { createSnapshot, restoreFromSnapshot } from '@/lib/plans/snapshot';
+import { createSnapshot, restoreFromSnapshot, wholePlanSnapshotFilter } from '@/lib/plans/snapshot';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
@@ -748,7 +749,7 @@ export const listPlanSnapshotsTool: McpTool = {
         const snapshots = await prisma.planSnapshot.findMany({
             where: {
                 goalId: goal.id,
-                OR: [{ operation: null }, { operation: { not: 'coaching_summary' } }],
+                ...wholePlanSnapshotFilter,
             },
             orderBy: { createdAt: 'desc' },
             take: limit,
@@ -788,7 +789,7 @@ export const restorePlanSnapshotTool: McpTool = {
 
         if (!goal) throw new McpUserError('Goal not found or access denied');
 
-        const restored = await restoreFromSnapshot(goal.id, params.snapshotId, true);
+        const restored = await restoreFromSnapshot(goal.id, userId, params.snapshotId, true);
         if (!restored) {
             throw new McpUserError('Snapshot could not be restored');
         }
@@ -865,87 +866,87 @@ export const recalibrateThresholdsTool: McpTool = {
         let preservedTssCount = 0;
 
         if (activeGoal) {
-            await createSnapshot(activeGoal.id, 'Recalibrate thresholds via MCP', 'ai_mcp_mutation');
+            const asOf = new Date();
+            await prisma.$transaction(async tx => {
+                await createSnapshot(activeGoal.id, 'Recalibrate thresholds via MCP', 'ai_mcp_mutation', tx);
 
-            if (params.vdot !== undefined || params.thresholdHeartRate !== undefined || params.hrMax !== undefined) {
-                const effectiveVdot = params.vdot || activeGoal.currentVdot || 45;
-                await recalculateWorkoutPaces(activeGoal.id, effectiveVdot, {
-                    thresholdHeartRate: params.thresholdHeartRate,
-                    hrMax: params.hrMax,
-                    hrRest: params.hrRest,
-                    hrZone1Max: params.hrZone1Max,
-                    hrZone2Max: params.hrZone2Max,
-                    hrZone3Max: params.hrZone3Max,
-                    hrZone4Max: params.hrZone4Max,
-                    hrZone5Max: params.hrZone5Max,
-                    hrZone6Max: params.hrZone6Max,
-                });
-            }
-
-            if (params.ftpWatts !== undefined) {
-                const preserveCustom =
-                    params.preserveCustomWorkoutTss !== undefined ? Boolean(params.preserveCustomWorkoutTss) : true;
-                const forceRecalc = Boolean(params.recalculateTssFromSteps);
-                const oldFtp = activeGoal.ftpAtCreation || params.ftpWatts;
-
-                const bikeWorkouts = await prisma.workout.findMany({
-                    where: {
-                        goalId: activeGoal.id,
-                        isCompleted: false,
-                        sport: 'BIKE',
-                    },
-                });
-
-                for (const bw of bikeWorkouts) {
-                    const stepsObj = bw.structuredSteps as any;
-                    const stepSource = stepsObj?.source;
-                    const hasLockedTss =
-                        typeof stepsObj?.lockedPlannedTss === 'number' ||
-                        (bw.plannedTss === 0) ||
-                        (preserveCustom && bw.plannedTss != null && stepSource === 'engine');
-
-                    const shouldRecomputeTss =
-                        forceRecalc ||
-                        bw.plannedTss == null ||
-                        (!hasLockedTss && (stepSource === 'mcp' || stepSource === 'editor'));
-
-                    const newTss = shouldRecomputeTss
-                        ? calculateWorkoutPlannedTss({
-                              workoutType: bw.workoutType,
-                              sport: 'BIKE',
-                              targetDistance: bw.targetDistance || 0,
-                              targetDuration: bw.targetDuration || null,
-                              structuredSteps: bw.structuredSteps || null,
-                              ftpWatts: params.ftpWatts,
-                          })
-                        : bw.plannedTss;
-
-                    if (!shouldRecomputeTss) {
-                        preservedTssCount++;
-                    }
-
-                    const scaledPowerWatts =
-                        bw.targetFtpPercent && bw.targetFtpPercent > 0
-                            ? Math.round((params.ftpWatts * bw.targetFtpPercent) / 100)
-                            : bw.targetPowerWatts && oldFtp > 0
-                            ? Math.round((bw.targetPowerWatts * params.ftpWatts) / oldFtp)
-                            : bw.targetPowerWatts;
-
-                    await prisma.workout.update({
-                        where: { id: bw.id },
-                        data: {
-                            plannedTss: newTss,
-                            ...(scaledPowerWatts !== undefined && { targetPowerWatts: scaledPowerWatts }),
-                        },
-                    });
-                    updatedBikeWorkoutsCount++;
+                if (params.vdot !== undefined || params.thresholdHeartRate !== undefined || params.hrMax !== undefined) {
+                    const effectiveVdot = params.vdot || activeGoal.currentVdot || 45;
+                    await recalculateWorkoutPaces(activeGoal.id, effectiveVdot, {
+                        thresholdHeartRate: params.thresholdHeartRate,
+                        hrMax: params.hrMax,
+                        hrRest: params.hrRest,
+                        hrZone1Max: params.hrZone1Max,
+                        hrZone2Max: params.hrZone2Max,
+                        hrZone3Max: params.hrZone3Max,
+                        hrZone4Max: params.hrZone4Max,
+                        hrZone5Max: params.hrZone5Max,
+                        hrZone6Max: params.hrZone6Max,
+                    }, tx, asOf);
                 }
 
-                await prisma.goal.update({
-                    where: { id: activeGoal.id },
-                    data: { ftpAtCreation: params.ftpWatts },
-                });
-            }
+                if (params.ftpWatts !== undefined) {
+                    const preserveCustom =
+                        params.preserveCustomWorkoutTss !== undefined ? Boolean(params.preserveCustomWorkoutTss) : true;
+                    const forceRecalc = Boolean(params.recalculateTssFromSteps);
+                    const oldFtp = activeGoal.ftpAtCreation || params.ftpWatts;
+
+                    await tx.goal.update({
+                        where: { id: activeGoal.id, userId, deletedAt: null },
+                        data: { ftpAtCreation: params.ftpWatts },
+                    });
+
+                    const eligible = {
+                        goalId: activeGoal.id,
+                        isCompleted: false,
+                        scheduledDate: { gte: asOf },
+                        sport: 'BIKE',
+                    };
+                    const bikeWorkouts = await tx.workout.findMany({ where: eligible });
+
+                    for (const bw of bikeWorkouts) {
+                        const stepsObj = bw.structuredSteps as any;
+                        const stepSource = stepsObj?.source;
+                        const hasLockedTss =
+                            typeof stepsObj?.lockedPlannedTss === 'number' ||
+                            (bw.plannedTss === 0) ||
+                            (preserveCustom && bw.plannedTss != null && stepSource === 'engine');
+
+                        const shouldRecomputeTss =
+                            forceRecalc ||
+                            bw.plannedTss == null ||
+                            (!hasLockedTss && (stepSource === 'mcp' || stepSource === 'editor'));
+
+                        const newTss = shouldRecomputeTss
+                            ? calculateWorkoutPlannedTss({
+                                  workoutType: bw.workoutType,
+                                  sport: 'BIKE',
+                                  targetDistance: bw.targetDistance || 0,
+                                  targetDuration: bw.targetDuration || null,
+                                  structuredSteps: bw.structuredSteps || null,
+                                  ftpWatts: params.ftpWatts,
+                              })
+                            : bw.plannedTss;
+
+                        const scaledPowerWatts =
+                            bw.targetFtpPercent && bw.targetFtpPercent > 0
+                                ? Math.round((params.ftpWatts * bw.targetFtpPercent) / 100)
+                                : bw.targetPowerWatts && oldFtp > 0
+                                ? Math.round((bw.targetPowerWatts * params.ftpWatts) / oldFtp)
+                                : bw.targetPowerWatts;
+
+                        const { count } = await tx.workout.updateMany({
+                            where: { ...eligible, id: bw.id },
+                            data: {
+                                plannedTss: newTss,
+                                ...(scaledPowerWatts !== undefined && { targetPowerWatts: scaledPowerWatts }),
+                            },
+                        });
+                        updatedBikeWorkoutsCount += count;
+                        if (!shouldRecomputeTss) preservedTssCount += count;
+                    }
+                }
+            }, { timeout: 30_000 });
 
             await updateFitnessCache(userId, [{ startDate: new Date() }]).catch(() => {});
             safetyAdvisory = await evaluatePlanSafety(activeGoal.id);
@@ -1050,8 +1051,29 @@ export const saveWeeklyCoachingSummaryTool: McpTool = {
     },
 };
 
+export const getSeasonOverviewTool: McpTool = {
+    name: 'get_season_overview',
+    description: 'List the athlete’s races, priorities, taper and recovery windows, and scheduling conflicts.',
+    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+    inputSchema: { type: 'object', properties: {} },
+    handler: async (_params, context) => {
+        const userId = context?.userId;
+        if (!userId) throw new McpUserError('Authentication required');
+
+        const goals = await prisma.goal.findMany({
+            where: { userId, deletedAt: null },
+            select: {
+                id: true, name: true, raceType: true, sport: true,
+                raceDate: true, raceDateLocal: true, isActive: true, parentGoalId: true, priority: true,
+            },
+        });
+        return analyzeSeason(goals, { asOf: new Date() });
+    },
+};
+
 export const PLAN_MCP_TOOLS: McpTool[] = [
     getTrainingPlanTool,
+    getSeasonOverviewTool,
     createTrainingPlanTool,
     createCustomTrainingPlanTool,
     updateTrainingPlanPhasesTool,

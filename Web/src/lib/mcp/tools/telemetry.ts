@@ -1,3 +1,6 @@
+import { lockHealthDataUser, lockReadinessDay, nextReadinessTimestamp, readinessInputObject } from '@/lib/readiness/write';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import type { Prisma } from '@/generated/prisma/client';
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { calculateTrainingPaces } from '@/lib/metrics/vdot';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -7,6 +10,7 @@ import { calculateBikeZones } from '@/lib/plans/bike-zones';
 import { calculateSwimPaces } from '@/lib/plans/swim-pace';
 import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { ATL_TIME_CONSTANT, stepEwma } from '@/lib/metrics/fitness';
+import { summarizePlanCompliance } from '@/lib/metrics/compliance';
 import { prisma } from '@/lib/db';
 
 const STRAVA_COMPLIANCE_NOTICE =
@@ -572,34 +576,8 @@ export const logDailyHealthTool: McpTool = {
                 ? params.activeCalories
                 : undefined;
 
-        const healthLog = await prisma.dailyHealthLog.upsert({
-            where: {
-                userId_date: {
-                    userId,
-                    date: parsedDate,
-                },
-            },
-            create: {
-                userId,
-                date: parsedDate,
-                ...(weight !== undefined && { weight }),
-                ...(steps !== undefined && { steps }),
-                ...(waterIntake !== undefined && { waterIntake }),
-                ...(activeCalories !== undefined && { activeCalories }),
-            },
-            update: {
-                ...(weight !== undefined && { weight }),
-                ...(steps !== undefined && { steps }),
-                ...(waterIntake !== undefined && { waterIntake }),
-                ...(activeCalories !== undefined && { activeCalories }),
-            },
-        });
-
-        if (weight !== undefined) {
-            await prisma.user.update({
-                where: { id: userId },
-                data: { weight },
-            });
+        if (await healthDataConsentWithdrawn(userId)) {
+            throw new McpUserError(HEALTH_DATA_WITHDRAWN_MESSAGE);
         }
 
         const hasSubjective =
@@ -611,37 +589,96 @@ export const logDailyHealthTool: McpTool = {
             params.notes !== undefined ||
             params.restingHr !== undefined;
 
-        let readinessRecord: any = null;
-        if (hasSubjective) {
+        const writeReadiness = async (tx: Prisma.TransactionClient) => {
+            const where = { userId_date: { userId, date: parsedDate } };
+            const current = await tx.dailyReadinessRecord.findUnique({ where });
             const subjectivePayload = {
-                ...(params.soreness !== undefined && { soreness: params.soreness }),
-                ...(params.fatigue !== undefined && { fatigue: params.fatigue }),
+                ...(params.soreness !== undefined && { soreness: params.soreness, muscleSoreness: params.soreness }),
+                ...(params.fatigue !== undefined && { fatigue: params.fatigue, exhaustionLevel: params.fatigue }),
                 ...(params.sleepQuality !== undefined && { sleepQuality: params.sleepQuality }),
-                ...(params.stress !== undefined && { stress: params.stress }),
+                ...(params.stress !== undefined && { stress: params.stress, stressLevel: params.stress }),
                 ...(params.mood !== undefined && { mood: params.mood }),
-                ...(params.notes !== undefined && { notes: String(params.notes).slice(0, 500) }),
+                ...(params.notes !== undefined && { notes: String(params.notes).slice(0, 500), note: String(params.notes).slice(0, 500) }),
                 updatedAt: new Date().toISOString(),
             };
+            const subjective = readinessInputObject(current?.subjectiveJson);
+            const rhr = { ...readinessInputObject(current?.rhrJson) };
+            delete rhr.rhrDelta;
+            delete rhr.trendDirection;
+            const dailyRhr = typeof params.restingHr === 'number' ? Math.round(params.restingHr) : undefined;
+            const data = {
+                subjectiveJson: {
+                    ...subjective,
+                    ...subjectivePayload,
+                },
+                ...(dailyRhr !== undefined && {
+                    restingHr: dailyRhr,
+                    rhrJson: {
+                        ...rhr,
+                        todayRhr: dailyRhr,
+                    },
+                }),
+                compositeScore: 0,
+                state: 'unavailable',
+                confidence: 'unavailable',
+                componentScores: [],
+                reasons: [],
+                computedAt: null,
+                updatedAt: nextReadinessTimestamp(current),
+            };
+            return tx.dailyReadinessRecord.upsert({
+                where,
+                create: { userId, date: parsedDate, ...data },
+                update: data,
+            });
+        };
 
-            const existingReadiness = await prisma.dailyReadinessRecord.findFirst({
-                where: { userId, date: parsedDate },
+        const { healthLog, readinessRecord } = await prisma.$transaction(async (tx) => {
+            // Same locks, in the same order, as the mobile intake (see
+            // withReadinessWrite): a HEALTH_DATA withdrawal takes the user
+            // lock too, so its deletes cannot interleave with this write.
+            await lockHealthDataUser(tx, userId);
+            await lockReadinessDay(tx, userId, parsedDate);
+
+            // Re-read under the per-user lock: a withdrawal that committed
+            // after the pre-check above has deleted the rows being upserted.
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                throw new McpUserError(HEALTH_DATA_WITHDRAWN_MESSAGE);
+            }
+
+            const healthLog = await tx.dailyHealthLog.upsert({
+                where: {
+                    userId_date: {
+                        userId,
+                        date: parsedDate,
+                    },
+                },
+                create: {
+                    userId,
+                    date: parsedDate,
+                    ...(weight !== undefined && { weight }),
+                    ...(steps !== undefined && { steps }),
+                    ...(waterIntake !== undefined && { waterIntake }),
+                    ...(activeCalories !== undefined && { activeCalories }),
+                },
+                update: {
+                    ...(weight !== undefined && { weight }),
+                    ...(steps !== undefined && { steps }),
+                    ...(waterIntake !== undefined && { waterIntake }),
+                    ...(activeCalories !== undefined && { activeCalories }),
+                },
             });
 
-            if (existingReadiness) {
-                readinessRecord = await prisma.dailyReadinessRecord.update({
-                    where: { id: existingReadiness.id },
-                    data: {
-                        subjectiveJson: {
-                            ...(existingReadiness.subjectiveJson && typeof existingReadiness.subjectiveJson === 'object'
-                                ? (existingReadiness.subjectiveJson as Record<string, any>)
-                                : {}),
-                            ...subjectivePayload,
-                        },
-                        ...(typeof params.restingHr === 'number' && { restingHr: Math.round(params.restingHr) }),
-                    },
+            if (weight !== undefined) {
+                await tx.user.update({
+                    where: { id: userId },
+                    data: { weight },
                 });
             }
-        }
+
+            const readinessRecord = hasSubjective ? await writeReadiness(tx) : null;
+            return { healthLog, readinessRecord };
+        }, { isolationLevel: 'ReadCommitted' });
 
         return {
             success: true,
@@ -815,6 +852,69 @@ export const getSwimmingAnalyticsTool: McpTool = {
     },
 };
 
+export const getPlanComplianceTool: McpTool = {
+    name: 'get_plan_compliance',
+    description: 'Compare planned workouts against linked activities across recent UTC calendar days, with per-workout results and measurement coverage.',
+    annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+    inputSchema: {
+        type: 'object',
+        properties: {
+            goalId: { type: 'string', description: 'Owned goal ID (defaults to the most recently created active goal)' },
+            days: { type: 'integer', minimum: 1, maximum: 90, default: 14 },
+        },
+    },
+    handler: async (params: { goalId?: string; days?: number }, context?: { userId?: string }) => {
+        const userId = context?.userId;
+        if (!userId) throw new McpUserError('Authentication required');
+        if (params.goalId !== undefined && (typeof params.goalId !== 'string' || !params.goalId.trim())) {
+            throw new McpUserError('goalId must be a non-empty string');
+        }
+        if (params.days !== undefined && (!Number.isInteger(params.days) || params.days < 1)) {
+            throw new McpUserError('days must be a positive integer');
+        }
+        const days = Math.min(params.days ?? 14, 90);
+        const goal = await prisma.goal.findFirst({
+            where: { userId, deletedAt: null, ...(params.goalId ? { id: params.goalId } : { isActive: true }) },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true },
+        });
+        if (!goal) throw new McpUserError(params.goalId ? 'Training plan not found' : 'No active training plan found');
+
+        const today = new Date();
+        today.setUTCHours(0, 0, 0, 0);
+        const start = new Date(today);
+        start.setUTCDate(start.getUTCDate() - days + 1);
+        const end = new Date(today);
+        end.setUTCDate(end.getUTCDate() + 1);
+        const range = { gte: start, lt: end };
+        const workouts = await prisma.workout.findMany({
+            where: {
+                goalId: goal.id,
+                OR: [
+                    { scheduledDateLocal: range },
+                    { scheduledDateLocal: null, scheduledDate: range },
+                ],
+            },
+            orderBy: [{ scheduledDateLocal: 'asc' }, { scheduledDate: 'asc' }, { order: 'asc' }, { id: 'asc' }],
+            select: {
+                id: true, scheduledDate: true, scheduledDateLocal: true, sport: true, workoutType: true,
+                isCompleted: true, linkedActivityId: true, targetDuration: true, targetDistance: true, plannedTss: true,
+            },
+        });
+        const activityIds = [...new Set(workouts.flatMap(workout => workout.linkedActivityId ? [workout.linkedActivityId] : []))];
+        const activities = activityIds.length ? await prisma.activity.findMany({
+            where: { userId, id: { in: activityIds } },
+            select: { id: true, type: true, movingTime: true, distance: true, runningTss: true, bikeTss: true },
+        }) : [];
+
+        return {
+            goalId: goal.id,
+            window: { days, startDate: start.toISOString().slice(0, 10), endDate: today.toISOString().slice(0, 10) },
+            ...summarizePlanCompliance(workouts, new Map(activities.map(activity => [activity.id, activity])), { asOf: today }),
+        };
+    },
+};
+
 export const TELEMETRY_MCP_TOOLS: McpTool[] = [
     getAthleteProfileTool,
     getFitnessMetricsTool,
@@ -824,4 +924,5 @@ export const TELEMETRY_MCP_TOOLS: McpTool[] = [
     logDailyHealthTool,
     getRunningAnalyticsTool,
     getSwimmingAnalyticsTool,
+    getPlanComplianceTool,
 ];

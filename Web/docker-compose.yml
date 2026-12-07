@@ -87,8 +87,10 @@ services:
         max-file: "3"
 
   permissions-fixer:
-    # M-11 fix: Pin alpine version for reproducible builds
-    image: alpine:3.25
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecars
+      target: permissions
     container_name: runflow-permissions-fixer
     command: sh -c "mkdir -p /backups && chown -R 1001:1001 /backups && chmod -R 775 /backups"
     restart: "no"
@@ -250,18 +252,15 @@ services:
         max-file: "3"
 
   reminder-cron:
-    image: alpine:3.25
-    user: "65534:65534"
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecars
+      target: cron
     read_only: true
     container_name: runflow-reminder-cron
     stop_grace_period: 1s
     restart: unless-stopped
-    entrypoint: /bin/sh
-    command: >
-      -c "trap 'exit 0' TERM INT; while true; do
-        wget -q -O- --header=\"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/reminders || true;
-        sleep 300 & wait $$!;
-      done"
+    command: ["reminders"]
     environment:
       - CRON_SECRET=${CRON_SECRET}
     depends_on:
@@ -276,19 +275,15 @@ services:
         max-file: "3"
 
   feedback-queue-cron:
-    image: alpine:3.25
-    user: "65534:65534"
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecars
+      target: cron
     read_only: true
     container_name: runflow-feedback-queue-cron
     stop_grace_period: 1s
     restart: unless-stopped
-    entrypoint: /bin/sh
-    command: >
-      -c "trap 'exit 0' TERM INT; while true; do
-        wget -q -O- --header=\"x-internal-secret:$$CRON_SECRET\" --post-data='{}' http://app:3000/api/internal/process-feedback-queue || true;
-        wget -q -O- --header=\"Authorization: Bearer $$CRON_SECRET\" --post-data='{}' http://app:3000/api/cron/strava-webhooks || true;
-        sleep 60 & wait $$!;
-      done"
+    command: ["feedback"]
     environment:
       - CRON_SECRET=${CRON_SECRET}
     depends_on:

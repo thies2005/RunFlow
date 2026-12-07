@@ -4,8 +4,28 @@ FROM golang:1.26-alpine AS tools
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 # Rebuild the upstream versions with the patched Go standard library.
 # The gosu pseudo-version pins the upstream 1.20 tag.
-RUN go install github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4 \
+RUN gosu_source=github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4 \
+    && go mod download "$gosu_source" \
+    && cp -R "/go/pkg/mod/$gosu_source" /tmp/gosu \
+    && chmod -R u+w /tmp/gosu \
+    && cd /tmp/gosu \
+    && go get golang.org/x/sys@v0.44.0 \
+    && go build -trimpath -o /go/bin/gosu . \
     && go install github.com/prodrigestivill/go-cron@v0.0.11
+
+FROM golang:1.26-alpine AS cron-builder
+COPY docker/cron /src
+RUN CGO_ENABLED=0 go test /src/main.go /src/main_test.go \
+    && CGO_ENABLED=0 go build -trimpath -o /runflow-cron /src/main.go
+
+FROM scratch AS cron
+COPY --from=cron-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=cron-builder /runflow-cron /runflow-cron
+USER 65534:65534
+ENTRYPOINT ["/runflow-cron"]
+
+FROM alpine:3.24 AS permissions
+RUN apk upgrade --no-cache
 
 FROM postgres:16-alpine AS database
 RUN apk upgrade --no-cache

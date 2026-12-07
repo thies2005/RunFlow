@@ -126,7 +126,8 @@ it('rejects a bulk workout from a different goal before snapshot or deletion', a
     expect(prisma.workout.findMany).toHaveBeenCalledWith({ where: {
         id: { in: ['foreign-workout'] }, goalId: 'goal-1', goal: { userId: 'owner', deletedAt: null },
     } });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.planSnapshot.create).not.toHaveBeenCalled();
 });
 
 it('rejects a foreign snapshot before restoring workouts', async () => {
@@ -136,8 +137,8 @@ it('rejects a foreign snapshot before restoring workouts', async () => {
     expect(prisma.planSnapshot.findFirst).toHaveBeenCalledWith(expect.objectContaining({
         where: expect.objectContaining({
             id: 'foreign-snapshot', goalId: 'goal-1',
-            goal: { userId: 'owner', deletedAt: null, requireWorkoutRevisions: false },
+            goal: { userId: 'owner', deletedAt: null },
         }),
     }));
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
 });

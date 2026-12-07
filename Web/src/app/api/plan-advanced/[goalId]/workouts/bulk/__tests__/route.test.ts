@@ -113,7 +113,7 @@ describe('PATCH /api/plan-advanced/[goalId]/workouts/bulk on an enrolled plan', 
         expect(await response.json()).toEqual({ error: 'REVISION_REQUIRED', resolution: 'UPDATE_CLIENT_AND_REVIEW' });
         // The lock is the only statement of the transaction.
         expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-        expect(prisma.workout.findMany).toHaveBeenCalledTimes(1);
+        expect(prisma.workout.findMany).not.toHaveBeenCalled();
         expectNothingWritten();
     });
 

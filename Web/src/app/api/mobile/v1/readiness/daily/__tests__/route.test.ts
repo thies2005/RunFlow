@@ -254,7 +254,7 @@ describe('consent re-check under the lock', () => {
         for (const [query] of ENGINE.userConsent.findFirst.mock.calls) {
             expect(query).toEqual({
                 where: { userId: 'user-1', consentType: 'HEALTH_DATA' },
-                orderBy: { createdAt: 'desc' },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             });
         }
     });

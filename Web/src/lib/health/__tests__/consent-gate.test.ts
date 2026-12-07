@@ -90,7 +90,7 @@ describe('healthDataConsentWithdrawn', () => {
         });
         expect(tx.userConsent.findFirst).toHaveBeenCalledWith({
             where: { userId: 'u1', consentType: 'HEALTH_DATA' },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
         expect(ENGINE.__state.lastConsentQuery).toBeUndefined();
     });

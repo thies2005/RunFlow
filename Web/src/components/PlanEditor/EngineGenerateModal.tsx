@@ -53,10 +53,14 @@ export function EngineGenerateModal({
         initialSport === 'TRIATHLON' ? 'TRIATHLON' : initialSport === 'CYCLING' ? 'CYCLING' : 'RUN'
     );
     const [raceType, setRaceType] = useState(initialRaceType || 'MARATHON');
+    const toIsoDate = (val: Date | string | null | undefined): string | null => {
+        if (!val) return null;
+        const d = new Date(val);
+        return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : null;
+    };
     const [raceDate, setRaceDate] = useState(
-        initialRaceDate
-            ? new Date(initialRaceDate).toISOString().split('T')[0]
-            : new Date(Date.now() + 12 * 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+        toIsoDate(initialRaceDate)
+            ?? new Date(Date.now() + 12 * 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
     );
     const [currentVdot, setCurrentVdot] = useState(initialVdot || 45);
     const [ftpWatts, setFtpWatts] = useState(220);
@@ -189,7 +193,7 @@ export function EngineGenerateModal({
     const cutoff = replacementStart();
     const protectedDate = lastProtectedDate(workouts);
     const affected = workouts.filter((w) => isReplaceableWorkout(w, cutoff, protectedDate));
-    const affectedDates = affected.map((w) => new Date(w.scheduledDate).toISOString().slice(0, 10)).sort();
+    const affectedDates = affected.map((w) => toIsoDate(w.scheduledDate)).filter((d): d is string => d !== null).sort();
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">

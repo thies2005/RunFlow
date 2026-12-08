@@ -78,6 +78,7 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['nutrition-history'] });
             queryClient.invalidateQueries({ queryKey: ['daily-health'] }); // update today's logs in background
+            queryClient.invalidateQueries({ queryKey: ['nutrition-analytics'] });
             setDeletingId(null);
             setEditingId(null);
             toast.success('Food log deleted');
@@ -101,6 +102,7 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['nutrition-history'] });
             queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+            queryClient.invalidateQueries({ queryKey: ['nutrition-analytics'] });
             setIsSavingEdit(false);
             setEditingId(null);
             toast.success('Food log updated');
@@ -191,10 +193,12 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
                         </div>
                     ) : (
                         <div className="space-y-6">
-                            {sortedDates.map(dateStr => {
+                            {(() => {
+                                const todayStr = format(new Date(), 'yyyy-MM-dd');
+                                return sortedDates.map(dateStr => {
                                 const logs = historyGroups![dateStr];
                                 const dateObj = parseISO(dateStr);
-                                const isToday = dateStr === new Date().toISOString().split('T')[0];
+                                const isToday = dateStr === todayStr;
 
                                 return (
                                     <div key={dateStr} className="space-y-2">
@@ -337,7 +341,8 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
                                         </div>
                                     </div>
                                 );
-                            })}
+                            });
+                            })()}
                         </div>
                     )}
                 </div>

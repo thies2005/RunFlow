@@ -328,10 +328,11 @@ export default function SupplementAnalyticsView({ onClose }: Props) {
                                     ))}
                                 </div>
                                 <div className="grid grid-cols-7 gap-1">
-                                    {calendarGrid.map((day, i) => {
+                                    {(() => {
+                                        const todayStr = format(new Date(), 'yyyy-MM-dd');
+                                        return calendarGrid.map((day, i) => {
                                         if (!day) return <div key={`empty-${i}`} />;
                                         const dayNum = new Date(day.date + 'T00:00:00Z').getUTCDate();
-                                        const todayStr = format(new Date(), 'yyyy-MM-dd');
                                         const isToday = day.date === todayStr;
                                         const isSelected = day.date === selectedDay;
                                         const isFuture = day.date > todayStr;
@@ -363,7 +364,8 @@ export default function SupplementAnalyticsView({ onClose }: Props) {
                                                 )}
                                             </button>
                                         );
-                                    })}
+                                    });
+                                    })()}
                                 </div>
                                 <div className="flex items-center gap-3 mt-3 pt-3 border-t border-line text-[10px] text-foreground-muted justify-center">
                                     <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded bg-positive/40" /> All taken</div>

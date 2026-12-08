@@ -37,7 +37,9 @@ export default function ClientAnalysis({ activity }: ClientAnalysisProps) {
         activity.type === 'RIDE' ||
         (activity as any).type === 'VIRTUAL_RIDE' ||
         (activity as any).sportType?.toLowerCase().includes('ride');
-    const isSwim = activity.type === 'SWIM';
+    const upperType = (activity.type || '').toUpperCase();
+    const isSwim = upperType.includes('SWIM') || Boolean((activity as any).sportType?.toLowerCase().includes('swim'));
+    const isRun = upperType.includes('RUN') || Boolean((activity as any).sportType?.toLowerCase().includes('run'));
     const cadenceUnit = isRide ? 'rpm' : isSwim ? 'str/min' : 'spm';
 
     const effectiveSpeed =
@@ -67,8 +69,9 @@ export default function ClientAnalysis({ activity }: ClientAnalysisProps) {
             if (activity.trainingType && activity.trainingType !== 'EASY') return activity.trainingType.replace('_', ' ');
             return 'SWIM';
         }
-        return activity.trainingType?.replace('_', ' ') || 'RUN';
-    }, [activity.name, activity.trainingType, isRide, isSwim]);
+        if (isRun) return activity.trainingType?.replace('_', ' ') || 'RUN';
+        return activity.trainingType?.replace('_', ' ') || activity.type?.replace('_', ' ') || 'WORKOUT';
+    }, [activity.name, activity.trainingType, activity.type, isRide, isSwim, isRun]);
 
     // Memoize chart data transformation to avoid recalculation on re-render
     const chartData = useMemo(() => {
@@ -401,7 +404,8 @@ export default function ClientAnalysis({ activity }: ClientAnalysisProps) {
                                     </defs>
                                     <XAxis dataKey="time" tickFormatter={formatXAxis} stroke="#6b7280" />
                                     <YAxis
-                                        domain={isRide ? ['auto', 'auto'] : ['dataMax', 'dataMin']}
+                                        domain={isRide ? ['auto', 'auto'] : ['dataMin', 'dataMax']}
+                                        reversed={!isRide}
                                         stroke="#6b7280"
                                         ticks={isRide || isSwim ? undefined : [0, 3, 6, 9, 12, 15]}
                                     />

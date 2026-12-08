@@ -457,11 +457,13 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
             const todayPoint = history.find((p) => p.date === todayKey)
                 ?? [...history].reverse().find((p) => p.date <= todayKey);
             if (todayPoint) {
+                const c = Math.round(todayPoint.ctl);
+                const a = Math.round(todayPoint.atl);
                 return {
                     ...currentWeekEntry,
-                    ctl: Math.round(todayPoint.ctl),
-                    atl: Math.round(todayPoint.atl),
-                    tsb: Math.round(todayPoint.tsb),
+                    ctl: c,
+                    atl: a,
+                    tsb: c - a,
                 };
             }
             return currentWeekEntry;

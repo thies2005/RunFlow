@@ -174,8 +174,8 @@ function RacePredictionChart({
                         <XAxis {...chartAxis} fontSize={12} type="number" tickFormatter={(v) => `${Math.round(v)}m`} />
                         <YAxis {...chartAxis} fontSize={12} type="category" dataKey="name" width={60} />
                         <Tooltip content={<ChartTooltip formatter={(value: any) => formatTime(Math.round(Number(value) * 60))} />} />
-                        <Bar dataKey="optimalMin" fill="var(--foreground-muted)" opacity={0.3} name="Optimal" radius={[0, 4, 4, 0]} />
-                        <Bar dataKey="predictedMin" name="Current Prediction" radius={[0, 4, 4, 0]}>
+                        <Bar dataKey="optimalMin" fill="var(--foreground-muted)" opacity={0.3} name="Optimal" radius={[0, 4, 4, 0]} isAnimationActive={false} />
+                        <Bar dataKey="predictedMin" name="Current Prediction" radius={[0, 4, 4, 0]} isAnimationActive={false}>
                             {chartData.map((entry, index) => (
                                 <Cell key={`cell-${index}`} fill={entry.color} />
                             ))}

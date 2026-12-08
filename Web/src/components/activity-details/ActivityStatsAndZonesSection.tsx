@@ -29,6 +29,14 @@ export default function ActivityStatsAndZonesSection({
     formatPace,
 }: ActivityStatsAndZonesSectionProps) {
     const isSwim = activity.type === 'SWIM';
+    const formatSwimPace = (speedMs: number | null | undefined) => {
+        if (typeof speedMs !== 'number' || !Number.isFinite(speedMs) || speedMs <= 0) return '-';
+        const totalSecs = Math.round(100 / speedMs);
+        const mins = Math.floor(totalSecs / 60);
+        const secs = totalSecs % 60;
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
+    };
+    const cadenceUnit = isRide ? 'rpm' : isSwim ? 'str/min' : 'spm';
     const effectiveSpeed =
         typeof activity.averageSpeed === 'number' && activity.averageSpeed > 0
             ? activity.averageSpeed
@@ -51,13 +59,15 @@ export default function ActivityStatsAndZonesSection({
     return (
         <>
             {/* Primary Stats Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mb-8">
                 <div className="glass-card p-4 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <MapPin className="w-3 h-3" /> Distance
                     </div>
-                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">{(activity.distance / 1000).toFixed(2)}</div>
-                    <div className="text-xs text-foreground-muted">km</div>
+                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">
+                        {isSwim ? Math.round(activity.distance) : (activity.distance / 1000).toFixed(2)}
+                    </div>
+                    <div className="text-xs text-foreground-muted">{isSwim ? 'm' : 'km'}</div>
                 </div>
                 <div className="glass-card p-4 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
@@ -70,12 +80,14 @@ export default function ActivityStatsAndZonesSection({
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <TrendingUp className="w-3 h-3" /> {isRide ? 'Speed' : 'Pace'}
                     </div>
-                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">
+                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">
                         {isRide
                             ? (effectiveSpeed ? (effectiveSpeed * 3.6).toFixed(1) : '-')
-                            : formatPace(effectiveSpeed)}
+                            : isSwim
+                                ? formatSwimPace(effectiveSpeed)
+                                : formatPace(effectiveSpeed).replace(/\/km$/, '')}
                     </div>
-                    <div className="text-xs text-foreground-muted">{isRide ? 'km/h' : 'avg'}</div>
+                    <div className="text-xs text-foreground-muted">{isRide ? 'km/h' : isSwim ? '/100m' : '/km'}</div>
                 </div>
                 <div className="glass-card p-4 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
@@ -93,7 +105,7 @@ export default function ActivityStatsAndZonesSection({
                             ? Math.round(isRide && activity.averageCadence > 130 ? activity.averageCadence / 2 : activity.averageCadence)
                             : '-'}
                     </div>
-                    <div className="text-xs text-foreground-muted">{isRide ? 'rpm' : 'spm'}</div>
+                    <div className="text-xs text-foreground-muted">{cadenceUnit}</div>
                 </div>
             </div>
 
@@ -201,8 +213,8 @@ export default function ActivityStatsAndZonesSection({
                         <span className="text-foreground-muted">Cadence</span>
                         <span className="text-foreground font-medium font-mono tabular-nums">
                             {activity.averageCadence
-                                ? `${Math.round(isRide && activity.averageCadence > 130 ? activity.averageCadence / 2 : activity.averageCadence)} ${isRide ? 'rpm' : 'spm'}`
-                                : `- ${isRide ? 'rpm' : 'spm'}`}
+                                ? `${Math.round(isRide && activity.averageCadence > 130 ? activity.averageCadence / 2 : activity.averageCadence)} ${cadenceUnit}`
+                                : `- ${cadenceUnit}`}
                         </span>
                     </div>
                     <div className="flex justify-between items-center">

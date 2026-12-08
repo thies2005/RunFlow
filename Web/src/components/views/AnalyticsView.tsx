@@ -163,17 +163,21 @@ export function AnalyticsView({
 
         const latestPmc = cyclingData?.pmcSeries?.[cyclingData.pmcSeries.length - 1];
         const lastFitness = fitnessData?.[fitnessData.length - 1];
+        const rawCtl = latestPmc?.ctlCombined ?? lastFitness?.ctl ?? 0;
+        const rawAtl = latestPmc?.atlCombined ?? lastFitness?.atl ?? 0;
+        const ctlRounded = Math.round(rawCtl);
+        const atlRounded = Math.round(rawAtl);
 
         return {
             runDistKm: (runDistM / 1000).toFixed(1),
             bikeDistKm: (bikeDistM / 1000).toFixed(1),
-            totalHours: Math.round(totalMovingSec / 3600),
+            totalHours: (totalMovingSec / 3600).toFixed(1),
             totalActivities: activities.length,
             runCount,
             bikeCount,
-            ctlCombined: latestPmc?.ctlCombined ?? lastFitness?.ctl ?? 0,
-            atlCombined: latestPmc?.atlCombined ?? lastFitness?.atl ?? 0,
-            tsbCombined: latestPmc?.tsbCombined ?? lastFitness?.tsb ?? 0,
+            ctlCombined: ctlRounded,
+            atlCombined: atlRounded,
+            tsbCombined: ctlRounded - atlRounded,
         };
     }, [activitiesData, cyclingData, fitnessData]);
 
@@ -281,7 +285,7 @@ export function AnalyticsView({
 
                 {/* === COMBINED SPORT VIEW === */}
                 {selectedSport === 'COMBINED' && (
-                    <div className="space-y-8 animate-fade-in">
+                    <div className="space-y-8">
                         {/* Combined KPI Strip (2x2 on mobile) */}
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                             <div className="glass-card p-4">
@@ -328,7 +332,7 @@ export function AnalyticsView({
                                     <TrendingUp className="w-3.5 h-3.5 text-foreground" /> Total Training Time
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-foreground">
-                                    {combinedSportStats.totalHours} <span className="text-xs text-foreground-muted font-normal">hours</span>
+                                    {combinedSportStats.totalHours} <span className="text-xs text-foreground-muted font-normal">hrs</span>
                                 </div>
                                 <div className="text-xs text-foreground-muted mt-1">
                                     {combinedSportStats.totalActivities} total activities
@@ -443,7 +447,7 @@ export function AnalyticsView({
 
                 {/* === RUNNING SPORT VIEW === */}
                 {selectedSport === 'RUNNING' && (
-                    <div className="space-y-8 animate-fade-in">
+                    <div className="space-y-8">
                         {/* TOP METRICS */}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                             {/* Aerobic Fitness (VO2max) — HR-based trend indicator */}
@@ -521,7 +525,7 @@ export function AnalyticsView({
 
                         {/* Time in Zones */}
                         <ZoneDistributionSection
-                            activities={activitiesData?.activities || []}
+                            activities={(activitiesData?.activities || []).filter((a: any) => a.type === 'RUN')}
                             userData={userData}
                         />
 
@@ -601,7 +605,7 @@ export function AnalyticsView({
                                                 <XAxis {...chartAxis} dataKey="date" />
                                                 <YAxis {...chartAxis} domain={['auto', 'auto']} />
                                                 <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
-                                                <Line type="monotone" dataKey="vo2Rolling" stroke="var(--positive)" strokeWidth={2} dot={false} name="Aerobic Fitness (VO2max)" />
+                                                <Line type="monotone" dataKey="vo2Rolling" stroke="var(--positive)" strokeWidth={2} dot={false} isAnimationActive={false} name="Aerobic Fitness (VO2max)" />
                                             </LineChart>
                                         </ResponsiveContainer>
                                     </div>
@@ -619,7 +623,7 @@ export function AnalyticsView({
                                                 <XAxis {...chartAxis} dataKey="week" />
                                                 <YAxis {...chartAxis} domain={[0, 120]} />
                                                 <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
-                                                <Area type="monotone" dataKey="shape" stroke="var(--accent-blue)" fill="var(--accent-blue)" fillOpacity={0.08} name="Shape %" />
+                                                <Area type="monotone" dataKey="shape" stroke="var(--accent-blue)" fill="var(--accent-blue)" fillOpacity={0.08} isAnimationActive={false} name="Shape %" />
                                             </AreaChart>
                                         </ResponsiveContainer>
                                     </div>

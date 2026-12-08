@@ -344,10 +344,10 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
 
     // Helper to format pace
     const formatPace = (speedMs: number | null | undefined) => {
-        if (speedMs === null || speedMs === undefined || speedMs <= 0) return '-';
-        const paceSecsPerKm = 1000 / speedMs;
-        const mins = Math.floor(paceSecsPerKm / 60);
-        const secs = Math.round(paceSecsPerKm % 60);
+        if (typeof speedMs !== 'number' || !Number.isFinite(speedMs) || speedMs <= 0) return '-';
+        const totalSecs = Math.round(1000 / speedMs);
+        const mins = Math.floor(totalSecs / 60);
+        const secs = totalSecs % 60;
         return `${mins}:${secs.toString().padStart(2, '0')}/km`;
     };
 

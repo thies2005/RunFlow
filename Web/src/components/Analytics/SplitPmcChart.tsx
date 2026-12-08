@@ -185,13 +185,23 @@ function SplitPmcChartComponent({
         });
     }, [data, activeRange]);
 
+    const dataSpanDays = useMemo(() => {
+        if (filteredData.length < 2) return 0;
+        const firstRaw = filteredData[0]?.date?.slice(0, 10);
+        const lastRaw = filteredData[filteredData.length - 1]?.date?.slice(0, 10);
+        if (!firstRaw || !lastRaw) return 0;
+        const diff = (toLocalCalendarDate(lastRaw).getTime() - toLocalCalendarDate(firstRaw).getTime()) / 86_400_000;
+        return Number.isFinite(diff) ? Math.max(0, diff) : 0;
+    }, [filteredData]);
+    const useMonthYearTicks = dataSpanDays > 120 && (activeRange === '1y' || activeRange === 'all');
+
     // Format chart points
     const chartData = useMemo(() => {
         const points: Array<Record<string, string | number | undefined>> = filteredData.map(d => {
             const rawDateKey = d.date ? d.date.slice(0, 10) : '';
             let label = rawDateKey;
             try {
-                label = format(toLocalCalendarDate(rawDateKey), activeRange === '1y' || activeRange === 'all' ? "MMM ''yy" : 'MMM d');
+                label = format(toLocalCalendarDate(rawDateKey), useMonthYearTicks ? "MMM ''yy" : 'MMM d');
             } catch {
                 // Ignore parse errors
             }
@@ -251,7 +261,7 @@ function SplitPmcChartComponent({
         }
 
         return points;
-    }, [filteredData, activeRange, raceDate]);
+    }, [filteredData, useMonthYearTicks, raceDate]);
 
     const raceMarkerKey = useMemo(() => {
         if (!raceDate) return undefined;
@@ -404,7 +414,7 @@ function SplitPmcChartComponent({
                                 try {
                                     return format(
                                         toLocalCalendarDate(val),
-                                        activeRange === '1y' || activeRange === 'all' ? "MMM ''yy" : 'MMM d',
+                                        useMonthYearTicks ? "MMM ''yy" : 'MMM d',
                                     );
                                 } catch {
                                     return val;
@@ -532,7 +542,7 @@ function SplitPmcChartComponent({
                                 yAxisId="right"
                                 dataKey="runTss"
                                 name="Run rTSS"
-                                fill={SERIES_COLORS.ctl}
+                                fill="var(--foreground-muted)"
                                 opacity={0.35}
                                 maxBarSize={8}
                             />

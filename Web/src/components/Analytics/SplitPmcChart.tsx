@@ -498,6 +498,7 @@ function SplitPmcChartComponent({
                                 fill="var(--foreground-muted)"
                                 opacity={0.35}
                                 maxBarSize={8}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'combined' && (
@@ -510,6 +511,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={2.5}
                                 fill="url(#ctlCombinedGrad)"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'combined' && (
@@ -521,6 +523,7 @@ function SplitPmcChartComponent({
                                 stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.8}
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'combined' && (
@@ -533,6 +536,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={1.8}
                                 strokeDasharray="3 3"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
 
@@ -545,6 +549,7 @@ function SplitPmcChartComponent({
                                 fill="var(--foreground-muted)"
                                 opacity={0.35}
                                 maxBarSize={8}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'running' && (
@@ -557,6 +562,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={2.5}
                                 fill="url(#ctlRunGrad)"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'running' && (
@@ -568,6 +574,7 @@ function SplitPmcChartComponent({
                                 stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.8}
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'running' && (
@@ -580,6 +587,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={1.8}
                                 strokeDasharray="3 3"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
 
@@ -592,6 +600,7 @@ function SplitPmcChartComponent({
                                 fill="var(--foreground-muted)"
                                 opacity={0.35}
                                 maxBarSize={8}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'cycling' && (
@@ -604,6 +613,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={2.5}
                                 fill="url(#ctlBikeGrad)"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'cycling' && (
@@ -615,6 +625,7 @@ function SplitPmcChartComponent({
                                 stroke={SERIES_COLORS.atl}
                                 strokeWidth={1.8}
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'cycling' && (
@@ -627,6 +638,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={1.8}
                                 strokeDasharray="3 3"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
 
@@ -640,6 +652,7 @@ function SplitPmcChartComponent({
                                 stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2.5}
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'split' && (
@@ -652,6 +665,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={2.5}
                                 strokeDasharray="6 3"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                         {viewMode === 'split' && (
@@ -664,6 +678,7 @@ function SplitPmcChartComponent({
                                 strokeWidth={2}
                                 strokeDasharray="4 4"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         )}
                     </ComposedChart>

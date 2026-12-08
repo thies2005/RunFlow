@@ -2,6 +2,7 @@ import { resolveActiveFtp } from './activeFtp';
 import { prisma } from '@/lib/db';
 import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { ATL_TIME_CONSTANT, stepEwma } from '@/lib/metrics/fitness';
+import { calculateTrimpFromZones } from '@/lib/metrics/trimp';
 import {
     CogganPowerZone,
     STANDARD_POWER_DURATIONS,
@@ -229,6 +230,14 @@ export async function getCyclingAnalytics(
             powerZone7Time: true,
             streams: true,
             averageHr: true,
+            trimp: true,
+            hrZone1Time: true,
+            hrZone2Time: true,
+            hrZone3Time: true,
+            hrZone4Time: true,
+            hrZone5Time: true,
+            hrZone6Time: true,
+            hrZone7Time: true,
         },
         orderBy: { startDate: 'asc' },
     });
@@ -402,6 +411,33 @@ export async function getCyclingAnalytics(
                 powerZone5Time = zTimes[4];
                 powerZone6Time = zTimes[5];
                 powerZone7Time = zTimes[6];
+            }
+        }
+
+        // Mirror fitnessCache.ts fallback so 4-Wk Bike TSS and ridesSeries stay
+        // consistent with DailyFitness PMC bars when a ride lacks stored bikeTss
+        // or configured FTP.
+        if (bikeTss == null) {
+            const npFallback = npWatts ?? r.weightedAverageWatts ?? r.averageWatts ?? null;
+            if (npFallback != null && npFallback > 0) {
+                const fallbackFtp = resolvedFtp > 0 ? resolvedFtp : 200;
+                const ifFallback = npFallback / fallbackFtp;
+                bikeTss = calculateBikeTss(r.movingTime, npFallback, ifFallback, fallbackFtp);
+            } else {
+                let trimp = r.trimp ?? 0;
+                if (trimp === 0) {
+                    trimp = calculateTrimpFromZones(
+                        r.hrZone1Time, r.hrZone2Time, r.hrZone3Time,
+                        r.hrZone4Time, r.hrZone5Time, r.hrZone6Time,
+                        r.hrZone7Time
+                    );
+                }
+                if (trimp === 0 && r.movingTime > 0) {
+                    trimp = (r.movingTime / 60) * 2.5;
+                }
+                if (trimp > 0) {
+                    bikeTss = Math.round(trimp);
+                }
             }
         }
 

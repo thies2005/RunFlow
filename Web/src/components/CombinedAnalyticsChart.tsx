@@ -22,6 +22,7 @@ export type TimeRange = 'ALL' | '1Y' | '6M' | '3M' | '1M';
 
 interface CombinedAnalyticsChartProps {
     hideRangeSelector?: boolean;
+    title?: string;
     data: DataPoint[];
     timeRange: TimeRange;
     onTimeRangeChange: (_range: TimeRange) => void;
@@ -126,7 +127,7 @@ const useDateFormatter = (timeRange: TimeRange, dataSpanDays: number) => {
 };
 
 
-function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeSelector = false }: CombinedAnalyticsChartProps) {
+function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeSelector = false, title = 'Combined Analytics Overview' }: CombinedAnalyticsChartProps) {
     const [visibleSeries, setVisibleSeries] = useState<Record<SeriesKey, boolean>>({
         vo2max: true,
         ctl: false,
@@ -211,7 +212,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
     if (!data.length) {
         return (
             <div className="glass-card p-6">
-                <h3 className="text-lg font-semibold text-foreground mb-4">Combined Analytics</h3>
+                <h3 className="text-lg font-semibold text-foreground mb-4">{title}</h3>
                 <p className="text-foreground-muted">No data available</p>
             </div>
         );
@@ -220,7 +221,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
     return (
         <div className="glass-card p-6">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-                <h3 className="text-lg font-semibold text-foreground">Combined Analytics Overview</h3>
+                <h3 className="text-lg font-semibold text-foreground">{title}</h3>
 
                 {!hideRangeSelector && (
                     <TimeRangeButtons timeRange={timeRange} onTimeRangeChange={onTimeRangeChange} />
@@ -317,6 +318,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     stroke={SERIES_CONFIG.ctl.color}
                                     strokeWidth={2}
                                     dot={false}
+                                    isAnimationActive={false}
                                     connectNulls
                                     name="Fitness (CTL)"
                                 />
@@ -329,6 +331,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     stroke={SERIES_CONFIG.atl.color}
                                     strokeWidth={2}
                                     dot={false}
+                                    isAnimationActive={false}
                                     connectNulls
                                     name="Fatigue (ATL)"
                                 />
@@ -341,6 +344,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     stroke={SERIES_CONFIG.tsb.color}
                                     strokeWidth={2}
                                     dot={false}
+                                    isAnimationActive={false}
                                     connectNulls
                                     name="Form (TSB)"
                                 />
@@ -355,6 +359,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     opacity={0.3}
                                     name="Daily Volume (km)"
                                     radius={[4, 4, 0, 0]}
+                                    isAnimationActive={false}
                                 />
                             )}
 
@@ -367,6 +372,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     stroke={SERIES_CONFIG.volume.color}
                                     strokeWidth={2}
                                     dot={false}
+                                    isAnimationActive={false}
                                     connectNulls
                                     name="Weekly Volume (km)"
                                 />
@@ -381,6 +387,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     stroke="none"
                                     fill={SERIES_CONFIG.trainingTime.color}
                                     fillOpacity={0.08}
+                                    isAnimationActive={false}
                                     connectNulls
                                     name="Daily Time (h)"
                                 />
@@ -395,6 +402,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                     stroke={SERIES_CONFIG.trainingTime.color}
                                     strokeWidth={2}
                                     dot={false}
+                                    isAnimationActive={false}
                                     connectNulls
                                     name="Weekly Time (h)"
                                 />
@@ -420,6 +428,7 @@ export default memo(CombinedAnalyticsChart, (prevProps, nextProps) => {
     return (
         prevProps.data === nextProps.data &&
         prevProps.timeRange === nextProps.timeRange &&
-        prevProps.hideRangeSelector === nextProps.hideRangeSelector
+        prevProps.hideRangeSelector === nextProps.hideRangeSelector &&
+        prevProps.title === nextProps.title
     );
 });

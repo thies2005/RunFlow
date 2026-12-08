@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { AnalyticsService } from '@/lib/services/analytics';
 import { computeCoreMetrics } from '@/lib/metrics/coreMetrics';
 import { getActivityContribution } from '@/lib/metrics/fitness';
+import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { getCyclingAnalytics } from '@/lib/metrics/cyclingAnalytics';
 import { resolveActiveFtp } from '@/lib/metrics/activeFtp';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -133,6 +134,8 @@ export async function GET(req: Request) {
         let workloadRatio = 0;
         let maxCtl = 0;
         let maxAtl = 0;
+
+        await ensureFitnessCacheUpToDate(userId);
 
         // Fetch latest fitness AND historical maximums in parallel
         const [latestFitness, maxFitnessValues] = await Promise.all([

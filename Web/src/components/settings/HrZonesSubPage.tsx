@@ -44,7 +44,6 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
         if (settingsData) {
             if (settingsData.thresholdHeartRate) {
                 setThresholdHr(settingsData.thresholdHeartRate);
-                setCyclingLthr(Math.max(110, settingsData.thresholdHeartRate - 8));
             }
             if (settingsData.hrZone1Max) setHrZone1Max(settingsData.hrZone1Max);
             if (settingsData.hrZone2Max) setHrZone2Max(settingsData.hrZone2Max);
@@ -56,9 +55,18 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
     }, [settingsData]);
 
     useEffect(() => {
+        if (cyclingData !== undefined && cyclingData.cyclingLthr == null && settingsData?.thresholdHeartRate) {
+            setCyclingLthr(Math.max(110, settingsData.thresholdHeartRate - 8));
+        }
+    }, [cyclingData, settingsData?.thresholdHeartRate]);
+
+    useEffect(() => {
         if (cyclingData) {
             const resolved = cyclingData.ftpWatts ?? cyclingData.eFtpWatts;
             if (resolved && resolved > 0) setFtpWatts(resolved);
+            if (typeof cyclingData.cyclingLthr === 'number' && cyclingData.cyclingLthr >= 100) {
+                setCyclingLthr(cyclingData.cyclingLthr);
+            }
         }
     }, [cyclingData]);
 
@@ -71,7 +79,9 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
             setHrZone4Max(Math.round(val * 1.00));
             setHrZone5Max(Math.round(val * 1.05));
             setHrZone6Max(Math.round(val * 1.10));
-            setCyclingLthr(Math.max(110, val - 8));
+            if (!cyclingData?.cyclingLthr) {
+                setCyclingLthr(Math.max(110, val - 8));
+            }
         }
     };
 
@@ -85,7 +95,7 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 }),
                 fetch('/api/settings/cycling', {
                     method: 'PUT',
-                    body: JSON.stringify({ ftpWatts }),
+                    body: JSON.stringify({ ftpWatts, cyclingLthr }),
                     headers: { 'Content-Type': 'application/json' },
                 }),
             ]);
@@ -229,7 +239,7 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                                 className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
                             />
                             <span className="text-[11px] text-foreground-muted mt-1 block">
-                                Derived as Running LTHR − 8 bpm for zone preview
+                                {cyclingData?.cyclingLthr ? 'Saved custom cycling LTHR' : 'Default: Running LTHR − 8 bpm (click Save to persist)'}
                             </span>
                         </div>
                     </div>

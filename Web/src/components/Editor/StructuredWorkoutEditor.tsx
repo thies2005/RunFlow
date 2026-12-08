@@ -58,6 +58,14 @@ export function StructuredWorkoutEditor({
 }: StructuredWorkoutEditorProps) {
     const resolvedSport = useMemo(() => resolveWorkoutSport(workoutType, sport), [workoutType, sport]);
     const trainingPaces = useMemo(() => calculateTrainingPaces(vdot > 0 ? vdot : 45), [vdot]);
+    const swimPaces = useMemo(() => {
+        const css = targetPace && targetPace >= 60 && targetPace <= 240 ? Math.round(targetPace) : 115;
+        return {
+            easyMin: css + 10,
+            easyMax: css + 20,
+            interval: Math.max(60, css - 5),
+        };
+    }, [targetPace]);
 
     // Parse incoming value into canonical v2
     const parsedValue = useMemo(() => {
@@ -104,17 +112,25 @@ export function StructuredWorkoutEditor({
                               ftpPercent: 70,
                               zoneLabel: 'Z2',
                           }
-                        : {
-                              type: 'pace' as const,
-                              unit: resolvedSport === 'SWIM' ? ('sec_per_100m' as const) : ('sec_per_km' as const),
-                              min: trainingPaces.easy.min,
-                              max: trainingPaces.easy.max,
-                              zoneLabel: 'E',
-                          },
+                        : resolvedSport === 'SWIM'
+                          ? {
+                                type: 'pace' as const,
+                                unit: 'sec_per_100m' as const,
+                                min: swimPaces.easyMin,
+                                max: swimPaces.easyMax,
+                                zoneLabel: 'E',
+                            }
+                          : {
+                                type: 'pace' as const,
+                                unit: 'sec_per_km' as const,
+                                min: trainingPaces.easy.min,
+                                max: trainingPaces.easy.max,
+                                zoneLabel: 'E',
+                            },
                 },
             ],
         };
-    }, [value, workoutType, sport, vdot, ftpWatts, resolvedSport, trainingPaces, targetDistance, targetDuration, targetPace]);
+    }, [value, workoutType, sport, vdot, ftpWatts, resolvedSport, trainingPaces, swimPaces, targetDistance, targetDuration, targetPace]);
 
     const [workout, setWorkout] = useState<StructuredWorkoutV2>(parsedValue);
 
@@ -193,17 +209,25 @@ export function StructuredWorkoutEditor({
     const addStep = (kind: StructuredStep['kind'] = 'work') => {
         const newStep: StructuredStep = {
             kind,
-            duration: { type: 'distance', meters: 1000 },
+            duration: { type: 'distance', meters: resolvedSport === 'SWIM' ? 200 : 1000 },
             target:
                 resolvedSport === 'BIKE'
                     ? { type: 'power', ftpPercent: 75, minWatts: Math.round(ftpWatts * 0.7), maxWatts: Math.round(ftpWatts * 0.8) }
-                    : {
-                          type: 'pace',
-                          unit: resolvedSport === 'SWIM' ? 'sec_per_100m' : 'sec_per_km',
-                          min: trainingPaces.easy.min,
-                          max: trainingPaces.easy.max,
-                          zoneLabel: 'E',
-                      },
+                    : resolvedSport === 'SWIM'
+                      ? {
+                            type: 'pace',
+                            unit: 'sec_per_100m',
+                            min: swimPaces.easyMin,
+                            max: swimPaces.easyMax,
+                            zoneLabel: 'E',
+                        }
+                      : {
+                            type: 'pace',
+                            unit: 'sec_per_km',
+                            min: trainingPaces.easy.min,
+                            max: trainingPaces.easy.max,
+                            zoneLabel: 'E',
+                        },
         };
         updateStepNodes([...workout.steps, newStep]);
     };
@@ -219,17 +243,25 @@ export function StructuredWorkoutEditor({
             steps: [
                 {
                     kind: 'work',
-                    duration: { type: 'distance', meters: 400 },
+                    duration: { type: 'distance', meters: resolvedSport === 'SWIM' ? 100 : 400 },
                     target:
                         resolvedSport === 'BIKE'
                             ? { type: 'power', ftpPercent: 100, minWatts: Math.round(ftpWatts * 0.95), maxWatts: Math.round(ftpWatts * 1.05) }
-                            : {
-                                  type: 'pace',
-                                  unit: resolvedSport === 'SWIM' ? 'sec_per_100m' : 'sec_per_km',
-                                  min: trainingPaces.interval,
-                                  max: trainingPaces.interval,
-                                  zoneLabel: 'I',
-                              },
+                            : resolvedSport === 'SWIM'
+                              ? {
+                                    type: 'pace',
+                                    unit: 'sec_per_100m',
+                                    min: swimPaces.interval,
+                                    max: swimPaces.interval,
+                                    zoneLabel: 'I',
+                                }
+                              : {
+                                    type: 'pace',
+                                    unit: 'sec_per_km',
+                                    min: trainingPaces.interval,
+                                    max: trainingPaces.interval,
+                                    zoneLabel: 'I',
+                                },
                 },
             ],
         };

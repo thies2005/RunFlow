@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import { Prisma } from '@/generated/prisma/browser';
 import {
     calculateCogganPowerZones,
     estimateRideFtp,
@@ -53,6 +54,7 @@ export async function GET() {
                 swimCssSecPer100m: true,
                 matchToMyWhoosh: true,
                 weight: true,
+                uiPreferences: true,
             },
         });
 
@@ -65,9 +67,14 @@ export async function GET() {
         const weightKg = user.weight && user.weight > 0 ? user.weight : null;
         const wPerKg = (resolvedFtp && weightKg) ? Number((resolvedFtp / weightKg).toFixed(2)) : null;
         const zones = resolvedFtp ? calculateCogganPowerZones(resolvedFtp, weightKg) : [];
+        const uiPrefs = (user.uiPreferences && typeof user.uiPreferences === 'object' && !Array.isArray(user.uiPreferences))
+            ? (user.uiPreferences as Record<string, unknown>)
+            : {};
+        const cyclingLthr = typeof uiPrefs.cyclingLthr === 'number' ? uiPrefs.cyclingLthr : null;
 
         return NextResponse.json({
             ftpWatts: user.ftpWatts,
+            cyclingLthr,
             eFtpWatts,
             resolvedFtp,
             autoEstimateFtp: user.autoEstimateFtp,
@@ -92,7 +99,7 @@ export async function PUT(request: NextRequest) {
 
         const userId = session.user.id;
         const body = await request.json();
-        const { ftpWatts, autoEstimateFtp, swimCssSecPer100m, matchToMyWhoosh } = body;
+        const { ftpWatts, autoEstimateFtp, swimCssSecPer100m, matchToMyWhoosh, cyclingLthr } = body;
 
         // Validation
         if (ftpWatts !== undefined && ftpWatts !== null) {
@@ -115,21 +122,47 @@ export async function PUT(request: NextRequest) {
             }
         }
 
-        const updatedUser = await prisma.user.update({
-            where: { id: userId },
-            data: {
-                ...(ftpWatts !== undefined && { ftpWatts: ftpWatts === null ? null : Math.round(ftpWatts) }),
-                ...(autoEstimateFtp !== undefined && { autoEstimateFtp }),
-                ...(swimCssSecPer100m !== undefined && { swimCssSecPer100m: swimCssSecPer100m === null ? null : Math.round(swimCssSecPer100m) }),
-                ...(matchToMyWhoosh !== undefined && { matchToMyWhoosh }),
-            },
-            select: {
-                ftpWatts: true,
-                autoEstimateFtp: true,
-                swimCssSecPer100m: true,
-                matchToMyWhoosh: true,
-                weight: true,
-            },
+        if (cyclingLthr !== undefined && cyclingLthr !== null) {
+            if (typeof cyclingLthr !== 'number' || isNaN(cyclingLthr) || cyclingLthr < 100 || cyclingLthr > 220) {
+                return NextResponse.json({ error: 'cyclingLthr must be a number between 100 and 220' }, { status: 400 });
+            }
+        }
+
+        const normalizedCyclingLthr =
+            cyclingLthr === undefined ? undefined : cyclingLthr === null ? null : Math.round(cyclingLthr);
+
+        const updatedUser = await prisma.$transaction(async (tx) => {
+            let nextUiPreferences: Record<string, unknown> | undefined;
+            if (normalizedCyclingLthr !== undefined) {
+                await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['user-profile-prefs', userId])}, 0))`;
+                const existing = await tx.user.findUnique({
+                    where: { id: userId },
+                    select: { uiPreferences: true },
+                });
+                const currentPrefs = (existing?.uiPreferences && typeof existing.uiPreferences === 'object' && !Array.isArray(existing.uiPreferences))
+                    ? (existing.uiPreferences as Record<string, unknown>)
+                    : {};
+                nextUiPreferences = { ...currentPrefs, cyclingLthr: normalizedCyclingLthr };
+            }
+
+            return tx.user.update({
+                where: { id: userId },
+                data: {
+                    ...(ftpWatts !== undefined && { ftpWatts: ftpWatts === null ? null : Math.round(ftpWatts) }),
+                    ...(autoEstimateFtp !== undefined && { autoEstimateFtp }),
+                    ...(swimCssSecPer100m !== undefined && { swimCssSecPer100m: swimCssSecPer100m === null ? null : Math.round(swimCssSecPer100m) }),
+                    ...(matchToMyWhoosh !== undefined && { matchToMyWhoosh }),
+                    ...(nextUiPreferences !== undefined && { uiPreferences: nextUiPreferences as Prisma.InputJsonValue }),
+                },
+                select: {
+                    ftpWatts: true,
+                    autoEstimateFtp: true,
+                    swimCssSecPer100m: true,
+                    matchToMyWhoosh: true,
+                    weight: true,
+                    uiPreferences: true,
+                },
+            });
         });
 
         const eFtpWatts = await getHighestEstimatedFtp(userId);
@@ -137,9 +170,14 @@ export async function PUT(request: NextRequest) {
         const weightKg = updatedUser.weight && updatedUser.weight > 0 ? updatedUser.weight : null;
         const wPerKg = (resolvedFtp && weightKg) ? Number((resolvedFtp / weightKg).toFixed(2)) : null;
         const zones = resolvedFtp ? calculateCogganPowerZones(resolvedFtp, weightKg) : [];
+        const updatedPrefs = (updatedUser.uiPreferences && typeof updatedUser.uiPreferences === 'object' && !Array.isArray(updatedUser.uiPreferences))
+            ? (updatedUser.uiPreferences as Record<string, unknown>)
+            : {};
+        const savedCyclingLthr = typeof updatedPrefs.cyclingLthr === 'number' ? updatedPrefs.cyclingLthr : null;
 
         return NextResponse.json({
             ftpWatts: updatedUser.ftpWatts,
+            cyclingLthr: savedCyclingLthr,
             eFtpWatts,
             resolvedFtp,
             autoEstimateFtp: updatedUser.autoEstimateFtp,

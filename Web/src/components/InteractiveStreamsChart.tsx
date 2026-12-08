@@ -21,6 +21,7 @@ interface Streams {
     velocity_smooth?: number[];
     altitude?: number[];
     cadence?: number[];
+    watts?: number[];
 }
 
 interface InteractiveStreamsChartProps {
@@ -40,13 +41,15 @@ import { ChartErrorBoundary } from '@/components/ErrorBoundary';
 
 function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStreamsChartProps) {
     const isRide = activityType === 'RIDE' || activityType === 'VIRTUAL_RIDE';
+    const isSwim = activityType === 'SWIM';
     const isRun = !activityType || activityType === 'RUN';
 
     const [enabledMetrics, setEnabledMetrics] = useState({
         heartrate: true,
+        power: isRide,
         pace: true,
         gap: isRun, // Grade Adjusted Pace only applies to running
-        elevation: true,
+        elevation: !isSwim,
         cadence: false
     });
     const [layoutMode, setLayoutMode] = useState<'stacked' | 'overlay'>('stacked');
@@ -70,11 +73,23 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                 point.heartrate = streams.heartrate[i];
             }
 
-            // Pace (min/km for runs) or Speed (km/h for rides)
+            // Power (watts)
+            if (streams.watts && streams.watts[i] !== undefined) {
+                point.watts = streams.watts[i];
+            }
+
+            // Pace (min/km for runs, min/100m for swims) or Speed (km/h for rides)
             if (streams.velocity_smooth && streams.velocity_smooth[i] !== undefined) {
                 const mPerS = streams.velocity_smooth[i];
                 if (isRide) {
                     point.pace = mPerS > 0.1 ? Number((mPerS * 3.6).toFixed(1)) : null;
+                } else if (isSwim) {
+                    if (mPerS > 0.1) {
+                        const minPer100m = (100 / mPerS) / 60;
+                        point.pace = minPer100m > 10 ? null : minPer100m;
+                    } else {
+                        point.pace = null;
+                    }
                 } else if (mPerS > 0.1) {
                     const minPerKm = (1000 / mPerS) / 60;
                     point.pace = minPerKm > 20 ? null : minPerKm;
@@ -117,9 +132,9 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                 point.elevation = streams.altitude[i];
             }
 
-            // Cadence - multiply by 2 only for runs (Strava returns rpm; cycling uses raw rpm)
+            // Cadence - multiply by 2 only for runs (Strava returns single-leg rpm; cycling & swimming use raw values)
             if (streams.cadence && streams.cadence[i] !== undefined) {
-                point.cadence = isRide ? streams.cadence[i] : streams.cadence[i] * 2;
+                point.cadence = isRun ? streams.cadence[i] * 2 : streams.cadence[i];
             }
 
             processed.push(point);
@@ -132,12 +147,15 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
         streams?.velocity_smooth,
         streams?.altitude,
         streams?.cadence,
+        streams?.watts,
         isRide,
+        isSwim,
         isRun,
     ]);
 
     // Determine which streams are available
     const hasHeartrate = Boolean(streams?.heartrate?.length);
+    const hasPower = Boolean(streams?.watts?.length);
     const hasPace = Boolean(streams?.velocity_smooth?.length);
     const hasGap = Boolean(isRun && streams?.velocity_smooth?.length && streams?.altitude?.length);
     const hasElevation = Boolean(streams?.altitude?.length);
@@ -161,17 +179,20 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
         <ChartTooltip
             labelFormatter={(label: any) => `${Math.floor(label / 60)}m ${label % 60 > 0 ? `${label % 60}s` : ''}`}
             formatter={(value: any, name: string) => {
+                if (name === 'Power') return [`${Math.round(value)} W`, name];
                 if (name === 'Speed') return [`${Number(value).toFixed(1)} km/h`, name];
-                if (name === 'Pace' || name === 'GAP') return [formatPaceTooltip(value) + '/km', name];
+                if (name === 'Pace') return [formatPaceTooltip(value) + (isSwim ? '/100m' : '/km'), name];
+                if (name === 'GAP') return [formatPaceTooltip(value) + '/km', name];
                 if (name === 'Heart Rate') return [Math.round(value) + ' bpm', name];
                 if (name === 'Elevation') return [Math.round(value) + ' m', name];
-                if (name === 'Cadence') return [Math.round(value) + (isRide ? ' rpm' : ' spm'), name];
+                if (name === 'Cadence') return [Math.round(value) + (isRide ? ' rpm' : isSwim ? ' str/min' : ' spm'), name];
                 return value;
             }}
         />
     );
 
     const activeTracks = [
+        enabledMetrics.power && hasPower ? 'power' : null,
         enabledMetrics.heartrate && hasHeartrate ? 'heartrate' : null,
         (enabledMetrics.pace && hasPace) || (enabledMetrics.gap && hasGap) ? 'pace' : null,
         enabledMetrics.elevation && hasElevation ? 'elevation' : null,
@@ -183,6 +204,18 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
             {/* Toggles & Layout Mode */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-2">
+                {hasPower && (
+                    <button
+                        type="button"
+                        onClick={() => setEnabledMetrics(p => ({ ...p, power: !p.power }))}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${enabledMetrics.power
+                            ? 'bg-accent-orange/10 text-accent-orange border-accent-orange/25'
+                            : 'bg-transparent text-foreground-muted border-line hover:text-foreground'
+                            }`}
+                    >
+                        <Zap className="w-3 h-3" /> Power
+                    </button>
+                )}
                 {hasHeartrate && (
                     <button
                         type="button"
@@ -273,6 +306,27 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                         </div>
                     ) : (
                         <>
+                            {enabledMetrics.power && hasPower && (
+                                <div className="bg-background-secondary rounded-md border border-line px-3 pt-2.5 pb-1">
+                                    <div className="flex items-center justify-between text-xs mb-1">
+                                        <span className="font-medium text-foreground flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-accent-orange" /> Power
+                                        </span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">W</span>
+                                    </div>
+                                    <div className="h-[115px] w-full">
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <LineChart data={data} syncId="activity-streams" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                                                <CartesianGrid {...chartGrid} />
+                                                <XAxis dataKey="time" tickFormatter={formatXAxis} {...chartAxis} hide={activeTracks[activeTracks.length - 1] !== 'power'} minTickGap={30} />
+                                                <YAxis {...chartAxis} width={40} domain={[0, 'dataMax + 20']} tickFormatter={(v: number) => `${Math.round(v)}`} />
+                                                <Tooltip content={tooltipContent} />
+                                                <Line type="monotone" dataKey="watts" name="Power" stroke="var(--accent-orange)" strokeWidth={1.75} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
+                                            </LineChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+                            )}
                             {enabledMetrics.heartrate && hasHeartrate && (
                                 <div className="bg-background-secondary rounded-md border border-line px-3 pt-2.5 pb-1">
                                     <div className="flex items-center justify-between text-xs mb-1">
@@ -300,7 +354,7 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                                         <span className="font-medium text-foreground flex items-center gap-1.5">
                                             <span className="w-2 h-2 rounded-full bg-accent-blue" /> {isRide ? 'Speed' : 'Pace'}{enabledMetrics.gap && hasGap ? ' + GAP' : ''}
                                         </span>
-                                        <span className="font-mono tabular-nums text-foreground-muted">{isRide ? 'km/h' : 'min/km'}</span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">{isRide ? 'km/h' : isSwim ? 'min/100m' : 'min/km'}</span>
                                     </div>
                                     <div className="h-[115px] w-full">
                                         <ResponsiveContainer width="100%" height="100%">
@@ -347,14 +401,14 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                                         <span className="font-medium text-foreground flex items-center gap-1.5">
                                             <span className="w-2 h-2 rounded-full bg-foreground-muted" /> Cadence
                                         </span>
-                                        <span className="font-mono tabular-nums text-foreground-muted">{isRide ? 'rpm' : 'spm'}</span>
+                                        <span className="font-mono tabular-nums text-foreground-muted">{isRide ? 'rpm' : isSwim ? 'str/min' : 'spm'}</span>
                                     </div>
                                     <div className="h-[100px] w-full">
                                         <ResponsiveContainer width="100%" height="100%">
                                             <LineChart data={data} syncId="activity-streams" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                                                 <CartesianGrid {...chartGrid} />
                                                 <XAxis dataKey="time" tickFormatter={formatXAxis} {...chartAxis} minTickGap={30} />
-                                                <YAxis {...chartAxis} width={40} domain={isRide ? [40, 130] : [120, 220]} tickFormatter={(v: number) => `${Math.round(v)}`} />
+                                                <YAxis {...chartAxis} width={40} domain={isRide ? [40, 130] : isSwim ? [15, 60] : [120, 220]} tickFormatter={(v: number) => `${Math.round(v)}`} />
                                                 <Tooltip content={tooltipContent} />
                                                 <Line type="monotone" dataKey="cadence" name="Cadence" stroke="var(--foreground-muted)" strokeWidth={1.5} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} connectNulls />
                                             </LineChart>
@@ -379,13 +433,16 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                         <Tooltip content={tooltipContent} />
                         <Legend wrapperStyle={{ paddingTop: '10px' }} />
 
+                        {enabledMetrics.power && hasPower && (
+                            <YAxis yAxisId="power" domain={[0, 'dataMax + 20']} hide />
+                        )}
                         {enabledMetrics.heartrate && hasHeartrate && (
                             <YAxis yAxisId="hr" domain={['dataMin - 10', 'dataMax + 10']} hide />
                         )}
                         {enabledMetrics.pace && hasPace && (
                             <YAxis
                                 yAxisId="pace"
-                                domain={isRide ? ['dataMin - 2', 'dataMax + 2'] : [3, 15]}
+                                domain={isRide ? ['dataMin - 2', 'dataMax + 2'] : isSwim ? ['dataMin - 0.2', 'dataMax + 0.2'] : [3, 15]}
                                 reversed={!isRide}
                                 hide
                             />
@@ -403,9 +460,23 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                             <YAxis yAxisId="elev" domain={['dataMin', 'dataMax']} hide />
                         )}
                         {enabledMetrics.cadence && hasCadence && (
-                            <YAxis yAxisId="cad" domain={isRide ? [40, 130] : [120, 220]} hide />
+                            <YAxis yAxisId="cad" domain={isRide ? [40, 130] : isSwim ? [15, 60] : [120, 220]} hide />
                         )}
 
+                        {enabledMetrics.power && hasPower && (
+                            <Line
+                                yAxisId="power"
+                                type="monotone"
+                                dataKey="watts"
+                                name="Power"
+                                stroke="var(--accent-orange)"
+                                strokeWidth={2}
+                                dot={false}
+                                activeDot={{ r: 4 }}
+                                isAnimationActive={false}
+                                connectNulls
+                            />
+                        )}
                         {enabledMetrics.heartrate && hasHeartrate && (
                             <Line
                                 yAxisId="hr"
@@ -458,6 +529,7 @@ function InteractiveStreamsChartInner({ streams, activityType }: InteractiveStre
                                 stroke="var(--positive)"
                                 strokeWidth={2}
                                 dot={false}
+                                activeDot={{ r: 4 }}
                                 isAnimationActive={false}
                                 connectNulls
                             />

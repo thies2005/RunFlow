@@ -133,7 +133,7 @@ function DayCell({
                 <span
                     className={`text-[11px] leading-none ${today ? 'text-accent-orange font-bold' : inMonth ? 'text-foreground-secondary' : 'text-foreground-muted'}`}
                 >
-                    {format(day, 'd')}
+                    {day.getDate() === 1 ? format(day, 'MMM d') : format(day, 'd')}
                 </span>
                 {trimp > 0 && (
                     <span className="text-[9px] text-foreground-muted font-medium font-mono">{trimp.toFixed(0)}</span>

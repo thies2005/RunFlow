@@ -165,6 +165,7 @@ function normalizeScheduleDate(d: string | Date): Date {
  *
  * Rules:
  * - Candidate day must be in the future relative to `today` (`day > today`).
+ * - Candidate day must differ from the workout's own current scheduled day.
  * - Candidate day must be within the same Monday-Sunday calendar week as `today`.
  * - Maintains a >= 48h (at least 2 calendar days) buffer from other HARD_TYPES in the week if `workout` is a HARD_TYPE.
  * - Preference order:
@@ -182,6 +183,7 @@ export function findSmartRescheduleDay(
     const weekSun = endOfWeek(todayNorm, { weekStartsOn: 1 });
 
     const workoutId = workout.id;
+    const currentWorkoutKey = format(normalizeScheduleDate(workout.scheduledDate), 'yyyy-MM-dd');
     const targetType = (workout.workoutType || workout.type || '').toUpperCase();
     const isTargetHard = isHardWorkoutType(targetType);
 
@@ -216,6 +218,11 @@ export function findSmartRescheduleDay(
     let cursor = addDays(todayNorm, 1);
     while (!isAfter(cursor, weekSun)) {
         const dateKey = format(cursor, 'yyyy-MM-dd');
+
+        if (dateKey === currentWorkoutKey) {
+            cursor = addDays(cursor, 1);
+            continue;
+        }
 
         // Check 48h buffer from other hard workouts if the moving workout is hard
         let bufferOk = true;
@@ -256,4 +263,3 @@ export function findSmartRescheduleDay(
 
     return candidates[0].dateKey;
 }
-

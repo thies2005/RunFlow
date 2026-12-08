@@ -97,7 +97,7 @@ export function BodyCompositionTab() {
     const config = getMetricConfig();
 
     return (
-        <div className="flex flex-col h-full animate-in fade-in slide-in-from-bottom-2 duration-300">
+        <div className="flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-300">
             {isLogging ? (
                 <div className="space-y-4">
                     <div className="flex items-center gap-2 mb-4">
@@ -114,7 +114,7 @@ export function BodyCompositionTab() {
                                 type="date" 
                                 value={dateStr}
                                 onChange={(e) => setDateStr(e.target.value)}
-                                className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                             />
                         </div>
                         <div className="grid grid-cols-2 gap-3">
@@ -123,7 +123,7 @@ export function BodyCompositionTab() {
                                 <input 
                                     type="number" step="0.1" value={weight} onChange={e => setWeight(e.target.value)}
                                     placeholder="e.g. 72.4"
-                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                                 />
                             </div>
                             <div>
@@ -131,7 +131,7 @@ export function BodyCompositionTab() {
                                 <input 
                                     type="number" step="0.1" value={bodyFat} onChange={e => setBodyFat(e.target.value)}
                                     placeholder="e.g. 15.5"
-                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                                 />
                             </div>
                             <div>
@@ -139,7 +139,7 @@ export function BodyCompositionTab() {
                                 <input 
                                     type="number" step="0.1" value={muscleMass} onChange={e => setMuscleMass(e.target.value)}
                                     placeholder="e.g. 35.2"
-                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                                 />
                             </div>
                             <div>
@@ -147,7 +147,7 @@ export function BodyCompositionTab() {
                                 <input 
                                     type="number" step="0.5" value={waist} onChange={e => setWaist(e.target.value)}
                                     placeholder="e.g. 80"
-                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                                 />
                             </div>
                              <div>
@@ -155,7 +155,7 @@ export function BodyCompositionTab() {
                                 <input 
                                     type="number" step="0.5" value={chest} onChange={e => setChest(e.target.value)}
                                     placeholder="e.g. 100"
-                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                                 />
                             </div>
                             <div>
@@ -163,14 +163,14 @@ export function BodyCompositionTab() {
                                 <input 
                                     type="number" step="0.5" value={hips} onChange={e => setHips(e.target.value)}
                                     placeholder="e.g. 95"
-                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-accent-blue"
+                                    className="w-full bg-background-tertiary border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-hidden focus:border-[var(--accent-cobalt)]"
                                 />
                             </div>
                         </div>
                         <button
                             onClick={() => saveMutation.mutate()}
                             disabled={saveMutation.isPending}
-                            className="w-full mt-4 bg-accent-orange hover:bg-accent-orange/90 text-white font-semibold py-2.5 rounded-md transition-colors flex items-center justify-center gap-2"
+                            className="w-full mt-4 bg-[var(--accent-cobalt)] hover:opacity-90 text-white font-semibold py-2.5 rounded-md transition-opacity flex items-center justify-center gap-2"
                         >
                             <Save className="w-4 h-4" /> {saveMutation.isPending ? 'Saving...' : 'Save Measurements'}
                         </button>
@@ -178,8 +178,8 @@ export function BodyCompositionTab() {
                 </div>
             ) : (
                 <>
-                    <div className="flex items-center justify-between mb-4">
-                        <div className="flex bg-background-tertiary rounded-md p-1 border border-line shrink-0 overflow-x-auto w-full max-w-[300px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div className="inline-flex flex-wrap bg-background-tertiary rounded-md p-1 border border-line gap-1">
                             {([
                                 { id: 'weight', label: 'Weight' },
                                 { id: 'bodyFat', label: 'Body Fat %' },
@@ -188,8 +188,13 @@ export function BodyCompositionTab() {
                             ] as const).map(m => (
                                 <button
                                     key={m.id}
+                                    type="button"
                                     onClick={() => setSelectedMetric(m.id)}
-                                    className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors whitespace-nowrap ${selectedMetric === m.id ? 'bg-glass-bg text-foreground' : 'text-foreground-muted hover:text-foreground-muted'}`}
+                                    className={`px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors whitespace-nowrap ${
+                                        selectedMetric === m.id
+                                            ? 'bg-[var(--accent-cobalt-soft)] text-foreground border border-[var(--accent-cobalt)]/40'
+                                            : 'text-foreground-muted hover:text-foreground border border-transparent'
+                                    }`}
                                 >
                                     {m.label}
                                 </button>
@@ -197,14 +202,15 @@ export function BodyCompositionTab() {
                         </div>
 
                         <button
+                            type="button"
                             onClick={() => setIsLogging(true)}
-                            className="ml-auto p-2 bg-accent-orange/10 text-accent-orange hover:bg-accent-orange/20 rounded-md transition-colors text-xs font-semibold shrink-0"
+                            className="px-3 py-1.5 bg-[var(--accent-cobalt-soft)] text-[var(--accent-cobalt)] hover:bg-[var(--accent-cobalt)]/20 border border-[var(--accent-cobalt)]/30 rounded-md transition-colors text-xs font-semibold shrink-0"
                         >
                             + Log
                         </button>
                     </div>
 
-                    <div className="flex-1 w-full relative min-h-[250px] bg-background-tertiary border border-line rounded-md p-4">
+                    <div className="w-full relative h-[250px] bg-background-tertiary border border-line rounded-md p-4 overflow-hidden">
                         {isLoading ? (
                             <div className="absolute inset-0 flex items-center justify-center">
                                 <div className="text-foreground-muted">Loading chart data...</div>

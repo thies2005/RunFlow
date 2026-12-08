@@ -100,7 +100,7 @@ export function MobileSwipeLayout({ children, onPageChange, onPathChange }: Mobi
                             initial={false}
                             animate={{ opacity: isActive ? 1 : 0 }}
                             transition={{ duration: 0.15 }}
-                            className={isActive ? 'h-full w-full relative z-10' : 'invisible pointer-events-none absolute inset-0 z-0'}
+                            className={isActive ? 'h-full w-full relative z-10' : 'invisible pointer-events-none absolute inset-x-0 top-0 bottom-[calc(80px+env(safe-area-inset-bottom))] z-0'}
                             aria-hidden={!isActive}
                         >
                             {isChatSlide ? (
@@ -134,6 +134,3 @@ export function MobileSwipeLayout({ children, onPageChange, onPathChange }: Mobi
 }
 
 export default MobileSwipeLayout;
-
-
-

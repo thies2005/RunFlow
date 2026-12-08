@@ -20,9 +20,8 @@ const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function MonthlyView({ month, days, weeksCount, onWorkoutClick, onActivityClick }: MonthlyViewProps) {
     const weeks = useMemo(() => {
-        const monthStart = startOfMonth(month);
-        const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
         if (weeksCount === 4) {
+            const gridStart = startOfWeek(month, { weekStartsOn: 1 });
             const rows: Date[][] = [];
             let cur = gridStart;
             for (let w = 0; w < 4; w++) {
@@ -31,6 +30,8 @@ export function MonthlyView({ month, days, weeksCount, onWorkoutClick, onActivit
             }
             return rows;
         }
+        const monthStart = startOfMonth(month);
+        const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
         const monthEnd = endOfMonth(month);
         const rows: Date[][] = [];
         let cur = gridStart;

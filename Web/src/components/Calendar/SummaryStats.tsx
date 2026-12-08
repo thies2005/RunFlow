@@ -1,5 +1,7 @@
 'use client';
 
+import { interpretTsb } from '@/lib/metrics/fitness';
+
 interface SummaryStatsProps {
     period: {
         tss: number;
@@ -15,6 +17,14 @@ export function SummaryStats({ period, fitness }: SummaryStatsProps) {
     const { plannedTss, tss: actualTss } = period;
     const loadPct = plannedTss > 0 ? Math.round((actualTss / plannedTss) * 100) : null;
     const isFresh = fitness != null && fitness.tsb >= 0;
+    const tsbInterpretation = fitness != null ? interpretTsb(fitness.tsb) : null;
+    const tsbStatusLabel: Record<string, string> = {
+        peaked: 'Peaked',
+        fresh: 'Fresh',
+        neutral: 'Optimal',
+        fatigued: 'Fatigued',
+        very_fatigued: 'Very fatigued',
+    };
 
     const cells = [
         {
@@ -34,7 +44,7 @@ export function SummaryStats({ period, fitness }: SummaryStatsProps) {
         {
             label: 'Form (TSB)',
             value: fitness ? `${isFresh ? '+' : ''}${fitness.tsb}` : '—',
-            detail: fitness ? (isFresh ? 'Fresh' : 'Fatigued') : undefined,
+            detail: tsbInterpretation ? (tsbStatusLabel[tsbInterpretation.status] ?? 'Fatigued') : undefined,
             color: fitness ? (isFresh ? 'text-positive' : 'text-negative') : undefined,
         },
     ];

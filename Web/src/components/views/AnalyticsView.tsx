@@ -151,12 +151,12 @@ export function AnalyticsView({
         let bikeCount = 0;
 
         activities.forEach(a => {
-            totalMovingSec += a.movingTime;
+            totalMovingSec += a.movingTime ?? 0;
             if (a.type === 'RUN') {
-                runDistM += a.distance;
+                runDistM += a.distance ?? 0;
                 runCount++;
             } else if (a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE') {
-                bikeDistM += a.distance;
+                bikeDistM += a.distance ?? 0;
                 bikeCount++;
             }
         });

@@ -24,23 +24,14 @@ import { useIsPremium } from '@/app/plan-advanced/[goalId]/hooks/useIsPremium';
 import { GuidedTipCard } from '@/app/plan-advanced/[goalId]/components/AI/GuidedTipCard';
 import { GuidedWeekSuggest } from '@/app/plan-advanced/[goalId]/components/AI/GuidedWeekSuggest';
 import { AiSuggestionCard } from '@/app/plan-advanced/[goalId]/components/AI/AiSuggestionCard';
-import { startOfWeek, addDays, format, differenceInCalendarWeeks } from 'date-fns';
-import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
+import { startOfWeek, addDays, endOfDay, format, differenceInCalendarWeeks } from 'date-fns';
+import { estimateWorkoutTssWithFallback } from '@/lib/metrics/plannedTss';
 import type { PlanPhase } from '@/app/plan-advanced/[goalId]/components/Editor/PhaseSelector';
 import type { Goal } from '@/app/plan-advanced/[goalId]/components/Progression/types';
 import type { PhaseBlock } from '@/lib/plans';
 
 function estimateWorkoutTss(w: Workout): number {
-    if (w.plannedTss && w.plannedTss > 0) return w.plannedTss;
-    const est = calculateWorkoutPlannedTss(w as any);
-    if (est && est > 0) return est;
-    if (w.targetDuration && w.targetDuration > 0) {
-        return Math.round((w.targetDuration / 3600) * 55);
-    }
-    if (w.targetDistance && w.targetDistance > 0) {
-        return Math.round((w.targetDistance / 1000) * 4);
-    }
-    return 0;
+    return estimateWorkoutTssWithFallback(w as any);
 }
 
 export function detectEffectivePlanSport(params: {
@@ -310,7 +301,7 @@ function EditorContent({
         (week: WeekData, index: number): Array<{ id: string; type: 'warning' | 'info'; title: string; body: string }> => {
             const suggestions: Array<{ id: string; type: 'warning' | 'info'; title: string; body: string }> = [];
             const isRunWorkout = (w: Workout) =>
-                w.sport === 'RUN' ||
+                (w.sport || '').toUpperCase() === 'RUN' ||
                 (!w.sport && ['EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'FARTLEK', 'REPETITIONS', 'RECOVERY', 'RACE'].includes(w.workoutType));
             const weekDist = week.workouts.filter(isRunWorkout).reduce((sum, w) => sum + (w.targetDistance || 0), 0);
 
@@ -525,7 +516,7 @@ function EditorContent({
     const currentWeekEffort = useMemo(() => {
         const wk = weeks.find((w) => w.weekNumber === currentWeek) || weeks.find((w) => {
             const now = new Date();
-            return now >= w.weekStart && now <= w.weekEnd;
+            return now >= w.weekStart && now <= endOfDay(w.weekEnd);
         });
         let wkWorkouts: Workout[] = [];
         if (wk) {

@@ -36,6 +36,8 @@ import SplitPmcChart, { type PmcRange } from './SplitPmcChart';
 
 export interface CyclingAnalyticsSectionProps {
     initialRange?: PmcRange;
+    controlledRange?: PmcRange;
+    hideRangeSelector?: boolean;
 }
 
 interface CyclingApiResponse {
@@ -129,9 +131,12 @@ function formatTime(seconds: number): string {
 
 export default function CyclingAnalyticsSection({
     initialRange = '90d',
+    controlledRange,
+    hideRangeSelector = false,
 }: CyclingAnalyticsSectionProps) {
     const queryClient = useQueryClient();
     const [range, setRange] = useState<PmcRange>(initialRange);
+    const activeRange = controlledRange ?? range;
     const [isFtpModalOpen, setIsFtpModalOpen] = useState(false);
     const [inputFtp, setInputFtp] = useState<string>('');
     const [autoEstimate, setAutoEstimate] = useState<boolean>(true);
@@ -139,9 +144,9 @@ export default function CyclingAnalyticsSection({
 
     // Fetch cycling analytics
     const { data, isLoading, error } = useQuery<CyclingApiResponse>({
-        queryKey: ['cycling-analytics', range],
+        queryKey: ['cycling-analytics', activeRange],
         queryFn: async () => {
-            const res = await fetch(`/api/analytics/cycling?range=${range}`);
+            const res = await fetch(`/api/analytics/cycling?range=${activeRange}`);
             if (!res.ok) throw new Error('Failed to fetch cycling analytics');
             return res.json();
         },
@@ -274,7 +279,9 @@ export default function CyclingAnalyticsSection({
 
     return (
         <div className="space-y-8 animate-fade-in">
-            <p className="text-sm text-foreground-muted">Cycling detail range: {range.toUpperCase()}. Change it using the PMC date range below; the page history range is separate.</p>
+            {!hideRangeSelector && (
+                <p className="text-sm text-foreground-muted">Cycling detail range: {activeRange.toUpperCase()}. Change it using the PMC date range below; the page history range is separate.</p>
+            )}
             {/* === HERO KPI STRIP === */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 {/* Active FTP */}
@@ -409,9 +416,10 @@ export default function CyclingAnalyticsSection({
             <SplitPmcChart
                 data={data.pmcSeries}
                 initialView="cycling"
-                initialRange={range}
+                initialRange={activeRange}
                 onRangeChange={setRange}
-                currentRange={range}
+                currentRange={activeRange}
+                hideRangeSelector={hideRangeSelector}
                 title="Cycling Fitness & Fatigue (PMC)"
             />
 
@@ -530,6 +538,7 @@ export default function CyclingAnalyticsSection({
                                     fill="#f97316"
                                     radius={[3, 3, 0, 0]}
                                     maxBarSize={16}
+                                    isAnimationActive={false}
                                 />
                                 <Bar
                                     yAxisId="power"
@@ -539,6 +548,7 @@ export default function CyclingAnalyticsSection({
                                     opacity={0.7}
                                     radius={[3, 3, 0, 0]}
                                     maxBarSize={16}
+                                    isAnimationActive={false}
                                 />
                                 <Line
                                     yAxisId="if"
@@ -548,6 +558,7 @@ export default function CyclingAnalyticsSection({
                                     stroke="#a855f7"
                                     strokeWidth={2}
                                     dot={{ fill: '#a855f7', r: 3 }}
+                                    isAnimationActive={false}
                                 />
                                 {activeFtpWatts && (
                                     <ReferenceLine
@@ -774,6 +785,7 @@ export default function CyclingAnalyticsSection({
                                         stroke="#ec4899"
                                         strokeWidth={2.5}
                                         dot={{ fill: '#ec4899', r: 3.5 }}
+                                        isAnimationActive={false}
                                     />
                                     <Bar
                                         yAxisId="decoupling"
@@ -782,6 +794,7 @@ export default function CyclingAnalyticsSection({
                                         fill="#f97316"
                                         opacity={0.4}
                                         maxBarSize={12}
+                                        isAnimationActive={false}
                                     />
                                 </ComposedChart>
                             </ResponsiveContainer>
@@ -828,8 +841,8 @@ export default function CyclingAnalyticsSection({
 
             {/* === INLINE FTP EDIT MODAL === */}
             {isFtpModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in">
-                    <div className="bg-background border border-line rounded-md max-w-md w-full p-6 space-y-4 animate-slide-in">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0, 0, 0, var(--modal-backdrop-opacity, 0.78))' }}>
+                    <div className="bg-[var(--background)] border border-line rounded-md max-w-md w-full p-6 space-y-4 shadow-2xl" style={{ backgroundColor: 'var(--background)' }}>
                         <div className="flex items-center justify-between border-b border-line pb-3">
                             <div className="flex items-center gap-2">
                                 <Zap className="w-5 h-5 text-accent-orange" />

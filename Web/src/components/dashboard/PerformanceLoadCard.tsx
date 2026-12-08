@@ -201,7 +201,7 @@ export default function PerformanceLoadCard({
                                     tickLine={false}
                                     axisLine={false}
                                     width={36}
-                                    domain={['auto', 'auto']}
+                                    domain={[(dataMin: number) => Math.min(dataMin, -35), (dataMax: number) => Math.max(dataMax, 10)]}
                                 />
                                 <ReferenceArea
                                     yAxisId="tsb"

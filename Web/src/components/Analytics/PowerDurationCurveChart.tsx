@@ -173,7 +173,7 @@ export default function PowerDurationCurveChart({
                             onClick={() => setUnitMode('watts')}
                             className={`px-3 py-1 font-medium rounded-md transition-all ${
                                 unitMode === 'watts'
-                                    ? 'bg-accent-orange text-white shadow-xs'
+                                    ? 'bg-[var(--accent-cobalt)] text-white shadow-xs'
                                     : 'text-foreground-muted hover:text-foreground'
                             }`}
                         >
@@ -186,7 +186,7 @@ export default function PowerDurationCurveChart({
                             title={!canUseWkg ? 'Set weight in settings to enable W/kg' : 'Switch to Watts per kilogram'}
                             className={`px-3 py-1 font-medium rounded-md transition-all ${
                                 unitMode === 'wkg'
-                                    ? 'bg-accent-orange text-white shadow-xs'
+                                    ? 'bg-[var(--accent-cobalt)] text-white shadow-xs'
                                     : canUseWkg
                                     ? 'text-foreground-muted hover:text-foreground'
                                     : 'opacity-40 cursor-not-allowed text-foreground-muted'
@@ -228,7 +228,7 @@ export default function PowerDurationCurveChart({
                                 dataKey="durationLabel"
                             />
                             <YAxis {...chartAxis} fontSize={12}
-                                domain={['dataMin - 10', 'auto']}
+                                domain={[0, 'auto']}
                             />
                             <Tooltip content={<CustomPowerTooltip />} />
                             <Legend

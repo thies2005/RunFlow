@@ -1,7 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { daysUntilRace } from '@/lib/plans/calendar-date';
+import { useSession } from 'next-auth/react';
+import { daysUntilRace, toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { Activity, Calendar, Gauge, Target, Flame } from 'lucide-react';
 import { interpretTsb } from '@/lib/metrics/fitness';
 import type { AnalyticsStats, Goal, ActivityListItem } from '@/lib/types';
@@ -42,6 +43,7 @@ const PLAYBOOKS: Array<{ title: string; subtitle: string; prompt: string }> = [
 ];
 
 export default function CoachContextRail({ onSelectPrompt, className = '', isAiPending }: CoachContextRailProps) {
+    const { data: session } = useSession();
     const { data, isLoading } = useQuery<DashboardSnapshot>({
         queryKey: ['coach-dashboard-context'],
         queryFn: async () => {
@@ -50,13 +52,14 @@ export default function CoachContextRail({ onSelectPrompt, className = '', isAiP
             return res.json();
         },
         staleTime: 2 * 60 * 1000,
+        enabled: !!session?.user?.id,
     });
 
     const stats = data?.stats;
     const goal = data?.goals?.goals?.find((g) => g.isActive) ?? data?.goals?.goals?.[0] ?? null;
     const latestActivity = data?.recentActivities?.activities?.[0] ?? null;
 
-    const parsedRace = goal?.raceDate ? new Date(goal.raceDate) : null;
+    const parsedRace = goal?.raceDate ? toLocalCalendarDate(goal.raceDate) : null;
     const raceDays = parsedRace && Number.isFinite(parsedRace.getTime())
         && goal?.raceDate
         ? daysUntilRace(goal.raceDate)

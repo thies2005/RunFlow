@@ -309,12 +309,15 @@ function EditorContent({
     const getAiSuggestions = useCallback(
         (week: WeekData, index: number): Array<{ id: string; type: 'warning' | 'info'; title: string; body: string }> => {
             const suggestions: Array<{ id: string; type: 'warning' | 'info'; title: string; body: string }> = [];
-            const weekDist = week.workouts.reduce((sum, w) => sum + (w.targetDistance || 0), 0);
+            const isRunWorkout = (w: Workout) =>
+                w.sport === 'RUN' ||
+                (!w.sport && ['EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'FARTLEK', 'REPETITIONS', 'RECOVERY', 'RACE'].includes(w.workoutType));
+            const weekDist = week.workouts.filter(isRunWorkout).reduce((sum, w) => sum + (w.targetDistance || 0), 0);
 
             if (weekDist > 0 && index > 0) {
                 const prevWeek = weeks[index - 1];
                 if (prevWeek) {
-                    const prevDist = prevWeek.workouts.reduce((sum, w) => sum + (w.targetDistance || 0), 0);
+                    const prevDist = prevWeek.workouts.filter(isRunWorkout).reduce((sum, w) => sum + (w.targetDistance || 0), 0);
                     if (prevDist > 0) {
                         const jumpPct = ((weekDist - prevDist) / prevDist) * 100;
                         if (jumpPct > 10) {

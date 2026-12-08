@@ -126,9 +126,10 @@ function getDisplayActivityTitle(activity: { name?: string | null; startDate?: s
 }
 
 function formatSecToMmSs(sec?: number | null): string {
-    if (!sec || isNaN(sec) || sec <= 0) return '';
-    const m = Math.floor(sec / 60);
-    const s = Math.round(sec % 60);
+    if (!sec || isNaN(sec) || !isFinite(sec) || sec <= 0) return '';
+    const total = Math.round(sec);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
@@ -155,11 +156,11 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
     const paceZoneOptions = useMemo(() => {
         const paces = calculateTrainingPaces(currentVdot);
         return [
-            { label: `E — Easy (${Math.floor(paces.easy.min / 60)}:${String(Math.round(paces.easy.min % 60)).padStart(2, '0')})`, value: Math.round((paces.easy.min + paces.easy.max) / 2) },
-            { label: `M — Marathon (${Math.floor(paces.marathon / 60)}:${String(Math.round(paces.marathon % 60)).padStart(2, '0')})`, value: paces.marathon },
-            { label: `T — Threshold (${Math.floor(paces.threshold / 60)}:${String(Math.round(paces.threshold % 60)).padStart(2, '0')})`, value: paces.threshold },
-            { label: `I — Interval (${Math.floor(paces.interval / 60)}:${String(Math.round(paces.interval % 60)).padStart(2, '0')})`, value: paces.interval },
-            { label: `R — Repetition (${Math.floor(paces.repetition / 60)}:${String(Math.round(paces.repetition % 60)).padStart(2, '0')})`, value: paces.repetition },
+            { label: `E — Easy (${formatSecToMmSs(paces.easy.min)})`, value: Math.round((paces.easy.min + paces.easy.max) / 2) },
+            { label: `M — Marathon (${formatSecToMmSs(paces.marathon)})`, value: paces.marathon },
+            { label: `T — Threshold (${formatSecToMmSs(paces.threshold)})`, value: paces.threshold },
+            { label: `I — Interval (${formatSecToMmSs(paces.interval)})`, value: paces.interval },
+            { label: `R — Repetition (${formatSecToMmSs(paces.repetition)})`, value: paces.repetition },
         ];
     }, [currentVdot]);
 
@@ -464,22 +465,26 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                         </span>
                         <div className="grid grid-cols-2 gap-2">
                             <div>
-                                <label className="block text-[10px] text-foreground-muted mb-0.5">Min Pace (mm:ss)</label>
+                                <label className="block text-[10px] text-foreground-muted mb-0.5">
+                                    Min Pace ({effectiveSport === 'SWIM' ? 'mm:ss /100m' : 'mm:ss /km'})
+                                </label>
                                 <input
                                     key={`${form.id}-min-${form.targetPaceMinSecondsPerKm ?? ''}`}
                                     type="text"
-                                    placeholder="e.g. 4:30"
+                                    placeholder={effectiveSport === 'SWIM' ? 'e.g. 1:45' : 'e.g. 4:30'}
                                     defaultValue={formatSecToMmSs(form.targetPaceMinSecondsPerKm)}
                                     onBlur={(e) => updateField('targetPaceMinSecondsPerKm', parseMmSsToSec(e.target.value))}
                                     className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 font-mono text-xs text-foreground focus:outline-none"
                                 />
                             </div>
                             <div>
-                                <label className="block text-[10px] text-foreground-muted mb-0.5">Max Pace (mm:ss)</label>
+                                <label className="block text-[10px] text-foreground-muted mb-0.5">
+                                    Max Pace ({effectiveSport === 'SWIM' ? 'mm:ss /100m' : 'mm:ss /km'})
+                                </label>
                                 <input
                                     key={`${form.id}-max-${form.targetPaceMaxSecondsPerKm ?? ''}`}
                                     type="text"
-                                    placeholder="e.g. 5:00"
+                                    placeholder={effectiveSport === 'SWIM' ? 'e.g. 2:00' : 'e.g. 5:00'}
                                     defaultValue={formatSecToMmSs(form.targetPaceMaxSecondsPerKm)}
                                     onBlur={(e) => updateField('targetPaceMaxSecondsPerKm', parseMmSsToSec(e.target.value))}
                                     className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 font-mono text-xs text-foreground focus:outline-none"
@@ -487,31 +492,35 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                             </div>
                         </div>
 
-                        <div>
-                            <label className="block text-[10px] text-foreground-muted mb-0.5">Pace Zone</label>
-                            <select
-                                value={form.targetPace ?? ''}
-                                onChange={(e) => updateField('targetPace', e.target.value ? parseInt(e.target.value, 10) : null)}
-                                className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 text-xs text-foreground focus:outline-none"
-                            >
-                                <option value="">Custom / None</option>
-                                {paceZoneOptions.map((z) => (
-                                    <option key={z.value} value={z.value}>
-                                        {z.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+                        {effectiveSport === 'RUN' && (
+                            <>
+                                <div>
+                                    <label className="block text-[10px] text-foreground-muted mb-0.5">Pace Zone</label>
+                                    <select
+                                        value={form.targetPace ?? ''}
+                                        onChange={(e) => updateField('targetPace', e.target.value ? parseInt(e.target.value, 10) : null)}
+                                        className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 text-xs text-foreground focus:outline-none"
+                                    >
+                                        <option value="">Custom / None</option>
+                                        {paceZoneOptions.map((z) => (
+                                            <option key={z.value} value={z.value}>
+                                                {z.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
 
-                        {form.targetPace != null && (
-                            <PaceZoneSlider
-                                value={paceZoneLetter}
-                                paceLabels={paceZoneLabels}
-                                onChange={(letter) => {
-                                    const idx = ['E', 'M', 'T', 'I', 'R'].indexOf(letter);
-                                    if (idx >= 0) updateField('targetPace', paceZoneOptions[idx].value);
-                                }}
-                            />
+                                {form.targetPace != null && (
+                                    <PaceZoneSlider
+                                        value={paceZoneLetter}
+                                        paceLabels={paceZoneLabels}
+                                        onChange={(letter) => {
+                                            const idx = ['E', 'M', 'T', 'I', 'R'].indexOf(letter);
+                                            if (idx >= 0) updateField('targetPace', paceZoneOptions[idx].value);
+                                        }}
+                                    />
+                                )}
+                            </>
                         )}
                     </div>
                 )}

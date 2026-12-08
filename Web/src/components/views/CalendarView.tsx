@@ -251,7 +251,14 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
             id: a.id,
             name: a.name ?? 'Activity',
             type: normalizeType(a.trainingType ?? a.type),
-            sport: (a as unknown as { sport?: string }).sport ?? (a.type?.toUpperCase().includes('RIDE') ? 'BIKE' : a.type?.toUpperCase().includes('SWIM') ? 'SWIM' : 'RUN'),
+            sport: (a as unknown as { sport?: string }).sport ?? (() => {
+                const upper = (a.type ?? '').toUpperCase();
+                if (upper.includes('RIDE')) return 'BIKE';
+                if (upper.includes('SWIM')) return 'SWIM';
+                if (upper === 'RUN' || upper === 'VIRTUALRUN' || upper === 'TRAIL_RUN' || upper === 'VIRTUAL_RUN') return 'RUN';
+                if (upper.includes('STRENGTH') || upper.includes('WEIGHT') || upper === 'WORKOUT') return 'STRENGTH';
+                return 'OTHER';
+            })(),
             startDate: a.startDate as string,
             distance: a.distance ?? 0,
             duration: a.movingTime ?? 0,
@@ -536,6 +543,11 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                 {/* Workout Detail Slide-over Drawer */}
                 <CalendarWorkoutDetailDrawer
                     workout={selectedWorkout}
+                    linkedActivity={
+                        selectedWorkout?.linkedActivityId
+                            ? (activitiesData?.activities ?? []).find((a) => a.id === selectedWorkout.linkedActivityId) ?? null
+                            : null
+                    }
                     calendarView={mode}
                     calendarCursor={format(cursor, 'yyyy-MM-dd')}
                     goalId={activeGoal?.id}

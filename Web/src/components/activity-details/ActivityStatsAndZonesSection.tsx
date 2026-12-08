@@ -28,7 +28,9 @@ export default function ActivityStatsAndZonesSection({
     formatDuration,
     formatPace,
 }: ActivityStatsAndZonesSectionProps) {
-    const isSwim = activity.type === 'SWIM';
+    const upperType = (activity.type || '').toUpperCase();
+    const isSwim = upperType.includes('SWIM');
+    const isRun = upperType.includes('RUN');
     const formatSwimPace = (speedMs: number | null | undefined) => {
         if (typeof speedMs !== 'number' || !Number.isFinite(speedMs) || speedMs <= 0) return '-';
         const totalSecs = Math.round(100 / speedMs);
@@ -247,7 +249,7 @@ export default function ActivityStatsAndZonesSection({
                 return (
                     <div className="mt-6 mb-8">
                         <h3 className="text-sm font-semibold text-foreground-muted border-b border-line pb-2 mb-4">
-                            {isSwim ? 'Swimming Heart Rate Zones' : isRide ? 'Cycling Heart Rate Zones' : 'Running Heart Rate Zones'}
+                            {isSwim ? 'Swimming Heart Rate Zones' : isRide ? 'Cycling Heart Rate Zones' : isRun ? 'Running Heart Rate Zones' : 'Heart Rate Zones'}
                         </h3>
 
                         {/* Horizontal Bar Chart */}

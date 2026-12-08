@@ -493,11 +493,13 @@ export function estimateWorkoutTssWithFallback(
         return 0;
     }
 
+    const sport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    const fallbackSecPerKm = sport === 'SWIM' ? 1200 : sport === 'BIKE' ? 120 : 330;
     const targetDuration =
         workout.targetDuration && workout.targetDuration > 0
             ? workout.targetDuration
             : workout.targetDistance && workout.targetDistance > 0
-                ? Math.round((workout.targetDistance / 1000) * 330)
+                ? Math.round((workout.targetDistance / 1000) * fallbackSecPerKm)
                 : null;
 
     return Math.round(

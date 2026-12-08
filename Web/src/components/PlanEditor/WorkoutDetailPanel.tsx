@@ -393,7 +393,7 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                             onChange={(e) => {
                                 const newType = e.target.value;
                                 updateField('workoutType', newType);
-                                updateField('sport', resolveWorkoutSport(newType, form.sport));
+                                updateField('sport', resolveWorkoutSport(newType));
                             }}
                             className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1.5 text-xs text-foreground focus:outline-none"
                         >

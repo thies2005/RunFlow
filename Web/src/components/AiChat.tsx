@@ -537,10 +537,10 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                 {telemetrySummary && (
                     <div className="glass-card p-4 mt-4 max-w-md w-full text-xs space-y-2">
                         <p className="font-semibold text-foreground">Live telemetry snapshot</p>
-                        <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-foreground-muted">
-                            <div>
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 font-mono tabular-nums text-foreground-muted">
+                            <div className="whitespace-nowrap">
                                 CTL / ATL / TSB:{' '}
-                                <span className="text-foreground font-medium">
+                                <span className="text-foreground font-medium whitespace-nowrap">
                                     {typeof telemetrySummary.ctl === 'number' ? Math.round(telemetrySummary.ctl) : '—'} /{' '}
                                     {typeof telemetrySummary.atl === 'number' ? Math.round(telemetrySummary.atl) : '—'} /{' '}
                                     {typeof telemetrySummary.tsb === 'number'
@@ -767,7 +767,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                             {showPlusMenu && (
                                 <>
                                     <div className="fixed inset-0 z-10" onClick={() => setShowPlusMenu(false)} />
-                                    <div className="absolute bottom-14 left-0 w-48 bg-background-secondary border border-line rounded-md p-2 z-20 flex flex-col gap-1 animate-fade-in">
+                                    <div className="absolute bottom-14 left-0 w-48 bg-background-secondary border border-line rounded-md p-2 z-20 flex flex-col gap-1">
                                         {onNewChat && (
                                             <button
                                                 onClick={() => { onNewChat(); setShowPlusMenu(false); }}

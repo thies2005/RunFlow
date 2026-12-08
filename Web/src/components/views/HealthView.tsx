@@ -1,10 +1,11 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSession } from 'next-auth/react';
+import { Footer } from '@/components/Footer';
 import { AppTopBar } from '@/components/layout/AppTopBar';
 import { AddSupplementModal } from './AddSupplementModal';
 import { HealthTrendContent } from './HealthTrendModal';
@@ -19,7 +20,9 @@ import { SupplementStatsModal } from './SupplementStatsModal';
 import { ReminderSettingsModal } from './ReminderSettingsModal';
 import SupplementAnalyticsView from './SupplementAnalyticsView';
 import type { Supplement, SupplementStack, SupplementLog, NutritionLog, FoodScanResult } from '@/lib/types/health';
+import { isSameDay } from 'date-fns';
 import { getCurrentUtcDayKey, parseUtcDayKey } from '@/lib/health/dates';
+import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { NutritionSummary } from './health/NutritionSummary';
 import { BodyMetricsCard } from './health/BodyMetricsCard';
 import ReadinessCard from './health/ReadinessCard';
@@ -116,6 +119,41 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
         },
         enabled: !!session?.user?.id,
     });
+
+    const { data: dashboardData } = useQuery({
+        queryKey: ['dashboard-data'],
+        queryFn: async () => {
+            const res = await fetch(`/api/dashboard?date=${todayStr}`);
+            if (!res.ok) return null;
+            return res.json();
+        },
+        staleTime: 60_000,
+    });
+
+    const todayWorkout = (() => {
+        const activeGoalWorkouts: Array<{
+            scheduledDate?: string;
+            scheduledDateLocal?: string | null;
+            workoutType?: string;
+            customName?: string | null;
+            description?: string | null;
+            targetDuration?: number | null;
+        }> = dashboardData?.goals?.goals?.find((g: { isActive?: boolean }) => g.isActive)?.workouts ?? [];
+        const match = activeGoalWorkouts.find(
+            (w) =>
+                w.workoutType !== 'REST' &&
+                w.scheduledDate &&
+                isSameDay(toLocalCalendarDate(w.scheduledDate, w.scheduledDateLocal), new Date()),
+        );
+        if (!match) return null;
+        const title =
+            match.customName ||
+            match.description ||
+            match.workoutType?.replace(/_/g, ' ') ||
+            'Scheduled workout';
+        const durationMin = match.targetDuration ? Math.round(match.targetDuration / 60) : 45;
+        return { title, durationMin };
+    })();
 
     const toggleSupplementMutation = useMutation({
         mutationFn: async ({ supplementId, taken }: { supplementId: string; taken: boolean }) => {
@@ -219,7 +257,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
     const exerciseCalories = targetData?.exerciseCalorieSource === 'health_connect'
         ? (activeCalories || dailyData?.exerciseCalories || 0)
         : (dailyData?.exerciseCalories || 0);
-    const exerciseFactor = targetData?.exerciseCalorieFactor ?? 0.5;
+    const exerciseFactor = targetData?.exerciseCalorieFactor ?? 1.0;
     const exerciseBudget = Math.round(exerciseCalories * exerciseFactor);
     const baseTarget = targetData?.dailyCalories || 0;
     const effectiveTarget = baseTarget + exerciseBudget;
@@ -229,9 +267,11 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
     const totalCarbs = dailyData?.foodLogs?.reduce((sum: number, log: NutritionLog) => sum + (log.carbs || 0), 0) || 0;
     const totalFats = dailyData?.foodLogs?.reduce((sum: number, log: NutritionLog) => sum + (log.fats || 0), 0) || 0;
 
-    const targetProtein = targetData ? (targetData.dailyCalories * (targetData.proteinPercent / 100)) / 4 : 0;
-    const targetCarbs = targetData ? (targetData.dailyCalories * (targetData.carbsPercent / 100)) / 4 : 0;
-    const targetFats = targetData ? (targetData.dailyCalories * (targetData.fatsPercent / 100)) / 9 : 0;
+    const safeExerciseBudget = Number.isFinite(exerciseBudget) && exerciseBudget > 0 ? exerciseBudget : 0;
+    const targetProtein = targetData ? (baseTarget * (targetData.proteinPercent / 100)) / 4 : 0;
+    const targetFats = targetData ? (baseTarget * (targetData.fatsPercent / 100)) / 9 : 0;
+    const baseCarbs = targetData ? (baseTarget * (targetData.carbsPercent / 100)) / 4 : 0;
+    const targetCarbs = targetData ? baseCarbs + safeExerciseBudget / 4 : 0;
 
     type SupplementBase = {
         id: string;
@@ -310,7 +350,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                         Health &amp; recovery
                                     </h1>
                                     <span suppressHydrationWarning className="text-xs sm:text-sm font-mono tabular-nums text-foreground-muted">
-                                        {parseUtcDayKey(todayStr).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                                        {new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                                     </span>
                                 </div>
                                 <p className="text-xs sm:text-sm text-foreground-muted mt-1">
@@ -367,224 +407,139 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
 
                         {activeHealthTab === 'today' && (
                             <>
-                                {/* Unified 4-Cell Alpine Health KPI Strip */}
-                                {!isDailyLoading && !isTargetLoading && (() => {
-                                    const activeSupps = (supplements || []).filter(isSuppActiveToday);
-                                    const takenSupps = activeSupps.filter((s: Supplement) => getSupplementLog(s.id)?.taken).length;
-                                    const calPct = !targetData?.isDefault && effectiveTarget > 0
-                                        ? Math.min(100, Math.round((totalCalories / effectiveTarget) * 100))
-                                        : null;
-                                    return (
-                                        <section
-                                            aria-label="Health summary"
-                                            className="alpine-kpi-strip grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-line overflow-hidden"
-                                        >
-                                            <div className="px-4 py-3.5 min-w-0">
-                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
-                                                    <span className="truncate">Daily fueling</span>
-                                                    {calPct !== null && (
-                                                        <span className="font-mono tabular-nums text-[var(--accent-cobalt)] shrink-0">{calPct}%</span>
-                                                    )}
-                                                </div>
-                                                <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-foreground">
-                                                    {Math.round(totalCalories)}
-                                                    <span className="text-xs font-normal text-foreground-muted ml-1">
-                                                        {!targetData?.isDefault && effectiveTarget > 0 ? `/ ${Math.round(effectiveTarget)} kcal` : 'kcal'}
-                                                    </span>
-                                                </div>
-                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
-                                                    {targetData?.isDefault ? 'Targets not configured' : `${Math.max(0, Math.round(effectiveTarget - totalCalories))} kcal left`}
-                                                </div>
-                                            </div>
-
-                                            <div className="px-4 py-3.5 min-w-0 border-l lg:border-l-0 border-line">
-                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
-                                                    <span className="truncate">Macros</span>
-                                                    <span className="font-mono tabular-nums text-foreground-muted shrink-0">P · C · F</span>
-                                                </div>
-                                                <div className="mt-1 text-lg sm:text-xl font-semibold font-mono tabular-nums text-foreground truncate">
-                                                    {Math.round(totalProtein)}g · {Math.round(totalCarbs)}g · {Math.round(totalFats)}g
-                                                </div>
-                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
-                                                    {!targetData?.isDefault
-                                                        ? `${Math.round(targetProtein)}P · ${Math.round(targetCarbs)}C · ${Math.round(targetFats)}F`
-                                                        : 'Logged today'}
-                                                </div>
-                                            </div>
-
-                                            <div className="px-4 py-3.5 min-w-0 border-t lg:border-t-0 border-line">
-                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
-                                                    <span className="truncate">Body weight</span>
-                                                    {targetData?.waterTrackingEnabled && (
-                                                        <span className="font-mono tabular-nums text-accent-blue shrink-0">
-                                                            {((dailyHealth?.waterIntake || 0) / 1000).toFixed(1)}L
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-foreground">
-                                                    {dailyHealth?.weight != null ? dailyHealth.weight.toFixed(1) : '—'}
-                                                    <span className="text-xs font-normal text-foreground-muted ml-1">kg</span>
-                                                </div>
-                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
-                                                    {dailyHealth?.weight != null ? 'Latest measurement' : 'No weight logged'}
-                                                </div>
-                                            </div>
-
-                                            <div className="px-4 py-3.5 min-w-0 border-t lg:border-t-0 border-l lg:border-l-0 border-line">
-                                                <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted">
-                                                    <span className="truncate">Supplements</span>
-                                                    <span className="font-mono tabular-nums text-positive shrink-0">
-                                                        {activeSupps.length > 0 ? `${Math.round((takenSupps / activeSupps.length) * 100)}%` : '—'}
-                                                    </span>
-                                                </div>
-                                                <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-foreground">
-                                                    {takenSupps}
-                                                    <span className="text-xs font-normal text-foreground-muted ml-1">/ {activeSupps.length}</span>
-                                                </div>
-                                                <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
-                                                    {activeSupps.length > 0 ? 'Scheduled today' : 'No active stack'}
-                                                </div>
-                                            </div>
-                                        </section>
-                                    );
-                                })()}
-
                                 <div
                                     id="health-panel-today"
                                     role="tabpanel"
                                     aria-labelledby="health-tab-today"
                                     className="health-dashboard flex flex-col gap-4"
                                 >
-                                <div className="health-nutrition flex min-w-0 flex-col gap-4">
-                                    {isTargetLoading ? (
-                                        <SectionLoadingCard label="Loading nutrition summary..." />
-                                    ) : isTargetError ? (
-                                        <SectionErrorCard title="Nutrition summary unavailable" message={(targetError as Error)?.message || 'Failed to load nutrition targets.'} onRetry={() => refetchTarget()} />
-                                    ) : (
-                                        <NutritionSummary
-                                            targetData={targetData}
-                                            effectiveTarget={effectiveTarget}
-                                            totalCalories={totalCalories}
-                                            exerciseBudget={exerciseBudget}
-                                            exerciseCalories={exerciseCalories}
-                                            exerciseFactor={exerciseFactor}
-                                            totalProtein={totalProtein}
-                                            totalCarbs={totalCarbs}
-                                            totalFats={totalFats}
-                                            targetProtein={targetProtein}
-                                            targetCarbs={targetCarbs}
-                                            targetFats={targetFats}
-                                            onOpenGoals={() => setIsGoalsOpen(true)}
-                                            onOpenAnalytics={() => setActiveHealthTab('insights')}
-                                            onOpenMealSuggestion={() => setFoodSheetState({ isOpen: true, tab: 'suggestions' })}
-                                        />
-                                    )}
-                                </div>
-
-                                <div className="health-overview flex min-w-0 flex-col gap-4">
-                                    <div className="health-metrics flex min-w-0 flex-col gap-4">
-                                        {isDailyLoading ? (
-                                            <SectionLoadingCard label="Loading body metrics..." />
-                                        ) : isDailyError ? (
-                                            <SectionErrorCard title="Body metrics unavailable" message={(dailyError as Error)?.message || 'Failed to load health data.'} onRetry={() => refetchDaily()} />
+                                    <div className="space-y-6 min-w-0">
+                                        {isTargetLoading ? (
+                                            <SectionLoadingCard label="Loading nutrition summary..." />
+                                        ) : isTargetError ? (
+                                            <SectionErrorCard title="Nutrition summary unavailable" message={(targetError as Error)?.message || 'Failed to load nutrition targets.'} onRetry={() => refetchTarget()} />
                                         ) : (
-                                            <BodyMetricsCard
-                                                showSteps={showSteps}
-                                                dailyHealth={dailyHealth}
+                                            <NutritionSummary
                                                 targetData={targetData}
-                                                waterMutationPending={waterMutation.isPending}
-                                                onOpenTrend={() => setActiveHealthTab('trends')}
-                                                onAdjustWater={(amount) => waterMutation.mutate(amount)}
+                                                effectiveTarget={effectiveTarget}
+                                                totalCalories={totalCalories}
+                                                exerciseBudget={exerciseBudget}
+                                                exerciseCalories={exerciseCalories}
+                                                exerciseFactor={exerciseFactor}
+                                                totalProtein={totalProtein}
+                                                totalCarbs={totalCarbs}
+                                                totalFats={totalFats}
+                                                targetProtein={targetProtein}
+                                                targetCarbs={targetCarbs}
+                                                targetFats={targetFats}
+                                                todayWorkout={todayWorkout}
+                                                onOpenGoals={() => setIsGoalsOpen(true)}
+                                                onOpenAnalytics={() => setActiveHealthTab('insights')}
+                                                onOpenMealSuggestion={() => setFoodSheetState({ isOpen: true, tab: 'suggestions' })}
+                                            />
+                                        )}
+
+                                        <QuickActions
+                                            onOpenAiScan={() => setFoodSheetState({ isOpen: true, tab: 'photo' })}
+                                            onOpenBarcode={async () => {
+                                                try {
+                                                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                                                    setCameraStream(stream);
+                                                } catch {
+                                                    toast.error('Camera permission is required to scan barcodes. Please allow camera access in your browser settings.');
+                                                    return;
+                                                }
+                                                setFoodSheetState({ isOpen: true, tab: 'barcode' });
+                                            }}
+                                            onOpenSearch={() => setFoodSheetState({ isOpen: true, tab: 'search' })}
+                                            onOpenLibrary={() => setFoodSheetState({ isOpen: true, tab: 'meals' })}
+                                        />
+
+                                        {isDailyLoading ? (
+                                            <SectionLoadingCard label="Loading meals..." />
+                                        ) : isDailyError ? (
+                                            <SectionErrorCard title="Meals unavailable" message={(dailyError as Error)?.message || 'Failed to load meals.'} onRetry={() => refetchDaily()} />
+                                        ) : (
+                                            <MealSection
+                                                foodLogs={dailyData?.foodLogs || []}
+                                                copyYesterdayMutation={copyYesterdayMutation}
+                                                onOpenHistory={() => setIsHistoryOpen(true)}
+                                                onQuickAddMeal={(mealType) => setFoodSheetState({ isOpen: true, tab: 'search', mealType })}
                                             />
                                         )}
                                     </div>
+                                    <div className="space-y-6 min-w-0">
+                                        <div className="health-metrics flex min-w-0 flex-col gap-4">
+                                            {isDailyLoading ? (
+                                                <SectionLoadingCard label="Loading body metrics..." />
+                                            ) : isDailyError ? (
+                                                <SectionErrorCard title="Body metrics unavailable" message={(dailyError as Error)?.message || 'Failed to load health data.'} onRetry={() => refetchDaily()} />
+                                            ) : (
+                                                <BodyMetricsCard
+                                                    showSteps={showSteps}
+                                                    dailyHealth={dailyHealth}
+                                                    targetData={targetData}
+                                                    waterMutationPending={waterMutation.isPending}
+                                                    onOpenTrend={() => setActiveHealthTab('trends')}
+                                                    onAdjustWater={(amount) => waterMutation.mutate(amount)}
+                                                />
+                                            )}
+                                        </div>
 
-                                    <div className="health-readiness min-w-0">
-                                        <ReadinessCard />
+                                        <div className="health-readiness min-w-0">
+                                            <ReadinessCard
+                                                tsb={dashboardData?.stats?.tsb ?? null}
+                                                workloadRatio={dashboardData?.stats?.workloadRatio ?? null}
+                                            />
+                                        </div>
+
+                                        {isSupplementsError || isStacksError ? (
+                                            <SectionErrorCard
+                                                title="Supplements unavailable"
+                                                message={(supplementsError as Error)?.message || (stacksError as Error)?.message || 'Failed to load supplements.'}
+                                                onRetry={() => {
+                                                    refetchSupplements();
+                                                    refetchStacks();
+                                                }}
+                                            />
+                                        ) : (
+                                            <SupplementsSection
+                                                supplements={supplements || []}
+                                                stacks={(stacks || []).map((stack: SupplementStack) => ({
+                                                    ...stack,
+                                                    supplements: (stack.supplements || []).filter(isSuppActiveToday),
+                                                }))}
+                                                morningStandalone={morningStandalone}
+                                                noonStandalone={noonStandalone}
+                                                eveningStandalone={eveningStandalone}
+                                                isLoading={isSupplementsLoading || isStacksLoading}
+                                                getSupplementLog={getSupplementLog}
+                                                onOpenAnalytics={() => setShowSupplementAnalytics(true)}
+                                                onAddStack={() => {
+                                                    setStackToEdit(null);
+                                                    setIsAddStackModalOpen(true);
+                                                }}
+                                                onAddSupplement={() => {
+                                                    setSupplementToEdit(null);
+                                                    setIsAddModalOpen(true);
+                                                }}
+                                                onEditStack={(stack) => {
+                                                    setStackToEdit(stack);
+                                                    setIsAddStackModalOpen(true);
+                                                }}
+                                                onEditSupplement={(supplement) => {
+                                                    setSupplementToEdit(supplement);
+                                                    setIsAddModalOpen(true);
+                                                }}
+                                                onToggleStack={(stackId, taken) => toggleStackMutation.mutate({ stackId, taken })}
+                                                onToggleSupplement={(supplementId, taken) => toggleSupplementMutation.mutate({ supplementId, taken })}
+                                                onShowStats={(config) => setStatsConfig({ isOpen: true, ...config })}
+                                                pendingSupplementId={toggleSupplementMutation.isPending ? toggleSupplementMutation.variables?.supplementId : null}
+                                                pendingStackId={toggleStackMutation.isPending ? toggleStackMutation.variables?.stackId : null}
+                                            />
+                                        )}
                                     </div>
                                 </div>
-
-                                <div className="health-actions min-w-0">
-                                    <QuickActions
-                                        onOpenAiScan={() => setFoodSheetState({ isOpen: true, tab: 'photo' })}
-                                        onOpenBarcode={async () => {
-                                            try {
-                                                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-                                                setCameraStream(stream);
-                                            } catch {
-                                                toast.error('Camera permission is required to scan barcodes. Please allow camera access in your browser settings.');
-                                                return;
-                                            }
-                                            setFoodSheetState({ isOpen: true, tab: 'barcode' });
-                                        }}
-                                        onOpenSearch={() => setFoodSheetState({ isOpen: true, tab: 'search' })}
-                                        onOpenLibrary={() => setFoodSheetState({ isOpen: true, tab: 'meals' })}
-                                    />
-                                </div>
-
-                                <div className="health-meals min-w-0">
-                                    {isDailyLoading ? (
-                                        <SectionLoadingCard label="Loading meals..." />
-                                    ) : isDailyError ? (
-                                        <SectionErrorCard title="Meals unavailable" message={(dailyError as Error)?.message || 'Failed to load meals.'} onRetry={() => refetchDaily()} />
-                                    ) : (
-                                        <MealSection
-                                            foodLogs={dailyData?.foodLogs || []}
-                                            copyYesterdayMutation={copyYesterdayMutation}
-                                            onOpenHistory={() => setIsHistoryOpen(true)}
-                                            onQuickAddMeal={(mealType) => setFoodSheetState({ isOpen: true, tab: 'search', mealType })}
-                                        />
-                                    )}
-                                </div>
-
-                                <div className="health-supplements min-w-0">
-                                    {isSupplementsError || isStacksError ? (
-                                        <SectionErrorCard
-                                            title="Supplements unavailable"
-                                            message={(supplementsError as Error)?.message || (stacksError as Error)?.message || 'Failed to load supplements.'}
-                                            onRetry={() => {
-                                                refetchSupplements();
-                                                refetchStacks();
-                                            }}
-                                        />
-                                    ) : (
-                                        <SupplementsSection
-                                            supplements={supplements || []}
-                                            stacks={(stacks || []).map((stack: SupplementStack) => ({
-                                                ...stack,
-                                                supplements: (stack.supplements || []).filter(isSuppActiveToday),
-                                            }))}
-                                            morningStandalone={morningStandalone}
-                                            noonStandalone={noonStandalone}
-                                            eveningStandalone={eveningStandalone}
-                                            isLoading={isSupplementsLoading || isStacksLoading}
-                                            getSupplementLog={getSupplementLog}
-                                            onOpenAnalytics={() => setShowSupplementAnalytics(true)}
-                                            onAddStack={() => {
-                                                setStackToEdit(null);
-                                                setIsAddStackModalOpen(true);
-                                            }}
-                                            onAddSupplement={() => {
-                                                setSupplementToEdit(null);
-                                                setIsAddModalOpen(true);
-                                            }}
-                                            onEditStack={(stack) => {
-                                                setStackToEdit(stack);
-                                                setIsAddStackModalOpen(true);
-                                            }}
-                                            onEditSupplement={(supplement) => {
-                                                setSupplementToEdit(supplement);
-                                                setIsAddModalOpen(true);
-                                            }}
-                                            onToggleStack={(stackId, taken) => toggleStackMutation.mutate({ stackId, taken })}
-                                            onToggleSupplement={(supplementId, taken) => toggleSupplementMutation.mutate({ supplementId, taken })}
-                                            onShowStats={(config) => setStatsConfig({ isOpen: true, ...config })}
-                                            pendingSupplementId={toggleSupplementMutation.isPending ? toggleSupplementMutation.variables?.supplementId : null}
-                                            pendingStackId={toggleStackMutation.isPending ? toggleStackMutation.variables?.stackId : null}
-                                        />
-                                    )}
-                                </div>
-                            </div>
                             </>
                         )}
 
@@ -705,6 +660,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                     />
                 </>
             )}
+            {showHeader && <Footer />}
         </div>
     );
 }

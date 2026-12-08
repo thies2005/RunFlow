@@ -20,9 +20,7 @@ export function BodyMetricsCard({
 }: Props) {
     const weightLabel = dailyHealth?.isWeightCarriedForward && dailyHealth?.weightMeasurementDate
         ? `Latest from ${formatUtcDayKey(dailyHealth.weightMeasurementDate, { month: 'short', day: 'numeric' })}`
-        : dailyHealth?.weight != null
-            ? 'Logged today'
-            : 'No weight logged';
+        : 'Logged today';
 
     const waterGoal = targetData?.waterGoalMl || 2500;
     const waterCurrent = dailyHealth?.waterIntake || 0;
@@ -47,23 +45,38 @@ export function BodyMetricsCard({
                         <p className="text-xs text-foreground-muted mt-1">Daily movement</p>
                     </button>
                 )}
-                <button
-                    type="button"
-                    onClick={() => onOpenTrend('weight')}
-                    className="p-4 text-left hover:bg-surface-hover transition-colors cursor-pointer"
-                >
-                    <div className="flex items-center gap-1.5 text-xs text-foreground-muted mb-1.5">
-                        <Activity className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
-                        <span>Weight</span>
-                    </div>
-                    <div className="flex items-baseline gap-1">
-                        <span className="text-xl font-semibold font-mono tabular-nums text-foreground">
-                            {dailyHealth?.weight != null ? dailyHealth.weight.toFixed(1) : '—'}
-                        </span>
-                        <span className="text-xs text-foreground-muted font-mono">kg</span>
-                    </div>
-                    <p className="text-xs text-foreground-muted mt-1">{weightLabel}</p>
-                </button>
+                <div className="p-4 text-left">
+                    {dailyHealth?.weight == null ? (
+                        <>
+                            <div className="flex items-center gap-1.5 text-xs text-foreground-muted">
+                                <Activity className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
+                                <span>Weight</span>
+                            </div>
+                            <p className="text-xs text-foreground-muted mt-1">No weight logged</p>
+                            <button type="button" onClick={() => onOpenTrend('weight')} className="btn-secondary text-xs mt-2">
+                                + Log weight
+                            </button>
+                        </>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => onOpenTrend('weight')}
+                            className="block w-full text-left rounded-md hover:bg-surface-hover transition-colors"
+                        >
+                            <span className="flex items-center gap-1.5 text-xs text-foreground-muted mb-1.5">
+                                <Activity className="w-3.5 h-3.5 text-accent-blue" aria-hidden="true" />
+                                <span>Weight</span>
+                            </span>
+                            <span className="flex items-baseline gap-1">
+                                <span className="text-xl font-semibold font-mono tabular-nums text-foreground">
+                                    {dailyHealth.weight.toFixed(1)}
+                                </span>
+                                <span className="text-xs text-foreground-muted font-mono">kg</span>
+                            </span>
+                            <span className="block text-xs text-foreground-muted mt-1">{weightLabel}</span>
+                        </button>
+                    )}
+                </div>
             </div>
 
             {targetData?.waterTrackingEnabled && (

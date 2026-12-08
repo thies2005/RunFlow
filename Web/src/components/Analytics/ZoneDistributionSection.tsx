@@ -105,12 +105,23 @@ export default function ZoneDistributionSection({ activities, userData }: ZoneDi
         return `${mins}m`;
     };
 
+    const easyTime = zoneTotals.Z1 + zoneTotals.Z2;
+    const easyPct = total > 0 ? Math.round((easyTime / total) * 100) : 0;
+    const hardPct = 100 - easyPct;
+
     const zonesRanges: ('1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL')[] = ['1W', '1M', '3M', '6M', '1Y', 'ALL'];
 
     return (
         <div className="glass-card p-6">
-            <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-semibold text-foreground">Time in Zones Distribution</h3>
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-semibold text-foreground">Time in Zones Distribution</h3>
+                    {total > 0 && (
+                        <span className="rounded-[4px] border border-line bg-background-tertiary px-2 py-0.5 text-[11px] font-mono text-foreground-muted">
+                            Intensity split: {easyPct}% easy / {hardPct}% mod-hard (target ~80/20)
+                        </span>
+                    )}
+                </div>
                 <div className="flex bg-background-secondary rounded-md p-1 border border-line">
                     {zonesRanges.map(range => (
                         <button

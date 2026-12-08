@@ -13,8 +13,10 @@ import {
     Tooltip,
     Legend,
     ReferenceLine,
+    ReferenceArea,
 } from 'recharts';
 import { chartAxis, chartGrid, chartTooltip, SERIES_COLORS } from '@/components/charts/chartTheme';
+import { TSB_ZONES } from '@/lib/metrics/fitness';
 import { format } from 'date-fns';
 import { BarChart2, Layers } from 'lucide-react';
 
@@ -49,6 +51,8 @@ export interface SplitPmcChartProps {
     isLoading?: boolean;
     title?: string;
     hideRangeSelector?: boolean;
+    raceDate?: string | null;
+    raceName?: string | null;
 }
 
 interface CustomTooltipProps {
@@ -82,16 +86,16 @@ function CustomPmcTooltip({ active, payload, label, viewMode }: CustomTooltipPro
     let tsbStatus = 'Neutral';
     let tsbClass = 'text-foreground-muted';
     if (tsbVal !== null) {
-        if (tsbVal >= 25) {
+        if (tsbVal >= TSB_ZONES.PEAKED_MIN) {
             tsbStatus = 'Peaked';
             tsbClass = 'text-positive';
-        } else if (tsbVal >= 10) {
+        } else if (tsbVal >= TSB_ZONES.FRESH_MIN) {
             tsbStatus = 'Fresh';
             tsbClass = 'text-positive';
-        } else if (tsbVal <= -25) {
+        } else if (tsbVal < TSB_ZONES.OPTIMAL_BUILD_MIN) {
             tsbStatus = 'High Fatigue';
             tsbClass = 'text-negative';
-        } else if (tsbVal <= -10) {
+        } else if (tsbVal < TSB_ZONES.MAINTENANCE_MIN) {
             tsbStatus = 'Tired';
             tsbClass = 'text-accent-orange';
         }
@@ -137,6 +141,8 @@ function SplitPmcChartComponent({
     isLoading = false,
     title = 'Performance Management Chart (PMC)',
     hideRangeSelector = false,
+    raceDate = null,
+    raceName = null,
 }: SplitPmcChartProps) {
     const [viewMode, setViewMode] = useState<PmcViewMode>(initialView);
     const [localRange, setLocalRange] = useState<PmcRange>(initialRange);
@@ -226,6 +232,12 @@ function SplitPmcChartComponent({
         });
     }, [filteredData]);
 
+    const raceMarkerLabel = useMemo(() => {
+        if (!raceDate) return undefined;
+        const targetKey = raceDate.slice(0, 10);
+        return chartData.find((d) => d.rawDate?.slice(0, 10) === targetKey)?.dateFormatted;
+    }, [raceDate, chartData]);
+
     if (isLoading) {
         return (
             <div className="glass-card p-6 h-80 flex flex-col items-center justify-center">
@@ -269,9 +281,9 @@ function SplitPmcChartComponent({
                             type="button"
                             onClick={() => setViewMode('combined')}
                             aria-pressed={viewMode === 'combined'}
-                            className={`px-2.5 py-1 font-medium rounded-md transition-all ${
+                            className={`px-2.5 py-1 font-medium rounded-md border transition-all ${
                                 viewMode === 'combined'
-                                    ? 'bg-positive text-background shadow-xs font-semibold'
+                                    ? 'bg-[var(--accent-cobalt-soft)] text-foreground border-[var(--accent-cobalt)]/40 shadow-xs font-semibold'
                                     : 'text-foreground-muted hover:text-foreground'
                             }`}
                         >
@@ -394,6 +406,47 @@ function SplitPmcChartComponent({
                             stroke="var(--line)"
                             strokeDasharray="2 2"
                         />
+
+                        {/* Shaded TSB Form Bands (direct children required by Recharts) */}
+                        {viewMode !== 'split' && (
+                            <ReferenceArea
+                                yAxisId="left"
+                                y1={5}
+                                y2={25}
+                                fill="var(--positive)"
+                                fillOpacity={0.05}
+                                ifOverflow="hidden"
+                            />
+                        )}
+                        {viewMode !== 'split' && (
+                            <ReferenceArea
+                                yAxisId="left"
+                                y1={-30}
+                                y2={-10}
+                                fill="var(--accent-cobalt)"
+                                fillOpacity={0.05}
+                                ifOverflow="hidden"
+                            />
+                        )}
+                        {viewMode !== 'split' && (
+                            <ReferenceArea
+                                yAxisId="left"
+                                y1={-60}
+                                y2={-30}
+                                fill="var(--negative)"
+                                fillOpacity={0.06}
+                                ifOverflow="hidden"
+                            />
+                        )}
+                        {raceMarkerLabel && (
+                            <ReferenceLine
+                                yAxisId="left"
+                                x={raceMarkerLabel}
+                                stroke="var(--accent-cobalt)"
+                                strokeDasharray="3 3"
+                                label={raceName ? { value: raceName, position: 'insideTopRight', fontSize: 10, fill: 'var(--accent-cobalt)' } : undefined}
+                            />
+                        )}
 
                         {/* === COMBINED VIEW (direct children required by Recharts 2.x) === */}
                         {viewMode === 'combined' && (

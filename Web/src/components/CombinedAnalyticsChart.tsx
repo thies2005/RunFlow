@@ -21,6 +21,7 @@ interface DataPoint {
 export type TimeRange = 'ALL' | '1Y' | '6M' | '3M' | '1M';
 
 interface CombinedAnalyticsChartProps {
+    hideRangeSelector?: boolean;
     data: DataPoint[];
     timeRange: TimeRange;
     onTimeRangeChange: (_range: TimeRange) => void;
@@ -111,28 +112,26 @@ const TimeRangeButtons = memo(({
 TimeRangeButtons.displayName = 'TimeRangeButtons';
 
 // Memoized date formatter for tick labels
-const useDateFormatter = (timeRange: TimeRange) => {
+const useDateFormatter = (timeRange: TimeRange, dataSpanDays: number) => {
     return useMemo(() => {
         return (val: string) => {
             const date = new Date(val);
-            if (timeRange === '1M') {
-                return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
-            } else if (['3M', '6M'].includes(timeRange)) {
+            if (Number.isNaN(date.getTime())) return val;
+            if (dataSpanDays <= 120 || timeRange === '1M' || timeRange === '3M') {
                 return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            } else {
-                return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
             }
+            return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
         };
-    }, [timeRange]);
+    }, [timeRange, dataSpanDays]);
 };
 
 
-function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: CombinedAnalyticsChartProps) {
+function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeSelector = false }: CombinedAnalyticsChartProps) {
     const [visibleSeries, setVisibleSeries] = useState<Record<SeriesKey, boolean>>({
         vo2max: true,
-        ctl: true,
-        atl: true,
-        tsb: true,
+        ctl: false,
+        atl: false,
+        tsb: false,
         volume: true,
         trainingTime: true,
     });
@@ -160,6 +159,13 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
 
         return data.filter(d => new Date(d.date) >= cutoff);
     }, [data, timeRange]);
+
+    const firstMs = filteredData.length > 0 ? new Date(filteredData[0].date).getTime() : NaN;
+    const lastMs = filteredData.length > 0 ? new Date(filteredData[filteredData.length - 1].date).getTime() : NaN;
+    const dataSpanDays =
+        Number.isFinite(firstMs) && Number.isFinite(lastMs)
+            ? Math.max(0, (lastMs - firstMs) / 86_400_000)
+            : 0;
 
     // Convert training time to hours for display
     const chartData = useMemo(() => {
@@ -200,7 +206,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
         };
     }, [filteredData, chartData]);
 
-    const tickFormatter = useDateFormatter(timeRange);
+    const tickFormatter = useDateFormatter(timeRange, dataSpanDays);
 
     if (!data.length) {
         return (
@@ -216,8 +222,9 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
                 <h3 className="text-lg font-semibold text-foreground">Combined Analytics Overview</h3>
 
-                {/* Time Range Filter */}
-                <TimeRangeButtons timeRange={timeRange} onTimeRangeChange={onTimeRangeChange} />
+                {!hideRangeSelector && (
+                    <TimeRangeButtons timeRange={timeRange} onTimeRangeChange={onTimeRangeChange} />
+                )}
             </div>
 
             <div role="group" aria-label="Analytics quick views" className="mb-3 flex flex-wrap gap-2">
@@ -275,12 +282,12 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
                                 tickFormatter={(val) => val.toFixed(0)}
                             />
 
-                            {/* Volume Y-Axis (hidden, used for scaling Volume and Time) */}
+                            {/* Volume and Time Y-Axis */}
                             <YAxis {...chartAxis}
                                 yAxisId="volume"
                                 orientation="right"
                                 domain={domains.volume as [number, number]}
-                                hide={true}
+                                hide={!(visibleSeries.volume || visibleSeries.trainingTime) || (visibleSeries.ctl || visibleSeries.atl || visibleSeries.tsb)}
                             />
 
                             <Tooltip content={<ChartTooltip labelFormatter={(label: any) => new Date(label).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} formatter={(value: any) => typeof value === 'number' ? value.toFixed(1) : value} />} />
@@ -398,10 +405,10 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
 
             {/* Legend */}
             <div className="mt-4 flex flex-wrap justify-center gap-4 text-xs text-foreground-muted">
-                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full bg-positive"></div><span>Aerobic Fitness (VO2max) = Aerobic power</span></div>
-                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full bg-accent-blue"></div><span>CTL = Long-term fitness</span></div>
-                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full bg-workout-tempo"></div><span>ATL = Short-term fatigue</span></div>
-                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full bg-accent-orange"></div><span>TSB = Form (CTL - ATL)</span></div>
+                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: SERIES_CONFIG.vo2max.color }} /><span>Aerobic Fitness (VO2max) = Aerobic power</span></div>
+                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: SERIES_CONFIG.ctl.color }} /><span>CTL = Long-term fitness</span></div>
+                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: SERIES_CONFIG.atl.color }} /><span>ATL = Short-term fatigue</span></div>
+                <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: SERIES_CONFIG.tsb.color }} /><span>TSB = Form (CTL - ATL)</span></div>
             </div>
         </div >
     );
@@ -411,6 +418,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange }: Combined
 export default memo(CombinedAnalyticsChart, (prevProps, nextProps) => {
     return (
         prevProps.data === nextProps.data &&
-        prevProps.timeRange === nextProps.timeRange
+        prevProps.timeRange === nextProps.timeRange &&
+        prevProps.hideRangeSelector === nextProps.hideRangeSelector
     );
 });

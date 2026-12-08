@@ -440,6 +440,24 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                             Analyse
                         </Link>
 
+                        {(() => {
+                            const coachParts = [
+                                `${name} (${getFormattedDate(activity.startDate)})`,
+                                activity.distance > 0 ? `${(activity.distance / 1000).toFixed(2)} km` : null,
+                                activity.movingTime > 0 ? formatDuration(activity.movingTime) : null,
+                                activity.averageHr ? `avg HR ${Math.round(activity.averageHr)} bpm` : null,
+                            ].filter(Boolean);
+                            const coachPrompt = `Please analyze this completed session: ${coachParts.join(', ')}.`;
+                            return (
+                                <Link
+                                    href={`/chat?prompt=${encodeURIComponent(coachPrompt)}`}
+                                    className="btn-secondary text-xs inline-flex items-center gap-1.5"
+                                >
+                                    Ask Coach about this session
+                                </Link>
+                            );
+                        })()}
+
                         <div className="relative group">
                             <div className="flex items-center gap-2 px-3 py-2 bg-background-tertiary hover:bg-background-secondary rounded-md border border-line transition-colors cursor-pointer">
                                 <Tag className="w-4 h-4 text-foreground-muted" />

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { differenceInDays } from 'date-fns';
+import { daysUntilRace } from '@/lib/plans/calendar-date';
 import { Activity, Calendar, Gauge, Target, Flame } from 'lucide-react';
 import { interpretTsb } from '@/lib/metrics/fitness';
 import type { AnalyticsStats, Goal, ActivityListItem } from '@/lib/types';
@@ -15,6 +15,7 @@ interface DashboardSnapshot {
 interface CoachContextRailProps {
     onSelectPrompt: (_prompt: string) => void;
     className?: string;
+    isAiPending?: boolean;
 }
 
 const PLAYBOOKS: Array<{ title: string; subtitle: string; prompt: string }> = [
@@ -40,7 +41,7 @@ const PLAYBOOKS: Array<{ title: string; subtitle: string; prompt: string }> = [
     },
 ];
 
-export default function CoachContextRail({ onSelectPrompt, className = '' }: CoachContextRailProps) {
+export default function CoachContextRail({ onSelectPrompt, className = '', isAiPending }: CoachContextRailProps) {
     const { data, isLoading } = useQuery<DashboardSnapshot>({
         queryKey: ['coach-athlete-context'],
         queryFn: async () => {
@@ -57,13 +58,20 @@ export default function CoachContextRail({ onSelectPrompt, className = '' }: Coa
 
     const parsedRace = goal?.raceDate ? new Date(goal.raceDate) : null;
     const raceDays = parsedRace && Number.isFinite(parsedRace.getTime())
-        ? differenceInDays(parsedRace, new Date())
+        && goal?.raceDate
+        ? daysUntilRace(goal.raceDate)
         : null;
 
     const hasLoad = typeof stats?.ctl === 'number' && typeof stats?.atl === 'number'
         && (stats.ctl > 0 || stats.atl > 0);
     const tsbVal = hasLoad && typeof stats?.tsb === 'number' ? Math.round(stats.tsb) : null;
     const tsbMeta = tsbVal !== null ? interpretTsb(tsbVal) : null;
+    const acwrVal = typeof stats?.workloadRatio === 'number' && Number.isFinite(stats.workloadRatio)
+        ? stats.workloadRatio
+        : null;
+    const isOverloaded =
+        (typeof stats?.tsb === 'number' && stats.tsb <= -30) ||
+        (acwrVal !== null && acwrVal > 1.5);
 
     return (
         <aside
@@ -76,6 +84,15 @@ export default function CoachContextRail({ onSelectPrompt, className = '' }: Coa
             </div>
 
             <div className="p-4 space-y-4 flex-1">
+                {isOverloaded && (
+                    <div
+                        role="status"
+                        className="rounded-md border border-negative/40 bg-negative/10 p-3 text-xs text-foreground"
+                    >
+                        High fatigue detected — consider reducing intensity this week.
+                    </div>
+                )}
+
                 {/* Active Race Goal */}
                 <div className="glass-card p-3.5">
                     <div className="flex items-center justify-between gap-2 text-xs text-foreground-muted mb-1.5">
@@ -107,7 +124,7 @@ export default function CoachContextRail({ onSelectPrompt, className = '' }: Coa
 
                 {/* Live Fitness & Load Grid */}
                 <div className="glass-card overflow-hidden divide-y divide-line">
-                    <div className="grid grid-cols-2 divide-x divide-line">
+                    <div className={`grid ${acwrVal !== null ? 'grid-cols-3' : 'grid-cols-2'} divide-x divide-line`}>
                         <div className="p-3">
                             <div className="flex items-center gap-1 text-[11px] text-foreground-muted">
                                 <Gauge className="w-3 h-3 text-[var(--accent-cobalt)]" aria-hidden="true" />
@@ -126,6 +143,16 @@ export default function CoachContextRail({ onSelectPrompt, className = '' }: Coa
                                 {tsbVal !== null ? (tsbVal > 0 ? `+${tsbVal}` : `${tsbVal}`) : '—'}
                             </p>
                         </div>
+                        {acwrVal !== null && (
+                            <div className="p-3">
+                                <div className="flex items-center gap-1 text-[11px] text-foreground-muted">
+                                    <span>ACWR</span>
+                                </div>
+                                <p className={`mt-1 text-base font-semibold font-mono tabular-nums ${acwrVal > 1.5 ? 'text-negative' : 'text-foreground'}`}>
+                                    {acwrVal.toFixed(2)}
+                                </p>
+                            </div>
+                        )}
                     </div>
                     <div className="px-3 py-2.5 flex items-center justify-between text-xs font-mono tabular-nums text-foreground-muted">
                         <span>CTL <strong className="text-foreground">{hasLoad && stats ? Math.round(stats.ctl) : '—'}</strong></span>
@@ -163,7 +190,9 @@ export default function CoachContextRail({ onSelectPrompt, className = '' }: Coa
                                 key={pb.title}
                                 type="button"
                                 onClick={() => onSelectPrompt(pb.prompt)}
-                                className="w-full text-left glass-card glass-card-hover px-3 py-2.5 transition-colors cursor-pointer"
+                                disabled={isAiPending}
+                                title={isAiPending ? 'Available once AI coaching is enabled' : undefined}
+                                className="w-full text-left glass-card glass-card-hover px-3 py-2.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 <p className="text-xs font-semibold text-foreground">{pb.title}</p>
                                 <p className="text-[11px] text-foreground-muted mt-0.5">{pb.subtitle}</p>

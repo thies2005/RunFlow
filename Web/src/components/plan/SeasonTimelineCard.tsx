@@ -13,7 +13,7 @@ export function SeasonTimelineCard({ season }: { season: SeasonOverview }) {
     if (!season.events.length) return null;
 
     return (
-        <section aria-labelledby={titleId} className="rounded-xl border border-line bg-background p-4">
+        <section aria-labelledby={titleId} className="glass-card p-4">
             <h2 id={titleId} className="font-semibold">Race Timing</h2>
             <ol className="mt-2 divide-y divide-line">
                 {season.events.map(event => (
@@ -32,10 +32,10 @@ export function SeasonTimelineCard({ season }: { season: SeasonOverview }) {
                             </span>
                         )}
                         <div className="flex flex-wrap gap-2 text-xs text-foreground-muted">
-                            <span className="rounded-full border border-line px-2 py-0.5">
+                            <span className="rounded-[4px] border border-line px-2 py-0.5">
                                 {event.taperDays}d taper
                             </span>
-                            <span className="rounded-full border border-line px-2 py-0.5">
+                            <span className="rounded-[4px] border border-line px-2 py-0.5">
                                 {event.recoveryDays}d recovery
                             </span>
                         </div>

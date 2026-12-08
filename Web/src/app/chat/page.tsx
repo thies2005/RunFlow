@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useEffect, useRef, useState, Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { Menu, X, Book, Settings2 } from 'lucide-react';
+import { Activity, Menu, X, Book, Settings2 } from 'lucide-react';
 import { AppTopBar } from '@/components/layout/AppTopBar';
 import CoachContextRail from '@/components/chat/CoachContextRail';
+import { daysUntilRace } from '@/lib/plans/calendar-date';
 
 const AiChat = dynamic(() => import('@/components/AiChat'), { ssr: false, loading: () => <div className="flex-1 bg-background" /> });
 const AiSettingsModal = dynamic(() => import('@/components/AiSettingsModal'), { ssr: false, loading: () => null });
@@ -17,11 +19,76 @@ function ChatContent() {
     const sessionId = searchParams.get('sessionId') || undefined;
     const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+    const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
+    const telemetryRef = useRef<HTMLDialogElement>(null);
     const [isPromptLibraryOpen, setIsPromptLibraryOpen] = useState(false);
     const [resetKey, setResetKey] = useState(0);
-    const [queuedPrompt, setQueuedPrompt] = useState<string | undefined>(undefined);
+    const [queuedPrompt, setQueuedPrompt] = useState<string | undefined>(
+        () => searchParams.get('prompt')?.trim() || undefined,
+    );
+    const [autoSendQueued, setAutoSendQueued] = useState(false);
+
+    const { data: aiSettingsData } = useQuery<{ settings?: { aiEnabled: boolean; adminAllowed?: boolean } }>({
+        queryKey: ['ai-settings'],
+        staleTime: 60_000,
+        queryFn: async () => {
+            const res = await fetch('/api/ai/settings');
+            if (!res.ok) throw new Error('Failed to fetch settings');
+            return res.json();
+        },
+    });
+    const aiSettings = aiSettingsData?.settings;
+    const isAiPending = aiSettings
+        ? !aiSettings.aiEnabled || aiSettings.adminAllowed === false
+        : false;
+
+    const { data: dashboardData } = useQuery({
+        queryKey: ['dashboard-data'],
+        staleTime: 60_000,
+        queryFn: async () => {
+            const res = await fetch('/api/dashboard');
+            if (!res.ok) return null;
+            return res.json();
+        },
+    });
+
+    const activeGoal =
+        dashboardData?.goals?.goals?.find((g: { isActive?: boolean }) => g.isActive) ??
+        dashboardData?.goals?.goals?.[0] ??
+        null;
+
+    const telemetrySummary = dashboardData?.stats || activeGoal
+        ? {
+              ctl: dashboardData?.stats?.ctl,
+              atl: dashboardData?.stats?.atl,
+              tsb: dashboardData?.stats?.tsb,
+              vdot: dashboardData?.stats?.vdot,
+              goalName: activeGoal?.name,
+              daysToRace: activeGoal?.raceDate ? daysUntilRace(activeGoal.raceDate) : null,
+          }
+        : null;
+
+    useEffect(() => {
+        if (!isTelemetryOpen) return;
+
+        const dialog = telemetryRef.current;
+        if (!dialog) return;
+
+        dialog.showModal();
+        const desktop = window.matchMedia('(min-width: 1280px)');
+        const closeOnDesktop = () => {
+            if (desktop.matches) setIsTelemetryOpen(false);
+        };
+        desktop.addEventListener('change', closeOnDesktop);
+
+        return () => {
+            desktop.removeEventListener('change', closeOnDesktop);
+            dialog.close();
+        };
+    }, [isTelemetryOpen]);
 
     const handleNewChat = () => {
+        setAutoSendQueued(false);
         setQueuedPrompt(undefined);
         if (!sessionId) {
             setResetKey(prev => prev + 1);
@@ -31,6 +98,7 @@ function ChatContent() {
     };
 
     const handlePlaybookPrompt = (prompt: string) => {
+        setAutoSendQueued(true);
         setQueuedPrompt(prompt);
         setResetKey(prev => prev + 1);
     };
@@ -41,7 +109,7 @@ function ChatContent() {
             <div className="flex flex-1 min-h-0 overflow-hidden">
                 {/* Desktop Sessions Sidebar */}
                 <aside className="hidden md:block w-[252px] flex-shrink-0">
-                    <ChatSidebar sessionId={sessionId} onNewChat={handleNewChat} />
+                    <ChatSidebar isAiPending={isAiPending} sessionId={sessionId} onNewChat={handleNewChat} />
                 </aside>
 
                 {/* Mobile Sidebar Drawer */}
@@ -59,7 +127,7 @@ function ChatContent() {
                                     <X className="w-5 h-5" aria-hidden="true" />
                                 </button>
                             </div>
-                            <ChatSidebar sessionId={sessionId} onCloseMobile={() => setIsMobileSidebarOpen(false)} onNewChat={handleNewChat} />
+                            <ChatSidebar isAiPending={isAiPending} sessionId={sessionId} onCloseMobile={() => setIsMobileSidebarOpen(false)} onNewChat={handleNewChat} />
                         </aside>
                     </div>
                 )}
@@ -75,8 +143,17 @@ function ChatContent() {
                         <div className="flex items-center gap-2 shrink-0">
                             <button
                                 type="button"
+                                onClick={() => setIsTelemetryOpen(true)}
+                                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs xl:hidden"
+                            >
+                                <Activity className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" aria-hidden="true" />
+                                Telemetry
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => setIsPromptLibraryOpen(true)}
-                                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                                disabled={isAiPending}
+                                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                                 <Book className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" aria-hidden="true" />
                                 Prompt library
@@ -103,14 +180,24 @@ function ChatContent() {
                             <Menu className="w-5 h-5" aria-hidden="true" />
                         </button>
                         <span className="font-semibold text-sm text-[color:var(--topbar-fg)]">Coach</span>
-                        <button
-                            type="button"
-                            aria-label="Open prompt library"
-                            onClick={() => setIsPromptLibraryOpen(true)}
-                            className="topbar-btn p-2 -mr-2"
-                        >
-                            <Book className="w-5 h-5" aria-hidden="true" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => setIsTelemetryOpen(true)}
+                                className="topbar-btn px-2 py-1 text-xs font-medium"
+                            >
+                                Telemetry
+                            </button>
+                            <button
+                                type="button"
+                                aria-label="Open prompt library"
+                                onClick={() => setIsPromptLibraryOpen(true)}
+                                disabled={isAiPending}
+                                className="topbar-btn p-2 -mr-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                                <Book className="w-5 h-5" aria-hidden="true" />
+                            </button>
+                        </div>
                     </header>
 
                     <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
@@ -118,7 +205,8 @@ function ChatContent() {
                             key={resetKey}
                             sessionId={sessionId}
                             initialPrompt={queuedPrompt}
-                            autoSend={Boolean(queuedPrompt)}
+                            autoSend={autoSendQueued}
+                            telemetrySummary={telemetrySummary}
                             onOpenSettings={() => setIsAiSettingsOpen(true)}
                             isPromptLibraryOpen={isPromptLibraryOpen}
                             onClosePromptLibrary={() => setIsPromptLibraryOpen(false)}
@@ -129,10 +217,45 @@ function ChatContent() {
 
                 {/* Right Live Athlete Context Rail (Desktop XL) */}
                 <CoachContextRail
+                    isAiPending={isAiPending}
                     onSelectPrompt={handlePlaybookPrompt}
                     className="hidden xl:flex w-[288px] flex-shrink-0"
                 />
             </div>
+
+            {isTelemetryOpen && (
+                <dialog
+                    ref={telemetryRef}
+                    aria-label="Athlete telemetry"
+                    onCancel={(event) => {
+                        event.preventDefault();
+                        setIsTelemetryOpen(false);
+                    }}
+                    onClick={(event) => {
+                        if (event.target === event.currentTarget) setIsTelemetryOpen(false);
+                    }}
+                    className="fixed inset-0 left-auto m-0 h-dvh max-h-dvh w-[min(100%,22rem)] max-w-full border-l border-line bg-background-secondary p-0 open:flex open:flex-col backdrop:bg-black/50 xl:hidden"
+                >
+                    <div className="relative flex h-full min-h-0 flex-col">
+                        <button
+                            type="button"
+                            onClick={() => setIsTelemetryOpen(false)}
+                            aria-label="Close athlete telemetry"
+                            className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-foreground-muted hover:bg-surface-hover hover:text-foreground"
+                        >
+                            <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <CoachContextRail
+                            isAiPending={isAiPending}
+                            onSelectPrompt={(prompt) => {
+                                handlePlaybookPrompt(prompt);
+                                setIsTelemetryOpen(false);
+                            }}
+                            className="min-h-0"
+                        />
+                    </div>
+                </dialog>
+            )}
 
             <AiSettingsModal
                 isOpen={isAiSettingsOpen}

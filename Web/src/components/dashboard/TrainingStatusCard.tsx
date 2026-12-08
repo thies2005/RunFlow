@@ -335,8 +335,8 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
         atlPercent
     } = userMetrics;
 
-    const [showAbsoluteAtl, setShowAbsoluteAtl] = useState(false);
-    const [showAbsoluteCtl, setShowAbsoluteCtl] = useState(false);
+    const [showAbsoluteAtl, setShowAbsoluteAtl] = useState(true);
+    const [showAbsoluteCtl, setShowAbsoluteCtl] = useState(true);
     const [layoutMode, setLayoutMode] = useState<DashboardStatusLayoutMode>('COMBINED_STRIP');
     const [selectedCyclingMetrics, setSelectedCyclingMetrics] = useState<CyclingDashboardMetricId[]>(DEFAULT_CYCLING_METRICS);
     const [selectedRunningMetrics, setSelectedRunningMetrics] = useState<RunningDashboardMetricId[]>(DEFAULT_RUNNING_METRICS);
@@ -453,7 +453,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
 
                 <div className="flex justify-between text-xs text-foreground-muted font-semibold px-1">
                     <span>Low</span>
-                    <span className="text-positive/70 font-semibold absolute left-[35%] -translate-x-1/2">Sweet Spot (0.8 - 1.3)</span>
+                    <span className="text-positive/70 font-semibold absolute left-[52.5%] -translate-x-1/2">Sweet Spot (0.8 - 1.3)</span>
                     <span className="font-mono tabular-nums">{ratio > 2 ? ratio.toFixed(2) : '2.0+'}</span>
                 </div>
             </div>
@@ -587,7 +587,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 h-full">
                 {/* BOX 1: RUNNING TRAINING STATUS */}
                 <div className="glass-card p-6 h-full flex flex-col justify-between min-h-[400px]">
-                    <h2 className="text-lg font-semibold text-foreground-muted mb-5 shrink-0">Running Status</h2>
+                    <h2 className="text-lg font-semibold text-foreground-muted mb-5 shrink-0">Running status</h2>
 
                     <div className="grid grid-cols-2 gap-4 mb-5 shrink-0">
                         <div className="flex items-center gap-3">
@@ -617,7 +617,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                                     )}
                                 </div>
                                 {vdot > 0 && (
-                                    <p className="text-[10px] font-mono text-foreground-muted mt-0.5">
+                                    <p className="text-[11px] font-mono text-foreground-muted mt-0.5">
                                         Run VDOT: {vdot.toFixed(1)}
                                     </p>
                                 )}
@@ -629,12 +629,12 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                         <div className="mb-5 p-2.5 rounded-md bg-background-tertiary/70 border border-line grid grid-cols-2 gap-2 shrink-0">
                             {activeRunningOptions.map((opt) => (
                                 <div key={opt.id} className="p-2 rounded bg-background-secondary border border-line/70">
-                                    <span className="block text-[10px] text-foreground-muted truncate">{opt.shortLabel}</span>
+                                    <span className="block text-[11px] text-foreground-muted truncate">{opt.shortLabel}</span>
                                     <div className="flex items-baseline gap-1 mt-0.5">
                                         <span className={`text-sm font-mono font-bold tabular-nums ${opt.colorClass}`}>
                                             {formatRunningMetricValue(opt.id)}
                                         </span>
-                                        <span className="text-[9px] text-foreground-muted font-mono">{opt.unit}</span>
+                                        <span className="text-[11px] text-foreground-muted font-mono">{opt.unit}</span>
                                     </div>
                                 </div>
                             ))}
@@ -647,7 +647,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
 
                 {/* BOX 2: CYCLING TRAINING STATUS */}
                 <div className="glass-card p-6 h-full flex flex-col justify-between min-h-[400px]">
-                    <h2 className="text-lg font-semibold text-foreground-muted mb-5 shrink-0">Cycling Status</h2>
+                    <h2 className="text-lg font-semibold text-foreground-muted mb-5 shrink-0">Cycling status</h2>
 
                     <div className="grid grid-cols-2 gap-4 mb-5 shrink-0">
                         <div className="flex items-center gap-3">
@@ -660,7 +660,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                                     {activeFtpWatts > 0 ? `${activeFtpWatts}W` : '-'}
                                 </p>
                                 {wPerKg > 0 && (
-                                    <p className="text-[10px] font-mono text-positive mt-0.5">{wPerKg.toFixed(2)} W/kg</p>
+                                    <p className="text-[11px] font-mono text-positive mt-0.5">{wPerKg.toFixed(2)} W/kg</p>
                                 )}
                             </div>
                         </div>
@@ -674,7 +674,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                                 <p className="text-2xl font-mono tabular-nums font-semibold text-foreground leading-tight">
                                     {cyclingVo2max > 0 ? cyclingVo2max.toFixed(1) : '-'}
                                 </p>
-                                <p className="text-[10px] font-mono text-foreground-muted mt-0.5">
+                                <p className="text-[11px] font-mono text-foreground-muted mt-0.5">
                                     ACSM Power Formula
                                 </p>
                             </div>
@@ -685,12 +685,12 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                         <div className="mb-5 p-2.5 rounded-md bg-background-tertiary/70 border border-line grid grid-cols-2 gap-2 shrink-0">
                             {activeCyclingOptions.map((opt) => (
                                 <div key={opt.id} className="p-2 rounded bg-background-secondary border border-line/70">
-                                    <span className="block text-[10px] text-foreground-muted truncate">{opt.shortLabel}</span>
+                                    <span className="block text-[11px] text-foreground-muted truncate">{opt.shortLabel}</span>
                                     <div className="flex items-baseline gap-1 mt-0.5">
                                         <span className={`text-sm font-mono font-bold tabular-nums ${opt.colorClass}`}>
                                             {formatCyclingMetricValue(opt.id)}
                                         </span>
-                                        <span className="text-[9px] text-foreground-muted font-mono">{opt.unit}</span>
+                                        <span className="text-[11px] text-foreground-muted font-mono">{opt.unit}</span>
                                     </div>
                                 </div>
                             ))}
@@ -713,14 +713,18 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
     return (
         <div className="glass-card p-6 h-full flex flex-col justify-between min-h-[400px] relative">
             <h2 className="text-lg font-semibold text-foreground-muted mb-5 shrink-0">
-                {layoutMode === 'CYCLING_HERO' ? 'Cycling Status' : 'Training Status'}
-                <span className="block text-xs font-normal text-foreground-muted">Daily fitness cache as of latest update; activity-based load, distinct from completed-plan effort.</span>
+                {layoutMode === 'CYCLING_HERO' ? 'Cycling status' : 'Training status'}
+                <span
+                    title="Daily fitness cache as of latest update; activity-based load, distinct from completed-plan effort."
+                    className="ml-2 inline-flex size-4 items-center justify-center rounded-full border border-line text-[11px] font-medium align-middle"
+                >
+                    ?
+                </span>
                 {weeklyBikeTssMissing > 0 && <span className="block text-xs font-normal text-foreground-muted">Weekly bike TSS excludes {weeklyBikeTssMissing} {weeklyBikeTssMissing === 1 ? 'ride' : 'rides'} without load data.</span>}
             </h2>
 
-            {/* Top Metrics Grid */}
-            <div className="grid grid-cols-2 gap-4 mb-5 shrink-0">
-                {layoutMode === 'CYCLING_HERO' ? (
+            {layoutMode === 'CYCLING_HERO' ? (
+                <div className="grid grid-cols-2 gap-4 mb-5 shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-md bg-accent-orange/15 flex items-center justify-center shrink-0">
                             <Zap className="w-5 h-5 text-accent-orange" />
@@ -731,11 +735,24 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                                 {activeFtpWatts > 0 ? `${activeFtpWatts}W` : '-'}
                             </p>
                             {wPerKg > 0 && (
-                                <p className="text-[10px] font-mono text-positive mt-0.5">{wPerKg.toFixed(2)} W/kg</p>
+                                <p className="text-[11px] font-mono text-positive mt-0.5">{wPerKg.toFixed(2)} W/kg</p>
                             )}
                         </div>
                     </div>
-                ) : isCyclist ? (
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-md bg-positive/15 flex items-center justify-center shrink-0">
+                            <Activity className="w-5 h-5 text-positive" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-xs text-foreground-muted font-semibold leading-tight">Cycling VO2max</p>
+                            <p className="text-2xl font-mono tabular-nums font-semibold text-foreground leading-tight">
+                                {cyclingVo2max > 0 ? cyclingVo2max.toFixed(1) : '-'}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            ) : isCyclist && (
+                <div className="mb-5 shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-md bg-accent-blue/15 flex items-center justify-center shrink-0">
                             <Bike className="w-5 h-5 text-accent-blue" />
@@ -745,7 +762,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                             <p className="text-2xl font-mono tabular-nums font-semibold text-foreground leading-tight">
                                 {weeklyBikeKm > 0 ? `${weeklyBikeKm} km` : weeklyBikeTss > 0 ? `${weeklyBikeTss} TSS` : activeFtpWatts > 0 ? `${activeFtpWatts}W` : '0 km'}
                             </p>
-                            <p className="text-[10px] font-mono text-positive mt-0.5">
+                            <p className="text-[11px] font-mono text-positive mt-0.5">
                                 {weeklyBikeKm > 0 && weeklyBikeTss > 0
                                     ? `${weeklyBikeTss} TSS`
                                     : activeFtpWatts > 0
@@ -754,75 +771,37 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                             </p>
                         </div>
                     </div>
-                ) : (
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-md bg-workout-recovery/15 flex items-center justify-center shrink-0">
-                            <TrendingUp className="w-5 h-5 text-workout-recovery" />
-                        </div>
-                        <div>
-                            <p className="text-xs text-foreground-muted font-semibold leading-tight">Shape</p>
-                            <p className="text-2xl font-mono tabular-nums font-semibold text-foreground leading-tight">{shapePercent}%</p>
-                        </div>
-                    </div>
-                )}
-
-                {/* Aerobic Fitness (VO2max) */}
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-md bg-positive/15 flex items-center justify-center shrink-0">
-                        <Activity className="w-5 h-5 text-positive" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                        <p className="text-xs text-foreground-muted font-semibold leading-tight">
-                            {layoutMode === 'CYCLING_HERO' ? 'Cycling VO2max' : 'Aerobic Fitness (VO2max)'}
-                        </p>
-                        <div className="flex items-baseline justify-between gap-1">
-                            <p className="text-2xl font-mono tabular-nums font-semibold text-foreground leading-tight">
-                                {layoutMode === 'CYCLING_HERO'
-                                    ? (cyclingVo2max > 0 ? cyclingVo2max.toFixed(1) : '-')
-                                    : (aerobicVo2max > 0 ? aerobicVo2max.toFixed(1) : cyclingVo2max > 0 ? cyclingVo2max.toFixed(1) : '-')}
-                            </p>
-                            {layoutMode !== 'CYCLING_HERO' && correctionFactor !== 1.0 && (
-                                <span className="text-xs font-mono tabular-nums text-positive font-semibold bg-positive/10 px-1 py-0.5 rounded leading-none shrink-0 border border-positive/20">
-                                    {correctionFactor.toFixed(1)}x
-                                </span>
-                            )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono text-foreground-muted">
-                            {vdot > 0 && layoutMode !== 'CYCLING_HERO' && <span>Run VDOT: {vdot.toFixed(1)}</span>}
-                            {cyclingVo2max > 0 && layoutMode !== 'CLASSIC_RUN' && layoutMode !== 'CYCLING_HERO' && (
-                                <span className="text-accent-orange font-semibold">
-                                    {vdot > 0 ? '· ' : ''}Bike VO2: {cyclingVo2max.toFixed(1)}
-                                </span>
-                            )}
-                        </div>
-                    </div>
                 </div>
-            </div>
+            )}
 
             {/* Customizable Cycling Metrics Strip (Configured in App Settings) */}
             {(layoutMode === 'COMBINED_STRIP' || layoutMode === 'CYCLING_HERO') && middleCyclingOptions.length > 0 && (
                 <div className="mb-5 p-3 rounded-md bg-background-tertiary/70 border border-line space-y-2 shrink-0">
                     <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-positive flex items-center gap-1">
+                        <span className="text-[11px] font-semibold text-positive flex items-center gap-1">
                             <Bike className="w-3 h-3" />
-                            Cycling Metrics
+                            Cycling metrics
                         </span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2">
-                        {middleCyclingOptions.map((opt) => (
-                            <div key={opt.id} className="p-2 rounded bg-background-secondary border border-line/70">
-                                <span className="block text-[10px] text-foreground-muted truncate" title={opt.label}>
-                                    {opt.shortLabel}
-                                </span>
-                                <div className="flex items-baseline gap-1 mt-0.5">
-                                    <span className={`text-sm font-mono font-bold tabular-nums ${opt.colorClass}`}>
-                                        {formatCyclingMetricValue(opt.id)}
+                    {!cyclingVo2max && !activeFtpWatts && !wPerKg && !weeklyBikeTss ? (
+                        <p className="text-xs text-foreground-muted">Cycling power not configured — Set FTP in Settings</p>
+                    ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                            {middleCyclingOptions.map((opt) => (
+                                <div key={opt.id} className="p-2 rounded bg-background-secondary border border-line/70">
+                                    <span className="block text-[11px] text-foreground-muted truncate" title={opt.label}>
+                                        {opt.shortLabel}
                                     </span>
-                                    <span className="text-[9px] text-foreground-muted font-mono">{opt.unit}</span>
+                                    <div className="flex items-baseline gap-1 mt-0.5">
+                                        <span className={`text-sm font-mono font-bold tabular-nums ${opt.colorClass}`}>
+                                            {formatCyclingMetricValue(opt.id)}
+                                        </span>
+                                        <span className="text-[11px] text-foreground-muted font-mono">{opt.unit}</span>
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
-                    </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
 

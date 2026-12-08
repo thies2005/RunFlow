@@ -22,6 +22,9 @@ export interface DayEntry {
     tss: number;
     plannedTss: number;
     distance: number;
+    runDistance: number;
+    bikeDistance: number;
+    bikeDuration: number;
     duration: number;
     vdots: number[];
 }
@@ -35,6 +38,9 @@ export interface WeekEntry {
     tss: number;
     plannedTss: number;
     distance: number;
+    runDistance: number;
+    bikeDistance: number;
+    bikeDuration: number;
     avgVdot: number | null;
     ctl: number;
     atl: number;
@@ -49,6 +55,9 @@ export interface MonthEntry {
     tss: number;
     plannedTss: number;
     distance: number;
+    runDistance: number;
+    bikeDistance: number;
+    bikeDuration: number;
     avgVdot: number | null;
 }
 
@@ -104,6 +113,9 @@ export function buildDays(
                 tss: 0,
                 plannedTss: 0,
                 distance: 0,
+                runDistance: 0,
+                bikeDistance: 0,
+                bikeDuration: 0,
                 duration: 0,
                 vdots: [],
             };
@@ -127,6 +139,15 @@ export function buildDays(
         e.tss += resolvedActTss;
         e.distance += a.distance;
         e.duration += a.duration;
+        const isRide = a.sport === 'BIKE' || a.type === 'RIDE';
+        const isRun = !isRide && a.sport !== 'SWIM' && a.sport !== 'STRENGTH'
+            && a.type !== 'SWIM' && a.type !== 'STRENGTH' && a.type !== 'OTHER';
+        if (isRide) {
+            e.bikeDistance += a.distance ?? 0;
+            e.bikeDuration += a.duration ?? 0;
+        } else if (isRun) {
+            e.runDistance += a.distance ?? 0;
+        }
         if (a.vdot != null) e.vdots.push(a.vdot);
     }
 
@@ -166,6 +187,9 @@ export function buildWeeks(
         const tss = dayEntries.reduce((s, d) => s + d.tss, 0);
         const plannedTss = dayEntries.reduce((s, d) => s + d.plannedTss, 0);
         const distance = dayEntries.reduce((s, d) => s + d.distance, 0);
+        const runDistance = dayEntries.reduce((s, d) => s + d.runDistance, 0);
+        const bikeDistance = dayEntries.reduce((s, d) => s + d.bikeDistance, 0);
+        const bikeDuration = dayEntries.reduce((s, d) => s + d.bikeDuration, 0);
         const allVdots = dayEntries.flatMap((d) => d.vdots);
         const avgVdot = allVdots.length ? allVdots.reduce((a, b) => a + b, 0) / allVdots.length : null;
 
@@ -181,6 +205,9 @@ export function buildWeeks(
             tss,
             plannedTss,
             distance,
+            runDistance,
+            bikeDistance,
+            bikeDuration,
             avgVdot,
             ctl: 0, // filled below
             atl: 0,
@@ -193,35 +220,42 @@ export function buildWeeks(
 
 /* --------------------------------------------------------- CTL / ATL / TSB (EWMA) */
 
-/**
- * Populate CTL/ATL/TSB on a list of weeks using the classic
- * exponentially-weighted moving averages:
- *   CTL  (fitness,  ~42-day)  =>  alpha = 2/(42+1)
- *   ATL  (fatigue,  ~7-day)   =>  alpha = 2/(7+1)
- *   TSB  = CTL - ATL  (form)
- *
- * TSS is used as the daily load signal (falls back to TRIMP when TSS missing).
- * Stepping day-by-day across w.days rather than once per week.
- */
+export interface FitnessHistoryPoint {
+    date: string;
+    ctl: number;
+    atl: number;
+    tsb: number;
+}
+
+/** Use recorded fitness where available and advance the model for every other day. */
 export function fillFitness(
     weeks: WeekEntry[],
-    seed: { initialCtl: number; initialAtl: number },
+    opts?: { initialCtl?: number; initialAtl?: number; history?: FitnessHistoryPoint[] },
 ): WeekEntry[] {
-    const ctlAlpha = 2 / (42 + 1);
-    const atlAlpha = 2 / (7 + 1);
+    const historyByDate = new Map((opts?.history ?? []).map((p) => [p.date, p]));
+    let ctl = historyByDate.size > 0 ? 0 : (opts?.initialCtl ?? 50);
+    let atl = historyByDate.size > 0 ? 0 : (opts?.initialAtl ?? 55);
+    const ctlDecay = Math.exp(-1 / 42);
+    const atlDecay = Math.exp(-1 / 7);
 
-    let ctl = seed.initialCtl;
-    let atl = seed.initialAtl;
-
-    for (const w of weeks) {
-        for (const d of w.days) {
-            const dailyLoad = d.tss > 0 ? d.tss : (d.trimp > 0 ? Math.round(d.trimp * 0.85) : 0);
-            ctl = ctlAlpha * dailyLoad + (1 - ctlAlpha) * ctl;
-            atl = atlAlpha * dailyLoad + (1 - atlAlpha) * atl;
+    for (const week of weeks) {
+        const dayByKey = new Map(week.days.map((d) => [d.date, d]));
+        for (let i = 0; i < 7; i++) {
+            const dateKey = format(addDays(week.weekStart, i), 'yyyy-MM-dd');
+            const historyPoint = historyByDate.get(dateKey);
+            if (historyPoint) {
+                ctl = historyPoint.ctl;
+                atl = historyPoint.atl;
+            } else {
+                const day = dayByKey.get(dateKey);
+                const load = day && day.tss > 0 ? day.tss : (day?.plannedTss ?? 0);
+                ctl = ctl * ctlDecay + load * (1 - ctlDecay);
+                atl = atl * atlDecay + load * (1 - atlDecay);
+            }
         }
-        w.ctl = ctl;
-        w.atl = atl;
-        w.tsb = ctl - atl;
+        week.ctl = Math.round(ctl);
+        week.atl = Math.round(atl);
+        week.tsb = Math.round(ctl - atl);
     }
     return weeks;
 }
@@ -244,6 +278,9 @@ export function buildMonth(
     const tss = dayEntries.reduce((s, d) => s + d.tss, 0);
     const plannedTss = dayEntries.reduce((s, d) => s + d.plannedTss, 0);
     const distance = dayEntries.reduce((s, d) => s + d.distance, 0);
+    const runDistance = dayEntries.reduce((s, d) => s + d.runDistance, 0);
+    const bikeDistance = dayEntries.reduce((s, d) => s + d.bikeDistance, 0);
+    const bikeDuration = dayEntries.reduce((s, d) => s + d.bikeDuration, 0);
     const allVdots = dayEntries.flatMap((d) => d.vdots);
     const avgVdot = allVdots.length ? allVdots.reduce((a, b) => a + b, 0) / allVdots.length : null;
 
@@ -255,9 +292,35 @@ export function buildMonth(
         tss,
         plannedTss,
         distance,
+        runDistance,
+        bikeDistance,
+        bikeDuration,
         avgVdot,
     };
 }
+
+export type ComplianceBand = 'green' | 'yellow' | 'red' | 'unplanned';
+
+export function getComplianceBand(
+    actualTss: number | null | undefined,
+    plannedTss: number | null | undefined,
+    isPastMissed: boolean = false,
+): ComplianceBand {
+    if (isPastMissed) return 'red';
+    if (typeof plannedTss !== 'number' || plannedTss <= 0) return 'unplanned';
+    const actual = typeof actualTss === 'number' && Number.isFinite(actualTss) ? actualTss : 0;
+    const ratio = actual / plannedTss;
+    if (ratio >= 0.8 && ratio <= 1.2) return 'green';
+    if ((ratio >= 0.5 && ratio < 0.8) || (ratio > 1.2 && ratio <= 1.5)) return 'yellow';
+    return 'red';
+}
+
+export const COMPLIANCE_BORDER_CLASS: Record<ComplianceBand, string> = {
+    green: 'border-l-[3px] border-l-positive',
+    yellow: 'border-l-[3px] border-l-workout-tempo',
+    red: 'border-l-[3px] border-l-negative',
+    unplanned: 'border-l-[3px] border-l-foreground-muted/40',
+};
 
 /* --------------------------------------------------------------- formatting */
 

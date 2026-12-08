@@ -1,14 +1,15 @@
 'use client';
 
 import { useMemo } from 'react';
-import { addDays, format, isToday } from 'date-fns';
-import { Check, Clock, MapPin, AlertCircle } from 'lucide-react';
+import Link from 'next/link';
+import { addDays, endOfDay, format, isToday, startOfDay } from 'date-fns';
+import { Check, Clock, MapPin, AlertCircle, GripVertical, Plus } from 'lucide-react';
 import { useDroppable, useDraggable } from '@dnd-kit/core';
 import { toast } from 'sonner';
 import { downloadWorkoutFit } from '@/lib/plans/fit-export';
 import { generateMyWhooshZwoXml } from '@/lib/plans/zwoExporter';
 import type { WeekEntry } from './metrics';
-import { fmtDuration, fmtKm, fmtPace } from './metrics';
+import { COMPLIANCE_BORDER_CLASS, fmtDuration, fmtKm, fmtPace, getComplianceBand } from './metrics';
 import { colorsFor } from './workoutColors';
 import type { MockActivity, MockWorkout } from './mockData';
 
@@ -29,17 +30,21 @@ export function WeeklyView({ weeks, onWorkoutClick, onActivityClick }: WeeklyVie
         );
     }
 
+    const now = new Date();
     return (
         <div className="flex flex-col gap-3 p-4">
-            {weeks.map((week, idx) => (
-                <WeekCard
-                    key={week.weekStart.toISOString()}
-                    week={week}
-                    highlight={idx === weeks.length - 1}
-                    onWorkoutClick={onWorkoutClick}
-                    onActivityClick={onActivityClick}
-                />
-            ))}
+            {weeks.map((week) => {
+                const isCurrentWeek = now >= startOfDay(week.weekStart) && now <= endOfDay(addDays(week.weekStart, 6));
+                return (
+                    <WeekCard
+                        key={week.weekStart.toISOString()}
+                        week={week}
+                        highlight={isCurrentWeek}
+                        onWorkoutClick={onWorkoutClick}
+                        onActivityClick={onActivityClick}
+                    />
+                );
+            })}
         </div>
     );
 }
@@ -61,7 +66,7 @@ function WeekCard({
     );
 
     return (
-        <div className={`rounded-md border bg-background-secondary overflow-hidden ${highlight ? 'border-accent-orange/40' : 'border-line'}`}>
+        <div className={`rounded-md border bg-background-secondary overflow-hidden ${highlight ? 'border-[var(--accent-cobalt)]/50' : 'border-line'}`}>
             {/* summary bar */}
             <WeekSummary week={week} />
 
@@ -86,16 +91,36 @@ function WeekCard({
     );
 }
 
+const PHASE_PILL_LABELS: Record<string, string> = {
+    BASE: 'Base',
+    BUILD: 'Build',
+    PEAK: 'Peak',
+    TAPER: 'Taper',
+};
+
 function WeekSummary({ week }: { week: WeekEntry }) {
     const tsbPositive = week.tsb >= 0;
+    const weekPhaseRaw = week.days
+        .flatMap((d) => d.workouts)
+        .map((w) => w.phase)
+        .find((p): p is NonNullable<typeof p> => Boolean(p && PHASE_PILL_LABELS[p]));
+    const weekPhaseLabel = weekPhaseRaw ? PHASE_PILL_LABELS[weekPhaseRaw] : null;
     return (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 border-b border-line bg-background-secondary">
             <div className="flex items-center gap-3">
                 <span className="text-sm font-semibold text-foreground">{week.label}</span>
+                {weekPhaseLabel && (
+                    <span className="rounded-[4px] border border-line bg-background-tertiary px-1.5 py-0.5 text-[11px] font-medium text-foreground-muted">
+                        {weekPhaseLabel}
+                    </span>
+                )}
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 <Stat label="TRIMP" value={week.trimp.toFixed(0)} className="text-negative" />
-                <Stat label="Distance" value={fmtKm(week.distance)} className="text-accent-blue" />
+                <Stat label="Run" value={`${(week.runDistance / 1000).toFixed(1)} km`} className="text-accent-blue" />
+                {week.bikeDuration > 0 && (
+                    <Stat label="Bike" value={`${(week.bikeDuration / 3600).toFixed(1)}h`} className="text-accent-blue" />
+                )}
                 <Stat
                     label="VO₂"
                     value={week.avgVdot != null ? week.avgVdot.toFixed(1) : '—'}
@@ -150,6 +175,8 @@ function DayRow({
     const trimp = entry?.trimp ?? 0;
     const fill = trimpFillBg(trimp);
 
+    const todayKey = format(new Date(), 'yyyy-MM-dd');
+    const isPastDay = key < todayKey;
     const activities = entry?.activities ?? [];
     const planned = entry?.workouts ?? [];
     const unfulfilled = planned.filter((w) => !w.completed);
@@ -158,8 +185,8 @@ function DayRow({
         <div
             ref={setNodeRef}
             id={today ? 'calendar-today-anchor' : undefined}
-            className={`flex items-stretch hover:bg-background-tertiary transition-colors ${fill} ${
-                isOver ? 'ring-2 ring-inset ring-accent-orange bg-accent-orange/5' : ''
+            className={`group flex items-stretch hover:bg-background-tertiary transition-colors ${fill} ${
+                isOver ? 'ring-1 ring-inset ring-[var(--accent-cobalt)]/50 bg-[var(--accent-cobalt-soft)]/30' : ''
             }`}
         >
             {/* date column */}
@@ -210,11 +237,14 @@ function DayRow({
                             ? `TRIMP ${Math.round(a.trimp)}`
                             : null;
 
+                    const linkedWorkout = planned.find((w) => w.linkedActivityId === a.id);
+                    const complianceBand = getComplianceBand(a.tss, linkedWorkout?.plannedTss, false);
+
                     return (
                         <div
                             key={a.id}
                             onClick={() => onActivityClick?.(a)}
-                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer hover:brightness-110 transition-[filter] ${c.bg} ${c.text} ring-1 ring-inset ring-foreground/40`}
+                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer hover:brightness-110 transition-[filter] ${c.bg} ${c.text} ${COMPLIANCE_BORDER_CLASS[complianceBand]} ring-1 ring-inset ring-foreground/40`}
                             title="Completed activity — click for details"
                         >
                             <Check className="w-3 h-3 text-positive shrink-0" />
@@ -231,7 +261,13 @@ function DayRow({
                                 </span>
                             ) : null}
                             {effortMetric && <span className="text-foreground-secondary font-mono">{effortMetric}</span>}
-                            {loadMetric && <span className="text-negative/80 font-mono">{loadMetric}</span>}
+                            {linkedWorkout?.plannedTss ? (
+                                <span className="text-foreground-secondary font-mono">
+                                    {Math.round(a.tss ?? 0)} / {Math.round(linkedWorkout.plannedTss)} TSS
+                                </span>
+                            ) : (
+                                loadMetric && <span className="text-negative/80 font-mono">{loadMetric}</span>
+                            )}
                         </div>
                     );
                 })}
@@ -241,9 +277,20 @@ function DayRow({
                     <DraggableWorkoutPill
                         key={w.id}
                         workout={w}
+                        isPastMissed={isPastDay}
                         onClick={() => onWorkoutClick?.(w)}
                     />
                 ))}
+            </div>
+
+            <div className="flex items-center pr-2 shrink-0">
+                <Link
+                    href="/plan-advanced"
+                    aria-label={`Add workout on ${key}`}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded text-foreground-muted hover:text-foreground transition-opacity"
+                >
+                    <Plus className="w-3.5 h-3.5" />
+                </Link>
             </div>
         </div>
     );
@@ -251,9 +298,11 @@ function DayRow({
 
 function DraggableWorkoutPill({
     workout,
+    isPastMissed = false,
     onClick,
 }: {
     workout: MockWorkout;
+    isPastMissed?: boolean;
     onClick?: () => void;
 }) {
     const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -341,9 +390,13 @@ function DraggableWorkoutPill({
             onClick={onClick}
             className={`group flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 sm:py-1.5 rounded-md text-xs cursor-pointer select-none transition-all min-w-0 ${
                 isDragging ? 'opacity-50 ring-2 ring-accent-orange' : 'opacity-90 hover:opacity-100 hover:brightness-110'
-            } ${c.bg} ${c.text} border border-dashed border-foreground/20`}
+            } ${c.bg} ${c.text} ${isPastMissed ? COMPLIANCE_BORDER_CLASS.red : ''} border border-dashed border-foreground/20`}
             title="Planned workout — click for details, drag to reschedule"
         >
+            <GripVertical
+                className="w-3.5 h-3.5 text-foreground-muted/50 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                aria-hidden="true"
+            />
             {isPastDue ? (
                 <span title="Past due" className="inline-flex shrink-0">
                     <AlertCircle className="w-3 h-3 text-workout-tempo" />

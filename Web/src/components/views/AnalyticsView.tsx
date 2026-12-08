@@ -1,14 +1,14 @@
 'use client';
 
 import { memo, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Settings, Activity as ActivityIcon, Zap, Layers, TrendingUp, ChevronRight } from 'lucide-react';
 import { AppTopBar } from '@/components/layout/AppTopBar';
 import {
     LineChart, Line, AreaChart, Area,
-    XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+    XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
-import { chartAxis, chartGrid, SERIES_COLORS } from '@/components/charts/chartTheme';
+import { chartAxis, chartGrid } from '@/components/charts/chartTheme';
 import RacePredictionChart from '@/components/RacePredictionChart';
 import RacePredictionTimeChart from '@/components/RacePredictionTimeChart';
 import CombinedAnalyticsChart, { TimeRange } from '@/components/CombinedAnalyticsChart';
@@ -121,8 +121,23 @@ export function AnalyticsView({
     onOpenCalibration,
     showHeader = true,
 }: AnalyticsViewProps) {
-    const router = useRouter();
     const [selectedSport, setSelectedSport] = useState<SelectedSport>('COMBINED');
+
+    const { data: activeGoalData } = useQuery({
+        queryKey: ['analytics-active-goal'],
+        queryFn: async () => {
+            const res = await fetch('/api/goals');
+            if (!res.ok) return null;
+            return res.json();
+        },
+        staleTime: 60_000,
+    });
+
+    const activeGoal = useMemo(() => {
+        const goals: Array<{ isActive?: boolean; raceDate?: string | null; name?: string | null }> =
+            activeGoalData?.goals ?? [];
+        return goals.find((g) => g.isActive) ?? null;
+    }, [activeGoalData]);
 
     const pmcRange = timeRangeToPmcRange(timeRange);
 
@@ -188,75 +203,79 @@ export function AnalyticsView({
             )}
 
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-                {/* === SPORT SELECTOR & RANGE BAR === */}
-                <div className="flex flex-col gap-3 pb-2 border-b border-line">
-                    <div role="group" aria-label="Analytics sport" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs sm:text-sm">
-                        <button
-                            type="button"
-                            onClick={() => setSelectedSport('COMBINED')}
-                            aria-pressed={selectedSport === 'COMBINED'}
-                            className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
-                                selectedSport === 'COMBINED'
-                                    ? 'bg-positive text-background font-semibold shadow-xs'
-                                    : 'text-foreground-muted hover:text-foreground'
-                            }`}
-                        >
-                            <Layers className="w-4 h-4" />
-                            Combined
-                        </button>
-                        {combinedSportStats.runCount > 0 && (
+                <div className={showHeader ? 'border-b border-line pb-4 flex flex-wrap items-end justify-between gap-4' : 'border-b border-line pb-2'}>
+                    {showHeader && (
+                        <h1 className="text-2xl font-bold tracking-tight text-foreground">Analytics</h1>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div role="group" aria-label="Analytics sport" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs sm:text-sm">
                             <button
                                 type="button"
-                                onClick={() => setSelectedSport('RUNNING')}
-                                aria-pressed={selectedSport === 'RUNNING'}
-                                className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
-                                    selectedSport === 'RUNNING'
-                                        ? 'bg-accent-blue text-white font-semibold shadow-xs'
+                                onClick={() => setSelectedSport('COMBINED')}
+                                aria-pressed={selectedSport === 'COMBINED'}
+                                className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md border transition-all ${
+                                    selectedSport === 'COMBINED'
+                                        ? 'bg-[var(--accent-cobalt-soft)] text-foreground border-[var(--accent-cobalt)]/40 font-semibold shadow-xs'
                                         : 'text-foreground-muted hover:text-foreground'
                                 }`}
                             >
-                                <ActivityIcon className="w-4 h-4" />
-                                Running
+                                <Layers className="w-4 h-4" />
+                                Combined
                             </button>
-                        )}
-                        {combinedSportStats.bikeCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setSelectedSport('CYCLING')}
-                                aria-pressed={selectedSport === 'CYCLING'}
-                                className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
-                                    selectedSport === 'CYCLING'
-                                        ? 'bg-accent-orange text-white font-semibold shadow-xs'
-                                        : 'text-foreground-muted hover:text-foreground'
-                                }`}
-                            >
-                                <Zap className="w-4 h-4" />
-                                Cycling
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Range Selector */}
-                    <div role="group" aria-label="Analytics history range (cycling detail has its own range)" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs">
-                        {(['42d', '90d', '180d', '1y', 'all'] as const).map((r) => {
-                            const mappedRange: TimeRange = r === '42d' ? '1M' : r === '90d' ? '3M' : r === '180d' ? '6M' : r === '1y' ? '1Y' : 'ALL';
-                            const isActive = timeRange === mappedRange;
-                            return (
+                            {combinedSportStats.runCount > 0 && (
                                 <button
-                                    key={r}
                                     type="button"
-                                    onClick={() => setTimeRange(mappedRange)}
-                                    aria-pressed={isActive}
-                                    className={`px-3 py-1.5 uppercase font-medium rounded-md transition-all ${
-                                        isActive
-                                            ? 'bg-surface-hover text-foreground font-semibold'
+                                    onClick={() => setSelectedSport('RUNNING')}
+                                    aria-pressed={selectedSport === 'RUNNING'}
+                                    className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
+                                        selectedSport === 'RUNNING'
+                                            ? 'bg-accent-blue text-white font-semibold shadow-xs'
                                             : 'text-foreground-muted hover:text-foreground'
                                     }`}
                                 >
-                                    {mappedRange}
+                                    <ActivityIcon className="w-4 h-4" />
+                                    Running
                                 </button>
-                            );
-                        })}
+                            )}
+                            {combinedSportStats.bikeCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedSport('CYCLING')}
+                                    aria-pressed={selectedSport === 'CYCLING'}
+                                    className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
+                                        selectedSport === 'CYCLING'
+                                            ? 'bg-accent-orange text-white font-semibold shadow-xs'
+                                            : 'text-foreground-muted hover:text-foreground'
+                                    }`}
+                                >
+                                    <Zap className="w-4 h-4" />
+                                    Cycling
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Range Selector */}
+                        <div role="group" aria-label="Analytics history range (cycling detail has its own range)" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs">
+                            {(['42d', '90d', '180d', '1y', 'all'] as const).map((r) => {
+                                const mappedRange: TimeRange = r === '42d' ? '1M' : r === '90d' ? '3M' : r === '180d' ? '6M' : r === '1y' ? '1Y' : 'ALL';
+                                const isActive = timeRange === mappedRange;
+                                return (
+                                    <button
+                                        key={r}
+                                        type="button"
+                                        onClick={() => setTimeRange(mappedRange)}
+                                        aria-pressed={isActive}
+                                        className={`px-3 py-1.5 uppercase font-medium rounded-md transition-all ${
+                                            isActive
+                                                ? 'bg-surface-hover text-foreground font-semibold'
+                                                : 'text-foreground-muted hover:text-foreground'
+                                        }`}
+                                    >
+                                        {mappedRange}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
                 </div>
 
@@ -324,11 +343,14 @@ export function AnalyticsView({
                             title="Multi-Sport Performance Management (PMC)"
                             hideRangeSelector
                             currentRange={pmcRange}
+                            raceDate={activeGoal?.raceDate ?? null}
+                            raceName={activeGoal?.name ?? null}
                         />
 
                         {/* Combined Volume & Training Time Chart */}
-                        <LazyChartWrapper height="24rem">
+                        <LazyChartWrapper autoHeight height="24rem">
                             <CombinedAnalyticsChart
+                                hideRangeSelector
                                 data={combinedData}
                                 timeRange={timeRange}
                                 onTimeRangeChange={setTimeRange}
@@ -482,11 +504,14 @@ export function AnalyticsView({
                             title="Running Fitness & Fatigue (rTSS PMC)"
                             hideRangeSelector
                             currentRange={pmcRange}
+                            raceDate={activeGoal?.raceDate ?? null}
+                            raceName={activeGoal?.name ?? null}
                         />
 
                         {/* Combined Analytics Chart */}
-                        <LazyChartWrapper height="24rem">
+                        <LazyChartWrapper autoHeight height="24rem">
                             <CombinedAnalyticsChart
+                                hideRangeSelector
                                 data={combinedData}
                                 timeRange={timeRange}
                                 onTimeRangeChange={setTimeRange}
@@ -500,7 +525,7 @@ export function AnalyticsView({
                         />
 
                         {/* Race Prediction Chart */}
-                        <LazyChartWrapper height="24rem">
+                        <LazyChartWrapper autoHeight height="24rem">
                             <RacePredictionChart
                                 effectiveVO2max={runalyzeMetrics.effectiveVO2max}
                                 currentShape={runalyzeMetrics.shape}
@@ -509,7 +534,7 @@ export function AnalyticsView({
                         </LazyChartWrapper>
 
                         {/* Race Prediction Time Trends Chart */}
-                        <LazyChartWrapper height="22rem">
+                        <LazyChartWrapper autoHeight height="22rem">
                             <RacePredictionTimeChart
                                 vo2TrendData={vo2TrendData}
                                 shapeTrendData={shapeTrendData}
@@ -565,7 +590,7 @@ export function AnalyticsView({
                         {/* Trend Charts */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             {/* VO2max Trend */}
-                            <LazyChartWrapper height="20rem">
+                            <LazyChartWrapper autoHeight height="20rem">
                                 <div className="glass-card p-6">
                                     <h3 className="text-lg font-semibold text-foreground mb-4">Aerobic Fitness (VO2max) Trend</h3>
                                     <div className="h-64">
@@ -583,7 +608,7 @@ export function AnalyticsView({
                             </LazyChartWrapper>
 
                             {/* Shape Trend */}
-                            <LazyChartWrapper height="20rem">
+                            <LazyChartWrapper autoHeight height="20rem">
                                 <div className="glass-card p-6">
                                     <h3 className="text-lg font-semibold text-foreground mb-4">Shape Trend</h3>
                                     <div className="h-64">
@@ -601,26 +626,6 @@ export function AnalyticsView({
                             </LazyChartWrapper>
                         </div>
 
-                        {/* Fitness & Form */}
-                        <LazyChartWrapper height="22rem">
-                            <div className="glass-card p-6">
-                                <h3 className="text-lg font-semibold text-foreground mb-4">Fitness & Form</h3>
-                                <div className="h-72">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <LineChart data={fitnessData}>
-                                            <CartesianGrid {...chartGrid} />
-                                            <XAxis {...chartAxis} dataKey="date" />
-                                            <YAxis {...chartAxis} />
-                                            <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
-                                            <Legend />
-                                            <Line type="monotone" dataKey="ctl" stroke={SERIES_COLORS.ctl} strokeWidth={2} dot={false} name="Fitness (CTL)" />
-                                            <Line type="monotone" dataKey="atl" stroke={SERIES_COLORS.atl} strokeWidth={2} dot={false} name="Fatigue (ATL)" />
-                                            <Line type="monotone" dataKey="tsb" stroke={SERIES_COLORS.tsb} strokeWidth={2} dot={false} name="Form (TSB)" />
-                                        </LineChart>
-                                    </ResponsiveContainer>
-                                </div>
-                            </div>
-                        </LazyChartWrapper>
                     </div>
                 )}
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { differenceInDays } from 'date-fns';
+import { daysUntilRace } from '@/lib/plans/calendar-date';
 import { RefreshCw, AlertCircle, Target, LinkIcon, SlidersHorizontal } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { Session } from 'next-auth';
@@ -244,7 +244,7 @@ export function DashboardView({
         if (id === 'recent_activities') return count;
         return count + (id === 'training_status' && isDualBoxes ? 2 : 1);
     }, 0);
-    const gridColsClass = columnCount >= 3 ? 'md:grid-cols-2 lg:grid-cols-3'
+    const gridColsClass = columnCount >= 3 ? 'md:grid-cols-2 lg:grid-cols-12'
         : columnCount === 2 ? 'md:grid-cols-2'
         : 'grid-cols-1';
 
@@ -354,7 +354,7 @@ export function DashboardView({
 
                         const parsedRaceDate = activeGoal?.raceDate ? new Date(activeGoal.raceDate) : null;
                         const hasValidRaceDate = parsedRaceDate !== null && Number.isFinite(parsedRaceDate.getTime());
-                        const raceDays = hasValidRaceDate ? differenceInDays(parsedRaceDate, new Date()) : null;
+                        const raceDays = hasValidRaceDate && activeGoal?.raceDate ? daysUntilRace(activeGoal.raceDate) : null;
 
                         const plannedRunKm = weeklyWorkouts.reduce((sum, w) => {
                             const wType = String(w.workoutType || '').toUpperCase();
@@ -511,10 +511,12 @@ export function DashboardView({
                             switch (id) {
                                 case 'schedule':
                                     return (
-                                        <div key={id} className="dashboard-widget">
+                                        <div key={id} className={`dashboard-widget ${columnCount >= 3 ? 'lg:col-span-4' : ''}`}>
                                             <WorkoutScheduleCard
                                                 weeklyWorkouts={weeklyWorkouts}
                                                 today={new Date().toDateString()}
+                                                tsb={statsData?.tsb ?? null}
+                                                workloadRatio={statsData?.workloadRatio ?? null}
                                                 onEditWorkout={(w) => onEditWorkout(w, false)}
                                                 onCompleteWorkout={(w) => onEditWorkout(w, true)}
                                             />
@@ -522,7 +524,7 @@ export function DashboardView({
                                     );
                                 case 'plan':
                                     return (
-                                        <div key={id} className="dashboard-widget">
+                                        <div key={id} className={`dashboard-widget ${columnCount >= 3 ? 'lg:col-span-4' : ''}`}>
                                             {isLoading ? (
                                                 <div className="h-full flex flex-col items-center justify-center glass-card p-8 min-h-[300px]">
                                                     <div className="w-8 h-8 rounded-full border-4 border-accent-orange border-t-transparent animate-spin mb-4"></div>
@@ -585,19 +587,22 @@ export function DashboardView({
                                     );
                                 case 'performance_load':
                                     return (
-                                        <div key={id} className="dashboard-widget h-full flex flex-col">
+                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${columnCount >= 3 ? 'lg:col-span-4' : ''}`}>
                                             <PerformanceLoadCard layoutMode={dashboardLayoutMode} />
                                         </div>
                                     );
                                 case 'readiness':
                                     return (
-                                        <div key={id} className="dashboard-widget h-full flex flex-col">
-                                            <ReadinessCard />
+                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${columnCount >= 3 ? 'lg:col-span-5' : ''}`}>
+                                            <ReadinessCard
+                                                tsb={statsData?.tsb ?? null}
+                                                workloadRatio={statsData?.workloadRatio ?? null}
+                                            />
                                         </div>
                                     );
                                 case 'training_status':
                                     return (
-                                        <div key={id} className={`dashboard-widget ${isDualBoxes ? 'md:col-span-2' : ''} h-full flex flex-col`}>
+                                        <div key={id} className={`dashboard-widget ${isDualBoxes ? 'md:col-span-2' : ''} ${columnCount >= 3 ? 'lg:col-span-7' : ''} h-full flex flex-col`}>
                                             <TrainingStatusCard />
                                         </div>
                                     );

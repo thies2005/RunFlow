@@ -349,7 +349,7 @@ function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }:
             </div>
 
             {zoneTrend.length > 0 && (
-                <LazyChartWrapper height="20rem">
+                <LazyChartWrapper autoHeight height="20rem">
                     <ZonePieChart zoneTrend={zoneTrend} />
                 </LazyChartWrapper>
             )}
@@ -360,12 +360,12 @@ function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }:
                 <VDOTTrendChart data={vdotTrend} />
             )}
 
-            <LazyChartWrapper height="16rem">
+            <LazyChartWrapper autoHeight height="16rem">
                 <RacePredictions currentVdot={currentVdot} effectiveVO2max={effectiveVO2max} shapePercent={shapePercent} />
             </LazyChartWrapper>
 
             {fitnessTrend.length > 0 && (
-                <LazyChartWrapper height="20rem">
+                <LazyChartWrapper autoHeight height="20rem">
                     <FitnessTrendChart data={fitnessTrend} />
                 </LazyChartWrapper>
             )}

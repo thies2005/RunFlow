@@ -105,7 +105,7 @@
     }
 
     :focus-visible {
-        outline: 2px solid currentColor;
+        outline: 2px solid var(--accent-cobalt);
         outline-offset: 2px;
     }
 
@@ -620,26 +620,14 @@ body.barcode-scanner-active .barcode-scanner-modal {
   visibility: visible;
 }
 
-/* Health keeps its mobile card order and opens into a desktop dashboard. */
+/* Health opens into a clean two-column desktop dashboard without row voids. */
 @media (min-width: 1024px) {
   .health-dashboard {
     display: grid;
     grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-    grid-template-areas:
-      "nutrition overview"
-      "actions overview"
-      "meals overview"
-      "notice supplements";
     align-items: start;
     gap: 1.5rem;
   }
-
-  .health-nutrition { grid-area: nutrition; }
-  .health-overview { grid-area: overview; }
-  .health-actions { grid-area: actions; }
-  .health-meals { grid-area: meals; }
-  .health-supplements { grid-area: supplements; }
-  .health-notice { grid-area: notice; }
 }
 
 dialog:modal {

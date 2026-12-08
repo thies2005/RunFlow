@@ -211,14 +211,32 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
     const dayLabel = !isNaN(parsedDate.getTime()) ? format(parsedDate, 'EEE') : '';
     const zones = computeZoneSegments(activity);
 
+    const effectiveSpeed =
+        typeof activity.averageSpeed === 'number' && activity.averageSpeed > 0
+            ? activity.averageSpeed
+            : typeof activity.distance === 'number' &&
+              activity.distance > 0 &&
+              typeof activity.movingTime === 'number' &&
+              activity.movingTime > 0
+                ? activity.distance / activity.movingTime
+                : null;
+    const estimatedLoad =
+        unifiedTss <= 0 &&
+        typeof activity.movingTime === 'number' && activity.movingTime > 0 &&
+        typeof activity.averageHr === 'number' && activity.averageHr > 0
+            ? Math.round(
+                (activity.movingTime / 3600) * Math.max(30, Math.min(95, (activity.averageHr - 90) * 1.1)),
+            )
+            : null;
+
     const primaryMetric = crossTraining
         ? (rideWatts && rideWatts > 0
             ? `${Math.round(rideWatts)} W`
-            : activity.averageSpeed && activity.averageSpeed > 0
-                ? `${(activity.averageSpeed * 3.6).toFixed(1)} km/h`
+            : effectiveSpeed !== null
+                ? `${(effectiveSpeed * 3.6).toFixed(1)} km/h`
                 : '—')
-        : activity.type === 'RUN' && activity.averageSpeed
-            ? formatPace(activity.averageSpeed)
+        : activity.type === 'RUN' && effectiveSpeed !== null
+            ? formatPace(effectiveSpeed)
             : '—';
 
     return (
@@ -286,6 +304,8 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
                 <div className="text-right font-mono tabular-nums text-xs whitespace-nowrap">
                     {unifiedTss > 0 ? (
                         <span className="text-foreground font-semibold">{Math.round(unifiedTss)} TSS</span>
+                    ) : estimatedLoad !== null ? (
+                        <span className="text-foreground-secondary" title="Estimated from duration and average HR">{estimatedLoad} est.</span>
                     ) : activity.trimp ? (
                         <span className="text-foreground font-semibold">{Math.round(activity.trimp)} TRIMP</span>
                     ) : (

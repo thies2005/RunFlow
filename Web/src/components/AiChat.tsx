@@ -31,6 +31,14 @@ interface AiChatProps {
     hideInputActions?: boolean;
     onOpenHistory?: () => void;
     onNewChat?: () => void;
+    telemetrySummary?: {
+        ctl?: number;
+        atl?: number;
+        tsb?: number;
+        vdot?: number;
+        goalName?: string;
+        daysToRace?: number | null;
+    } | null;
 }
 
 interface ChatMessage {
@@ -148,7 +156,7 @@ const formatAiErrorMessage = (
 
 import ErrorBoundary from '@/components/ErrorBoundary';
 
-function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, autoSend = false, onOpenSettings, isPromptLibraryOpen, onClosePromptLibrary, onOpenPromptLibrary, hideInputActions = false, onOpenHistory, onNewChat }: AiChatProps) {
+function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, autoSend = false, onOpenSettings, isPromptLibraryOpen, onClosePromptLibrary, onOpenPromptLibrary, hideInputActions = false, onOpenHistory, onNewChat, telemetrySummary = null }: AiChatProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -525,6 +533,41 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                         {adminAllowed ? 'Set up AI coaching' : 'View AI access'}
                     </button>
                 </div>
+
+                {telemetrySummary && (
+                    <div className="glass-card p-4 mt-4 max-w-md w-full text-xs space-y-2">
+                        <p className="font-semibold text-foreground">Live telemetry snapshot</p>
+                        <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-foreground-muted">
+                            <div>
+                                CTL / ATL / TSB:{' '}
+                                <span className="text-foreground font-medium">
+                                    {typeof telemetrySummary.ctl === 'number' ? Math.round(telemetrySummary.ctl) : '—'} /{' '}
+                                    {typeof telemetrySummary.atl === 'number' ? Math.round(telemetrySummary.atl) : '—'} /{' '}
+                                    {typeof telemetrySummary.tsb === 'number'
+                                        ? `${telemetrySummary.tsb > 0 ? '+' : ''}${Math.round(telemetrySummary.tsb)}`
+                                        : '—'}
+                                </span>
+                            </div>
+                            <div>
+                                VDOT:{' '}
+                                <span className="text-foreground font-medium">
+                                    {typeof telemetrySummary.vdot === 'number' && telemetrySummary.vdot > 0
+                                        ? telemetrySummary.vdot.toFixed(1)
+                                        : '—'}
+                                </span>
+                            </div>
+                        </div>
+                        {telemetrySummary.goalName && (
+                            <p className="text-foreground-muted">
+                                Active goal:{' '}
+                                <span className="text-foreground font-medium">{telemetrySummary.goalName}</span>
+                                {typeof telemetrySummary.daysToRace === 'number' && telemetrySummary.daysToRace >= 0
+                                    ? ` (${telemetrySummary.daysToRace}d)`
+                                    : ''}
+                            </p>
+                        )}
+                    </div>
+                )}
             </div>
         );
     }

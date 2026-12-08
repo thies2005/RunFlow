@@ -65,7 +65,8 @@ export function CalendarToolbar({
                     <button
                         type="button"
                         onClick={onPrev}
-                        className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                        aria-label="Previous period"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
                         title="Previous"
                     >
                         <ChevronLeft className="w-4 h-4" />
@@ -76,7 +77,8 @@ export function CalendarToolbar({
                     <button
                         type="button"
                         onClick={onNext}
-                        className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                        aria-label="Next period"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
                         title="Next"
                     >
                         <ChevronRight className="w-4 h-4" />

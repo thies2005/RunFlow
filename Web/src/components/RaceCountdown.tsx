@@ -1,6 +1,7 @@
 import { Activity, Calendar, Target, Trophy, CheckCircle, Loader2, Trash2, Info } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import { differenceInDays, differenceInWeeks, differenceInCalendarWeeks, format, startOfWeek, endOfWeek, subDays, addDays } from 'date-fns';
+import { differenceInWeeks, differenceInCalendarWeeks, format, startOfWeek, endOfWeek, subDays, addDays } from 'date-fns';
+import { daysUntilRace } from '@/lib/plans/calendar-date';
 import { detectEffectivePlanSport, getEffectiveSportLabel, estimateFallbackWorkoutTss } from '@/lib/plans/sportDetection';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -170,7 +171,7 @@ export function RaceCountdown({
     if (!goal) {
         return (
             <div className={`glass-card p-6 animate-slide-in ${className}`} style={{ animationDelay: '0.1s' }}>
-                <h2 className="text-lg font-semibold text-foreground-muted mb-4">Race Goal</h2>
+                <h2 className="text-lg font-semibold text-foreground-muted mb-4">Race goal</h2>
                 <div className="text-center py-8">
                     <Trophy className="w-16 h-16 mx-auto text-foreground-muted mb-4 block" />
                     <p className="text-foreground-muted">No race goal set</p>
@@ -196,7 +197,7 @@ export function RaceCountdown({
 
     const raceDate = new Date(goal.raceDate);
     const today = new Date();
-    const daysToRace = differenceInDays(raceDate, today);
+    const daysToRace = daysUntilRace(goal.raceDate, today);
     const weeksToRace = differenceInWeeks(raceDate, today);
 
     // Auto-archive check: 14 days past race date with no race result
@@ -340,7 +341,7 @@ export function RaceCountdown({
     return (
         <div className={`glass-card p-6 animate-slide-in ${className}`} style={{ animationDelay: '0.1s' }}>
             <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-foreground-muted">Race Goal</h2>
+                <h2 className="text-lg font-semibold text-foreground-muted">Race goal</h2>
                 <div className="flex items-center gap-3">
                     <button
                         onClick={() => router.push('/calendar')}
@@ -397,9 +398,9 @@ export function RaceCountdown({
                     </div>
 
                     <div className="mb-4">
-                        <div className="flex items-center justify-between text-sm mb-2">
-                            <span className="text-foreground-muted">Training Progress</span>
-                            <span className="text-foreground font-medium tabular-nums">{planWeek != null ? `Plan week ${planWeek} of ${totalWeeks}` : `Estimated plan progress: ${weeksCompleted} of ${totalWeeks} weeks`}</span>
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm mb-2">
+                            <span className="text-foreground-muted">Training progress</span>
+                            <span className="text-foreground font-medium tabular-nums">{planWeek != null ? `Plan week ${planWeek} of ${totalWeeks}` : `Est. week ${weeksCompleted} of ${totalWeeks}`}</span>
                         </div>
                         <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
                             <div
@@ -412,12 +413,12 @@ export function RaceCountdown({
             ) : (
                 /* COMPACT_BAR (Default) */
                 <div className="bg-background-tertiary/60 border border-line rounded-lg p-3.5 mb-4">
-                    <div className="flex items-center justify-between text-xs mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs mb-2">
                         <span className="font-semibold text-foreground">
                             {daysToRace} days to go <span className="font-mono text-foreground-muted text-[11px]">({exactWeeks}w {remDays}d)</span>
                         </span>
                         <span className="font-mono text-foreground-muted text-xs">
-                            {planWeek != null ? `Plan week ${planWeek} of ${totalWeeks}` : `Estimated plan progress: ${weeksCompleted} of ${totalWeeks} weeks`}
+                            {planWeek != null ? `Plan week ${planWeek} of ${totalWeeks}` : `Est. week ${weeksCompleted} of ${totalWeeks}`}
                         </span>
                     </div>
                     <div className="h-2 bg-background rounded-full overflow-hidden">
@@ -464,7 +465,7 @@ export function RaceCountdown({
                                 title={`Today: Day ${dayOfWeekIndex + 1} of 7`}
                             />
                         </div>
-                        <div className="flex items-center justify-between text-[10px] text-foreground-muted mt-1 font-mono">
+                        <div className="flex items-center justify-between text-[11px] text-foreground-muted mt-1 font-mono">
                             <span>Today marker: Day {dayOfWeekIndex + 1}/7</span>
                             <span>{fmtDuration(weeklyActualDurationSec)} / {fmtDuration(weeklyPlannedDurationSec)}</span>
                         </div>
@@ -500,7 +501,7 @@ export function RaceCountdown({
                                                     : 'bg-background-secondary border-line/60 text-foreground-muted'
                                             }`}
                                         >
-                                            <div className="text-[9px] font-semibold flex items-center justify-center gap-1">
+                                            <div className="text-[11px] font-semibold flex items-center justify-center gap-1">
                                                 <span>{w.label || `W${idx + 1}`}</span>
                                                 {isCurrent && <span className="w-1 h-1 rounded-full bg-accent-orange" />}
                                             </div>
@@ -530,14 +531,20 @@ export function RaceCountdown({
                 )}
 
                 {!isCustomOrOther && nowPredictedTime > 0 && (
-                    <div className="flex items-center gap-3">
+                    <div
+                        className="flex items-center gap-3"
+                        title={`Aerobic potential from VDOT ${aerobicVo2max.toFixed(1)} adjusted by ${Math.round(shapePercent)}% marathon shape (weekly volume & long-run durability).`}
+                    >
                         <div className="w-10 h-10 rounded-md bg-positive/15 flex items-center justify-center shrink-0">
                             <Activity className="w-5 h-5 text-positive" />
                         </div>
                         <div>
                             <p className="text-xs text-foreground-muted flex items-center gap-1">
                                 Now
-                                <span className="cursor-help inline-flex items-center ml-0.5" title="Current predicted finish time based on your calibrated Effective VO2max and Marathon Shape">
+                                <span
+                                    className="cursor-help inline-flex items-center ml-0.5"
+                                    title={`Aerobic potential from VDOT ${aerobicVo2max.toFixed(1)} adjusted by ${Math.round(shapePercent)}% marathon shape (weekly volume & long-run durability).`}
+                                >
                                     <Info className="w-3.5 h-3.5 text-foreground-muted inline" />
                                 </span>
                             </p>
@@ -665,7 +672,7 @@ function PostRacePending({ goal, daysToRace, onSelectRace, className, isIncomple
     return (
         <div className={`glass-card p-6 animate-slide-in ${className}`} style={{ animationDelay: '0.1s' }}>
             <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-foreground-muted">Race Goal</h2>
+                <h2 className="text-lg font-semibold text-foreground-muted">Race goal</h2>
                 <span className="badge badge-run">{raceLabels[goal.raceType ?? 'MARATHON'] ?? goal.raceType}</span>
             </div>
 
@@ -703,7 +710,7 @@ function PostRacePending({ goal, daysToRace, onSelectRace, className, isIncomple
                         style={{ width: `${completionRate}%` }}
                     />
                 </div>
-                <p className="text-[10px] text-foreground-muted mt-1 tabular-nums">{workoutStats.completed}/{workoutStats.total} workouts completed</p>
+                <p className="text-[11px] text-foreground-muted mt-1 tabular-nums">{workoutStats.completed}/{workoutStats.total} workouts completed</p>
             </div>
 
             {/* Auto-detect section */}
@@ -796,7 +803,7 @@ function PostRaceOverdue({ goal, className }: { goal: Goal; className: string })
 
     return (
         <div className={`glass-card p-6 animate-slide-in ${className}`} style={{ animationDelay: '0.1s' }}>
-            <h2 className="text-lg font-semibold text-foreground-muted mb-4">Race Goal</h2>
+            <h2 className="text-lg font-semibold text-foreground-muted mb-4">Race goal</h2>
             <div className="text-center py-6">
                 <Trophy className="w-16 h-16 mx-auto text-foreground-muted mb-4 block" />
                 <h3 className="text-lg font-bold text-foreground mb-1">{goal.name}</h3>

@@ -84,39 +84,43 @@ export function MobileSwipeLayout({ children, onPageChange, onPathChange }: Mobi
         }
     }, [activeIndex, onPageChange, pathname, paths, router]);
 
-    const isChatTab = paths[activeIndex] === '/chat';
-
     return (
         <div
             className="fixed inset-0 bg-background"
             style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
-            {/* Content Container - No swipe, simple fade */}
+            {/* Content Container - Keeps visited tabs mounted to preserve state */}
             <div className="h-full w-full overflow-hidden pb-[calc(80px+env(safe-area-inset-bottom))]">
-                <motion.div
-                    key={activeIndex}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                    className="h-full w-full"
-                >
-                    {isChatTab ? (
-                        <div className="h-full w-full flex flex-col overflow-hidden">
-                            {children[activeIndex]}
-                        </div>
-                    ) : (
-                        <div className="h-full w-full overflow-y-auto overscroll-y-contain">
-                            <div className="min-h-full">
-                                {/* Only render children that match current config */}
-                                {children[activeIndex]}
-                                {/* Strava footer at bottom */}
-                                <div className="py-6 px-4">
-                                    <StravaPoweredFooter />
+                {children.map((child, idx) => {
+                    const isActive = idx === activeIndex;
+                    const isChatSlide = paths[idx] === '/chat';
+                    return (
+                        <motion.div
+                            key={paths[idx] ?? idx}
+                            initial={false}
+                            animate={{ opacity: isActive ? 1 : 0 }}
+                            transition={{ duration: 0.15 }}
+                            className={isActive ? 'h-full w-full' : 'hidden'}
+                            aria-hidden={!isActive}
+                        >
+                            {isChatSlide ? (
+                                <div className="h-full w-full flex flex-col overflow-hidden">
+                                    {child}
                                 </div>
-                            </div>
-                        </div>
-                    )}
-                </motion.div>
+                            ) : (
+                                <div className="h-full w-full overflow-y-auto overscroll-y-contain">
+                                    <div className="min-h-full">
+                                        {child}
+                                        {/* Strava footer at bottom */}
+                                        <div className="py-6 px-4">
+                                            <StravaPoweredFooter />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </motion.div>
+                    );
+                })}
             </div>
 
             {/* Bottom Navigation */}

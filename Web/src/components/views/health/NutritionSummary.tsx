@@ -18,6 +18,7 @@ interface Props {
     targetProtein: number;
     targetCarbs: number;
     targetFats: number;
+    todayWorkout?: { title: string; durationMin: number } | null;
     onOpenGoals: () => void;
     onOpenAnalytics: () => void;
     onOpenMealSuggestion: () => void;
@@ -36,6 +37,7 @@ export function NutritionSummary({
     targetProtein,
     targetCarbs,
     targetFats,
+    todayWorkout = null,
     onOpenGoals,
     onOpenAnalytics,
     onOpenMealSuggestion,
@@ -44,8 +46,18 @@ export function NutritionSummary({
     const remaining = effectiveTarget - totalCalories;
     const pct = Math.min(100, Math.round((totalCalories / (effectiveTarget || 1)) * 100));
 
+    const fuelingGuidance = !todayWorkout
+        ? 'Rest / Easy day · Target 4–5 g/kg carbs'
+        : todayWorkout.durationMin < 60
+        ? `${todayWorkout.title} (${todayWorkout.durationMin}m) · Target 5–6 g/kg carbs`
+        : `${todayWorkout.title} (${todayWorkout.durationMin}m) · Target 6–9 g/kg carbs · Pre 40–60g · Intra 45–60g/hr · Post carbs + 25g protein`;
+
     return (
         <div className="flex flex-col gap-3">
+            <div className="rounded-md border border-line bg-background-secondary px-3.5 py-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                <span className="font-semibold text-foreground shrink-0">Today&apos;s training fueling:</span>
+                <span className="text-foreground-muted">{fuelingGuidance}</span>
+            </div>
             {targetData?.isDefault ? (
                 <div className="glass-card border-l-[3px] border-l-[var(--accent-cobalt)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-start gap-3 min-w-0">

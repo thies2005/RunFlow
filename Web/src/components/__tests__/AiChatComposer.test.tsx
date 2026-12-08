@@ -45,7 +45,7 @@ describe('AiChat Phase 2 composer & empty state', () => {
         const textarea = await screen.findByLabelText('Message Coach');
         expect(textarea.tagName).toBe('TEXTAREA');
         expect(screen.queryByText(/How can I assist\?/i)).not.toBeInTheDocument();
-        expect(screen.getByText('Coach')).toBeInTheDocument();
+        expect(screen.getByText('Start a coaching review')).toBeInTheDocument();
 
         const sendBtn = screen.getByRole('button', { name: 'Send message' });
         expect(sendBtn).toBeDisabled();

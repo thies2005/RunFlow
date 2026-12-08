@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { addDays, format, isSameMonth, isToday, startOfMonth, endOfMonth, startOfWeek } from 'date-fns';
 import { useDroppable, useDraggable } from '@dnd-kit/core';
 import type { DayEntry } from './metrics';
-import { fmtKm } from './metrics';
+import { COMPLIANCE_BORDER_CLASS, fmtKm, getComplianceBand } from './metrics';
 import { colorsFor } from './workoutColors';
 import type { MockActivity, MockWorkout } from './mockData';
 
@@ -109,6 +109,8 @@ function DayCell({
     const trimp = entry?.trimp ?? 0;
     const fill = trimpFillBg(trimp);
 
+    const todayKey = format(new Date(), 'yyyy-MM-dd');
+    const isPastDay = key < todayKey;
     const plannedWorkouts = entry?.workouts ?? [];
     const completedActivities = entry?.activities ?? [];
     const hasUnfinishedPlan = plannedWorkouts.some((w) => !w.completed);
@@ -143,11 +145,13 @@ function DayCell({
                     {/* completed activities */}
                     {completedActivities.slice(0, 3).map((a) => {
                         const c = colorsFor(a.type);
+                        const linkedWorkout = plannedWorkouts.find((w) => w.linkedActivityId === a.id);
+                        const complianceBand = getComplianceBand(a.tss, linkedWorkout?.plannedTss, false);
                         return (
                             <div
                                 key={a.id}
                                 onClick={() => onActivityClick?.(a)}
-                                className={`flex items-center gap-1 px-1 py-0.5 rounded text-[9px] leading-none cursor-pointer hover:brightness-110 ${c.bg} ${c.text} truncate`}
+                                className={`flex items-center gap-1 px-1 py-0.5 rounded text-[9px] leading-none cursor-pointer hover:brightness-110 ${c.bg} ${c.text} ${COMPLIANCE_BORDER_CLASS[complianceBand]} truncate`}
                                 title="Completed activity — click for details"
                             >
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.dot}`} />
@@ -161,6 +165,7 @@ function DayCell({
                         <MonthlyDraggableWorkoutPill
                             key={w.id}
                             workout={w}
+                            isPastMissed={isPastDay}
                             onClick={() => onWorkoutClick?.(w)}
                         />
                     ))}
@@ -184,9 +189,11 @@ function DayCell({
 
 function MonthlyDraggableWorkoutPill({
     workout,
+    isPastMissed = false,
     onClick,
 }: {
     workout: MockWorkout;
+    isPastMissed?: boolean;
     onClick?: () => void;
 }) {
     const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -212,7 +219,7 @@ function MonthlyDraggableWorkoutPill({
             onClick={onClick}
             className={`flex items-center gap-1 px-1 py-0.5 rounded text-[9px] leading-none border border-dashed border-foreground/20 cursor-pointer select-none transition-all ${
                 isDragging ? 'opacity-50 ring-1 ring-accent-orange' : 'opacity-80 hover:opacity-100 hover:brightness-110'
-            } ${c.bg} ${c.text} truncate`}
+            } ${c.bg} ${c.text} ${isPastMissed ? COMPLIANCE_BORDER_CLASS.red : ''} truncate`}
             title="Planned workout — click for details, drag to reschedule"
         >
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.dot}`} />

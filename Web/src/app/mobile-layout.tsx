@@ -4,7 +4,8 @@ import { useState, useCallback, useEffect, Suspense } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { Activity, X } from 'lucide-react';
+import Link from 'next/link';
+import { Activity, Settings, X } from 'lucide-react';
 
 import { MobileSwipeLayout } from '@/components/navigation';
 import CoachContextRail from '@/components/chat/CoachContextRail';
@@ -104,6 +105,9 @@ function MobileChatPane({
                     >
                         Prompts
                     </button>
+                    <Link href="/settings" aria-label="Settings" className="p-1.5 text-foreground-muted hover:text-foreground">
+                        <Settings className="w-4 h-4" aria-hidden="true" />
+                    </Link>
                 </div>
             </div>
             {isSidebarOpen && (
@@ -179,7 +183,12 @@ export function MobileLayout() {
     const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
     const [chatResetKey, setChatResetKey] = useState(0);
 
-    const isCalendarPath = activePath === '/calendar' || activePath === '/plan';
+    const normalizedPath = activePath === '/plan' ? '/calendar' : activePath;
+    const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set([normalizedPath]));
+
+    useEffect(() => {
+        setVisitedTabs((visited) => visited.has(normalizedPath) ? visited : new Set([...visited, normalizedPath]));
+    }, [normalizedPath]);
     const isAnalyticsPath = activePath === '/analytics';
 
     const {
@@ -210,7 +219,7 @@ export function MobileLayout() {
         setIsCalibrationOpen,
         recalculateMutation,
         analyticsMetrics,
-    } = useAnalyticsPageData({ status, enabled: isAnalyticsPath });
+    } = useAnalyticsPageData({ status, enabled: isAnalyticsPath || visitedTabs.has('/analytics') });
 
     // === AUTH GUARDS ===
     // Redirects must run in an effect — calling router.push() during render
@@ -246,65 +255,75 @@ export function MobileLayout() {
                 onPathChange={setActivePath}
             >
                 {/* Dashboard View - always index 0 */}
-                {activePath === '/' ? (
-                    <DashboardView
-                        session={session}
-                        statsData={dashboardStats}
-                        recentActivities={recentActivities}
-                        activeGoal={activeGoal}
-                        incompleteGoal={incompleteGoal}
-                        weeklyWorkouts={weeklyWorkouts}
-                        syncStatus={syncStatus}
-                        syncMutation={syncMutation}
-                        isLoading={isDashboardLoading}
-                        error={dashboardError}
-                        onEditWorkout={openEditWorkout}
-                        onInvalidateQueries={invalidateAll}
-                        showHeader={false}
-                    />
-                ) : <div className="h-full w-full" />}
+                <div className="h-full w-full">
+                    {visitedTabs.has('/') && (
+                        <DashboardView
+                            session={session}
+                            statsData={dashboardStats}
+                            recentActivities={recentActivities}
+                            activeGoal={activeGoal}
+                            incompleteGoal={incompleteGoal}
+                            weeklyWorkouts={weeklyWorkouts}
+                            syncStatus={syncStatus}
+                            syncMutation={syncMutation}
+                            isLoading={isDashboardLoading}
+                            error={dashboardError}
+                            onEditWorkout={openEditWorkout}
+                            onInvalidateQueries={invalidateAll}
+                            showHeader={false}
+                        />
+                    )}
+                </div>
 
                 {/* Calendar View - always index 1 */}
-                {isCalendarPath ? (
-                    <CalendarView showHeader={false} />
-                ) : <div className="h-full w-full" />}
+                <div className="h-full w-full">
+                    {visitedTabs.has('/calendar') && (
+                        <CalendarView showHeader={false} />
+                    )}
+                </div>
 
                 {/* Analytics View - always index 2 */}
-                {isAnalyticsPath ? (
-                    <AnalyticsView
-                        runalyzeMetrics={analyticsMetrics.runalyzeMetrics}
-                        vo2TrendData={analyticsMetrics.vo2TrendData}
-                        shapeTrendData={analyticsMetrics.shapeTrendData}
-                        fitnessData={analyticsMetrics.fitnessData}
-                        combinedData={analyticsMetrics.combinedData}
-                        trainingPaces={analyticsMetrics.trainingPaces}
-                        userData={userData}
-                        activitiesData={activitiesData}
-                        cyclingData={cyclingData}
-                        timeRange={timeRange}
-                        setTimeRange={setTimeRange}
-                        onRecalculate={() => recalculateMutation.mutate()}
-                        isRecalculating={recalculateMutation.isPending}
-                        onOpenCalibration={() => setIsCalibrationOpen(true)}
-                        showHeader={false}
-                    />
-                ) : <div className="h-full w-full" />}
-                {activePath === '/health' ? <HealthView showHeader={false} /> : <div className="h-full w-full" />}
+                <div className="h-full w-full">
+                    {visitedTabs.has('/analytics') && (
+                        <AnalyticsView
+                            runalyzeMetrics={analyticsMetrics.runalyzeMetrics}
+                            vo2TrendData={analyticsMetrics.vo2TrendData}
+                            shapeTrendData={analyticsMetrics.shapeTrendData}
+                            fitnessData={analyticsMetrics.fitnessData}
+                            combinedData={analyticsMetrics.combinedData}
+                            trainingPaces={analyticsMetrics.trainingPaces}
+                            userData={userData}
+                            activitiesData={activitiesData}
+                            cyclingData={cyclingData}
+                            timeRange={timeRange}
+                            setTimeRange={setTimeRange}
+                            onRecalculate={() => recalculateMutation.mutate()}
+                            isRecalculating={recalculateMutation.isPending}
+                            onOpenCalibration={() => setIsCalibrationOpen(true)}
+                            showHeader={false}
+                        />
+                    )}
+                </div>
+                <div className="h-full w-full">
+                    {visitedTabs.has('/health') && <HealthView showHeader={false} />}
+                </div>
 
                 {/* Coach View - always index 4 */}
-                {activePath === '/chat' ? (
-                    <MobileChatPane
-                        isSidebarOpen={isMobileChatSidebarOpen}
-                        onOpenSidebar={() => setIsMobileChatSidebarOpen(true)}
-                        onCloseSidebar={() => setIsMobileChatSidebarOpen(false)}
-                        isPromptLibraryOpen={isPromptLibraryOpen}
-                        onOpenPromptLibrary={() => setIsPromptLibraryOpen(true)}
-                        onClosePromptLibrary={() => setIsPromptLibraryOpen(false)}
-                        onOpenSettings={() => setIsAiSettingsOpen(true)}
-                        chatResetKey={chatResetKey}
-                        onIncrementResetKey={() => setChatResetKey(prev => prev + 1)}
-                    />
-                ) : <div className="h-full w-full" />}
+                <div className="h-full w-full">
+                    {visitedTabs.has('/chat') && (
+                        <MobileChatPane
+                            isSidebarOpen={isMobileChatSidebarOpen}
+                            onOpenSidebar={() => setIsMobileChatSidebarOpen(true)}
+                            onCloseSidebar={() => setIsMobileChatSidebarOpen(false)}
+                            isPromptLibraryOpen={isPromptLibraryOpen}
+                            onOpenPromptLibrary={() => setIsPromptLibraryOpen(true)}
+                            onClosePromptLibrary={() => setIsPromptLibraryOpen(false)}
+                            onOpenSettings={() => setIsAiSettingsOpen(true)}
+                            chatResetKey={chatResetKey}
+                            onIncrementResetKey={() => setChatResetKey(prev => prev + 1)}
+                        />
+                    )}
+                </div>
             </MobileSwipeLayout>
 
             {/* Modals */}

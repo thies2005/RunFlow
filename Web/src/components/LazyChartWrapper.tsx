@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, ReactNode, memo } from 'react';
 interface LazyChartWrapperProps {
     children: ReactNode;
     height?: string;
+    autoHeight?: boolean;
     placeholder?: ReactNode;
 }
 
@@ -17,6 +18,7 @@ interface LazyChartWrapperProps {
 function LazyChartWrapperComponent({
     children,
     height = '16rem',
+    autoHeight = false,
     placeholder
 }: LazyChartWrapperProps) {
     const [isVisible, setIsVisible] = useState(false);
@@ -44,9 +46,13 @@ function LazyChartWrapperComponent({
     }, []);
 
     return (
-        <div ref={ref} style={{ height, minHeight: height }} className="w-full relative">
+        <div
+            ref={ref}
+            style={isVisible && autoHeight ? { minHeight: height } : { height, minHeight: height }}
+            className="w-full relative"
+        >
             {isVisible ? (
-                <div className="w-full h-full">{children}</div>
+                <div className={autoHeight ? 'w-full' : 'w-full h-full'}>{children}</div>
             ) : (
                 placeholder || (
                     <div

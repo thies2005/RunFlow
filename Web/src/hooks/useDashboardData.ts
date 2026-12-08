@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, startOfWeek, endOfWeek } from 'date-fns';
+import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { useStravaSync } from '@/hooks/useStravaSync';
 import type { Workout, Goal, WorkoutWithLinkedActivity } from '@/lib/types';
 
@@ -48,7 +49,10 @@ export function useDashboardData({ status, userId }: UseDashboardDataOptions) {
     const currentWeekEnd = endOfWeek(now, { weekStartsOn: 1 });
     const allGoalWorkouts: Workout[] = activeGoal?.workouts || [];
     const weeklyWorkouts: Workout[] = allGoalWorkouts.filter((w) => {
-        const d = new Date(w.scheduledDate);
+        const d = toLocalCalendarDate(
+            w.scheduledDate,
+            (w as { scheduledDateLocal?: string | null }).scheduledDateLocal,
+        );
         return d >= currentWeekStart && d <= currentWeekEnd;
     });
 

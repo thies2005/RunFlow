@@ -19,9 +19,10 @@ interface ChatSidebarProps {
     className?: string;
     onCloseMobile?: () => void;
     onNewChat?: () => void;
+    isAiPending?: boolean;
 }
 
-export default function ChatSidebar({ sessionId, className = '', onCloseMobile, onNewChat }: ChatSidebarProps) {
+export default function ChatSidebar({ sessionId, className = '', onCloseMobile, onNewChat, isAiPending }: ChatSidebarProps) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -108,7 +109,8 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
                         }
                         if (onCloseMobile) onCloseMobile();
                     }}
-                    className="btn-primary w-full flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm"
+                    disabled={isAiPending}
+                    className="btn-primary w-full flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                     <Plus className="w-4 h-4" aria-hidden="true" />
                     <span>New chat</span>
@@ -164,7 +166,8 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
                 <button
                     type="button"
                     onClick={handleDeleteAll}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2 text-xs text-negative hover:bg-negative/10 rounded-md transition-colors"
+                    disabled={sessions.length === 0}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2 text-xs text-negative hover:bg-negative/10 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Delete all history</span>

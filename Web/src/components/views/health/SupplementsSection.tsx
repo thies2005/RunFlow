@@ -163,7 +163,7 @@ export function SupplementsSection({
                         <Plus className="w-4 h-4 text-foreground-muted group-hover:text-foreground transition-colors" aria-hidden="true" />
                         <p className="text-xs text-foreground-muted font-medium group-hover:text-foreground transition-colors">Add supplement</p>
                     </button>
-                    <button type="button" onClick={onAddStack} className="text-center py-5 px-3 border border-dashed border-line hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-tint)] rounded-md transition-colors group flex flex-col items-center justify-center gap-1.5">
+                    <button type="button" onClick={onAddStack} className="text-center py-5 px-3 border border-dashed border-line hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] rounded-md transition-colors group flex flex-col items-center justify-center gap-1.5">
                         <Plus className="w-4 h-4 text-[var(--accent-cobalt)]" aria-hidden="true" />
                         <p className="text-xs text-foreground-muted font-medium group-hover:text-[var(--accent-cobalt)] transition-colors">Create stack</p>
                     </button>

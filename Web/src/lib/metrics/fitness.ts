@@ -251,6 +251,19 @@ export function getActivityContribution(activityType: string): ActivityContribut
     };
 }
 
+export const TSB_ZONES = {
+    PEAKED_MIN: 25,
+    FRESH_MIN: 5,
+    MAINTENANCE_MIN: -10,
+    OPTIMAL_BUILD_MIN: -30,
+} as const;
+
+export function getRampRateSeverity(ramp7d: number): 'normal' | 'caution' | 'high' {
+    if (ramp7d > 10) return 'high';
+    if (ramp7d > 7) return 'caution';
+    return 'normal';
+}
+
 /**
  * Interpret TSB (Training Stress Balance) value
  */
@@ -259,28 +272,28 @@ export function interpretTsb(tsb: number): {
     description: string;
     color: string;
 } {
-    if (tsb >= 25) {
+    if (tsb >= TSB_ZONES.PEAKED_MIN) {
         return {
             status: 'peaked',
             description: 'Peaked - Ready to race!',
             color: 'text-positive',
         };
     }
-    if (tsb >= 5) {
+    if (tsb >= TSB_ZONES.FRESH_MIN) {
         return {
             status: 'fresh',
             description: 'Fresh - Good form',
             color: 'text-positive',
         };
     }
-    if (tsb >= -10) {
+    if (tsb >= TSB_ZONES.MAINTENANCE_MIN) {
         return {
             status: 'neutral',
             description: 'Optimal training zone',
             color: 'text-workout-tempo',
         };
     }
-    if (tsb >= -30) {
+    if (tsb >= TSB_ZONES.OPTIMAL_BUILD_MIN) {
         return {
             status: 'fatigued',
             description: 'Fatigued - Monitor recovery',

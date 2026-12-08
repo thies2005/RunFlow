@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { format, parseISO, startOfWeek, endOfWeek } from 'date-fns';
+import { format, isSameDay, parseISO, startOfWeek, endOfWeek } from 'date-fns';
+import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     Pencil,
@@ -33,6 +34,7 @@ import { findSmartRescheduleDay } from '@/lib/plans/schedule-utils';
 import ActivityDetailsModal, { getDisplayActivityName } from '../ActivityDetailsModal';
 
 export type DashboardWorkout = Workout & {
+    scheduledDateLocal?: string | null;
     customName?: string | null;
     plannedTss?: number | null;
     targetPowerWatts?: number | null;
@@ -45,6 +47,8 @@ export type DashboardWorkout = Workout & {
 interface WorkoutScheduleCardProps {
     weeklyWorkouts: (Workout | DashboardWorkout)[];
     today: string;
+    tsb?: number | null;
+    workloadRatio?: number | null;
     onEditWorkout: (_workout: Workout) => void;
     onCompleteWorkout: (_workout: Workout) => void;
 }
@@ -67,6 +71,8 @@ function getWorkoutIcon(workoutType: string, isCycling: boolean, className = 'w-
 export default function WorkoutScheduleCard({
     weeklyWorkouts,
     today,
+    tsb = null,
+    workloadRatio = null,
     onEditWorkout,
     onCompleteWorkout,
 }: WorkoutScheduleCardProps) {
@@ -118,7 +124,7 @@ export default function WorkoutScheduleCard({
         const start = startOfWeek(now, { weekStartsOn: 1 });
         const end = endOfWeek(now, { weekStartsOn: 1 });
         return weeklyWorkouts.filter((w) => {
-            const d = new Date(w.scheduledDate);
+            const d = toLocalCalendarDate(w.scheduledDate, (w as DashboardWorkout).scheduledDateLocal);
             return d >= start && d <= end;
         });
     }, [weeklyWorkouts]);
@@ -131,9 +137,34 @@ export default function WorkoutScheduleCard({
         return currentWeekWorkouts.filter((w) => w.isCompleted || w.workoutType === 'REST');
     }, [currentWeekWorkouts]);
 
-    const completedWorkouts = useMemo(() => {
-        return currentWeekWorkouts.filter((w) => w.isCompleted);
-    }, [currentWeekWorkouts]);
+    const completedNonRest = completedOrRestWorkouts.filter((w) => w.isCompleted && w.workoutType !== 'REST').length;
+    const totalNonRest = completedNonRest + activePendingWorkouts.length;
+
+    const todayWorkout = useMemo(
+        () =>
+            activePendingWorkouts.find((w) =>
+                isSameDay(
+                    toLocalCalendarDate(w.scheduledDate, (w as DashboardWorkout).scheduledDateLocal),
+                    new Date(),
+                ),
+            ) ?? null,
+        [activePendingWorkouts],
+    );
+
+    const isLoadOverload =
+        (tsb !== null && tsb !== undefined && tsb <= -30) ||
+        (workloadRatio !== null && workloadRatio !== undefined && workloadRatio > 1.5);
+
+    const overloadReason = useMemo(() => {
+        const overloadParts: string[] = [];
+        if (tsb !== null && tsb !== undefined && tsb <= -30) {
+            overloadParts.push(`TSB ${Math.round(tsb)}`);
+        }
+        if (workloadRatio !== null && workloadRatio !== undefined && workloadRatio > 1.5) {
+            overloadParts.push(`ACWR ${workloadRatio.toFixed(2)}`);
+        }
+        return overloadParts.length > 0 ? `High fatigue load (${overloadParts.join(' · ')})` : 'High fatigue load';
+    }, [tsb, workloadRatio]);
 
     const firstUncompletedIndex = currentWeekWorkouts.findIndex((w: Workout) => !w.isCompleted);
 
@@ -171,7 +202,11 @@ export default function WorkoutScheduleCard({
             if (w.targetDistance) patch.targetDistance = Math.round(w.targetDistance * 0.75);
             if (w.targetDuration) patch.targetDuration = Math.round(w.targetDuration * 0.75);
             if (dw.plannedTss) patch.plannedTss = Math.round(dw.plannedTss * 0.75);
-            patch.notes = (dw.notes ? `${dw.notes} ` : '') + `(Adapted: reduced -25% for readiness ${readinessScore})`;
+            const adaptReason =
+                readinessScore !== null && readinessScore < 65
+                    ? `readiness ${readinessScore}`
+                    : overloadReason;
+            patch.notes = (dw.notes ? `${dw.notes} ` : '') + `(Adapted: reduced -25% for ${adaptReason})`;
             await fetch(`/api/mobile/v1/workouts/${w.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
@@ -231,10 +266,78 @@ export default function WorkoutScheduleCard({
         <>
             <div className="glass-card p-6 h-full flex flex-col">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-4 shrink-0">
-                    <h2 className="text-lg font-semibold text-foreground">This Week&apos;s Workouts</h2>
+                    <h2 className="text-lg font-semibold text-foreground">This week&apos;s workouts</h2>
                     <span aria-live="polite" className="text-xs font-mono text-foreground-muted">
-                        {completedWorkouts.length}/{currentWeekWorkouts.length} completed (includes rest if marked complete)
+                        {completedNonRest}/{totalNonRest} workouts completed
                     </span>
+                </div>
+
+                {/* Today's Session Hero Slot */}
+                <div className="mb-3 rounded-md border border-line bg-surface/60 px-3 py-2 flex items-center justify-between gap-2 text-xs shrink-0">
+                    {todayWorkout ? (
+                        (() => {
+                            const dw = todayWorkout as DashboardWorkout;
+                            const todayTitle =
+                                dw.customName ||
+                                todayWorkout.description ||
+                                todayWorkout.workoutType?.replace(/_/g, ' ');
+                            const metaParts = [
+                                todayWorkout.targetDuration
+                                    ? `${Math.round(todayWorkout.targetDuration / 60)}m`
+                                    : todayWorkout.targetDistance
+                                    ? `${(todayWorkout.targetDistance / 1000).toFixed(1)} km`
+                                    : null,
+                                dw.plannedTss ? `${dw.plannedTss} TSS` : null,
+                                dw.targetPowerWatts ? `${dw.targetPowerWatts}W` : null,
+                            ].filter(Boolean);
+                            return (
+                                <>
+                                    <div className="min-w-0">
+                                        <p className="font-semibold text-foreground truncate">
+                                            Today · {todayTitle}
+                                        </p>
+                                        {metaParts.length > 0 && (
+                                            <p className="text-[11px] text-foreground-muted font-mono">
+                                                {metaParts.join(' · ')}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => onCompleteWorkout(todayWorkout)}
+                                        className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
+                                    >
+                                        <Check className="w-3.5 h-3.5" />
+                                        Complete
+                                    </button>
+                                </>
+                            );
+                        })()
+                    ) : activePendingWorkouts.length > 0 ? (
+                        (() => {
+                            const nextW = activePendingWorkouts[0];
+                            const nextDw = nextW as DashboardWorkout;
+                            const nextTitle =
+                                nextDw.customName ||
+                                nextW.description ||
+                                nextW.workoutType?.replace(/_/g, ' ');
+                            const nextDateLabel = format(
+                                toLocalCalendarDate(nextW.scheduledDate, nextDw.scheduledDateLocal),
+                                'EEE d',
+                            );
+                            return (
+                                <p className="text-foreground-muted truncate">
+                                    Rest day · Next up:{' '}
+                                    <span className="text-foreground font-medium">{nextTitle}</span>{' '}
+                                    <span className="font-mono">({nextDateLabel})</span>
+                                </p>
+                            );
+                        })()
+                    ) : (
+                        <p className="text-foreground-muted">
+                            Rest day · No upcoming workouts scheduled
+                        </p>
+                    )}
                 </div>
 
                 <div className="space-y-2 flex-1 min-h-0 max-h-[480px] overflow-y-auto pr-1">
@@ -247,7 +350,7 @@ export default function WorkoutScheduleCard({
                     {/* Pending Active Workouts (2-Line Card Row) */}
                     {activePendingWorkouts.map((workout) => {
                         const dw = workout as DashboardWorkout;
-                        const workoutDate = new Date(workout.scheduledDate);
+                        const workoutDate = toLocalCalendarDate(workout.scheduledDate, dw.scheduledDateLocal);
                         const isWorkoutToday = workoutDate.toDateString() === today;
                         const originalIndex = currentWeekWorkouts.findIndex((w) => w.id === workout.id);
                         const isNextWorkout = originalIndex === firstUncompletedIndex;
@@ -272,10 +375,9 @@ export default function WorkoutScheduleCard({
                         const showAutoLink = suggestedActivity && !dismissedAutoLinks.has(workout.id);
 
                         const showReadinessAdapt =
-                            isTodayPending &&
+                            (isTodayPending || isNextPending) &&
                             !dismissedAdaptations.has(workout.id) &&
-                            readinessScore !== null &&
-                            readinessScore < 65 &&
+                            ((readinessScore !== null && readinessScore < 65) || isLoadOverload) &&
                             workout.workoutType !== 'REST';
 
                         const recommendedRescheduleDay = showReadinessAdapt
@@ -299,7 +401,7 @@ export default function WorkoutScheduleCard({
                                         {dateLabel}
                                     </span>
                                     {isWorkoutToday && (
-                                        <span className="text-[9px] bg-accent-orange/20 text-accent-orange px-1.5 py-0.5 rounded font-semibold shrink-0">
+                                        <span className="text-[11px] bg-accent-orange/20 text-accent-orange px-1.5 py-0.5 rounded font-semibold shrink-0">
                                             Today
                                         </span>
                                     )}
@@ -313,22 +415,13 @@ export default function WorkoutScheduleCard({
                                         {getWorkoutIcon(workout.workoutType, isCyclingWorkout, 'w-3.5 h-3.5')}
                                     </div>
                                     <span
-                                        className={`text-sm font-semibold flex-[1_1_12rem] min-w-0 break-words leading-snug ${
+                                        className={`text-sm font-semibold flex-1 min-w-0 break-words leading-snug ${
                                             isTodayPending ? 'text-accent-orange' : 'text-foreground'
                                         }`}
                                         title={title}
                                     >
                                         {title}
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => onCompleteWorkout(workout)}
-                                        className="shrink-0 sm:ml-2 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
-                                        title="Open completion and activity linking"
-                                    >
-                                        <Check className="w-3.5 h-3.5" />
-                                        Complete…
-                                    </button>
                                 </div>
 
                                 {/* Line 2 (Bottom Metadata & Secondary Actions Row, indented pl-14) */}
@@ -350,11 +443,11 @@ export default function WorkoutScheduleCard({
                                         <button
                                             type="button"
                                             onClick={() => onCompleteWorkout(workout)}
-                                            className="p-2 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded transition-colors"
-                                            title="Complete or link activity"
-                                            aria-label={`Complete or link activity for ${title}`}
+                                            className="shrink-0 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
+                                            title="Open completion and activity linking"
                                         >
-                                            <Link2 className="w-4 h-4" />
+                                            <Check className="w-3.5 h-3.5" />
+                                            Complete
                                         </button>
                                         <button
                                             type="button"
@@ -403,7 +496,10 @@ export default function WorkoutScheduleCard({
                                         <div className="flex items-center justify-between text-accent-orange font-medium">
                                             <span className="flex items-center gap-1.5">
                                                 <AlertTriangle className="w-3.5 h-3.5" />
-                                                Readiness {readinessScore} — Adapt Today&apos;s Workout:
+                                                {readinessScore !== null && readinessScore < 65
+                                                    ? `Readiness ${readinessScore}`
+                                                    : overloadReason}{' '}
+                                                — Adapt {isTodayPending ? "Today's" : 'Next'} Workout:
                                             </span>
                                             <button
                                                 type="button"
@@ -441,7 +537,7 @@ export default function WorkoutScheduleCard({
                                             <button
                                                 type="button"
                                                 onClick={() => handleDismissAdaptation(workout.id)}
-                                                className="px-2 py-0.5 rounded text-foreground-muted hover:text-foreground text-[10px]"
+                                                className="px-2 py-0.5 rounded text-foreground-muted hover:text-foreground text-[11px]"
                                             >
                                                 Keep Original
                                             </button>
@@ -455,7 +551,7 @@ export default function WorkoutScheduleCard({
                     {/* Render Completed / Rest Workouts in Sleek Compact Rows */}
                     {completedOrRestWorkouts.map((workout) => {
                         const dw = workout as DashboardWorkout;
-                        const workoutDate = new Date(workout.scheduledDate);
+                        const workoutDate = toLocalCalendarDate(workout.scheduledDate, dw.scheduledDateLocal);
                         const isCyclingWorkout = CYCLING_WORKOUT_TYPES.has(workout.workoutType) || dw.sport === 'BIKE';
                         const isRest = workout.workoutType === 'REST';
                         const customName = dw.customName;
@@ -521,7 +617,7 @@ export default function WorkoutScheduleCard({
                                         <button
                                             type="button"
                                             onClick={() => openActivityModal(workout)}
-                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-positive/10 text-positive hover:bg-positive/20 border border-positive/20 shrink-0 transition-colors"
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] bg-positive/10 text-positive hover:bg-positive/20 border border-positive/20 shrink-0 transition-colors"
                                             title="View linked activity details"
                                         >
                                             <Link2 className="w-2.5 h-2.5" />

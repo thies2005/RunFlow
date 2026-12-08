@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Heart, HeartPulse, Moon, Activity, Zap, RefreshCw, AlertTriangle, MessageSquare, Check } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area } from 'recharts';
@@ -71,7 +72,12 @@ function getChartStroke(score: number): string {
     return 'var(--negative)';
 }
 
-export default function ReadinessCard() {
+interface ReadinessCardProps {
+    tsb?: number | null;
+    workloadRatio?: number | null;
+}
+
+export default function ReadinessCard({ tsb = null, workloadRatio = null }: ReadinessCardProps = {}) {
     const queryClient = useQueryClient();
     const { openCoach } = useCoachDrawer();
     const today = getCurrentUtcDayKey();
@@ -194,6 +200,46 @@ export default function ReadinessCard() {
     }
 
     if (!daily) {
+        if (typeof tsb === 'number' && Number.isFinite(tsb)) {
+            const loadEstimate = Math.max(15, Math.min(95, Math.round(75 + tsb * 0.8)));
+            const estLabel = loadEstimate >= 70 ? 'Good' : loadEstimate >= 50 ? 'Moderate' : 'Reduced';
+            return (
+                <div className="glass-card p-5">
+                    <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2">
+                            <Heart className="w-4 h-4 text-negative" />
+                            <h4 className="text-xs font-semibold text-foreground-muted">Readiness</h4>
+                        </div>
+                        <span className="text-[11px] px-2 py-0.5 rounded-[4px] bg-background-tertiary text-foreground-muted font-medium">
+                            Load estimate
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-5 mb-3">
+                        <div className={`w-16 h-16 rounded-full border-2 flex items-center justify-center shrink-0 ${getScoreRing(loadEstimate)}`}>
+                            <span className={`text-xl font-semibold font-mono tabular-nums ${getScoreColor(loadEstimate)}`}>
+                                {loadEstimate}
+                            </span>
+                        </div>
+                        <div className="min-w-0">
+                            <p className={`text-base font-semibold ${getScoreColor(loadEstimate)}`}>{estLabel}</p>
+                            <p className="text-xs text-foreground-muted mt-0.5 leading-relaxed">
+                                Estimated from training load (sync Health Connect for HRV/sleep)
+                            </p>
+                            <p className="text-[11px] font-mono text-foreground-secondary mt-1">
+                                TSB {tsb >= 0 ? `+${Math.round(tsb)}` : Math.round(tsb)}
+                                {typeof workloadRatio === 'number' && Number.isFinite(workloadRatio)
+                                    ? ` · ACWR ${workloadRatio.toFixed(2)}`
+                                    : ''}
+                            </p>
+                        </div>
+                    </div>
+                    <Link href="/settings" className="btn-secondary text-xs mt-2 min-h-[44px] sm:min-h-[32px] px-3 inline-flex items-center">
+                        Connect health sync
+                    </Link>
+                </div>
+            );
+        }
+
         return (
             <div className="glass-card p-5">
                 <div className="flex items-center gap-2 mb-3">
@@ -202,6 +248,11 @@ export default function ReadinessCard() {
                 </div>
                 <p className="text-sm text-foreground-muted text-center py-6">No readiness data yet</p>
                 <p className="text-xs text-foreground-secondary text-center">Complete a workout or sync health data to see your readiness score.</p>
+                <div className="mt-3 flex justify-center">
+                    <Link href="/settings" className="btn-secondary text-xs min-h-[44px] sm:min-h-[32px] px-3 inline-flex items-center">
+                        Connect health sync
+                    </Link>
+                </div>
             </div>
         );
     }
@@ -261,7 +312,7 @@ export default function ReadinessCard() {
                                 autoSend: true,
                             })
                         }
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border border-line bg-background-secondary hover:bg-surface-hover text-[11px] font-medium text-foreground transition-colors"
+                        className="min-h-[44px] sm:min-h-[32px] px-3 inline-flex items-center gap-1 py-1 rounded-[3px] border border-line bg-background-secondary hover:bg-surface-hover text-[11px] font-medium text-foreground transition-colors"
                     >
                         <MessageSquare className="w-3 h-3 text-accent-orange" aria-hidden="true" />
                         Ask Coach

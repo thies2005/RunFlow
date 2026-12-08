@@ -14,7 +14,7 @@ import {
     ReferenceLine,
     ReferenceArea,
 } from 'recharts';
-import { interpretTsb } from '@/lib/metrics/fitness';
+import { getRampRateSeverity, interpretTsb } from '@/lib/metrics/fitness';
 import type { DashboardStatusLayoutMode } from './TrainingStatusCard';
 
 interface FitnessPoint {
@@ -106,6 +106,11 @@ export default function PerformanceLoadCard({
     const rampRate = latest && sevenDaysAgo && hasHistory
         ? Number((latest.ctl - sevenDaysAgo.ctl).toFixed(1))
         : null;
+    const rampRateColor = {
+        high: 'text-negative',
+        caution: 'text-workout-tempo',
+        normal: 'text-foreground',
+    }[getRampRateSeverity(rampRate ?? 0)];
     const showStaticDots = series.length <= 3;
     const tsbMeta = latest && hasHistory ? interpretTsb(latest.tsb) : null;
 
@@ -116,8 +121,8 @@ export default function PerformanceLoadCard({
             : 'Combined · 6 weeks';
 
     return (
-        <div className={`glass-card p-5 flex flex-col justify-between h-full ${className}`}>
-            <div>
+        <div className={`glass-card p-5 flex flex-col h-full ${className}`}>
+            <div className="flex-1 flex flex-col min-h-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
                     <h2 className="text-base font-semibold text-foreground tracking-tight">
                         Performance load
@@ -154,13 +159,13 @@ export default function PerformanceLoadCard({
 
                 {/* Chart area */}
                 {isLoading ? (
-                    <div className="h-[176px] w-full rounded bg-background-tertiary animate-pulse" aria-label="Loading performance chart" />
+                    <div className="flex-1 min-h-[200px] w-full rounded bg-background-tertiary animate-pulse" aria-label="Loading performance chart" />
                 ) : isError ? (
-                    <div className="h-[176px] flex items-center justify-center text-xs text-foreground-muted border-t border-line">
+                    <div className="flex-1 min-h-[200px] flex items-center justify-center text-xs text-foreground-muted border-t border-line">
                         Performance history unavailable.
                     </div>
                 ) : !hasHistory ? (
-                    <div className="h-[176px] flex flex-col items-center justify-center text-center px-4 border-t border-line">
+                    <div className="flex-1 min-h-[200px] flex flex-col items-center justify-center text-center px-4 border-t border-line">
                         <p className="text-sm text-foreground-secondary font-medium">No load trend yet</p>
                         <p className="text-xs text-foreground-muted mt-1">
                             Log or sync activities to populate your 6-week CTL, ATL, and TSB curves.
@@ -168,7 +173,7 @@ export default function PerformanceLoadCard({
                     </div>
                 ) : (
                     <div
-                        className="h-[176px] w-full"
+                        className="flex-1 min-h-[200px] w-full"
                         role="img"
                         aria-label={`6-week performance load chart: CTL ${latest ? Math.round(latest.ctl) : 0}, ATL ${latest ? Math.round(latest.atl) : 0}, TSB ${latest ? Math.round(latest.tsb) : 0}`}
                     >
@@ -195,7 +200,7 @@ export default function PerformanceLoadCard({
                                     tick={{ fill: 'var(--foreground-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}
                                     tickLine={false}
                                     axisLine={false}
-                                    width={30}
+                                    width={36}
                                     domain={['auto', 'auto']}
                                 />
                                 <ReferenceArea
@@ -265,11 +270,11 @@ export default function PerformanceLoadCard({
             <div className="mt-3 pt-2.5 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-foreground-muted">
                 <span>
                     7d ramp:{' '}
-                    <strong className="text-foreground">
+                    <strong className={rampRateColor}>
                         {rampRate !== null ? `${rampRate > 0 ? '+' : ''}${rampRate} CTL` : '—'}
                     </strong>
                 </span>
-                <span>Optimal zone: -10 to +5 TSB</span>
+                <span>Build: -30 to -10 TSB · Fresh: +5+</span>
             </div>
         </div>
     );

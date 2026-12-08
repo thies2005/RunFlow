@@ -3,7 +3,7 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { addMonths, endOfWeek, format, startOfMonth, startOfWeek, subMonths, addDays, subDays } from 'date-fns';
+import { addMonths, endOfDay, endOfWeek, format, startOfMonth, startOfWeek, subMonths, addDays, subDays } from 'date-fns';
 import { PencilRuler } from 'lucide-react';
 import { toast } from 'sonner';
 import * as TrainingStatusCardModule from '@/components/dashboard/TrainingStatusCard';
@@ -37,7 +37,7 @@ import { CalendarToolbar, type CalendarViewMode } from '@/components/Calendar/Ca
 import { MonthlyView } from '@/components/Calendar/MonthlyView';
 import { WeeklyView } from '@/components/Calendar/WeeklyView';
 import { SummaryStats } from '@/components/Calendar/SummaryStats';
-import { buildDays, buildWeeks, buildMonth, fillFitness } from '@/components/Calendar/metrics';
+import { buildDays, buildWeeks, buildMonth, fillFitness, type FitnessHistoryPoint } from '@/components/Calendar/metrics';
 import type { MockActivity, MockWorkout, WorkoutType } from '@/components/Calendar/mockData';
 import { SeasonTimelineCard } from '@/components/plan/SeasonTimelineCard';
 import { analyzeSeason, type SeasonGoal } from '@/lib/plans/season';
@@ -234,6 +234,16 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         },
     });
 
+    const { data: fitnessHistoryData } = useQuery<{ fitnessTrend?: FitnessHistoryPoint[] }>({
+        queryKey: ['calendar-fitness-history'],
+        staleTime: 60_000,
+        queryFn: async () => {
+            const res = await fetch('/api/analytics/history?range=6_MONTHS');
+            if (!res.ok) throw new Error('Failed to load fitness history');
+            return res.json();
+        },
+    });
+
     // Map live API shapes onto the calendar's internal types.
     const activities = useMemo<MockActivity[]>(() => {
         const raw = activitiesData?.activities ?? [];
@@ -379,8 +389,12 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     // Build the day/week/month aggregations + fitness curve.
     const days = useMemo(() => buildDays(activities, workouts, from, to), [activities, workouts, from, to]);
     const allWeeks = useMemo(
-        () => fillFitness(buildWeeks(days, from, to), { initialCtl: 50, initialAtl: 55 }),
-        [days, from, to],
+        () => fillFitness(buildWeeks(days, from, to), {
+            initialCtl: 0,
+            initialAtl: 0,
+            history: fitnessHistoryData?.fitnessTrend ?? [],
+        }),
+        [days, from, to, fitnessHistoryData],
     );
 
     const visibleWeeks = useMemo(() => {
@@ -417,6 +431,9 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                 tss: visibleWeeks.reduce((s, w) => s + w.tss, 0),
                 plannedTss: visibleWeeks.reduce((s, w) => s + w.plannedTss, 0),
                 distance: visibleWeeks.reduce((s, w) => s + w.distance, 0),
+                runDistance: visibleWeeks.reduce((s, w) => s + w.runDistance, 0),
+                bikeDistance: visibleWeeks.reduce((s, w) => s + w.bikeDistance, 0),
+                bikeDuration: visibleWeeks.reduce((s, w) => s + w.bikeDuration, 0),
                 avgVdot: avgOrNull(visibleWeeks.map((w) => w.avgVdot)),
             };
         }
@@ -426,7 +443,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const fitness = useMemo(() => {
         if (visibleWeeks.length === 0) return undefined;
         const now = new Date();
-        const currentWeekEntry = visibleWeeks.find((w) => now >= w.weekStart && now <= w.weekEnd);
+        const currentWeekEntry = visibleWeeks.find((w) => now >= w.weekStart && now <= endOfDay(w.weekEnd));
         return currentWeekEntry || visibleWeeks[visibleWeeks.length - 1];
     }, [visibleWeeks]);
 
@@ -447,14 +464,19 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     onNext={() => setCursor((c) => (is4Weeks ? addDays(c, 28) : addMonths(c, 1)))}
                     onToday={() => setCursor(is4Weeks ? startOfWeek(new Date(), { weekStartsOn: 1 }) : startOfMonth(new Date()))}
                     actions={activeGoal ? (
-                        <><Link href={`/plan-advanced/${activeGoal.id}?import=csv`} className="px-2.5 py-1.5 rounded-md text-xs font-medium border border-accent-orange/30 text-accent-orange">Import plan</Link><Link
-                            href={`/plan-advanced/${activeGoal.id}`}
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 ml-1 rounded-md text-xs font-medium text-accent-orange hover:text-negative hover:bg-accent-orange/10 border border-accent-orange/30 transition-colors"
-                            title="Open this plan in the advanced editor"
-                        >
-                            <PencilRuler className="w-3.5 h-3.5" />
-                            Advanced Editor
-                        </Link></>
+                        <>
+                            <Link href={`/plan-advanced/${activeGoal.id}?import=csv`} className="px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors">
+                                Import plan
+                            </Link>
+                            <Link
+                                href={`/plan-advanced/${activeGoal.id}`}
+                                className="flex items-center gap-1.5 ml-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors"
+                                title="Open this plan in the advanced editor"
+                            >
+                                <PencilRuler className="w-3.5 h-3.5" />
+                                Advanced Editor
+                            </Link>
+                        </>
                     ) : undefined}
                 />
                 <SummaryStats period={period} fitness={fitness} />

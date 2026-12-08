@@ -103,7 +103,9 @@ export function AppTopBar({ rightSlot, className = '' }: AppTopBarProps) {
                     </nav>
 
                     <div className="flex items-center gap-2 shrink-0">
-                        {rightSlot}
+                        {rightSlot && (
+                            <div className="flex items-center gap-2 [&>a]:h-8 [&>button]:h-8">{rightSlot}</div>
+                        )}
                         <MinimalistPillsMenu />
                     </div>
                 </div>

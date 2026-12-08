@@ -358,6 +358,23 @@ export function CalendarWorkoutDetailDrawer({
 
                 {/* Footer */}
                 <div className="p-4 border-t border-line bg-background-tertiary space-y-2">
+                    {(() => {
+                        const summaryParts = [
+                            `${workout.name} on ${dateFormatted}`,
+                            workout.targetDuration ? `${Math.round(workout.targetDuration / 60)} min` : null,
+                            workout.targetDistance ? `${(workout.targetDistance / 1000).toFixed(1)} km` : null,
+                            workout.plannedTss ? `${Math.round(workout.plannedTss)} TSS` : null,
+                        ].filter(Boolean);
+                        const coachPrompt = `Help me prepare for and pace this planned workout: ${summaryParts.join(', ')}.`;
+                        return (
+                            <Link
+                                href={`/chat?prompt=${encodeURIComponent(coachPrompt)}`}
+                                className="btn-secondary text-xs inline-flex items-center justify-center gap-1.5 w-full py-2"
+                            >
+                                Ask Coach about this session
+                            </Link>
+                        );
+                    })()}
                     {isBike && (
                         <button
                             type="button"

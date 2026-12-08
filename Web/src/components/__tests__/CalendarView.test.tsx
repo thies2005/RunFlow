@@ -63,6 +63,9 @@ describe('CalendarView advanced editor link', () => {
             if (url.startsWith('/api/activities')) {
                 return jsonResponse({ activities: [] });
             }
+            if (url.startsWith('/api/analytics/history')) {
+                return { ok: true, json: async () => ({ fitnessTrend: [] }) };
+            }
             throw new Error(`Unexpected fetch: ${url}`);
         });
 
@@ -80,6 +83,9 @@ describe('CalendarView advanced editor link', () => {
             }
             if (url.startsWith('/api/activities')) {
                 return jsonResponse({ activities: [] });
+            }
+            if (url.startsWith('/api/analytics/history')) {
+                return { ok: true, json: async () => ({ fitnessTrend: [] }) };
             }
             throw new Error(`Unexpected fetch: ${url}`);
         });
@@ -128,6 +134,9 @@ describe('CalendarView single-workout Move', () => {
             }
             if (url === `/api/plan-advanced/${goalId}`) return jsonResponse({ plan });
             if (url.startsWith('/api/activities')) return jsonResponse({ activities: [] });
+            if (url.startsWith('/api/analytics/history')) {
+                return { ok: true, json: async () => ({ fitnessTrend: [] }) };
+            }
             throw new Error(`Unexpected fetch: ${url}`);
         });
 

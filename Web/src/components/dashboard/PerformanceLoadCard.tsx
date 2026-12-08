@@ -177,7 +177,7 @@ export default function PerformanceLoadCard({
                         role="img"
                         aria-label={`6-week performance load chart: CTL ${latest ? Math.round(latest.ctl) : 0}, ATL ${latest ? Math.round(latest.atl) : 0}, TSB ${latest ? Math.round(latest.tsb) : 0}`}
                     >
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer width="100%" height="100%" minHeight={200}>
                             <ComposedChart data={series} margin={{ top: 8, right: 6, left: -20, bottom: 0 }}>
                                 <CartesianGrid stroke="var(--line)" strokeDasharray="2 2" vertical={false} />
                                 <XAxis
@@ -205,10 +205,19 @@ export default function PerformanceLoadCard({
                                 />
                                 <ReferenceArea
                                     yAxisId="tsb"
-                                    y1={-10}
-                                    y2={5}
+                                    y1={5}
+                                    y2={25}
                                     fill="var(--positive)"
-                                    fillOpacity={0.08}
+                                    fillOpacity={0.06}
+                                    ifOverflow="hidden"
+                                />
+                                <ReferenceArea
+                                    yAxisId="tsb"
+                                    y1={-30}
+                                    y2={-10}
+                                    fill="var(--accent-cobalt)"
+                                    fillOpacity={0.06}
+                                    ifOverflow="hidden"
                                 />
                                 <ReferenceLine
                                     yAxisId="tsb"

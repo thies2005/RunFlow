@@ -230,9 +230,10 @@ export interface FitnessHistoryPoint {
 /** Use recorded fitness where available and advance the model for every other day. */
 export function fillFitness(
     weeks: WeekEntry[],
-    opts?: { initialCtl?: number; initialAtl?: number; history?: FitnessHistoryPoint[] },
+    opts?: { initialCtl?: number; initialAtl?: number; history?: FitnessHistoryPoint[]; todayKey?: string },
 ): WeekEntry[] {
     const historyByDate = new Map((opts?.history ?? []).map((p) => [p.date, p]));
+    const todayKey = opts?.todayKey ?? format(new Date(), 'yyyy-MM-dd');
     let ctl = historyByDate.size > 0 ? 0 : (opts?.initialCtl ?? 50);
     let atl = historyByDate.size > 0 ? 0 : (opts?.initialAtl ?? 55);
     const ctlDecay = Math.exp(-1 / 42);
@@ -248,7 +249,8 @@ export function fillFitness(
                 atl = historyPoint.atl;
             } else {
                 const day = dayByKey.get(dateKey);
-                const load = day && day.tss > 0 ? day.tss : (day?.plannedTss ?? 0);
+                const actualLoad = day && day.tss > 0 ? day.tss : 0;
+                const load = actualLoad > 0 ? actualLoad : (dateKey > todayKey ? (day?.plannedTss ?? 0) : 0);
                 ctl = ctl * ctlDecay + load * (1 - ctlDecay);
                 atl = atl * atlDecay + load * (1 - atlDecay);
             }
@@ -300,6 +302,21 @@ export function buildMonth(
 }
 
 export type ComplianceBand = 'green' | 'yellow' | 'red' | 'unplanned';
+
+export function resolveActivityTss(
+    activity: { bikeTss?: number | null; tss?: number | null; trimp?: number | null },
+): number | null {
+    if (typeof activity.bikeTss === 'number' && Number.isFinite(activity.bikeTss) && activity.bikeTss > 0) {
+        return activity.bikeTss;
+    }
+    if (typeof activity.tss === 'number' && Number.isFinite(activity.tss) && activity.tss > 0) {
+        return activity.tss;
+    }
+    if (typeof activity.trimp === 'number' && Number.isFinite(activity.trimp) && activity.trimp > 0) {
+        return Math.round(activity.trimp * 0.85);
+    }
+    return activity.bikeTss ?? activity.tss ?? null;
+}
 
 export function getComplianceBand(
     actualTss: number | null | undefined,

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useCallback, useEffect, Suspense } from 'react';
+import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -11,6 +12,7 @@ import { MobileSwipeLayout } from '@/components/navigation';
 import CoachContextRail from '@/components/chat/CoachContextRail';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useAnalyticsPageData } from '@/hooks/useAnalyticsPageData';
+import { daysUntilRace } from '@/lib/plans/calendar-date';
 import type { Workout } from '@/lib/types';
 
 const DashboardView = dynamic(() => import('@/components/views/DashboardView'), {
@@ -42,6 +44,14 @@ interface MobileChatPaneProps {
     onOpenSettings: () => void;
     chatResetKey: number;
     onIncrementResetKey: () => void;
+    telemetrySummary?: {
+        ctl?: number;
+        atl?: number;
+        tsb?: number;
+        vdot?: number;
+        goalName?: string;
+        daysToRace?: number | null;
+    } | null;
 }
 
 function MobileChatPane({
@@ -54,14 +64,42 @@ function MobileChatPane({
     onOpenSettings,
     chatResetKey,
     onIncrementResetKey,
+    telemetrySummary = null,
 }: MobileChatPaneProps) {
     const router = useRouter();
     const searchParams = useSearchParams();
     const sessionId = searchParams.get('sessionId') || undefined;
+    const urlPrompt = searchParams.get('prompt')?.trim() || undefined;
+    const prevUrlPromptRef = useRef<string | undefined>(urlPrompt);
     const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
-    const [queuedPrompt, setQueuedPrompt] = useState<string | undefined>(undefined);
+    const [queuedPrompt, setQueuedPrompt] = useState<string | undefined>(urlPrompt);
+    const [autoSendQueued, setAutoSendQueued] = useState(false);
+
+    useEffect(() => {
+        if (urlPrompt && urlPrompt !== prevUrlPromptRef.current) {
+            prevUrlPromptRef.current = urlPrompt;
+            setAutoSendQueued(false);
+            setQueuedPrompt(urlPrompt);
+            onIncrementResetKey();
+        }
+    }, [urlPrompt, onIncrementResetKey]);
+
+    const { data: aiSettingsData } = useQuery<{ settings?: { aiEnabled: boolean; adminAllowed?: boolean } | null }>({
+        queryKey: ['ai-settings'],
+        staleTime: 60_000,
+        queryFn: async () => {
+            const res = await fetch('/api/ai/settings');
+            if (!res.ok) throw new Error('Failed to fetch settings');
+            return res.json();
+        },
+    });
+    const aiSettings = aiSettingsData?.settings;
+    const isAiPending = aiSettingsData !== undefined
+        ? !aiSettings?.aiEnabled || aiSettings.adminAllowed === false
+        : false;
 
     const handleNewChat = useCallback(() => {
+        setAutoSendQueued(false);
         setQueuedPrompt(undefined);
         if (sessionId) {
             router.replace('/chat', { scroll: false });
@@ -71,6 +109,7 @@ function MobileChatPane({
 
     const handleSelectPlaybook = useCallback((prompt: string) => {
         setIsTelemetryOpen(false);
+        setAutoSendQueued(true);
         setQueuedPrompt(prompt);
         onIncrementResetKey();
     }, [onIncrementResetKey]);
@@ -100,7 +139,8 @@ function MobileChatPane({
                     <button
                         type="button"
                         onClick={onOpenPromptLibrary}
-                        className="topbar-btn px-2 py-1 text-xs font-medium"
+                        disabled={isAiPending}
+                        className="topbar-btn px-2 py-1 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
                         aria-label="Open prompt library"
                     >
                         Prompts
@@ -127,6 +167,7 @@ function MobileChatPane({
                         </div>
                         <div className="flex-1 min-h-0">
                             <ChatSidebar
+                                isAiPending={isAiPending}
                                 sessionId={sessionId}
                                 onCloseMobile={onCloseSidebar}
                                 onNewChat={handleNewChat}
@@ -151,6 +192,7 @@ function MobileChatPane({
                             </button>
                         </div>
                         <CoachContextRail
+                            isAiPending={isAiPending}
                             onSelectPrompt={handleSelectPlaybook}
                             className="flex flex-1 min-h-0 border-l-0"
                         />
@@ -162,7 +204,8 @@ function MobileChatPane({
                     key={chatResetKey}
                     sessionId={sessionId}
                     initialPrompt={queuedPrompt}
-                    autoSend={Boolean(queuedPrompt)}
+                    autoSend={autoSendQueued}
+                    telemetrySummary={telemetrySummary}
                     onOpenSettings={onOpenSettings}
                     isPromptLibraryOpen={isPromptLibraryOpen}
                     onClosePromptLibrary={onClosePromptLibrary}
@@ -321,6 +364,18 @@ export function MobileLayout() {
                             onOpenSettings={() => setIsAiSettingsOpen(true)}
                             chatResetKey={chatResetKey}
                             onIncrementResetKey={() => setChatResetKey(prev => prev + 1)}
+                            telemetrySummary={
+                                dashboardStats || activeGoal
+                                    ? {
+                                          ctl: dashboardStats?.ctl,
+                                          atl: dashboardStats?.atl,
+                                          tsb: dashboardStats?.tsb,
+                                          vdot: dashboardStats?.vdot,
+                                          goalName: activeGoal?.name,
+                                          daysToRace: activeGoal?.raceDate ? daysUntilRace(activeGoal.raceDate) : null,
+                                      }
+                                    : null
+                            }
                         />
                     )}
                 </div>

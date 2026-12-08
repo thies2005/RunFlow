@@ -121,12 +121,13 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
     });
 
     const { data: dashboardData } = useQuery({
-        queryKey: ['dashboard-data'],
+        queryKey: ['health-dashboard-context', todayStr],
         queryFn: async () => {
             const res = await fetch(`/api/dashboard?date=${todayStr}`);
-            if (!res.ok) return null;
+            if (!res.ok) throw new Error('Failed to fetch dashboard context');
             return res.json();
         },
+        enabled: !!session?.user?.id,
         staleTime: 60_000,
     });
 
@@ -138,6 +139,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
             customName?: string | null;
             description?: string | null;
             targetDuration?: number | null;
+            targetDistance?: number | null;
         }> = dashboardData?.goals?.goals?.find((g: { isActive?: boolean }) => g.isActive)?.workouts ?? [];
         const match = activeGoalWorkouts.find(
             (w) =>
@@ -151,8 +153,15 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
             match.description ||
             match.workoutType?.replace(/_/g, ' ') ||
             'Scheduled workout';
-        const durationMin = match.targetDuration ? Math.round(match.targetDuration / 60) : 45;
-        return { title, durationMin };
+        const durationMin =
+            typeof match.targetDuration === 'number' && match.targetDuration > 0
+                ? Math.round(match.targetDuration / 60)
+                : null;
+        const distanceKm =
+            typeof match.targetDistance === 'number' && match.targetDistance > 0
+                ? Number((match.targetDistance / 1000).toFixed(1))
+                : null;
+        return { title, durationMin, distanceKm };
     })();
 
     const toggleSupplementMutation = useMutation({
@@ -490,6 +499,11 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                             <ReadinessCard
                                                 tsb={dashboardData?.stats?.tsb ?? null}
                                                 workloadRatio={dashboardData?.stats?.workloadRatio ?? null}
+                                                hasLoad={
+                                                    typeof dashboardData?.stats?.ctl === 'number' &&
+                                                    typeof dashboardData?.stats?.atl === 'number' &&
+                                                    (dashboardData.stats.ctl > 0 || dashboardData.stats.atl > 0)
+                                                }
                                             />
                                         </div>
 

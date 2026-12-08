@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { addDays, format, startOfWeek } from 'date-fns';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CalendarView } from '../views/CalendarView';
+import { fillFitness, getComplianceBand, resolveActivityTss } from '../Calendar/metrics';
 
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: jest.fn() }),
@@ -269,5 +270,77 @@ describe('CalendarView single-workout Move', () => {
             { scheduledDate: `${dates[1]}T12:00:00.000Z` }, null,
         ));
         expect(within(drawer).queryByRole('button', { name: 'Undo move' })).not.toBeInTheDocument();
+    });
+});
+
+describe('Calendar metrics hydration & bike compliance', () => {
+    it('resolves bikeTss and HR TRIMP fallback for compliance bands', () => {
+        expect(resolveActivityTss({ bikeTss: 82, tss: null, trimp: 60 })).toBe(82);
+        expect(resolveActivityTss({ bikeTss: null, tss: null, trimp: 100 })).toBe(85);
+        expect(getComplianceBand(resolveActivityTss({ bikeTss: 82, tss: null, trimp: 60 }), 80, false)).toBe('green');
+        expect(getComplianceBand(resolveActivityTss({ bikeTss: null, tss: null, trimp: 100 }), 85, false)).toBe('green');
+    });
+
+    it('hydrates fillFitness from history and ignores missed past plannedTss', () => {
+        const weekStart = new Date(2026, 4, 4); // Mon 2026-05-04
+        const weeks = [
+            {
+                weekStart,
+                weekEnd: new Date(2026, 4, 10),
+                label: 'May 4 – May 10',
+                days: [
+                    {
+                        date: '2026-05-04',
+                        trimp: 0,
+                        tss: 0,
+                        plannedTss: 120,
+                        distance: 0,
+                        duration: 0,
+                        runDistance: 0,
+                        bikeDistance: 0,
+                        bikeDuration: 0,
+                        vdots: [],
+                        activities: [],
+                        workouts: [],
+                    },
+                    {
+                        date: '2026-05-06',
+                        trimp: 0,
+                        tss: 0,
+                        plannedTss: 100,
+                        distance: 0,
+                        duration: 0,
+                        runDistance: 0,
+                        bikeDistance: 0,
+                        bikeDuration: 0,
+                        vdots: [],
+                        activities: [],
+                        workouts: [],
+                    },
+                ],
+                trimp: 0,
+                tss: 0,
+                plannedTss: 220,
+                distance: 0,
+                runDistance: 0,
+                bikeDistance: 0,
+                bikeDuration: 0,
+                avgVdot: null,
+                ctl: 0,
+                atl: 0,
+                tsb: 0,
+            },
+        ];
+
+        fillFitness(weeks, {
+            initialCtl: 0,
+            initialAtl: 0,
+            todayKey: '2026-05-05',
+            history: [{ date: '2026-05-05', ctl: 40, atl: 50, tsb: -10 }],
+        });
+
+        expect(weeks[0].ctl).toBeGreaterThan(35);
+        expect(weeks[0].atl).toBeGreaterThan(25);
+        expect(weeks[0].tsb).toBe(weeks[0].ctl - weeks[0].atl);
     });
 });

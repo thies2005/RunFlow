@@ -288,6 +288,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                 orientation="right"
                                 domain={domains.volume as [number, number]}
                                 hide={!(visibleSeries.volume || visibleSeries.trainingTime) || (visibleSeries.ctl || visibleSeries.atl || visibleSeries.tsb)}
+                                tickFormatter={(val) => Number(val).toFixed(0)}
                             />
 
                             <Tooltip content={<ChartTooltip labelFormatter={(label: any) => new Date(label).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} formatter={(value: any) => typeof value === 'number' ? value.toFixed(1) : value} />} />

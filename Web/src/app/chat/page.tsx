@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { Activity, Menu, X, Book, Settings2 } from 'lucide-react';
@@ -14,21 +15,31 @@ const AiSettingsModal = dynamic(() => import('@/components/AiSettingsModal'), { 
 const ChatSidebar = dynamic(() => import('@/components/ChatSidebar'), { ssr: false, loading: () => null });
 
 function ChatContent() {
+    const { data: session } = useSession();
     const router = useRouter();
     const searchParams = useSearchParams();
     const sessionId = searchParams.get('sessionId') || undefined;
+    const urlPrompt = searchParams.get('prompt')?.trim() || undefined;
+    const prevUrlPromptRef = useRef<string | undefined>(urlPrompt);
     const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
     const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
     const telemetryRef = useRef<HTMLDialogElement>(null);
     const [isPromptLibraryOpen, setIsPromptLibraryOpen] = useState(false);
     const [resetKey, setResetKey] = useState(0);
-    const [queuedPrompt, setQueuedPrompt] = useState<string | undefined>(
-        () => searchParams.get('prompt')?.trim() || undefined,
-    );
+    const [queuedPrompt, setQueuedPrompt] = useState<string | undefined>(urlPrompt);
     const [autoSendQueued, setAutoSendQueued] = useState(false);
 
-    const { data: aiSettingsData } = useQuery<{ settings?: { aiEnabled: boolean; adminAllowed?: boolean } }>({
+    useEffect(() => {
+        if (urlPrompt && urlPrompt !== prevUrlPromptRef.current) {
+            prevUrlPromptRef.current = urlPrompt;
+            setAutoSendQueued(false);
+            setQueuedPrompt(urlPrompt);
+            setResetKey((prev) => prev + 1);
+        }
+    }, [urlPrompt]);
+
+    const { data: aiSettingsData } = useQuery<{ settings?: { aiEnabled: boolean; adminAllowed?: boolean } | null }>({
         queryKey: ['ai-settings'],
         staleTime: 60_000,
         queryFn: async () => {
@@ -38,16 +49,17 @@ function ChatContent() {
         },
     });
     const aiSettings = aiSettingsData?.settings;
-    const isAiPending = aiSettings
-        ? !aiSettings.aiEnabled || aiSettings.adminAllowed === false
+    const isAiPending = aiSettingsData !== undefined
+        ? !aiSettings?.aiEnabled || aiSettings.adminAllowed === false
         : false;
 
     const { data: dashboardData } = useQuery({
-        queryKey: ['dashboard-data'],
+        queryKey: ['coach-dashboard-context'],
         staleTime: 60_000,
+        enabled: !!session?.user?.id,
         queryFn: async () => {
             const res = await fetch('/api/dashboard');
-            if (!res.ok) return null;
+            if (!res.ok) throw new Error('Failed to fetch dashboard context');
             return res.json();
         },
     });

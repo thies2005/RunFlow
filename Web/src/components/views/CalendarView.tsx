@@ -444,8 +444,23 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         if (visibleWeeks.length === 0) return undefined;
         const now = new Date();
         const currentWeekEntry = visibleWeeks.find((w) => now >= w.weekStart && now <= endOfDay(w.weekEnd));
-        return currentWeekEntry || visibleWeeks[visibleWeeks.length - 1];
-    }, [visibleWeeks]);
+        if (currentWeekEntry) {
+            const todayKey = format(now, 'yyyy-MM-dd');
+            const history = fitnessHistoryData?.fitnessTrend ?? [];
+            const todayPoint = history.find((p) => p.date === todayKey)
+                ?? [...history].reverse().find((p) => p.date <= todayKey);
+            if (todayPoint) {
+                return {
+                    ...currentWeekEntry,
+                    ctl: Math.round(todayPoint.ctl),
+                    atl: Math.round(todayPoint.atl),
+                    tsb: Math.round(todayPoint.tsb),
+                };
+            }
+            return currentWeekEntry;
+        }
+        return visibleWeeks[visibleWeeks.length - 1];
+    }, [visibleWeeks, fitnessHistoryData]);
 
     const hasAnyData = activities.length > 0 || workouts.length > 0;
     const moveNotice = revisionedMove.feedback

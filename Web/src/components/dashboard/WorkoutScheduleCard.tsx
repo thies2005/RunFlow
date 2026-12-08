@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { format, isSameDay, parseISO, startOfWeek, endOfWeek } from 'date-fns';
+import { format, isSameDay, parseISO, startOfDay, startOfWeek, endOfWeek } from 'date-fns';
 import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -150,6 +150,30 @@ export default function WorkoutScheduleCard({
             ) ?? null,
         [activePendingWorkouts],
     );
+
+    const todayCompletedWorkout = useMemo(
+        () =>
+            completedOrRestWorkouts.find(
+                (w) =>
+                    w.isCompleted &&
+                    w.workoutType !== 'REST' &&
+                    isSameDay(
+                        toLocalCalendarDate(w.scheduledDate, (w as DashboardWorkout).scheduledDateLocal),
+                        new Date(),
+                    ),
+            ) ?? null,
+        [completedOrRestWorkouts],
+    );
+
+    const nextUpcomingWorkout = useMemo(() => {
+        const todayStart = startOfDay(new Date());
+        return (
+            activePendingWorkouts.find(
+                (w) =>
+                    toLocalCalendarDate(w.scheduledDate, (w as DashboardWorkout).scheduledDateLocal) >= todayStart,
+            ) ?? null
+        );
+    }, [activePendingWorkouts]);
 
     const isLoadOverload =
         (tsb !== null && tsb !== undefined && tsb <= -30) ||
@@ -313,9 +337,24 @@ export default function WorkoutScheduleCard({
                                 </>
                             );
                         })()
-                    ) : activePendingWorkouts.length > 0 ? (
+                    ) : todayCompletedWorkout ? (
                         (() => {
-                            const nextW = activePendingWorkouts[0];
+                            const dw = todayCompletedWorkout as DashboardWorkout;
+                            const doneTitle =
+                                dw.customName ||
+                                todayCompletedWorkout.description ||
+                                todayCompletedWorkout.workoutType?.replace(/_/g, ' ');
+                            return (
+                                <p className="text-foreground truncate flex items-center gap-1.5">
+                                    <Check className="w-3.5 h-3.5 text-positive shrink-0" />
+                                    <span className="font-semibold">Today · {doneTitle}</span>
+                                    <span className="text-positive text-[11px] font-medium">Completed</span>
+                                </p>
+                            );
+                        })()
+                    ) : nextUpcomingWorkout ? (
+                        (() => {
+                            const nextW = nextUpcomingWorkout;
                             const nextDw = nextW as DashboardWorkout;
                             const nextTitle =
                                 nextDw.customName ||

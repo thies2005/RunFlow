@@ -18,7 +18,7 @@ interface Props {
     targetProtein: number;
     targetCarbs: number;
     targetFats: number;
-    todayWorkout?: { title: string; durationMin: number } | null;
+    todayWorkout?: { title: string; durationMin?: number | null; distanceKm?: number | null } | null;
     onOpenGoals: () => void;
     onOpenAnalytics: () => void;
     onOpenMealSuggestion: () => void;
@@ -46,11 +46,22 @@ export function NutritionSummary({
     const remaining = effectiveTarget - totalCalories;
     const pct = Math.min(100, Math.round((totalCalories / (effectiveTarget || 1)) * 100));
 
+    const workoutDetail = todayWorkout
+        ? todayWorkout.durationMin != null
+            ? ` (${todayWorkout.durationMin}m)`
+            : todayWorkout.distanceKm != null
+            ? ` (${todayWorkout.distanceKm} km)`
+            : ''
+        : '';
+    const isLongSession = todayWorkout
+        ? (todayWorkout.durationMin != null && todayWorkout.durationMin >= 60) ||
+          (todayWorkout.durationMin == null && todayWorkout.distanceKm != null && todayWorkout.distanceKm >= 12)
+        : false;
     const fuelingGuidance = !todayWorkout
         ? 'Rest / Easy day · Target 4–5 g/kg carbs'
-        : todayWorkout.durationMin < 60
-        ? `${todayWorkout.title} (${todayWorkout.durationMin}m) · Target 5–6 g/kg carbs`
-        : `${todayWorkout.title} (${todayWorkout.durationMin}m) · Target 6–9 g/kg carbs · Pre 40–60g · Intra 45–60g/hr · Post carbs + 25g protein`;
+        : !isLongSession
+        ? `${todayWorkout.title}${workoutDetail} · Target 5–6 g/kg carbs`
+        : `${todayWorkout.title}${workoutDetail} · Target 6–9 g/kg carbs · Pre 40–60g · Intra 45–60g/hr · Post carbs + 25g protein`;
 
     return (
         <div className="flex flex-col gap-3">

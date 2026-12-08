@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { addDays, format, isSameMonth, isToday, startOfMonth, endOfMonth, startOfWeek } from 'date-fns';
 import { useDroppable, useDraggable } from '@dnd-kit/core';
 import type { DayEntry } from './metrics';
-import { COMPLIANCE_BORDER_CLASS, fmtKm, getComplianceBand } from './metrics';
+import { COMPLIANCE_BORDER_CLASS, fmtKm, getComplianceBand, resolveActivityTss } from './metrics';
 import { colorsFor } from './workoutColors';
 import type { MockActivity, MockWorkout } from './mockData';
 
@@ -146,7 +146,8 @@ function DayCell({
                     {completedActivities.slice(0, 3).map((a) => {
                         const c = colorsFor(a.type);
                         const linkedWorkout = plannedWorkouts.find((w) => w.linkedActivityId === a.id);
-                        const complianceBand = getComplianceBand(a.tss, linkedWorkout?.plannedTss, false);
+                        const actualTss = resolveActivityTss(a);
+                        const complianceBand = getComplianceBand(actualTss, linkedWorkout?.plannedTss, false);
                         return (
                             <div
                                 key={a.id}
@@ -165,7 +166,7 @@ function DayCell({
                         <MonthlyDraggableWorkoutPill
                             key={w.id}
                             workout={w}
-                            isPastMissed={isPastDay}
+                            isPastMissed={isPastDay && w.type !== 'REST'}
                             onClick={() => onWorkoutClick?.(w)}
                         />
                     ))}

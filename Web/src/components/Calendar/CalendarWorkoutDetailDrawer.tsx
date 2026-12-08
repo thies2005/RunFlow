@@ -369,6 +369,7 @@ export function CalendarWorkoutDetailDrawer({
                         return (
                             <Link
                                 href={`/chat?prompt=${encodeURIComponent(coachPrompt)}`}
+                                onClick={onClose}
                                 className="btn-secondary text-xs inline-flex items-center justify-center gap-1.5 w-full py-2"
                             >
                                 Ask Coach about this session

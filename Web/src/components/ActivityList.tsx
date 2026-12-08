@@ -345,9 +345,13 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
                             <span>{Math.round(activity.averageHr)} bpm</span>
                         )}
                     </div>
-                    {unifiedTss > 0 && (
+                    {unifiedTss > 0 ? (
                         <span className="text-foreground font-semibold">{Math.round(unifiedTss)} TSS</span>
-                    )}
+                    ) : estimatedLoad !== null ? (
+                        <span className="text-foreground-muted" title="Estimated from duration and average HR">
+                            {estimatedLoad} est.
+                        </span>
+                    ) : null}
                 </div>
             </div>
         </div>

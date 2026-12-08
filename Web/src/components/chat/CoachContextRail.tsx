@@ -43,10 +43,10 @@ const PLAYBOOKS: Array<{ title: string; subtitle: string; prompt: string }> = [
 
 export default function CoachContextRail({ onSelectPrompt, className = '', isAiPending }: CoachContextRailProps) {
     const { data, isLoading } = useQuery<DashboardSnapshot>({
-        queryKey: ['coach-athlete-context'],
+        queryKey: ['coach-dashboard-context'],
         queryFn: async () => {
             const res = await fetch('/api/dashboard');
-            if (!res.ok) return {};
+            if (!res.ok) throw new Error('Failed to fetch athlete context');
             return res.json();
         },
         staleTime: 2 * 60 * 1000,
@@ -66,12 +66,13 @@ export default function CoachContextRail({ onSelectPrompt, className = '', isAiP
         && (stats.ctl > 0 || stats.atl > 0);
     const tsbVal = hasLoad && typeof stats?.tsb === 'number' ? Math.round(stats.tsb) : null;
     const tsbMeta = tsbVal !== null ? interpretTsb(tsbVal) : null;
-    const acwrVal = typeof stats?.workloadRatio === 'number' && Number.isFinite(stats.workloadRatio)
+    const acwrVal = hasLoad && typeof stats?.workloadRatio === 'number' && Number.isFinite(stats.workloadRatio)
         ? stats.workloadRatio
         : null;
-    const isOverloaded =
+    const isOverloaded = hasLoad && (
         (typeof stats?.tsb === 'number' && stats.tsb <= -30) ||
-        (acwrVal !== null && acwrVal > 1.5);
+        (acwrVal !== null && acwrVal > 1.5)
+    );
 
     return (
         <aside

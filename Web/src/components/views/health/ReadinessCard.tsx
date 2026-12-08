@@ -75,9 +75,10 @@ function getChartStroke(score: number): string {
 interface ReadinessCardProps {
     tsb?: number | null;
     workloadRatio?: number | null;
+    hasLoad?: boolean;
 }
 
-export default function ReadinessCard({ tsb = null, workloadRatio = null }: ReadinessCardProps = {}) {
+export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoad }: ReadinessCardProps = {}) {
     const queryClient = useQueryClient();
     const { openCoach } = useCoachDrawer();
     const today = getCurrentUtcDayKey();
@@ -200,7 +201,11 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null }: Read
     }
 
     if (!daily) {
-        if (typeof tsb === 'number' && Number.isFinite(tsb)) {
+        const canEstimateFromLoad =
+            typeof tsb === 'number' &&
+            Number.isFinite(tsb) &&
+            (hasLoad !== undefined ? hasLoad : (tsb !== 0 || (typeof workloadRatio === 'number' && workloadRatio > 0)));
+        if (canEstimateFromLoad) {
             const loadEstimate = Math.max(15, Math.min(95, Math.round(75 + tsb * 0.8)));
             const estLabel = loadEstimate >= 70 ? 'Good' : loadEstimate >= 50 ? 'Moderate' : 'Reduced';
             return (

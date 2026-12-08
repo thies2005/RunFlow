@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { downloadWorkoutFit } from '@/lib/plans/fit-export';
 import { generateMyWhooshZwoXml } from '@/lib/plans/zwoExporter';
 import type { WeekEntry } from './metrics';
-import { COMPLIANCE_BORDER_CLASS, fmtDuration, fmtKm, fmtPace, getComplianceBand } from './metrics';
+import { COMPLIANCE_BORDER_CLASS, fmtDuration, fmtKm, fmtPace, getComplianceBand, resolveActivityTss } from './metrics';
 import { colorsFor } from './workoutColors';
 import type { MockActivity, MockWorkout } from './mockData';
 
@@ -238,7 +238,8 @@ function DayRow({
                             : null;
 
                     const linkedWorkout = planned.find((w) => w.linkedActivityId === a.id);
-                    const complianceBand = getComplianceBand(a.tss, linkedWorkout?.plannedTss, false);
+                    const actualTss = resolveActivityTss(a);
+                    const complianceBand = getComplianceBand(actualTss, linkedWorkout?.plannedTss, false);
 
                     return (
                         <div
@@ -263,7 +264,7 @@ function DayRow({
                             {effortMetric && <span className="text-foreground-secondary font-mono">{effortMetric}</span>}
                             {linkedWorkout?.plannedTss ? (
                                 <span className="text-foreground-secondary font-mono">
-                                    {Math.round(a.tss ?? 0)} / {Math.round(linkedWorkout.plannedTss)} TSS
+                                    {Math.round(actualTss ?? 0)} / {Math.round(linkedWorkout.plannedTss)} TSS
                                 </span>
                             ) : (
                                 loadMetric && <span className="text-negative/80 font-mono">{loadMetric}</span>
@@ -277,7 +278,7 @@ function DayRow({
                     <DraggableWorkoutPill
                         key={w.id}
                         workout={w}
-                        isPastMissed={isPastDay}
+                        isPastMissed={isPastDay && w.type !== 'REST'}
                         onClick={() => onWorkoutClick?.(w)}
                     />
                 ))}

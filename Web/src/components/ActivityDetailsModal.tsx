@@ -451,6 +451,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                             return (
                                 <Link
                                     href={`/chat?prompt=${encodeURIComponent(coachPrompt)}`}
+                                    onClick={onClose}
                                     className="btn-secondary text-xs inline-flex items-center gap-1.5"
                                 >
                                     Ask Coach about this session

@@ -1,7 +1,7 @@
 import { Activity, Calendar, Target, Trophy, CheckCircle, Loader2, Trash2, Info } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { differenceInWeeks, differenceInCalendarWeeks, format, startOfWeek, endOfWeek, subDays, addDays } from 'date-fns';
-import { daysUntilRace } from '@/lib/plans/calendar-date';
+import { daysUntilRace, toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { detectEffectivePlanSport, getEffectiveSportLabel, estimateFallbackWorkoutTss } from '@/lib/plans/sportDetection';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -195,7 +195,7 @@ export function RaceCountdown({
         );
     }
 
-    const raceDate = new Date(goal.raceDate);
+    const raceDate = toLocalCalendarDate(goal.raceDate);
     const today = new Date();
     const daysToRace = daysUntilRace(goal.raceDate, today);
     const weeksToRace = differenceInWeeks(raceDate, today);
@@ -216,7 +216,7 @@ export function RaceCountdown({
     const exactWeeks = Math.floor(Math.max(0, daysToRace) / 7);
     const remDays = Math.max(0, daysToRace) % 7;
     const totalWeeks = goal.planWeeks || 12;
-    const planWeek = goal.planStartDate ? Math.max(1, differenceInCalendarWeeks(today, new Date(goal.planStartDate), { weekStartsOn: 1 }) + 1) : null;
+    const planWeek = goal.planStartDate ? Math.max(1, differenceInCalendarWeeks(today, toLocalCalendarDate(goal.planStartDate), { weekStartsOn: 1 }) + 1) : null;
     const weeksCompleted = planWeek == null ? Math.max(0, Math.min(totalWeeks, totalWeeks - weeksToRace)) : Math.min(totalWeeks, Math.max(0, planWeek - 1));
     const progressPercent = Math.min(100, (weeksCompleted / totalWeeks) * 100);
 

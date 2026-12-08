@@ -89,8 +89,8 @@ export function MobileSwipeLayout({ children, onPageChange, onPathChange }: Mobi
             className="fixed inset-0 bg-background"
             style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
-            {/* Content Container - Keeps visited tabs mounted to preserve state */}
-            <div className="h-full w-full overflow-hidden pb-[calc(80px+env(safe-area-inset-bottom))]">
+            {/* Content Container - Keeps visited tabs mounted and preserves scroll position */}
+            <div className="relative h-full w-full overflow-hidden pb-[calc(80px+env(safe-area-inset-bottom))]">
                 {children.map((child, idx) => {
                     const isActive = idx === activeIndex;
                     const isChatSlide = paths[idx] === '/chat';
@@ -100,7 +100,7 @@ export function MobileSwipeLayout({ children, onPageChange, onPathChange }: Mobi
                             initial={false}
                             animate={{ opacity: isActive ? 1 : 0 }}
                             transition={{ duration: 0.15 }}
-                            className={isActive ? 'h-full w-full' : 'hidden'}
+                            className={isActive ? 'h-full w-full relative z-10' : 'invisible pointer-events-none absolute inset-0 z-0'}
                             aria-hidden={!isActive}
                         >
                             {isChatSlide ? (

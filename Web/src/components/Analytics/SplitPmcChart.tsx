@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { chartAxis, chartGrid, chartTooltip, SERIES_COLORS } from '@/components/charts/chartTheme';
 import { TSB_ZONES } from '@/lib/metrics/fitness';
+import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { format } from 'date-fns';
 import { BarChart2, Layers } from 'lucide-react';
 
@@ -73,7 +74,7 @@ function CustomPmcTooltip({ active, payload, label, viewMode }: CustomTooltipPro
     let dateFormatted = label || '';
     try {
         if (label) {
-            dateFormatted = format(new Date(label), 'EEEE, MMM d, yyyy');
+            dateFormatted = format(toLocalCalendarDate(label), 'EEEE, MMM d, yyyy');
         }
     } catch {
         // Fallback to label
@@ -186,10 +187,11 @@ function SplitPmcChartComponent({
 
     // Format chart points
     const chartData = useMemo(() => {
-        return filteredData.map(d => {
-            let label = d.date;
+        const points: Array<Record<string, string | number | undefined>> = filteredData.map(d => {
+            const rawDateKey = d.date ? d.date.slice(0, 10) : '';
+            let label = rawDateKey;
             try {
-                label = format(new Date(d.date), 'MMM d');
+                label = format(toLocalCalendarDate(rawDateKey), activeRange === '1y' || activeRange === 'all' ? "MMM ''yy" : 'MMM d');
             } catch {
                 // Ignore parse errors
             }
@@ -211,7 +213,7 @@ function SplitPmcChartComponent({
             const combinedTss = runT + bikeT;
 
             return {
-                rawDate: d.date,
+                rawDate: rawDateKey,
                 dateFormatted: label,
                 // Combined
                 ctlCombined: ctlComb,
@@ -230,12 +232,31 @@ function SplitPmcChartComponent({
                 bikeTss: bikeT,
             };
         });
-    }, [filteredData]);
 
-    const raceMarkerLabel = useMemo(() => {
+        if (raceDate && points.length > 0) {
+            const raceKey = raceDate.slice(0, 10);
+            const lastKey = String(points[points.length - 1].rawDate ?? '');
+            const hasRacePoint = points.some((p) => p.rawDate === raceKey);
+            if (!hasRacePoint && raceKey > lastKey) {
+                const raceDt = toLocalCalendarDate(raceKey);
+                const lastDt = toLocalCalendarDate(lastKey);
+                const daysAhead = (raceDt.getTime() - lastDt.getTime()) / 86_400_000;
+                if (Number.isFinite(daysAhead) && daysAhead > 0 && daysAhead <= 120) {
+                    points.push({
+                        rawDate: raceKey,
+                        dateFormatted: format(raceDt, 'MMM d'),
+                    });
+                }
+            }
+        }
+
+        return points;
+    }, [filteredData, activeRange, raceDate]);
+
+    const raceMarkerKey = useMemo(() => {
         if (!raceDate) return undefined;
         const targetKey = raceDate.slice(0, 10);
-        return chartData.find((d) => d.rawDate?.slice(0, 10) === targetKey)?.dateFormatted;
+        return chartData.find((d) => d.rawDate === targetKey)?.rawDate as string | undefined;
     }, [raceDate, chartData]);
 
     if (isLoading) {
@@ -378,7 +399,17 @@ function SplitPmcChartComponent({
 
                         <CartesianGrid {...chartGrid} />
                         <XAxis {...chartAxis}
-                            dataKey="dateFormatted"
+                            dataKey="rawDate"
+                            tickFormatter={(val: string) => {
+                                try {
+                                    return format(
+                                        toLocalCalendarDate(val),
+                                        activeRange === '1y' || activeRange === 'all' ? "MMM ''yy" : 'MMM d',
+                                    );
+                                } catch {
+                                    return val;
+                                }
+                            }}
                         />
                         <YAxis {...chartAxis}
                             yAxisId="left"
@@ -438,10 +469,10 @@ function SplitPmcChartComponent({
                                 ifOverflow="hidden"
                             />
                         )}
-                        {raceMarkerLabel && (
+                        {raceMarkerKey && (
                             <ReferenceLine
                                 yAxisId="left"
-                                x={raceMarkerLabel}
+                                x={raceMarkerKey}
                                 stroke="var(--accent-cobalt)"
                                 strokeDasharray="3 3"
                                 label={raceName ? { value: raceName, position: 'insideTopRight', fontSize: 10, fill: 'var(--accent-cobalt)' } : undefined}

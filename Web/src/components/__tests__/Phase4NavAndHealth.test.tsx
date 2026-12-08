@@ -7,6 +7,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppTopBar } from '@/components/layout/AppTopBar';
 import HealthView from '@/components/views/HealthView';
+import ReadinessCard from '@/components/views/health/ReadinessCard';
 import ChatSidebar from '@/components/ChatSidebar';
 import { CoachDrawerProvider } from '@/components/providers/CoachDrawerProvider';
 
@@ -155,6 +156,28 @@ describe('Phase 4 Navigation & Health IA Simplification', () => {
             if (url.includes('/api/health/body-composition') || url.includes('/api/health/history')) {
                 return new Response(JSON.stringify({ measurements: [], history: [] }), { status: 200 });
             }
+            if (url.includes('/api/dashboard')) {
+                const todayIso = new Date().toISOString().slice(0, 10);
+                return new Response(JSON.stringify({
+                    stats: { ctl: 45, atl: 50, tsb: -5, workloadRatio: 1.11 },
+                    goals: {
+                        goals: [
+                            {
+                                isActive: true,
+                                workouts: [
+                                    {
+                                        scheduledDate: todayIso,
+                                        scheduledDateLocal: todayIso,
+                                        workoutType: 'TEMPO',
+                                        customName: 'Threshold Cruise',
+                                        targetDuration: 3600,
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                }), { status: 200 });
+            }
             if (url.includes('/api/ai/chat/sessions')) {
                 return new Response(JSON.stringify({
                     sessions: [{ id: 'sess-1', title: 'Marathon taper advice', updatedAt: '2026-11-15T10:00:00.000Z' }],
@@ -277,5 +300,37 @@ describe('Phase 4 Navigation & Health IA Simplification', () => {
 
         confirmSpy.mockRestore();
         alertSpy.mockRestore();
+    });
+
+    it('ReadinessCard hides load estimate for zero-load users and shows estimate when load exists', async () => {
+        global.fetch = jest.fn().mockImplementation((input: RequestInfo | URL) => {
+            const url = typeof input === 'string' ? input : input.toString();
+            if (url.includes('/api/health/readiness/daily')) {
+                return Promise.resolve(new Response(JSON.stringify(null), { status: 200 }));
+            }
+            if (url.includes('/api/health/readiness/history')) {
+                return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+            }
+            if (url.includes('/api/health/readiness/adaptation')) {
+                return Promise.resolve(new Response(JSON.stringify(null), { status: 404 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+        }) as jest.Mock;
+
+        const { rerender } = renderWithProviders(
+            <ReadinessCard tsb={0} workloadRatio={0} hasLoad={false} />,
+        );
+        expect(await screen.findByText('No readiness data yet')).toBeInTheDocument();
+
+        rerender(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <CoachDrawerProvider>
+                    <ReadinessCard tsb={-10} workloadRatio={1.2} hasLoad={true} />
+                </CoachDrawerProvider>
+            </QueryClientProvider>,
+        );
+        expect(await screen.findByText('Load estimate')).toBeInTheDocument();
+        expect(screen.getByText(/Estimated from training load/i)).toBeInTheDocument();
+        expect(screen.getByText(/ACWR 1\.20/)).toBeInTheDocument();
     });
 });

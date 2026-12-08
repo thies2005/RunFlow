@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { daysUntilRace } from '@/lib/plans/calendar-date';
+import { daysUntilRace, toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { RefreshCw, AlertCircle, Target, LinkIcon, SlidersHorizontal } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { Session } from 'next-auth';
@@ -244,9 +244,16 @@ export function DashboardView({
         if (id === 'recent_activities') return count;
         return count + (id === 'training_status' && isDualBoxes ? 2 : 1);
     }, 0);
-    const gridColsClass = columnCount >= 3 ? 'md:grid-cols-2 lg:grid-cols-12'
-        : columnCount === 2 ? 'md:grid-cols-2'
-        : 'grid-cols-1';
+    const hasReadinessWidget = visibleWidgets.some(({ id }) => id === 'readiness');
+    const hasTrainingStatusWidget = visibleWidgets.some(({ id }) => id === 'training_status');
+    const useBalanced12Col = columnCount >= 3 && !isDualBoxes && hasReadinessWidget && hasTrainingStatusWidget;
+    const gridColsClass = useBalanced12Col
+        ? 'md:grid-cols-2 lg:grid-cols-12'
+        : columnCount >= 3
+            ? 'md:grid-cols-2 lg:grid-cols-3'
+            : columnCount === 2
+                ? 'md:grid-cols-2'
+                : 'grid-cols-1';
 
     return (
         <div className="min-h-screen bg-background">
@@ -352,7 +359,7 @@ export function DashboardView({
                             'REST',
                         ]);
 
-                        const parsedRaceDate = activeGoal?.raceDate ? new Date(activeGoal.raceDate) : null;
+                        const parsedRaceDate = activeGoal?.raceDate ? toLocalCalendarDate(activeGoal.raceDate) : null;
                         const hasValidRaceDate = parsedRaceDate !== null && Number.isFinite(parsedRaceDate.getTime());
                         const raceDays = hasValidRaceDate && activeGoal?.raceDate ? daysUntilRace(activeGoal.raceDate) : null;
 
@@ -511,7 +518,7 @@ export function DashboardView({
                             switch (id) {
                                 case 'schedule':
                                     return (
-                                        <div key={id} className={`dashboard-widget ${columnCount >= 3 ? 'lg:col-span-4' : ''}`}>
+                                        <div key={id} className={`dashboard-widget ${useBalanced12Col ? 'lg:col-span-4' : ''}`}>
                                             <WorkoutScheduleCard
                                                 weeklyWorkouts={weeklyWorkouts}
                                                 today={new Date().toDateString()}
@@ -524,7 +531,7 @@ export function DashboardView({
                                     );
                                 case 'plan':
                                     return (
-                                        <div key={id} className={`dashboard-widget ${columnCount >= 3 ? 'lg:col-span-4' : ''}`}>
+                                        <div key={id} className={`dashboard-widget ${useBalanced12Col ? 'lg:col-span-4' : ''}`}>
                                             {isLoading ? (
                                                 <div className="h-full flex flex-col items-center justify-center glass-card p-8 min-h-[300px]">
                                                     <div className="w-8 h-8 rounded-full border-4 border-accent-orange border-t-transparent animate-spin mb-4"></div>
@@ -587,22 +594,27 @@ export function DashboardView({
                                     );
                                 case 'performance_load':
                                     return (
-                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${columnCount >= 3 ? 'lg:col-span-4' : ''}`}>
+                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${useBalanced12Col ? 'lg:col-span-4' : ''}`}>
                                             <PerformanceLoadCard layoutMode={dashboardLayoutMode} />
                                         </div>
                                     );
                                 case 'readiness':
                                     return (
-                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${columnCount >= 3 ? 'lg:col-span-5' : ''}`}>
+                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${useBalanced12Col ? 'lg:col-span-5' : ''}`}>
                                             <ReadinessCard
                                                 tsb={statsData?.tsb ?? null}
                                                 workloadRatio={statsData?.workloadRatio ?? null}
+                                                hasLoad={
+                                                    typeof statsData?.ctl === 'number' &&
+                                                    typeof statsData?.atl === 'number' &&
+                                                    (statsData.ctl > 0 || statsData.atl > 0)
+                                                }
                                             />
                                         </div>
                                     );
                                 case 'training_status':
                                     return (
-                                        <div key={id} className={`dashboard-widget ${isDualBoxes ? 'md:col-span-2' : ''} ${columnCount >= 3 ? 'lg:col-span-7' : ''} h-full flex flex-col`}>
+                                        <div key={id} className={`dashboard-widget ${isDualBoxes ? 'md:col-span-2' : ''} ${useBalanced12Col ? 'lg:col-span-7' : ''} h-full flex flex-col`}>
                                             <TrainingStatusCard />
                                         </div>
                                     );

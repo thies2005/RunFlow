@@ -124,10 +124,10 @@ export function AnalyticsView({
     const [selectedSport, setSelectedSport] = useState<SelectedSport>('COMBINED');
 
     const { data: activeGoalData } = useQuery({
-        queryKey: ['analytics-active-goal'],
+        queryKey: ['goals'],
         queryFn: async () => {
             const res = await fetch('/api/goals');
-            if (!res.ok) return null;
+            if (!res.ok) throw new Error('Failed to fetch goals');
             return res.json();
         },
         staleTime: 60_000,

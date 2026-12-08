@@ -102,4 +102,33 @@ describe('AiChat Phase 2 composer & empty state', () => {
         await userEvent.click(stopBtn);
         expect(capturedSignal?.aborted).toBe(true);
     });
+
+    it('renders pending lockout and live telemetry snapshot when settings are null', async () => {
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({ settings: null }),
+        });
+
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <AiChat
+                    telemetrySummary={{
+                        ctl: 48.2,
+                        atl: 54.6,
+                        tsb: -6.4,
+                        vdot: 52.3,
+                        goalName: 'Berlin Marathon',
+                        daysToRace: 42,
+                    }}
+                />
+            </QueryClientProvider>
+        );
+
+        expect(await screen.findByText('AI coaching access pending')).toBeInTheDocument();
+        expect(screen.getByText('Live telemetry snapshot')).toBeInTheDocument();
+        expect(screen.getByText(/48 \/ 55 \/ -6/)).toBeInTheDocument();
+        expect(screen.getByText('52.3')).toBeInTheDocument();
+        expect(screen.getByText('Berlin Marathon')).toBeInTheDocument();
+    });
 });

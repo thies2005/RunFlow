@@ -21,7 +21,7 @@ export function toLocalCalendarDate(
         return calendarDate(value.slice(0, 10));
     }
     if (value instanceof Date && !Number.isNaN(value.getTime())) {
-        return calendarDate(value.toISOString().slice(0, 10));
+        return new Date(value.getFullYear(), value.getMonth(), value.getDate());
     }
     return calendarDate(value);
 }

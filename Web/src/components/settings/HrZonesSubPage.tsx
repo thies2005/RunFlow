@@ -106,6 +106,9 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
             setMessage('Running & Cycling zones saved!');
             queryClient.invalidateQueries({ queryKey: ['user-settings'] });
             queryClient.invalidateQueries({ queryKey: ['cycling-settings'] });
+            queryClient.invalidateQueries({ queryKey: ['cycling-analytics'] });
+            queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
             setTimeout(() => setMessage(''), 2000);
         },
         onError: () => setMessage('Error saving. Try again.'),

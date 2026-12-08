@@ -112,7 +112,10 @@ export default function PerformanceLoadCard({
         normal: 'text-foreground',
     }[getRampRateSeverity(rampRate ?? 0)];
     const showStaticDots = series.length <= 3;
-    const tsbMeta = latest && hasHistory ? interpretTsb(latest.tsb) : null;
+    const ctlRounded = hasHistory && latest ? Math.round(latest.ctl) : null;
+    const atlRounded = hasHistory && latest ? Math.round(latest.atl) : null;
+    const tsbRounded = ctlRounded !== null && atlRounded !== null ? ctlRounded - atlRounded : null;
+    const tsbMeta = tsbRounded !== null ? interpretTsb(tsbRounded) : null;
 
     const scopeLabel = sportScope === 'running'
         ? 'Running · 6 weeks'
@@ -137,16 +140,16 @@ export default function PerformanceLoadCard({
                     <div className="flex flex-wrap items-center gap-3.5">
                         <span className="inline-flex items-center gap-1.5 text-foreground-secondary">
                             <span className="inline-block w-3 h-[2px] bg-[var(--accent-cobalt)]" aria-hidden="true" />
-                            CTL <strong className="text-foreground">{hasHistory && latest ? Math.round(latest.ctl) : '—'}</strong>
+                            CTL <strong className="text-foreground">{ctlRounded !== null ? ctlRounded : '—'}</strong>
                         </span>
                         <span className="inline-flex items-center gap-1.5 text-foreground-secondary">
                             <span className="inline-block w-3 h-[2px] bg-[var(--accent-orange)]" aria-hidden="true" />
-                            ATL <strong className="text-foreground">{hasHistory && latest ? Math.round(latest.atl) : '—'}</strong>
+                            ATL <strong className="text-foreground">{atlRounded !== null ? atlRounded : '—'}</strong>
                         </span>
                         <span className="inline-flex items-center gap-1.5 text-foreground-secondary">
                             <span className="inline-block w-3 h-0 border-t-2 border-dashed border-[var(--positive)]" aria-hidden="true" />
                             TSB <strong className={tsbMeta?.color ?? 'text-foreground'}>
-                                {hasHistory && latest ? (latest.tsb > 0 ? `+${Math.round(latest.tsb)}` : Math.round(latest.tsb)) : '—'}
+                                {tsbRounded !== null ? (tsbRounded > 0 ? `+${tsbRounded}` : tsbRounded) : '—'}
                             </strong>
                         </span>
                     </div>
@@ -175,7 +178,7 @@ export default function PerformanceLoadCard({
                     <div
                         className="flex-1 min-h-[200px] w-full"
                         role="img"
-                        aria-label={`6-week performance load chart: CTL ${latest ? Math.round(latest.ctl) : 0}, ATL ${latest ? Math.round(latest.atl) : 0}, TSB ${latest ? Math.round(latest.tsb) : 0}`}
+                        aria-label={`6-week performance load chart: CTL ${ctlRounded ?? 0}, ATL ${atlRounded ?? 0}, TSB ${tsbRounded ?? 0}`}
                     >
                         <ResponsiveContainer width="100%" height="100%" minHeight={200}>
                             <ComposedChart data={series} margin={{ top: 8, right: 6, left: -20, bottom: 0 }}>
@@ -200,8 +203,13 @@ export default function PerformanceLoadCard({
                                     tick={{ fill: 'var(--foreground-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}
                                     tickLine={false}
                                     axisLine={false}
-                                    width={36}
-                                    domain={[(dataMin: number) => Math.min(dataMin, -35), (dataMax: number) => Math.max(dataMax, 10)]}
+                                    width={38}
+                                    allowDecimals={false}
+                                    tickFormatter={(v: number) => `${Math.round(v)}`}
+                                    domain={[
+                                        (dataMin: number) => Math.floor(Math.min(dataMin, -35) / 10) * 10,
+                                        (dataMax: number) => Math.ceil(Math.max(dataMax, 10) / 10) * 10,
+                                    ]}
                                 />
                                 <ReferenceArea
                                     yAxisId="tsb"

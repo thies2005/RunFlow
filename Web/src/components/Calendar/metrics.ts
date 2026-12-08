@@ -140,8 +140,7 @@ export function buildDays(
         e.distance += a.distance;
         e.duration += a.duration;
         const isRide = a.sport === 'BIKE' || a.type === 'RIDE';
-        const isRun = !isRide && a.sport !== 'SWIM' && a.sport !== 'STRENGTH'
-            && a.type !== 'SWIM' && a.type !== 'STRENGTH' && a.type !== 'OTHER';
+        const isRun = !isRide && !isStrength && (a.sport === 'RUN' || (!a.sport && a.type === 'RUN'));
         if (isRide) {
             e.bikeDistance += a.distance ?? 0;
             e.bikeDuration += a.duration ?? 0;
@@ -255,9 +254,11 @@ export function fillFitness(
                 atl = atl * atlDecay + load * (1 - atlDecay);
             }
         }
-        week.ctl = Math.round(ctl);
-        week.atl = Math.round(atl);
-        week.tsb = Math.round(ctl - atl);
+        const c = Math.round(ctl);
+        const a = Math.round(atl);
+        week.ctl = c;
+        week.atl = a;
+        week.tsb = c - a;
     }
     return weeks;
 }
@@ -355,7 +356,7 @@ export function fmtDuration(sec: number): string {
 }
 
 export function fmtPace(sec: number, unit: string = 'km'): string {
-    if (!sec || isNaN(sec) || !isFinite(sec)) return '—';
+    if (!Number.isFinite(sec) || sec <= 0) return '—';
     const totalSec = Math.round(sec);
     const m = Math.floor(totalSec / 60);
     const s = totalSec % 60;

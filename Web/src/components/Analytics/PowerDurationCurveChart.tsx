@@ -260,8 +260,7 @@ export default function PowerDurationCurveChart({
                                 fillOpacity={1}
                                 fill="url(#powerRangeGrad)"
                                 dot={{ fill: 'var(--accent-orange)', r: 3.5, strokeWidth: 0 }}
-                                activeDot={{ r: 5, fill: 'var(--accent-orange)', stroke: 'var(--panel-bg)', strokeWidth: 2 }}
-                            />
+                                activeDot={{ r: 5, fill: 'var(--accent-orange)', stroke: 'var(--panel-bg)', strokeWidth: 2 }} isAnimationActive={false} />
                             <Line
                                 type="monotone"
                                 dataKey="allTimePower"
@@ -270,8 +269,7 @@ export default function PowerDurationCurveChart({
                                 strokeWidth={2}
                                 strokeDasharray="3 3"
                                 dot={{ fill: 'var(--workout-long-run)', r: 2.5 }}
-                                activeDot={{ r: 4, fill: 'var(--workout-long-run)' }}
-                            />
+                                activeDot={{ r: 4, fill: 'var(--workout-long-run)' }} isAnimationActive={false} />
                         </ComposedChart>
                     </ResponsiveContainer>
                 </div>

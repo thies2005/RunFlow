@@ -246,7 +246,7 @@ export function DashboardView({
     }, 0);
     const hasReadinessWidget = visibleWidgets.some(({ id }) => id === 'readiness');
     const hasTrainingStatusWidget = visibleWidgets.some(({ id }) => id === 'training_status');
-    const useBalanced12Col = columnCount >= 3 && !isDualBoxes && hasReadinessWidget && hasTrainingStatusWidget;
+    const useBalanced12Col = columnCount === 5 && !isDualBoxes && hasReadinessWidget && hasTrainingStatusWidget;
     const gridColsClass = useBalanced12Col
         ? 'md:grid-cols-2 lg:grid-cols-12'
         : columnCount >= 3

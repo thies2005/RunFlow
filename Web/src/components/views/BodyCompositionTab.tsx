@@ -248,6 +248,7 @@ export function BodyCompositionTab() {
                                         dot={{ r: 3, fill: config.color, strokeWidth: 0 }}
                                         activeDot={{ r: 5, fill: config.color }}
                                         connectNulls={true}
+                                        isAnimationActive={false}
                                     />
                                 </LineChart>
                             </ResponsiveContainer>

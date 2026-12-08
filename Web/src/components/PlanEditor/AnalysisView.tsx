@@ -134,8 +134,8 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
         let initialAtl = 45;
         const curvePoints = (serverFitnessData as any)?.curve ?? serverFitnessData?.data ?? [];
         if (curvePoints.length > 0) {
-            initialCtl = curvePoints[0].plannedCtl || 45;
-            initialAtl = curvePoints[0].plannedAtl || 45;
+            initialCtl = curvePoints[0].plannedCtl ?? 45;
+            initialAtl = curvePoints[0].plannedAtl ?? 45;
         }
 
         const points = calculateProjectedFitness(dailyLoads, { initialCtl, initialAtl });
@@ -152,7 +152,11 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
 
     const raceDayPoint = useMemo(() => {
         if (!raceDate || projectedPmcData.length === 0) return null;
-        return projectedPmcData[projectedPmcData.length - 1];
+        const target = new Date(raceDate);
+        return (
+            projectedPmcData.find((p) => isSameDay(p.rawDate, target)) ??
+            projectedPmcData[projectedPmcData.length - 1]
+        );
     }, [raceDate, projectedPmcData]);
 
     return (
@@ -220,6 +224,7 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                 fillOpacity={0.15}
                                 stroke={SERIES_COLORS.tsb}
                                 strokeWidth={1.5}
+                                isAnimationActive={false}
                             />
                             <Line
                                 type="monotone"
@@ -228,6 +233,7 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                 stroke={SERIES_COLORS.ctl}
                                 strokeWidth={2}
                                 dot={false}
+                                isAnimationActive={false}
                             />
                             <Line
                                 type="monotone"
@@ -237,6 +243,7 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                 strokeWidth={1.5}
                                 strokeDasharray="4 4"
                                 dot={false}
+                                isAnimationActive={false}
                             />
                         </ComposedChart>
                     </ResponsiveContainer>
@@ -263,8 +270,8 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                     />
                                     <Tooltip contentStyle={chartTooltip.contentStyle} />
                                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                    <Bar dataKey="plannedTss" name="Planned TSS" fill="var(--accent-blue)" fillOpacity={0.6} radius={[4, 4, 0, 0]} />
-                                    <Line type="monotone" dataKey="actualTss" name="Completed TSS" stroke="var(--accent-green)" strokeWidth={2} dot={{ r: 3 }} />
+                                    <Bar dataKey="plannedTss" name="Planned TSS" fill="var(--accent-blue)" fillOpacity={0.6} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                                    <Line type="monotone" dataKey="actualTss" name="Completed TSS" stroke="var(--accent-green)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
                                 </ComposedChart>
                             </ResponsiveContainer>
                         </LazyChartWrapper>
@@ -292,8 +299,8 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                         />
                                         <Tooltip contentStyle={chartTooltip.contentStyle} />
                                         <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                        <Bar dataKey="km" name="Planned Ride (km)" fill="var(--accent-blue)" fillOpacity={0.7} radius={[4, 4, 0, 0]} />
-                                        <Line type="monotone" dataKey="actualKm" name="Completed (km)" stroke="var(--accent-green)" strokeWidth={2} dot={{ r: 3 }} />
+                                        <Bar dataKey="km" name="Planned Ride (km)" fill="var(--accent-blue)" fillOpacity={0.7} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                                        <Line type="monotone" dataKey="actualKm" name="Completed (km)" stroke="var(--accent-green)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
                                     </ComposedChart>
                                 </ResponsiveContainer>
                             </LazyChartWrapper>
@@ -368,7 +375,7 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                                         <XAxis {...chartAxis} fontSize={10} type="number" unit="h" />
                                         <YAxis {...chartAxis} fontSize={10} type="category" dataKey="name" />
                                         <Tooltip contentStyle={chartTooltip.contentStyle} />
-                                        <Bar dataKey="hours" name="Hours" fill="var(--accent-blue)" radius={[0, 4, 4, 0]}>
+                                        <Bar dataKey="hours" name="Hours" fill="var(--accent-blue)" radius={[0, 4, 4, 0]} isAnimationActive={false}>
                                             {powerZoneData.map((entry) => (
                                                 <Cell
                                                     key={`power-zone-${entry.zone}`}

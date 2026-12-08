@@ -255,6 +255,7 @@ export default function NutritionAnalyticsView({ onClose, onOpenGoals, embedded 
                     startAngle={90}
                     endAngle={-270}
                     dataKey="value"
+                    isAnimationActive={false}
                   >
                     <Cell fill={COLORS.calories} />
                     <Cell fill="var(--line)" />
@@ -273,59 +274,67 @@ export default function NutritionAnalyticsView({ onClose, onOpenGoals, embedded 
             </div>
 
             {/* Macro Breakdown */}
-            <div className="flex-1 space-y-3">
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-foreground-muted">Protein</span>
-                  <span className="text-foreground font-mono tabular-nums">
-                    {Math.round(analytics.today.protein)}g / {analytics.target.targetProtein}g
-                  </span>
+            {(() => {
+              const effectiveTargetCarbs =
+                analytics.target.targetCarbs + Math.round(Math.max(0, analytics.exerciseBudget || 0) / 4);
+              const macroPct = (val: number, target: number) =>
+                target > 0 ? Math.min(100, (val / target) * 100) : 0;
+              return (
+                <div className="flex-1 space-y-3">
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-foreground-muted">Protein</span>
+                      <span className="text-foreground font-mono tabular-nums">
+                        {Math.round(analytics.today.protein)}g / {analytics.target.targetProtein}g
+                      </span>
+                    </div>
+                    <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${macroPct(analytics.today.protein, analytics.target.targetProtein)}%`,
+                          backgroundColor: COLORS.protein,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-foreground-muted">Carbs</span>
+                      <span className="text-foreground font-mono tabular-nums">
+                        {Math.round(analytics.today.carbs)}g / {effectiveTargetCarbs}g
+                      </span>
+                    </div>
+                    <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${macroPct(analytics.today.carbs, effectiveTargetCarbs)}%`,
+                          backgroundColor: COLORS.carbs,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-foreground-muted">Fats</span>
+                      <span className="text-foreground font-mono tabular-nums">
+                        {Math.round(analytics.today.fats)}g / {analytics.target.targetFats}g
+                      </span>
+                    </div>
+                    <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${macroPct(analytics.today.fats, analytics.target.targetFats)}%`,
+                          backgroundColor: COLORS.fats,
+                        }}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, (analytics.today.protein / analytics.target.targetProtein) * 100)}%`,
-                      backgroundColor: COLORS.protein,
-                    }}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-foreground-muted">Carbs</span>
-                  <span className="text-foreground font-mono tabular-nums">
-                    {Math.round(analytics.today.carbs)}g / {analytics.target.targetCarbs}g
-                  </span>
-                </div>
-                <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, (analytics.today.carbs / analytics.target.targetCarbs) * 100)}%`,
-                      backgroundColor: COLORS.carbs,
-                    }}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-foreground-muted">Fats</span>
-                  <span className="text-foreground font-mono tabular-nums">
-                    {Math.round(analytics.today.fats)}g / {analytics.target.targetFats}g
-                  </span>
-                </div>
-                <div className="h-2 bg-background-tertiary rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, (analytics.today.fats / analytics.target.targetFats) * 100)}%`,
-                      backgroundColor: COLORS.fats,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -397,9 +406,9 @@ export default function NutritionAnalyticsView({ onClose, onOpenGoals, embedded 
                   strokeDasharray="3 3"
                   label={{ value: 'Goal', fill: 'var(--foreground-muted)', fontSize: 10 }}
                 />
-                <Bar dataKey="protein" stackId="macros" fill={COLORS.protein} name="Protein (kcal)" />
-                <Bar dataKey="carbs" stackId="macros" fill={COLORS.carbs} name="Carbs (kcal)" />
-                <Bar dataKey="fats" stackId="macros" fill={COLORS.fats} name="Fats (kcal)" />
+                <Bar dataKey="protein" stackId="macros" fill={COLORS.protein} name="Protein (kcal)" isAnimationActive={false} />
+                <Bar dataKey="carbs" stackId="macros" fill={COLORS.carbs} name="Carbs (kcal)" isAnimationActive={false} />
+                <Bar dataKey="fats" stackId="macros" fill={COLORS.fats} name="Fats (kcal)" isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -87,7 +87,7 @@ export default function SupplementAnalyticsView({ onClose }: Props) {
         return analytics.dailyData.map((d: { date: string; taken: number; scheduled: number }) => ({
             date: format(new Date(d.date + 'T12:00:00'), 'MMM dd'),
             taken: d.taken,
-            missed: d.scheduled - d.taken,
+            missed: Math.max(0, d.scheduled - d.taken),
             scheduled: d.scheduled,
         }));
     }, [analytics]);
@@ -229,8 +229,8 @@ export default function SupplementAnalyticsView({ onClose }: Props) {
                                                     return [value, name];
                                                 }}
                                             />
-                                            <Bar dataKey="taken" stackId="stack" fill="var(--positive)" name="Taken" radius={[0, 0, 0, 0]} />
-                                            <Bar dataKey="missed" stackId="stack" fill="var(--negative)" name="Missed" radius={[2, 2, 0, 0]} />
+                                            <Bar dataKey="taken" stackId="stack" fill="var(--positive)" name="Taken" radius={[0, 0, 0, 0]} isAnimationActive={false} />
+                                            <Bar dataKey="missed" stackId="stack" fill="var(--negative)" name="Missed" radius={[2, 2, 0, 0]} isAnimationActive={false} />
                                             <ReferenceLine y={analytics.totalSupplements} stroke="var(--line-strong)" strokeDasharray="3 3" />
                                         </BarChart>
                                     </ResponsiveContainer>
@@ -331,9 +331,10 @@ export default function SupplementAnalyticsView({ onClose }: Props) {
                                     {calendarGrid.map((day, i) => {
                                         if (!day) return <div key={`empty-${i}`} />;
                                         const dayNum = new Date(day.date + 'T00:00:00Z').getUTCDate();
-                                        const isToday = day.date === format(new Date(), 'yyyy-MM-dd');
+                                        const todayStr = format(new Date(), 'yyyy-MM-dd');
+                                        const isToday = day.date === todayStr;
                                         const isSelected = day.date === selectedDay;
-                                        const isFuture = new Date(day.date) > new Date();
+                                        const isFuture = day.date > todayStr;
                                         const pct = day.scheduled > 0 ? day.taken / day.scheduled : 0;
 
                                         let bgColor = 'bg-background-tertiary';

@@ -364,8 +364,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                                 strokeWidth={2}
                                 fill={chartColor}
                                 fillOpacity={0.12}
-                                dot={false}
-                            />
+                                dot={false} isAnimationActive={false} />
                         </AreaChart>
                     </ResponsiveContainer>
                 </div>

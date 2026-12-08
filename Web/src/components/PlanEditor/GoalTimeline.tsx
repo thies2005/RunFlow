@@ -6,6 +6,15 @@ import { GoalTimelineMarker } from '@/app/plan-advanced/[goalId]/components/Mult
 import type { PhaseBlock } from '@/lib/plans';
 import { Edit3, Check, X, Shield, ChevronRight } from 'lucide-react';
 
+function formatDurationHM(sec: number): string {
+    if (!Number.isFinite(sec) || sec <= 0) return '0m';
+    const totalMins = Math.round(sec / 60);
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return `${m}m`;
+}
+
 const PHASE_COLORS: Record<string, { bg: string; border: string; text: string }> = {
     BASE: { bg: 'bg-accent-blue/15', border: 'border-accent-blue/40', text: 'text-accent-blue' },
     BUILD: { bg: 'bg-workout-tempo/15', border: 'border-workout-tempo/40', text: 'text-workout-tempo' },
@@ -252,7 +261,7 @@ export function GoalTimeline({
                                 )}
                             </span>
                             <span className="text-[10px] text-foreground-muted font-mono">
-                                · {Math.round(actualDurationSec / 60)}m / {Math.round(plannedDurationSec / 60)}m
+                                · {formatDurationHM(actualDurationSec)} / {formatDurationHM(plannedDurationSec)}
                             </span>
                         </div>
 
@@ -331,9 +340,11 @@ export function GoalTimeline({
                                 min={1}
                                 max={totalWeeks}
                                 value={editForm.startWeek}
-                                onChange={(e) =>
-                                    setEditForm({ ...editForm, startWeek: parseInt(e.target.value, 10) || 1 })
-                                }
+                                onChange={(e) => {
+                                    const parsed = parseInt(e.target.value, 10);
+                                    const nextStart = Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(totalWeeks, parsed));
+                                    setEditForm({ ...editForm, startWeek: nextStart, endWeek: Math.max(editForm.endWeek, nextStart) });
+                                }}
                                 className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 font-mono text-xs text-foreground focus:outline-none"
                             />
                         </div>
@@ -344,9 +355,10 @@ export function GoalTimeline({
                                 min={editForm.startWeek}
                                 max={totalWeeks}
                                 value={editForm.endWeek}
-                                onChange={(e) =>
-                                    setEditForm({ ...editForm, endWeek: parseInt(e.target.value, 10) || totalWeeks })
-                                }
+                                onChange={(e) => {
+                                    const parsed = parseInt(e.target.value, 10);
+                                    setEditForm({ ...editForm, endWeek: Number.isNaN(parsed) ? totalWeeks : Math.max(editForm.startWeek, Math.min(totalWeeks, parsed)) });
+                                }}
                                 className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 font-mono text-xs text-foreground focus:outline-none"
                             />
                         </div>
@@ -357,9 +369,10 @@ export function GoalTimeline({
                                 min={0}
                                 max={300}
                                 value={editForm.weeklyRunKmTarget}
-                                onChange={(e) =>
-                                    setEditForm({ ...editForm, weeklyRunKmTarget: parseFloat(e.target.value) || 0 })
-                                }
+                                onChange={(e) => {
+                                    const parsed = parseFloat(e.target.value);
+                                    setEditForm({ ...editForm, weeklyRunKmTarget: Number.isNaN(parsed) ? 0 : Math.max(0, parsed) });
+                                }}
                                 className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 font-mono text-xs text-foreground focus:outline-none"
                             />
                         </div>
@@ -370,9 +383,11 @@ export function GoalTimeline({
                                 min={0}
                                 max={1500}
                                 value={editForm.targetTss ?? ''}
-                                onChange={(e) =>
-                                    setEditForm({ ...editForm, targetTss: parseInt(e.target.value, 10) || null })
-                                }
+                                onChange={(e) => {
+                                    const raw = e.target.value.trim();
+                                    const parsed = parseInt(raw, 10);
+                                    setEditForm({ ...editForm, targetTss: raw === '' || Number.isNaN(parsed) ? null : Math.max(0, parsed) });
+                                }}
                                 className="w-full bg-background-tertiary border border-glass-border rounded px-2 py-1 font-mono text-xs text-foreground focus:outline-none"
                             />
                         </div>

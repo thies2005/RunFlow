@@ -80,19 +80,19 @@ const activityIcons: Record<string, React.ReactNode> = {
 };
 
 function formatPace(speedMs: number | null | undefined): string {
-    if (speedMs === null || speedMs === undefined || speedMs <= 0) return '—';
-    const paceSecsPerKm = 1000 / speedMs;
-    const mins = Math.floor(paceSecsPerKm / 60);
-    const secs = Math.round(paceSecsPerKm % 60);
-    if (secs === 60) return `${mins + 1}:00/km`;
+    if (speedMs === null || speedMs === undefined || !Number.isFinite(speedMs) || speedMs <= 0) return '—';
+    const totalSecs = Math.round(1000 / speedMs);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}/km`;
 }
 
 function formatDuration(seconds: number | null | undefined): string {
-    if (seconds === null || seconds === undefined || seconds <= 0) return '0:00';
-    const hours = Math.floor(seconds / 3600);
-    const mins = Math.floor((seconds % 3600) / 60);
-    const secs = Math.round(seconds % 60);
+    if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return '0:00';
+    const totalSecs = Math.round(seconds);
+    const hours = Math.floor(totalSecs / 3600);
+    const mins = Math.floor((totalSecs % 3600) / 60);
+    const secs = totalSecs % 60;
 
     if (hours > 0) {
         return `${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;

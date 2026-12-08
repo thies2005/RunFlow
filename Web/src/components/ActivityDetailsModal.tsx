@@ -354,8 +354,8 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     };
 
     return createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in" style={{ backgroundColor: 'rgba(0, 0, 0, var(--modal-backdrop-opacity, 0.72))' }}>
-            <div className="relative w-full max-w-2xl bg-[var(--background)] border border-line rounded-md shadow-2xl overflow-hidden animate-slide-in max-h-[90vh] flex flex-col" style={{ backgroundColor: 'var(--background)' }} role="dialog" aria-modal="true" aria-labelledby="activity-title">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-[2px]" style={{ backgroundColor: 'rgba(0, 0, 0, var(--modal-backdrop-opacity, 0.78))' }}>
+            <div className="relative w-full max-w-2xl bg-[var(--background)] border border-line rounded-md shadow-2xl overflow-hidden max-h-[90vh] flex flex-col" style={{ backgroundColor: 'var(--background)' }} role="dialog" aria-modal="true" aria-labelledby="activity-title">
                 {/* Header */}
                 <div className="relative p-6 border-b border-line bg-background-secondary shrink-0">
                     <button
@@ -434,7 +434,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                     <div className="flex flex-wrap items-center gap-4 mb-6">
                         <Link
                             href={`/activity/${activity.id}/analysis`}
-                            className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-cobalt)] hover:opacity-90 rounded-md text-white font-medium transition-opacity"
+                            className="flex items-center gap-2 px-4 py-2 bg-[var(--accent-cobalt)] hover:bg-[var(--accent-cobalt)]/90 rounded-md text-white font-medium transition-colors"
                         >
                             <BarChart2 className="w-4 h-4" />
                             Analyse
@@ -530,7 +530,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                                 <button
                                     onClick={handleGenerateFeedback}
                                     disabled={isGeneratingFeedback}
-                                    className="text-xs text-[var(--accent-cobalt)] hover:opacity-80 flex items-center gap-1 transition-opacity disabled:opacity-50"
+                                    className="text-xs text-[var(--accent-cobalt)] hover:text-[var(--accent-cobalt)] flex items-center gap-1 transition-colors disabled:opacity-50"
                                 >
                                     {isGeneratingFeedback ? <Loader2 className="w-3 h-3 animate-spin"/> : <RefreshCw className="w-3 h-3"/>}
                                     {isGeneratingFeedback ? 'Regenerating...' : 'Regenerate'}
@@ -551,7 +551,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                                             <Calendar className="w-3 h-3 text-positive" />
                                             {aiFeedback.plannedComparison ? 'Vs Planned Workout' : 'Coach Analysis'}
                                         </h4>
-                                        <div className="text-sm text-foreground-muted prose dark:prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-a:text-positive hover:prose-a:text-accent-orange [&_details]:bg-foreground/10 [&_details]:p-3 [&_details]:rounded-md [&_details_summary]:cursor-pointer [&_details_summary]:font-medium [&_details_summary]:mb-2 [&_details_summary]:text-accent-orange">
+                                        <div className="text-sm text-foreground-muted prose dark:prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-a:text-positive hover:prose-a:text-[var(--accent-cobalt)] [&_details]:bg-foreground/10 [&_details]:p-3 [&_details]:rounded-md [&_details_summary]:cursor-pointer [&_details_summary]:font-medium [&_details_summary]:mb-2 [&_details_summary]:text-[var(--accent-cobalt)]">
                                             <ReactMarkdown rehypePlugins={[rehypeRaw, rehypeSanitize]}>
                                                 {DOMPurify.sanitize(aiFeedback.plannedComparison || aiFeedback.progressAnalysis || aiFeedback.goalTrajectory || 'No detailed analysis available.')}
                                             </ReactMarkdown>
@@ -565,7 +565,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                                             <TrendingUp className="w-3 h-3 text-positive" />
                                             Progress & Execution
                                         </h4>
-                                        <div className="text-sm text-foreground-muted prose dark:prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-a:text-positive hover:prose-a:text-accent-orange [&_details]:bg-foreground/10 [&_details]:p-3 [&_details]:rounded-md [&_details_summary]:cursor-pointer [&_details_summary]:font-medium [&_details_summary]:mb-2 [&_details_summary]:text-accent-orange">
+                                        <div className="text-sm text-foreground-muted prose dark:prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-a:text-positive hover:prose-a:text-[var(--accent-cobalt)] [&_details]:bg-foreground/10 [&_details]:p-3 [&_details]:rounded-md [&_details_summary]:cursor-pointer [&_details_summary]:font-medium [&_details_summary]:mb-2 [&_details_summary]:text-[var(--accent-cobalt)]">
                                             <ReactMarkdown rehypePlugins={[rehypeRaw, rehypeSanitize]}>
                                                 {DOMPurify.sanitize(aiFeedback.progressAnalysis)}
                                             </ReactMarkdown>
@@ -576,10 +576,10 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                                 {aiFeedback.goalTrajectory && (
                                     <div className={`bg-background-tertiary p-4 rounded-md border border-line ${(aiFeedback.plannedComparison || aiFeedback.progressAnalysis) ? 'md:col-span-1' : 'md:col-span-2'}`}>
                                         <h4 className="text-xs font-semibold text-foreground mb-2 flex items-center gap-2">
-                                            <Heart className="w-3 h-3 text-accent-orange" />
+                                            <Heart className="w-3 h-3 text-[var(--accent-cobalt)]" />
                                             Goal Trajectory
                                         </h4>
-                                        <div className="text-sm text-foreground-muted prose dark:prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-a:text-positive hover:prose-a:text-accent-orange [&_details]:bg-foreground/10 [&_details]:p-3 [&_details]:rounded-md [&_details_summary]:cursor-pointer [&_details_summary]:font-medium [&_details_summary]:mb-2 [&_details_summary]:text-accent-orange">
+                                        <div className="text-sm text-foreground-muted prose dark:prose-invert prose-sm max-w-none prose-p:leading-relaxed prose-a:text-positive hover:prose-a:text-[var(--accent-cobalt)] [&_details]:bg-foreground/10 [&_details]:p-3 [&_details]:rounded-md [&_details_summary]:cursor-pointer [&_details_summary]:font-medium [&_details_summary]:mb-2 [&_details_summary]:text-[var(--accent-cobalt)]">
                                             <ReactMarkdown rehypePlugins={[rehypeRaw, rehypeSanitize]}>
                                                 {DOMPurify.sanitize(aiFeedback.goalTrajectory)}
                                             </ReactMarkdown>

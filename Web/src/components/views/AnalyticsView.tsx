@@ -255,7 +255,7 @@ export function AnalyticsView({
                         </div>
 
                         {/* Range Selector */}
-                        <div role="group" aria-label="Analytics history range (cycling detail has its own range)" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs">
+                        <div role="group" aria-label="Analytics history range" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs">
                             {(['42d', '90d', '180d', '1y', 'all'] as const).map((r) => {
                                 const mappedRange: TimeRange = r === '42d' ? '1M' : r === '90d' ? '3M' : r === '180d' ? '6M' : r === '1y' ? '1Y' : 'ALL';
                                 const isActive = timeRange === mappedRange;
@@ -508,10 +508,11 @@ export function AnalyticsView({
                             raceName={activeGoal?.name ?? null}
                         />
 
-                        {/* Combined Analytics Chart */}
+                        {/* Running Volume, Time & Efficiency Chart */}
                         <LazyChartWrapper autoHeight height="24rem">
                             <CombinedAnalyticsChart
                                 hideRangeSelector
+                                title="Running Volume, Time & Efficiency"
                                 data={combinedData}
                                 timeRange={timeRange}
                                 onTimeRangeChange={setTimeRange}
@@ -631,7 +632,7 @@ export function AnalyticsView({
 
                 {/* === CYCLING SPORT VIEW === */}
                 {selectedSport === 'CYCLING' && (
-                    <CyclingAnalyticsSection initialRange={pmcRange} />
+                    <CyclingAnalyticsSection initialRange={pmcRange} controlledRange={pmcRange} hideRangeSelector />
                 )}
             </main>
 

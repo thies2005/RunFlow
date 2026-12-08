@@ -207,7 +207,7 @@ function MobilePanel({
                                         onClick={() => setTheme(t.id)}
                                         className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
                                             theme === t.id
-                                                ? 'bg-accent-orange text-white'
+                                                ? 'bg-[var(--accent-cobalt)] text-white'
                                                 : 'bg-surface text-foreground-muted'
                                         }`}
                                     >
@@ -287,7 +287,7 @@ function DesktopPopover({
     return (
         <div
             ref={popoverRef}
-            className="fixed top-16 right-4 z-[200] w-72 bg-background-secondary border border-line rounded-md overflow-hidden animate-slide-in"
+            className="fixed top-16 right-4 z-[200] w-72 bg-background-secondary border border-line rounded-md shadow-lg overflow-hidden"
         >
             <div className="p-3 border-b border-line">
                 <p className="text-sm font-semibold text-foreground truncate">{session.user.name}</p>

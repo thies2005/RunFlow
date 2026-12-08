@@ -151,11 +151,15 @@ export async function POST(req: Request, ctx: RouteContext) {
             typeof body.swimsPerWeek === 'number';
 
         if (hasEngineParams) {
-            const nextRaceType = (typeof body.raceType === 'string' ? body.raceType : goal.raceType) as RaceType | null;
+            const isCycling = body.sport === 'CYCLING';
+            const nextRaceType = isCycling
+                ? null
+                : ((typeof body.raceType === 'string' ? body.raceType : goal.raceType) as RaceType | null);
             const isTri =
-                body.sport === 'TRIATHLON' ||
-                (nextRaceType != null && TRIATHLON_RACE_TYPES.includes(nextRaceType));
-            const nextSport: PlanSport = isTri ? 'TRIATHLON' : 'RUN';
+                !isCycling &&
+                (body.sport === 'TRIATHLON' ||
+                    (nextRaceType != null && TRIATHLON_RACE_TYPES.includes(nextRaceType)));
+            const nextSport: PlanSport = isCycling || isTri ? 'TRIATHLON' : 'RUN';
             const nextRaceDate =
                 typeof body.raceDate === 'string' && body.raceDate
                     ? new Date(body.raceDate)
@@ -172,9 +176,11 @@ export async function POST(req: Request, ctx: RouteContext) {
             const nextVdot = typeof body.currentVdot === 'number' && body.currentVdot > 0 ? body.currentVdot : (goal.currentVdot || 45);
             const nextFtp = typeof body.ftpWatts === 'number' && body.ftpWatts > 0 ? body.ftpWatts : (goal.ftpAtCreation || 220);
             const nextCss = typeof body.swimCssSecPer100m === 'number' && body.swimCssSecPer100m > 0 ? body.swimCssSecPer100m : (goal.swimCssAtCreation || 115);
-            const nextRuns = typeof body.runsPerWeek === 'number' ? body.runsPerWeek : goal.runsPerWeek;
-            const nextRides = typeof body.ridesPerWeek === 'number' ? body.ridesPerWeek : (isTri ? Math.max(2, goal.ridesPerWeek) : goal.ridesPerWeek);
-            const nextSwims = typeof body.swimsPerWeek === 'number' ? body.swimsPerWeek : (isTri ? Math.max(2, goal.swimsPerWeek) : goal.swimsPerWeek);
+            const nextRuns = isCycling ? 0 : (typeof body.runsPerWeek === 'number' ? body.runsPerWeek : goal.runsPerWeek);
+            const nextRides = isCycling
+                ? Math.max(1, typeof body.ridesPerWeek === 'number' ? body.ridesPerWeek : (goal.ridesPerWeek || 4))
+                : (typeof body.ridesPerWeek === 'number' ? body.ridesPerWeek : (isTri ? Math.max(2, goal.ridesPerWeek) : goal.ridesPerWeek));
+            const nextSwims = isCycling ? 0 : (typeof body.swimsPerWeek === 'number' ? body.swimsPerWeek : (isTri ? Math.max(2, goal.swimsPerWeek) : goal.swimsPerWeek));
             const nextStrength = typeof body.strengthPerWeek === 'number' ? body.strengthPerWeek : goal.strengthPerWeek;
             const rawMileage = typeof body.weeklyMileageGoal === 'number' ? body.weeklyMileageGoal : (goal.weeklyMileageGoal || 40000);
             const nextMileageMeters = rawMileage < 500 ? rawMileage * 1000 : rawMileage;

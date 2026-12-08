@@ -90,7 +90,16 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     useEffect(() => {
         setMounted(true);
         if (activity) {
-            setTrainingType(activity.trainingType || 'EASY');
+            const inferredType: WorkoutType =
+                activity.trainingType ||
+                (activity.type === 'RIDE' || activity.type === 'VIRTUAL_RIDE'
+                    ? 'RIDE'
+                    : activity.type === 'SWIM'
+                      ? 'SWIM'
+                      : activity.type === 'WORKOUT'
+                        ? 'STRENGTH'
+                        : 'EASY');
+            setTrainingType(inferredType);
             setName(getDisplayActivityName(activity));
             setAiFeedback(null);
             setIsLoadingFeedback(false);

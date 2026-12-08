@@ -112,8 +112,8 @@ export function EngineGenerateModal({
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        sport: isCycling ? 'TRIATHLON' : sport,
-                        raceType: isCycling ? 'OLYMPIC_TRI' : raceType,
+                        sport,
+                        raceType: isCycling ? null : raceType,
                         raceDate,
                         currentVdot,
                         ftpWatts,

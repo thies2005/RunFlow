@@ -15,8 +15,10 @@ export interface RecentActivity {
 
 function getTimeAgo(dateString: string) {
     const activityDate = new Date(dateString);
+    const ts = activityDate.getTime();
+    if (!Number.isFinite(ts)) return '';
     const now = new Date();
-    const diffMs = Math.max(0, now.getTime() - activityDate.getTime());
+    const diffMs = Math.max(0, now.getTime() - ts);
     const diffMins = Math.floor(diffMs / 60000);
     const diffHours = Math.floor(diffMins / 60);
     const diffDays = Math.floor(diffHours / 24);
@@ -29,6 +31,7 @@ function getTimeAgo(dateString: string) {
 }
 
 function formatDurationShort(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds <= 0) return '0m';
     const totalMins = Math.max(0, Math.round(seconds / 60));
     if (totalMins >= 60) {
         const h = Math.floor(totalMins / 60);
@@ -48,7 +51,7 @@ export default function ProactiveRunWidget({ activity, onAutoFillChat }: Proacti
 
     const upperType = (activity.type || '').toUpperCase();
     const isRide = upperType.includes('RIDE');
-    const isSwim = upperType === 'SWIM';
+    const isSwim = upperType.includes('SWIM');
     const isStrength = upperType.includes('STRENGTH') || upperType.includes('WEIGHT') || upperType === 'WORKOUT';
 
     const distanceDisplay = isSwim

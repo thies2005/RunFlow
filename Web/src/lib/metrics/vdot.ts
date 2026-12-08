@@ -189,9 +189,11 @@ export function analyzeRace(input: RaceInput): VdotResult {
  * Format seconds to MM:SS or HH:MM:SS
  */
 export function formatTime(seconds: number): string {
-    const hours = Math.floor(seconds / SECONDS_PER_HOUR);
-    const mins = Math.floor((seconds % SECONDS_PER_HOUR) / 60);
-    const secs = seconds % 60;
+    if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+    const totalSecs = Math.round(seconds);
+    const hours = Math.floor(totalSecs / SECONDS_PER_HOUR);
+    const mins = Math.floor((totalSecs % SECONDS_PER_HOUR) / 60);
+    const secs = totalSecs % 60;
 
     if (hours > 0) {
         return `${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
@@ -203,7 +205,9 @@ export function formatTime(seconds: number): string {
  * Format pace in min:sec/km
  */
 export function formatPace(secsPerKm: number): string {
-    const mins = Math.floor(secsPerKm / 60);
-    const secs = Math.round(secsPerKm % 60);
+    if (!Number.isFinite(secsPerKm) || secsPerKm <= 0) return '--:--';
+    const totalSecs = Math.round(secsPerKm);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}/km`;
 }

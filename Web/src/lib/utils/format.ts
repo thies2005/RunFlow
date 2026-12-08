@@ -9,11 +9,12 @@ import { SECONDS_PER_HOUR } from '@/lib/constants';
  * Format seconds to HH:MM:SS or MM:SS string
  */
 export function formatDuration(seconds: number | null | undefined): string {
-    if (seconds === null || seconds === undefined || seconds <= 0) return '0:00';
+    if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return '0:00';
 
-    const hours = Math.floor(seconds / SECONDS_PER_HOUR);
-    const mins = Math.floor((seconds % SECONDS_PER_HOUR) / 60);
-    const secs = Math.round(seconds % 60);
+    const totalSecs = Math.round(seconds);
+    const hours = Math.floor(totalSecs / SECONDS_PER_HOUR);
+    const mins = Math.floor((totalSecs % SECONDS_PER_HOUR) / 60);
+    const secs = totalSecs % 60;
 
     if (hours > 0) {
         return `${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
@@ -32,10 +33,11 @@ export function formatRaceTime(totalSeconds: number): string {
  * Format pace in seconds per km to M:SS/km string
  */
 export function formatPace(secondsPerKm: number | null | undefined): string {
-    if (secondsPerKm === null || secondsPerKm === undefined || secondsPerKm <= 0) return '--:--';
+    if (secondsPerKm === null || secondsPerKm === undefined || !Number.isFinite(secondsPerKm) || secondsPerKm <= 0) return '--:--';
 
-    const mins = Math.floor(secondsPerKm / 60);
-    const secs = Math.round(secondsPerKm % 60);
+    const totalSecs = Math.round(secondsPerKm);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}/km`;
 }
 
@@ -43,7 +45,7 @@ export function formatPace(secondsPerKm: number | null | undefined): string {
  * Format speed in m/s to pace string (M:SS/km)
  */
 export function formatSpeedAsPace(speedMs: number | null | undefined): string {
-    if (speedMs === null || speedMs === undefined || speedMs <= 0) return '--:--';
+    if (speedMs === null || speedMs === undefined || !Number.isFinite(speedMs) || speedMs <= 0) return '--:--';
 
     const paceSecsPerKm = 1000 / speedMs;
     return formatPace(paceSecsPerKm);
@@ -53,7 +55,7 @@ export function formatSpeedAsPace(speedMs: number | null | undefined): string {
  * Format distance in meters to km with specified decimals
  */
 export function formatDistance(meters: number | null | undefined, decimals: number = 2): string {
-    if (meters === null || meters === undefined || meters < 0) return '0';
+    if (meters === null || meters === undefined || !Number.isFinite(meters) || meters < 0) return '0';
 
     return (meters / 1000).toFixed(decimals);
 }

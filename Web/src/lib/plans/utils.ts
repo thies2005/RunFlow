@@ -41,26 +41,27 @@ export function getPhase(weeksUntilRace: number, options?: { taperWeeks?: number
 
 // Helper function to format running pace (min/km)
 export function formatPace(distanceMeters: number, timeSeconds: number): string {
-    if (distanceMeters <= 0 || timeSeconds <= 0) return '-';
-    const paceSecsPerKm = timeSeconds / (distanceMeters / 1000);
-    const mins = Math.floor(paceSecsPerKm / 60);
-    const secs = Math.round(paceSecsPerKm % 60);
+    if (!Number.isFinite(distanceMeters) || !Number.isFinite(timeSeconds) || distanceMeters <= 0 || timeSeconds <= 0) return '-';
+    const totalSecs = Math.round(timeSeconds / (distanceMeters / 1000));
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}/km`;
 }
 
 // Helper function to format swimming pace (min/100m)
 export function formatSwimmingPace(distanceMeters: number, timeSeconds: number): string {
-    if (distanceMeters <= 0 || timeSeconds <= 0) return '-';
-    const paceSecsPer100m = timeSeconds / (distanceMeters / 100);
-    const mins = Math.floor(paceSecsPer100m / 60);
-    const secs = Math.round(paceSecsPer100m % 60);
+    if (!Number.isFinite(distanceMeters) || !Number.isFinite(timeSeconds) || distanceMeters <= 0 || timeSeconds <= 0) return '-';
+    const totalSecs = Math.round(timeSeconds / (distanceMeters / 100));
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}/100m`;
 }
 
 // Helper to format duration like 1:30 or 0:45
 export function formatDuration(seconds: number): string {
-    if (!seconds) return '0:00';
-    const hours = Math.floor(seconds / 3600);
-    const mins = Math.floor((seconds % 3600) / 60);
+    if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+    const totalMins = Math.round(seconds / 60);
+    const hours = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
     return `${hours}:${mins.toString().padStart(2, '0')}`;
 }

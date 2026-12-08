@@ -27,12 +27,13 @@ export function checkFieldConsistency(
     const isSwim = values.workoutType === 'SWIM' || values.workoutType === 'SWIM_DRILL' || values.workoutType === 'OPEN_WATER_SWIM';
     const paceDistanceUnit = isSwim ? 100 : 1000;
     const distanceLabel = isSwim ? `${Math.round(dist)}m` : `${(dist / 1000).toFixed(1)}km`;
-    const paceLabel = isSwim ? `${Math.floor(pace / 60)}:${Math.round(pace % 60).toString().padStart(2, '0')}/100m` : formatPace(pace);
+    const roundedPace = Math.round(pace);
+    const paceLabel = isSwim ? `${Math.floor(roundedPace / 60)}:${(roundedPace % 60).toString().padStart(2, '0')}/100m` : formatPace(pace);
 
     if (dist > 0 && pace > 0 && dur > 0) {
         const impliedDuration = Math.round((dist / paceDistanceUnit) * pace);
         const tolerance = 0.15;
-        const ratio = dur / impliedDuration;
+        const ratio = impliedDuration > 0 ? dur / impliedDuration : 1;
 
         if (ratio < (1 - tolerance) || ratio > (1 + tolerance)) {
             warnings.push({
@@ -48,7 +49,7 @@ export function checkFieldConsistency(
         const impliedPace = Math.round((dur / (dist / paceDistanceUnit)));
         warnings.push({
             field: 'targetPace',
-            message: `Pace is missing. Based on distance (${distanceLabel}) and duration (${Math.round(dur / 60)}min), implied pace is ~${isSwim ? `${Math.floor(impliedPace / 60)}:${Math.round(impliedPace % 60).toString().padStart(2, '0')}/100m` : formatPace(impliedPace)}.`,
+            message: `Pace is missing. Based on distance (${distanceLabel}) and duration (${Math.round(dur / 60)}min), implied pace is ~${isSwim ? `${Math.floor(impliedPace / 60)}:${(impliedPace % 60).toString().padStart(2, '0')}/100m` : formatPace(impliedPace)}.`,
             impliedValue: impliedPace,
             actualValue: 0,
         });

@@ -123,7 +123,7 @@ export function formatPace(
     secondsPerKm: number | null | undefined,
     useImperial: boolean
 ): string {
-    if (secondsPerKm === null || secondsPerKm === undefined || secondsPerKm <= 0) return '--:--';
+    if (secondsPerKm === null || secondsPerKm === undefined || !Number.isFinite(secondsPerKm) || secondsPerKm <= 0) return '--:--';
 
     let paceValue = secondsPerKm;
     const unit = useImperial ? '/mi' : '/km';
@@ -132,8 +132,9 @@ export function formatPace(
         paceValue = secondsPerKm / KM_TO_MILES;
     }
 
-    const mins = Math.floor(paceValue / 60);
-    const secs = Math.round(paceValue % 60);
+    const totalSecs = Math.round(paceValue);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}${unit}`;
 }
 
@@ -144,7 +145,7 @@ export function formatSpeedAsPace(
     speedMs: number | null | undefined,
     useImperial: boolean
 ): string {
-    if (speedMs === null || speedMs === undefined || speedMs <= 0) return '--:--';
+    if (speedMs === null || speedMs === undefined || !Number.isFinite(speedMs) || speedMs <= 0) return '--:--';
 
     const paceSecsPerKm = 1000 / speedMs;
     return formatPace(paceSecsPerKm, useImperial);

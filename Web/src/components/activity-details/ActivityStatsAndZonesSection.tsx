@@ -63,7 +63,7 @@ export default function ActivityStatsAndZonesSection({
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <Clock className="w-3 h-3" /> Time
                     </div>
-                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">{formatDuration(activity.movingTime)}</div>
+                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">{formatDuration(activity.movingTime)}</div>
                     <div className="text-xs text-foreground-muted">moving</div>
                 </div>
                 <div className="glass-card p-4 text-center">

@@ -93,9 +93,9 @@ export default function PerformanceLoadCard({
             return {
                 date: p.date,
                 label,
-                ctl: Number(ctl.toFixed(1)),
-                atl: Number(atl.toFixed(1)),
-                tsb: Number(tsb.toFixed(1)),
+                ctl: Number(ctl.toFixed(2)),
+                atl: Number(atl.toFixed(2)),
+                tsb: Number(tsb.toFixed(2)),
             };
         });
     }, [data, sportScope]);
@@ -226,6 +226,7 @@ export default function PerformanceLoadCard({
                                     strokeDasharray="3 3"
                                 />
                                 <Tooltip
+                                    formatter={(value: unknown) => (typeof value === 'number' ? value.toFixed(1) : String(value ?? ''))}
                                     contentStyle={{
                                         backgroundColor: 'var(--panel-bg)',
                                         borderColor: 'var(--line-strong)',

@@ -94,13 +94,13 @@
         border-color: var(--line);
     }
 
-    a {
+    a:not([class]) {
         text-decoration: underline;
         text-decoration-thickness: 1px;
         text-underline-offset: 2px;
     }
 
-    a:hover {
+    a:not([class]):hover {
         text-decoration-thickness: 2px;
     }
 
@@ -243,6 +243,7 @@ html.dark,
   --glass-border-hover: #344252;
 
   --card-shadow: none;
+  --modal-backdrop-opacity: 0.78;
   --scrollbar-track: #141a21;
   --scrollbar-thumb: #2b3746;
   --scrollbar-thumb-hover: #3b4b5e;

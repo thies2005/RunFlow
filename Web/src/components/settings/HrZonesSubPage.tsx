@@ -112,12 +112,12 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
 
     const cogganPowerZones = [
         { name: 'Z1 Active Recovery', pct: '<55% FTP', min: 0, max: Math.round(ftpWatts * 0.55), color: 'text-zone-1' },
-        { name: 'Z2 Endurance', pct: '56–75% FTP', min: Math.round(ftpWatts * 0.56), max: Math.round(ftpWatts * 0.75), color: 'text-blue-400' },
-        { name: 'Z3 Tempo', pct: '76–90% FTP', min: Math.round(ftpWatts * 0.76), max: Math.round(ftpWatts * 0.90), color: 'text-cyan-400' },
-        { name: 'Z4 Threshold', pct: '91–105% FTP', min: Math.round(ftpWatts * 0.91), max: Math.round(ftpWatts * 1.05), color: 'text-amber-400' },
-        { name: 'Z5 VO2max', pct: '106–120% FTP', min: Math.round(ftpWatts * 1.06), max: Math.round(ftpWatts * 1.20), color: 'text-orange-400' },
+        { name: 'Z2 Endurance', pct: '56–75% FTP', min: Math.round(ftpWatts * 0.56), max: Math.round(ftpWatts * 0.75), color: 'text-zone-2' },
+        { name: 'Z3 Tempo', pct: '76–90% FTP', min: Math.round(ftpWatts * 0.76), max: Math.round(ftpWatts * 0.90), color: 'text-zone-3' },
+        { name: 'Z4 Threshold', pct: '91–105% FTP', min: Math.round(ftpWatts * 0.91), max: Math.round(ftpWatts * 1.05), color: 'text-zone-4' },
+        { name: 'Z5 VO2max', pct: '106–120% FTP', min: Math.round(ftpWatts * 1.06), max: Math.round(ftpWatts * 1.20), color: 'text-zone-5' },
         { name: 'Z6 Anaerobic', pct: '121–150% FTP', min: Math.round(ftpWatts * 1.21), max: Math.round(ftpWatts * 1.50), color: 'text-negative' },
-        { name: 'Z7 Neuromuscular', pct: '>150% FTP', min: Math.round(ftpWatts * 1.51), max: null, color: 'text-rose-400' },
+        { name: 'Z7 Neuromuscular', pct: '>150% FTP', min: Math.round(ftpWatts * 1.51), max: null, color: 'text-workout-long-run' },
     ];
 
     const cyclingHrZones = [
@@ -130,34 +130,36 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
         { name: 'Z7 Neuromuscular', min: Math.round(cyclingLthr * 1.10) + 1, max: null, color: 'text-workout-long-run' },
     ];
 
+    const hasSavedFtp = Boolean(cyclingData?.ftpWatts || cyclingData?.eFtpWatts);
+
     return (
         <div className="p-5 space-y-5">
             <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-foreground">Heart Rate & Power Zones</h3>
+                <h3 className="text-lg font-bold text-foreground">Heart rate &amp; power zones</h3>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-1 bg-surface rounded-lg border border-line">
+            <div className="grid grid-cols-2 gap-2 p-1 bg-surface rounded-md border border-line">
                 <button
                     type="button"
                     onClick={() => setActiveTab('running')}
-                    className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors ${
+                    className={`py-2 px-3 rounded-[4px] text-xs font-semibold transition-colors ${
                         activeTab === 'running'
-                            ? 'bg-accent-orange text-white'
+                            ? 'bg-[var(--accent-cobalt)] text-white'
                             : 'text-foreground-muted hover:text-foreground'
                     }`}
                 >
-                    Running HR Zones
+                    Running HR zones
                 </button>
                 <button
                     type="button"
                     onClick={() => setActiveTab('cycling')}
-                    className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors ${
+                    className={`py-2 px-3 rounded-[4px] text-xs font-semibold transition-colors ${
                         activeTab === 'cycling'
-                            ? 'bg-positive text-white'
+                            ? 'bg-[var(--accent-cobalt)] text-white'
                             : 'text-foreground-muted hover:text-foreground'
                     }`}
                 >
-                    Cycling Power & HR
+                    Cycling power &amp; HR
                 </button>
             </div>
 
@@ -181,9 +183,9 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                                     type="number"
                                     value={zone.value}
                                     onChange={e => zone.setter(parseInt(e.target.value) || 0)}
-                                    className="flex-1 bg-surface border border-line rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent-orange/50"
+                                    className="flex-1 bg-surface border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
                                 />
-                                <span className="text-[10px] text-foreground-muted w-20 text-right">{zone.desc}</span>
+                                <span className="text-[11px] text-foreground-muted w-20 text-right">{zone.desc}</span>
                             </div>
                         ))}
                     </div>
@@ -199,8 +201,13 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                                 max={600}
                                 value={ftpWatts}
                                 onChange={e => setFtpWatts(parseInt(e.target.value, 10) || 200)}
-                                className="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-positive/50"
+                                className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
                             />
+                            {!hasSavedFtp && (
+                                <span className="text-[11px] text-workout-tempo mt-1 block">
+                                    Preview default (not saved yet — click Save below to activate)
+                                </span>
+                            )}
                             {cyclingData?.eFtpWatts && (
                                 <button
                                     type="button"
@@ -219,17 +226,17 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                                 max={220}
                                 value={cyclingLthr}
                                 onChange={e => setCyclingLthr(parseInt(e.target.value, 10) || 160)}
-                                className="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-positive/50"
+                                className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
                             />
-                            <span className="text-[10px] text-foreground-muted mt-1 block">
-                                Typically ~5–10 bpm lower than Running LTHR
+                            <span className="text-[11px] text-foreground-muted mt-1 block">
+                                Derived as Running LTHR − 8 bpm for zone preview
                             </span>
                         </div>
                     </div>
 
-                    <div className="bg-surface border border-line rounded-lg p-3 space-y-2">
+                    <div className="bg-surface border border-line rounded-md p-3 space-y-2">
                         <div className="flex items-center justify-between border-b border-line pb-1.5">
-                            <span className="text-xs font-semibold text-positive">Coggan Power Zones (Biking Watts)</span>
+                            <span className="text-xs font-semibold text-positive">Coggan power zones (watts)</span>
                             {cyclingData?.weightKg && ftpWatts > 0 && (
                                 <span className="text-[11px] font-mono text-foreground-muted">
                                     {(ftpWatts / cyclingData.weightKg).toFixed(2)} W/kg
@@ -241,7 +248,7 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                                 <div key={z.name} className="flex items-center justify-between text-xs py-1 px-2 rounded bg-background-secondary/60">
                                     <span className={`font-medium ${z.color}`}>{z.name}</span>
                                     <div className="flex items-center gap-3 font-mono">
-                                        <span className="text-foreground-muted text-[10px]">{z.pct}</span>
+                                        <span className="text-foreground-muted text-[11px]">{z.pct}</span>
                                         <span className="text-foreground font-semibold">{z.min}–{z.max ?? '∞'} W</span>
                                     </div>
                                 </div>
@@ -249,9 +256,9 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                         </div>
                     </div>
 
-                    <div className="bg-surface border border-line rounded-lg p-3 space-y-2">
+                    <div className="bg-surface border border-line rounded-md p-3 space-y-2">
                         <span className="text-xs font-semibold text-accent-orange block border-b border-line pb-1.5">
-                            Cycling Heart Rate Zones (7-Zone Model)
+                            Cycling heart rate zones (7-zone model)
                         </span>
                         <div className="space-y-1.5">
                             {cyclingHrZones.map((z) => (
@@ -268,7 +275,7 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
             )}
 
             {message && (
-                <div className={`p-3 rounded-lg text-sm ${message.includes('Error') ? 'bg-negative/10 text-negative' : 'bg-positive/10 text-positive'}`}>
+                <div className={`p-3 rounded-md text-sm ${message.includes('Error') ? 'bg-negative/10 text-negative' : 'bg-positive/10 text-positive'}`}>
                     {message}
                 </div>
             )}
@@ -279,7 +286,7 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 className="btn-primary w-full flex items-center justify-center gap-2 py-3"
             >
                 {saveMutation.isPending ? <Save className="animate-spin w-4 h-4" /> : <Save className="w-4 h-4" />}
-                Save Running & Cycling Zones
+                Save running &amp; cycling zones
             </button>
         </div>
     );

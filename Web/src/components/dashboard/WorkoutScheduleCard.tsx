@@ -230,7 +230,7 @@ export default function WorkoutScheduleCard({
     return (
         <>
             <div className="glass-card p-6 h-full flex flex-col">
-                <div className="flex items-center justify-between mb-4 shrink-0">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-4 shrink-0">
                     <h2 className="text-lg font-semibold text-foreground">This Week&apos;s Workouts</h2>
                     <span aria-live="polite" className="text-xs font-mono text-foreground-muted">
                         {completedWorkouts.length}/{currentWeekWorkouts.length} completed (includes rest if marked complete)
@@ -323,7 +323,7 @@ export default function WorkoutScheduleCard({
                                     <button
                                         type="button"
                                         onClick={() => onCompleteWorkout(workout)}
-                                        className="shrink-0 ml-2 px-2.5 py-1 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
+                                        className="shrink-0 sm:ml-2 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
                                         title="Open completion and activity linking"
                                     >
                                         <Check className="w-3.5 h-3.5" />
@@ -350,20 +350,20 @@ export default function WorkoutScheduleCard({
                                         <button
                                             type="button"
                                             onClick={() => onCompleteWorkout(workout)}
-                                            className="p-1 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded transition-colors"
+                                            className="p-2 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded transition-colors"
                                             title="Complete or link activity"
                                             aria-label={`Complete or link activity for ${title}`}
                                         >
-                                            <Link2 className="w-3.5 h-3.5" />
+                                            <Link2 className="w-4 h-4" />
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => onEditWorkout(workout)}
-                                            className="p-1 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded transition-colors"
+                                            className="p-2 text-foreground-muted hover:text-foreground hover:bg-surface-hover rounded transition-colors"
                                             title="Edit workout"
                                             aria-label={`Edit ${title}`}
                                         >
-                                            <Pencil className="w-3.5 h-3.5" />
+                                            <Pencil className="w-4 h-4" />
                                         </button>
                                     </div>
                                 </div>

@@ -407,7 +407,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                                 </div>
                                                 <div className="mt-1 text-xs text-foreground-muted font-mono tabular-nums truncate">
                                                     {!targetData?.isDefault
-                                                        ? `Goal ${Math.round(targetProtein)}P · ${Math.round(targetCarbs)}C · ${Math.round(targetFats)}F`
+                                                        ? `${Math.round(targetProtein)}P · ${Math.round(targetCarbs)}C · ${Math.round(targetFats)}F`
                                                         : 'Logged today'}
                                                 </div>
                                             </div>

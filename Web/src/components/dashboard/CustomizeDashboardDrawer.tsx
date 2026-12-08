@@ -191,7 +191,7 @@ export default function CustomizeDashboardDrawer({
                                         checked={loadMetric === opt.id}
                                         onChange={() => onLoadMetricChange(opt.id)}
                                     />
-                                    <span className="flex min-h-9 items-center justify-center rounded px-2 text-xs font-medium text-foreground-secondary transition-colors peer-checked:bg-[var(--accent-cobalt-soft)] peer-checked:text-foreground peer-checked:font-semibold peer-focus-visible:outline-2">
+                                    <span className="flex min-h-9 items-center justify-center text-center rounded px-2 text-xs font-medium text-foreground-secondary transition-colors peer-checked:bg-[var(--accent-cobalt-soft)] peer-checked:text-foreground peer-checked:font-semibold peer-focus-visible:outline-2">
                                         {opt.label}
                                     </span>
                                 </label>

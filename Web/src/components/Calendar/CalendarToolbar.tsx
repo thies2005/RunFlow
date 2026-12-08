@@ -27,9 +27,9 @@ export function CalendarToolbar({
     actions,
 }: CalendarToolbarProps) {
     return (
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-line bg-background-secondary shrink-0">
-            <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-md border border-line overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-2.5 border-b border-line bg-background-secondary shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-md border border-line overflow-hidden shrink-0">
                     <button
                         type="button"
                         onClick={() => onModeChange('month')}
@@ -60,30 +60,32 @@ export function CalendarToolbar({
                 {actions}
             </div>
 
-            <div className="flex items-center gap-3">
-                <button
-                    type="button"
-                    onClick={onPrev}
-                    className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
-                    title="Previous"
-                >
-                    <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="text-sm font-semibold text-foreground min-w-[140px] text-center">
-                    {label}
-                </span>
-                <button
-                    type="button"
-                    onClick={onNext}
-                    className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
-                    title="Next"
-                >
-                    <ChevronRight className="w-4 h-4" />
-                </button>
+            <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-3">
+                <div className="flex items-center gap-1 sm:gap-2">
+                    <button
+                        type="button"
+                        onClick={onPrev}
+                        className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                        title="Previous"
+                    >
+                        <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-sm font-semibold text-foreground min-w-[120px] sm:min-w-[140px] text-center">
+                        {label}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={onNext}
+                        className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                        title="Next"
+                    >
+                        <ChevronRight className="w-4 h-4" />
+                    </button>
+                </div>
                 <button
                     type="button"
                     onClick={onToday}
-                    className="px-2.5 py-1 rounded-md text-xs text-foreground-secondary hover:text-foreground hover:bg-background-tertiary border border-line transition-colors"
+                    className="px-2.5 py-1 rounded-md text-xs text-foreground-secondary hover:text-foreground hover:bg-background-tertiary border border-line transition-colors shrink-0"
                 >
                     Today
                 </button>

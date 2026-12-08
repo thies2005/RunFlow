@@ -130,14 +130,26 @@ export function SupplementsSection({
         <div className="glass-card p-4 flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-line">
                 <h3 className="font-semibold text-foreground text-sm">Daily supplements</h3>
-                <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={onOpenAnalytics} className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                        type="button"
+                        onClick={onOpenAnalytics}
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-[6px] border border-line bg-background-secondary hover:bg-background-tertiary text-foreground transition-colors"
+                    >
                         <BarChart3 className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" aria-hidden="true" /> Analytics
                     </button>
-                    <button type="button" onClick={onAddStack} className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs">
+                    <button
+                        type="button"
+                        onClick={onAddStack}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-[6px] border border-line bg-background-secondary hover:bg-background-tertiary text-foreground transition-colors"
+                    >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Stack
                     </button>
-                    <button type="button" onClick={onAddSupplement} className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs">
+                    <button
+                        type="button"
+                        onClick={onAddSupplement}
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-[6px] border border-line bg-background-secondary hover:bg-background-tertiary text-foreground transition-colors"
+                    >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Supplement
                     </button>
                 </div>

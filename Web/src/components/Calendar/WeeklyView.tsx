@@ -93,7 +93,7 @@ function WeekSummary({ week }: { week: WeekEntry }) {
             <div className="flex items-center gap-3">
                 <span className="text-sm font-semibold text-foreground">{week.label}</span>
             </div>
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 <Stat label="TRIMP" value={week.trimp.toFixed(0)} className="text-negative" />
                 <Stat label="Distance" value={fmtKm(week.distance)} className="text-accent-blue" />
                 <Stat
@@ -339,7 +339,7 @@ function DraggableWorkoutPill({
             {...attributes}
             {...listeners}
             onClick={onClick}
-            className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer select-none transition-all ${
+            className={`group flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 sm:py-1.5 rounded-md text-xs cursor-pointer select-none transition-all min-w-0 ${
                 isDragging ? 'opacity-50 ring-2 ring-accent-orange' : 'opacity-90 hover:opacity-100 hover:brightness-110'
             } ${c.bg} ${c.text} border border-dashed border-foreground/20`}
             title="Planned workout — click for details, drag to reschedule"
@@ -353,7 +353,7 @@ function DraggableWorkoutPill({
                     <Clock className="w-3 h-3 text-foreground-muted" />
                 </span>
             )}
-            <span className="font-medium">{workout.name}</span>
+            <span className="font-medium break-words min-w-0 flex-1 sm:flex-none basis-[calc(100%-1.5rem)] sm:basis-auto">{workout.name}</span>
             {workout.targetDistance ? (
                 <span className="flex items-center gap-0.5 text-foreground-secondary font-mono">
                     <MapPin className="w-3 h-3" />

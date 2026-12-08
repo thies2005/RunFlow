@@ -66,7 +66,7 @@ export function MealSection({ foodLogs, copyYesterdayMutation, onOpenHistory, on
                                                 copyYesterdayMutation.mutate({ mealType: mealName });
                                             }}
                                             disabled={copyYesterdayMutation.isPending}
-                                            className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-foreground-secondary disabled:opacity-50"
+                                            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-[6px] border border-line bg-background-secondary hover:bg-background-tertiary text-foreground-secondary hover:text-foreground transition-colors disabled:opacity-50"
                                         >
                                             {copyYesterdayMutation.isPending && copyYesterdayMutation.variables?.mealType === mealName
                                                 ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />

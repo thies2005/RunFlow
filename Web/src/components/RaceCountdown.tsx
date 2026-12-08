@@ -434,7 +434,7 @@ export function RaceCountdown({
                 <div className="bg-background-tertiary/40 border border-line rounded-lg p-3.5 mb-4 space-y-3">
                     {/* This Week Effort Bar */}
                     <div>
-                        <div className="flex items-center justify-between text-xs mb-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs mb-1.5">
                             <span className="text-foreground-muted font-medium">This Week: actual / planned effort</span>
                             <span className="font-mono tabular-nums text-foreground font-semibold text-xs">
                                 {primaryLoadMetric === 'TRIMP'
@@ -473,7 +473,7 @@ export function RaceCountdown({
                     {/* 4-Week Block (Monthly) Effort Bar */}
                     {effortMode === 'WEEK_AND_MONTH' && (
                         <div className="pt-2 border-t border-line/60">
-                            <div className="flex items-center justify-between text-xs mb-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs mb-1.5">
                                 <span className="text-foreground-muted font-medium">4-Week Block</span>
                                 <span className="font-mono tabular-nums text-foreground font-semibold text-xs">
                                     {monthlyActualTss} / {monthlyPlannedTss} TSS

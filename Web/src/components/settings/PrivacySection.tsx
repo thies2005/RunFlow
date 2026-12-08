@@ -1,11 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ShieldCheck, ShieldOff } from 'lucide-react';
 
 export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }: { healthTrackingEnabled: boolean; onBack: () => void }) {
     const [healthTrackingEnabled, setHealthTrackingEnabled] = useState(initialHealth);
+    useEffect(() => {
+        setHealthTrackingEnabled(initialHealth);
+    }, [initialHealth]);
     const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
     const [isWithdrawing, setIsWithdrawing] = useState(false);
     const [message, setMessage] = useState('');

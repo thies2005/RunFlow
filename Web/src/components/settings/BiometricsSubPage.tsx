@@ -108,6 +108,8 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             queryClient.invalidateQueries({ queryKey: ['cycling-settings'] });
             queryClient.invalidateQueries({ queryKey: ['cycling-analytics'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
+            queryClient.invalidateQueries({ queryKey: ['coach-dashboard-context'] });
             setTimeout(() => setMessage(''), 2000);
         },
         onError: () => setMessage('Error updating profile.'),

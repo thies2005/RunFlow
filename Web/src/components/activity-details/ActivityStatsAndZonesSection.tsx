@@ -59,28 +59,28 @@ export default function ActivityStatsAndZonesSection({
     return (
         <>
             {/* Primary Stats Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mb-8">
-                <div className="glass-card p-4 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-8">
+                <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <MapPin className="w-3 h-3" /> Distance
                     </div>
-                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">
+                    <div className="text-lg sm:text-xl font-mono tabular-nums font-semibold text-foreground">
                         {isSwim ? Math.round(activity.distance) : (activity.distance / 1000).toFixed(2)}
                     </div>
                     <div className="text-xs text-foreground-muted">{isSwim ? 'm' : 'km'}</div>
                 </div>
-                <div className="glass-card p-4 text-center">
+                <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <Clock className="w-3 h-3" /> Time
                     </div>
-                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">{formatDuration(activity.movingTime)}</div>
+                    <div className="text-base sm:text-lg font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">{formatDuration(activity.movingTime)}</div>
                     <div className="text-xs text-foreground-muted">moving</div>
                 </div>
-                <div className="glass-card p-4 text-center">
+                <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <TrendingUp className="w-3 h-3" /> {isRide ? 'Speed' : 'Pace'}
                     </div>
-                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">
+                    <div className="text-lg sm:text-xl font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">
                         {isRide
                             ? (effectiveSpeed ? (effectiveSpeed * 3.6).toFixed(1) : '-')
                             : isSwim
@@ -89,18 +89,18 @@ export default function ActivityStatsAndZonesSection({
                     </div>
                     <div className="text-xs text-foreground-muted">{isRide ? 'km/h' : isSwim ? '/100m' : '/km'}</div>
                 </div>
-                <div className="glass-card p-4 text-center">
+                <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <Heart className="w-3 h-3" /> Heart Rate
                     </div>
-                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">{activity.averageHr ? Math.round(activity.averageHr) : '-'}</div>
+                    <div className="text-lg sm:text-xl font-mono tabular-nums font-semibold text-foreground">{activity.averageHr ? Math.round(activity.averageHr) : '-'}</div>
                     <div className="text-xs text-foreground-muted">bpm</div>
                 </div>
-                <div className="glass-card p-4 text-center">
+                <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
                         <Zap className="w-3 h-3" /> Cadence
                     </div>
-                    <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">
+                    <div className="text-lg sm:text-xl font-mono tabular-nums font-semibold text-foreground">
                         {activity.averageCadence
                             ? Math.round(isRide && activity.averageCadence > 130 ? activity.averageCadence / 2 : activity.averageCadence)
                             : '-'}

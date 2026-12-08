@@ -346,16 +346,18 @@ export function fmtKm(m: number): string {
 }
 
 export function fmtDuration(sec: number): string {
-    if (sec <= 0) return '0m';
-    const h = Math.floor(sec / 3600);
-    const m = Math.round((sec % 3600) / 60);
+    if (!Number.isFinite(sec) || sec <= 0) return '0m';
+    const totalMin = Math.round(sec / 60);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
     if (h > 0) return `${h}h${m.toString().padStart(2, '0')}m`;
     return `${m}m`;
 }
 
 export function fmtPace(sec: number, unit: string = 'km'): string {
     if (!sec || isNaN(sec) || !isFinite(sec)) return '—';
-    const m = Math.floor(sec / 60);
-    const s = Math.round(sec % 60);
+    const totalSec = Math.round(sec);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
     return unit ? `${m}:${s.toString().padStart(2, '0')}/${unit}` : `${m}:${s.toString().padStart(2, '0')}`;
 }

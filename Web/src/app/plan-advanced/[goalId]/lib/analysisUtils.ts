@@ -160,7 +160,7 @@ export function weeklyLoadByModality(weeks: WeekGroup[]): WeeklyLoadPoint[] {
     return weeks.map((week) => {
         let run = 0, bike = 0, swim = 0, strength = 0;
         for (const w of week.workouts) {
-            const modality = getModality(w.workoutType);
+            const modality = getModality(w.workoutType, w.sport);
             const hours = (w.targetDuration ?? 0) / 3600;
             switch (modality) {
                 case 'run': run += hours; break;

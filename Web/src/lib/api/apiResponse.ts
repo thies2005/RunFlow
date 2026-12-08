@@ -228,14 +228,16 @@ export function cachedResponse<T>(
         private: isPrivate = true,
     } = options;
 
-    const visibility = isPrivate ? 'private' : 'public';
+    const cacheControl = isPrivate
+        ? `private, max-age=${maxAge}, stale-while-revalidate=${staleWhileRevalidate}`
+        : `public, s-maxage=${maxAge}, stale-while-revalidate=${staleWhileRevalidate}`;
     const jsonString = safeStringify(data);
 
     return new NextResponse(jsonString, {
         status,
         headers: {
-            'Cache-Control': `${visibility}, s-maxage=${maxAge}, stale-while-revalidate=${staleWhileRevalidate}`,
-            'Vary': 'Accept-Encoding, Authorization',
+            'Cache-Control': cacheControl,
+            'Vary': 'Accept-Encoding, Authorization, Cookie',
             'Content-Type': 'application/json',
         },
     });

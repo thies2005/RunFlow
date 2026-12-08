@@ -9,7 +9,7 @@ import { useSession } from 'next-auth/react';
  * Preserves the `isPremium` property name for existing consumers.
  */
 export function useIsPremium(): { isPremium: boolean; canUsePlanBuilder: boolean; isLoading: boolean } {
-    const { data: session } = useSession();
+    const { data: session, status } = useSession();
 
     const { data, isLoading } = useQuery<{ isPremium?: boolean; canUsePlanBuilder?: boolean }>({
         queryKey: ['user-premium'],
@@ -27,6 +27,6 @@ export function useIsPremium(): { isPremium: boolean; canUsePlanBuilder: boolean
     return {
         isPremium: canUsePlanBuilder,
         canUsePlanBuilder,
-        isLoading,
+        isLoading: status === 'loading' || isLoading,
     };
 }

@@ -1,3 +1,5 @@
+class BulkValidationError extends Error {}
+
 import { prisma } from '@/lib/db';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { NextResponse } from 'next/server';
@@ -89,12 +91,12 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                     if (targetDate) {
                         newDate = new Date(targetDate);
                         if (isNaN(newDate.getTime())) {
-                            throw new Error('Invalid targetDate');
+                            throw new BulkValidationError('Invalid targetDate');
                         }
                     } else if (typeof dayOffset === 'number') {
                         newDate = new Date();
                     } else {
-                        throw new Error('params.targetDate or params.dayOffset is required for MOVE');
+                        throw new BulkValidationError('params.targetDate or params.dayOffset is required for MOVE');
                     }
 
                     const updated = await Promise.all(
@@ -118,7 +120,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                 case 'CHANGE_TYPE': {
                     const { newType } = params || {};
                     if (!newType) {
-                        throw new Error('params.newType is required for CHANGE_TYPE');
+                        throw new BulkValidationError('params.newType is required for CHANGE_TYPE');
                     }
                     const updated = await tx.workout.updateMany({
                         where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null } },
@@ -130,10 +132,10 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                 case 'SCALE': {
                     const { volumeFactor, intensityFactor } = params || {};
                     if (typeof volumeFactor !== 'number' || !Number.isFinite(volumeFactor) || volumeFactor < 0.1 || volumeFactor > 5.0) {
-                        throw new Error('params.volumeFactor must be a finite number between 0.1 and 5.0 for SCALE');
+                        throw new BulkValidationError('params.volumeFactor must be a finite number between 0.1 and 5.0 for SCALE');
                     }
                     if (intensityFactor !== undefined && (typeof intensityFactor !== 'number' || !Number.isFinite(intensityFactor) || intensityFactor < 0.5 || intensityFactor > 2.0)) {
-                        throw new Error('params.intensityFactor must be between 0.5 and 2.0');
+                        throw new BulkValidationError('params.intensityFactor must be between 0.5 and 2.0');
                     }
                     const updated = await Promise.all(
                         workouts.map(w => {
@@ -159,7 +161,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                 case 'SHIFT': {
                     const { days } = params || {};
                     if (typeof days !== 'number' || !Number.isInteger(days) || days < -365 || days > 365) {
-                        throw new Error('params.days must be an integer between -365 and 365 for SHIFT');
+                        throw new BulkValidationError('params.days must be an integer between -365 and 365 for SHIFT');
                     }
                     const updated = await Promise.all(
                         workouts.map(w => {
@@ -177,7 +179,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                 case 'CHANGE_INTENSITY': {
                     const { paceAdjustment } = params || {};
                     if (typeof paceAdjustment !== 'number') {
-                        throw new Error('params.paceAdjustment is required for CHANGE_INTENSITY');
+                        throw new BulkValidationError('params.paceAdjustment is required for CHANGE_INTENSITY');
                     }
                     const updated = await tx.workout.updateMany({
                         where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null }, targetPace: { not: null } },
@@ -203,7 +205,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
         return NextResponse.json({ success: true, ...result });
     } catch (error) {
         console.error('Bulk workout operation error:', error);
-        if (error instanceof Error && error.message.includes('Invalid') || error instanceof Error && error.message.includes('required')) {
+        if (error instanceof BulkValidationError) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

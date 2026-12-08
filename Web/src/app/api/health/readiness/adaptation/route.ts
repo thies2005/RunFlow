@@ -138,16 +138,25 @@ export async function PATCH(request: NextRequest) {
             }
 
             if (action === 'REDUCE') {
+                if (existing.isAccepted && existing.adaptationType === 'REDUCE') {
+                    return existing;
+                }
                 if (workout) {
+                    const baseDistance = existing.originalTargetDistance > 0
+                        ? existing.originalTargetDistance
+                        : workout.targetDistance;
+                    const baseDuration = existing.originalTargetDuration > 0
+                        ? existing.originalTargetDuration
+                        : workout.targetDuration;
                     await tx.workout.update({
                         where: { id: workout.id },
                         data: {
                             adaptationType: 'REDUCE',
-                            ...(workout.targetDistance != null
-                                ? { targetDistance: Math.round(workout.targetDistance * 0.75) }
+                            ...(baseDistance != null
+                                ? { targetDistance: Math.round(baseDistance * 0.75) }
                                 : {}),
-                            ...(workout.targetDuration != null
-                                ? { targetDuration: Math.round(workout.targetDuration * 0.75) }
+                            ...(baseDuration != null
+                                ? { targetDuration: Math.round(baseDuration * 0.75) }
                                 : {}),
                             ...(workout.plannedTss != null
                                 ? { plannedTss: Math.round(workout.plannedTss * 0.75) }

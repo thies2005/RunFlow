@@ -217,23 +217,27 @@ export async function GET(request: Request) {
       iron: Math.round((dailyData.reduce((sum, d) => sum + d.iron, 0) / dailyData.length) * 10) / 10,
     } : null;
 
-    // Calculate macro adherence score
-    let totalCalorieDiff = 0;
-    let totalProteinDiff = 0;
-    let totalCarbsDiff = 0;
-    let totalFatsDiff = 0;
-    let daysWithLogs = dailyData.length;
+    // Calculate macro adherence score (guard against zero macro targets)
+    let totalDiffSum = 0;
+    const daysWithLogs = dailyData.length;
+    const activeTargetsCount =
+      (target.dailyCalories > 0 ? 1 : 0) +
+      (targetProtein > 0 ? 1 : 0) +
+      (targetCarbs > 0 ? 1 : 0) +
+      (targetFats > 0 ? 1 : 0);
 
-    for (const day of dailyData) {
-      totalCalorieDiff += Math.abs(day.calories - target.dailyCalories) / target.dailyCalories;
-      totalProteinDiff += Math.abs(day.protein - targetProtein) / targetProtein;
-      totalCarbsDiff += Math.abs(day.carbs - targetCarbs) / targetCarbs;
-      totalFatsDiff += Math.abs(day.fats - targetFats) / targetFats;
+    if (activeTargetsCount > 0) {
+      for (const day of dailyData) {
+        if (target.dailyCalories > 0) totalDiffSum += Math.abs(day.calories - target.dailyCalories) / target.dailyCalories;
+        if (targetProtein > 0) totalDiffSum += Math.abs(day.protein - targetProtein) / targetProtein;
+        if (targetCarbs > 0) totalDiffSum += Math.abs(day.carbs - targetCarbs) / targetCarbs;
+        if (targetFats > 0) totalDiffSum += Math.abs(day.fats - targetFats) / targetFats;
+      }
     }
 
-    const adherenceScore = daysWithLogs > 0 ? Math.round(
-      (1 - (totalCalorieDiff + totalProteinDiff + totalCarbsDiff + totalFatsDiff) / (4 * daysWithLogs)) * 100
-    ) : 0;
+    const adherenceScore = daysWithLogs > 0 && activeTargetsCount > 0
+      ? Math.round((1 - totalDiffSum / (activeTargetsCount * daysWithLogs)) * 100)
+      : 0;
 
     // Calculate top contributors (top 3 for each category)
     const topContributors: TopContributors = {

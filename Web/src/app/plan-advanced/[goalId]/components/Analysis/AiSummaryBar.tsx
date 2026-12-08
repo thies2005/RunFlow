@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Loader2, Brain } from 'lucide-react';
 import { toast } from 'sonner';
 import { PlanScoreGauge } from '../AI/PlanScoreGauge';
+import { useIsPremium } from '../../hooks/useIsPremium';
 
 interface RiskFlag {
     flag: string;
@@ -34,14 +35,18 @@ interface AiSummaryBarProps {
 
 export function AiSummaryBar({ goalId, isNoRace }: AiSummaryBarProps) {
     const queryClient = useQueryClient();
+    const { canUsePlanBuilder, isLoading: isTierLoading } = useIsPremium();
 
     const { data } = useQuery<{ analysis: AnalysisData | null }>({
         queryKey: ['ai-analysis', goalId],
         queryFn: async () => {
             const res = await fetch(`/api/plan-advanced/${goalId}/ai-analysis`);
+            if (res.status === 403) return { analysis: null };
             if (!res.ok) throw new Error('Failed to fetch analysis');
             return res.json();
         },
+        enabled: !isTierLoading && canUsePlanBuilder,
+        retry: false,
     });
 
     const analyzeMutation = useMutation({
@@ -85,7 +90,11 @@ export function AiSummaryBar({ goalId, isNoRace }: AiSummaryBarProps) {
                 ) : (
                     <div className="shrink-0 flex items-center gap-2">
                         <Brain className="w-5 h-5 text-foreground-muted" />
-                        <span className="text-xs text-foreground-muted">No analysis yet</span>
+                        <span className="text-xs text-foreground-muted">
+                            {!isTierLoading && !canUsePlanBuilder
+                                ? 'AI analysis requires an eligible tier or personal API key'
+                                : 'No analysis yet'}
+                        </span>
                     </div>
                 )}
 
@@ -135,7 +144,7 @@ export function AiSummaryBar({ goalId, isNoRace }: AiSummaryBarProps) {
                     <button
                         type="button"
                         onClick={() => analyzeMutation.mutate()}
-                        disabled={analyzeMutation.isPending}
+                        disabled={analyzeMutation.isPending || isTierLoading || !canUsePlanBuilder}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-foreground text-background hover:bg-foreground/85 disabled:opacity-50 transition-colors"
                     >
                         {analyzeMutation.isPending ? (

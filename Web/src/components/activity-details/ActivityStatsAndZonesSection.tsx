@@ -28,6 +28,26 @@ export default function ActivityStatsAndZonesSection({
     formatDuration,
     formatPace,
 }: ActivityStatsAndZonesSectionProps) {
+    const isSwim = activity.type === 'SWIM';
+    const effectiveSpeed =
+        typeof activity.averageSpeed === 'number' && activity.averageSpeed > 0
+            ? activity.averageSpeed
+            : typeof activity.distance === 'number' &&
+              activity.distance > 0 &&
+              typeof activity.movingTime === 'number' &&
+              activity.movingTime > 0
+                ? activity.distance / activity.movingTime
+                : null;
+    const hasAnyHrZone = Boolean(
+        activity.hrZone1Time ||
+        activity.hrZone2Time ||
+        activity.hrZone3Time ||
+        activity.hrZone4Time ||
+        activity.hrZone5Time ||
+        activity.hrZone6Time ||
+        activity.hrZone7Time,
+    );
+
     return (
         <>
             {/* Primary Stats Grid */}
@@ -52,8 +72,8 @@ export default function ActivityStatsAndZonesSection({
                     </div>
                     <div className="text-2xl font-mono tabular-nums font-semibold text-foreground">
                         {isRide
-                            ? (activity.averageSpeed ? (activity.averageSpeed * 3.6).toFixed(1) : '-')
-                            : formatPace(activity.averageSpeed)}
+                            ? (effectiveSpeed ? (effectiveSpeed * 3.6).toFixed(1) : '-')
+                            : formatPace(effectiveSpeed)}
                     </div>
                     <div className="text-xs text-foreground-muted">{isRide ? 'km/h' : 'avg'}</div>
                 </div>
@@ -113,7 +133,7 @@ export default function ActivityStatsAndZonesSection({
                         <div className="flex justify-between items-center border-t border-line pt-2 mt-2">
                             <span className="text-foreground-muted">Avg Speed</span>
                             <span className="text-positive font-medium font-mono tabular-nums">
-                                {activity.averageSpeed ? `${(activity.averageSpeed * 3.6).toFixed(1)} km/h` : '-'}
+                                {effectiveSpeed ? `${(effectiveSpeed * 3.6).toFixed(1)} km/h` : '-'}
                             </span>
                         </div>
                     ) : null}
@@ -197,7 +217,7 @@ export default function ActivityStatsAndZonesSection({
             </div>
 
             {/* Zone Distribution Visualization - Enhanced 7-Zone Display */}
-            {(activity.hrZone1Time || activity.hrZone2Time) && (() => {
+            {hasAnyHrZone && (() => {
                 const zones = [
                     { name: 'Z1', label: 'Recovery', color: 'bg-zone-1', textColor: 'text-zone-1', time: activity.hrZone1Time || 0 },
                     { name: 'Z2', label: 'Aerobic', color: 'bg-zone-2', textColor: 'text-zone-2', time: activity.hrZone2Time || 0 },
@@ -215,7 +235,7 @@ export default function ActivityStatsAndZonesSection({
                 return (
                     <div className="mt-6 mb-8">
                         <h3 className="text-sm font-semibold text-foreground-muted border-b border-line pb-2 mb-4">
-                            {isRide ? 'Cycling Heart Rate Zones' : 'Running Heart Rate Zones'}
+                            {isSwim ? 'Swimming Heart Rate Zones' : isRide ? 'Cycling Heart Rate Zones' : 'Running Heart Rate Zones'}
                         </h3>
 
                         {/* Horizontal Bar Chart */}

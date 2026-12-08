@@ -31,7 +31,11 @@ function ChatContent() {
     const [autoSendQueued, setAutoSendQueued] = useState(false);
 
     useEffect(() => {
-        if (urlPrompt && urlPrompt !== prevUrlPromptRef.current) {
+        if (!urlPrompt) {
+            prevUrlPromptRef.current = undefined;
+            return;
+        }
+        if (urlPrompt !== prevUrlPromptRef.current) {
             prevUrlPromptRef.current = urlPrompt;
             setAutoSendQueued(false);
             setQueuedPrompt(urlPrompt);

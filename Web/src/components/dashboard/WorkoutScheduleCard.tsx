@@ -53,6 +53,24 @@ interface WorkoutScheduleCardProps {
     onCompleteWorkout: (_workout: Workout) => void;
 }
 
+function formatWorkoutDuration(seconds: number): string {
+    if (!Number.isFinite(seconds) || seconds <= 0) return '0m';
+    const totalMins = Math.round(seconds / 60);
+    if (totalMins >= 60) {
+        const h = Math.floor(totalMins / 60);
+        const m = totalMins % 60;
+        return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+    return `${totalMins}m`;
+}
+
+function formatWorkoutDistance(meters: number, sport?: string | null, type?: string | null): string {
+    if (!Number.isFinite(meters) || meters <= 0) return '';
+    const isSwim = (sport || '').toUpperCase().includes('SWIM') || (type || '').toUpperCase().includes('SWIM');
+    if (isSwim) return `${Math.round(meters)} m`;
+    return `${(meters / 1000).toFixed(1)} km`;
+}
+
 const CYCLING_WORKOUT_TYPES = new Set(['RIDE', 'LONG_RIDE', 'RIDE_INTERVALS', 'BRICK']);
 
 function getWorkoutIcon(workoutType: string, isCycling: boolean, className = 'w-4 h-4') {
@@ -192,11 +210,20 @@ export default function WorkoutScheduleCard({
 
     const firstUncompletedIndex = currentWeekWorkouts.findIndex((w: Workout) => !w.isCompleted);
 
+    const invalidateWorkoutQueries = () => {
+        queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
+        queryClient.invalidateQueries({ queryKey: ['plan'] });
+        queryClient.invalidateQueries({ queryKey: ['plans'] });
+        queryClient.invalidateQueries({ queryKey: ['plan-advanced'] });
+        queryClient.invalidateQueries({ queryKey: ['calendar'] });
+        queryClient.invalidateQueries({ queryKey: ['activities'] });
+    };
+
     // Auto-link action
     const handleAcceptAutoLink = async (workout: Workout, suggestedActivity: any) => {
         setIsMutatingId(workout.id);
         try {
-            await fetch(`/api/mobile/v1/workouts/${workout.id}`, {
+            const res = await fetch(`/api/mobile/v1/workouts/${workout.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -204,7 +231,8 @@ export default function WorkoutScheduleCard({
                     linkedActivityId: suggestedActivity.id,
                 }),
             });
-            queryClient.invalidateQueries();
+            if (!res.ok) return;
+            invalidateWorkoutQueries();
             setDismissedAutoLinks((prev) => new Set(prev).add(workout.id));
         } catch {
             // ignore
@@ -231,12 +259,13 @@ export default function WorkoutScheduleCard({
                     ? `readiness ${readinessScore}`
                     : overloadReason;
             patch.notes = (dw.notes ? `${dw.notes} ` : '') + `(Adapted: reduced -25% for ${adaptReason})`;
-            await fetch(`/api/mobile/v1/workouts/${w.id}`, {
+            const res = await fetch(`/api/mobile/v1/workouts/${w.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(patch),
             });
-            queryClient.invalidateQueries();
+            if (!res.ok) return;
+            invalidateWorkoutQueries();
             setDismissedAdaptations((prev) => new Set(prev).add(w.id));
         } catch {
             // ignore
@@ -248,12 +277,13 @@ export default function WorkoutScheduleCard({
     const handleRescheduleWorkout = async (w: Workout, targetDateKey: string) => {
         setIsMutatingId(w.id);
         try {
-            await fetch(`/api/mobile/v1/workouts/${w.id}`, {
+            const res = await fetch(`/api/mobile/v1/workouts/${w.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ scheduledDate: targetDateKey }),
             });
-            queryClient.invalidateQueries();
+            if (!res.ok) return;
+            invalidateWorkoutQueries();
             setDismissedAdaptations((prev) => new Set(prev).add(w.id));
         } catch {
             // ignore
@@ -307,9 +337,9 @@ export default function WorkoutScheduleCard({
                                 todayWorkout.workoutType?.replace(/_/g, ' ');
                             const metaParts = [
                                 todayWorkout.targetDuration
-                                    ? `${Math.round(todayWorkout.targetDuration / 60)}m`
+                                    ? formatWorkoutDuration(todayWorkout.targetDuration)
                                     : todayWorkout.targetDistance
-                                    ? `${(todayWorkout.targetDistance / 1000).toFixed(1)} km`
+                                    ? formatWorkoutDistance(todayWorkout.targetDistance, dw.sport, todayWorkout.workoutType)
                                     : null,
                                 dw.plannedTss ? `${dw.plannedTss} TSS` : null,
                                 dw.targetPowerWatts ? `${dw.targetPowerWatts}W` : null,
@@ -401,9 +431,9 @@ export default function WorkoutScheduleCard({
                         const title = customName || workout.description || workout.workoutType?.replace(/_/g, ' ');
 
                         const durationStr = workout.targetDuration
-                            ? `${Math.round(workout.targetDuration / 60)}m`
+                            ? formatWorkoutDuration(workout.targetDuration)
                             : workout.targetDistance
-                            ? `${(workout.targetDistance / 1000).toFixed(1)} km`
+                            ? formatWorkoutDistance(workout.targetDistance, dw.sport, workout.workoutType)
                             : '';
 
                         const tssStr = dw.plannedTss ? `${dw.plannedTss} TSS` : '';
@@ -597,9 +627,9 @@ export default function WorkoutScheduleCard({
                         const title = customName || workout.description || workout.workoutType?.replace(/_/g, ' ');
 
                         const durationStr = workout.targetDuration
-                            ? `${Math.round(workout.targetDuration / 60)}m`
+                            ? formatWorkoutDuration(workout.targetDuration)
                             : workout.targetDistance
-                            ? `${(workout.targetDistance / 1000).toFixed(1)} km`
+                            ? formatWorkoutDistance(workout.targetDistance, dw.sport, workout.workoutType)
                             : '';
 
                         const tssStr = dw.plannedTss ? `${dw.plannedTss} TSS` : '';
@@ -611,7 +641,7 @@ export default function WorkoutScheduleCard({
                             ? 'Linked Activity'
                             : null;
                         const linkedKm = linkedActivity?.distance
-                            ? `${(linkedActivity.distance / 1000).toFixed(1)} km`
+                            ? formatWorkoutDistance(linkedActivity.distance, dw.sport, linkedActivity.type || workout.workoutType)
                             : null;
 
                         return (

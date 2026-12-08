@@ -355,7 +355,11 @@ export function DashboardView({
                             'BRICK',
                             'SWIM',
                             'OPEN_WATER_SWIM',
+                            'SWIM_DRILL',
                             'STRENGTH',
+                            'CROSS_TRAIN',
+                            'TRANSITION_PRACTICE',
+                            'OTHER',
                             'REST',
                         ]);
 
@@ -365,6 +369,8 @@ export function DashboardView({
 
                         const plannedRunKm = weeklyWorkouts.reduce((sum, w) => {
                             const wType = String(w.workoutType || '').toUpperCase();
+                            const wSport = (w as { sport?: string | null }).sport;
+                            if (wSport && String(wSport).toUpperCase() !== 'RUN') return sum;
                             if (NON_RUN_TYPES.has(wType)) return sum;
                             return sum + (w.targetDistance && w.targetDistance > 0 ? w.targetDistance / 1000 : 0);
                         }, 0);
@@ -381,9 +387,11 @@ export function DashboardView({
                             || statsData.atl > 0
                             || (syncStatus?.totalActivities ?? 0) > 0
                         );
-                        const tsbVal = hasLoadHistory && typeof statsData?.tsb === 'number' && Number.isFinite(statsData.tsb)
-                            ? Math.round(statsData.tsb)
-                            : null;
+                        const tsbVal = hasLoadHistory && hasCtlAtl
+                            ? Math.round(statsData.ctl) - Math.round(statsData.atl)
+                            : hasLoadHistory && typeof statsData?.tsb === 'number' && Number.isFinite(statsData.tsb)
+                                ? Math.round(statsData.tsb)
+                                : null;
                         const tsbMeta = tsbVal !== null ? interpretTsb(tsbVal) : null;
 
                         const cells: React.ReactNode[] = [];

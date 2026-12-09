@@ -26,7 +26,8 @@
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
-    "seed:templates": "ts-node --transpile-only --compiler-options '{\"module\":\"commonjs\"}' prisma/seed-templates.ts"
+    "seed:templates": "ts-node --transpile-only --compiler-options '{\"module\":\"commonjs\"}' prisma/seed-templates.ts",
+    "postinstall": "if [ -f prisma/schema.prisma ]; then DATABASE_URL=\"${DATABASE_URL:-postgresql://dummy:dummy@localhost:5432/dummy}\" prisma generate; fi"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",

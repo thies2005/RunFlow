@@ -24,6 +24,8 @@ import {
     calculateAerobicDecoupling,
     calculatePowerZoneTimes,
 } from '@/lib/metrics/power';
+import { calculateRunningAerobicDecoupling } from '@/lib/metrics/runningAnalytics';
+import { offlineReverseGeocode, extractStartLatLng } from '@/lib/metrics/offlineGeocode';
 import { Prisma } from '@/generated/prisma/client';
 import type { StravaActivity } from './fetch';
 
@@ -75,6 +77,7 @@ export interface ActivityData {
     bikeTss: number | null;
     efficiencyFactor: number | null;
     aerobicDecoupling: number | null;
+    locationLabel: string | null;
     powerZone1Time: number | null;
     powerZone2Time: number | null;
     powerZone3Time: number | null;
@@ -216,6 +219,7 @@ export function enrichActivityMetrics(input: MetricsInput): {
     bikeTss: number | null;
     efficiencyFactor: number | null;
     aerobicDecoupling: number | null;
+    locationLabel: string | null;
     powerZoneTimes: number[] | null;
 } {
     const { activity, user, currentHrMax, streams, goals } = input;
@@ -306,7 +310,8 @@ export function enrichActivityMetrics(input: MetricsInput): {
     const parsedTitleWatts = titleWattsMatch ? parseInt(titleWattsMatch[1], 10) : null;
     const fallbackTitleWatts = parsedTitleWatts && parsedTitleWatts >= 40 && parsedTitleWatts <= 1500 ? parsedTitleWatts : undefined;
     const effectiveAvgWatts = activity.average_watts ?? fallbackTitleWatts;
-    const hasWattsData = isCycling || Boolean(effectiveAvgWatts || activity.device_watts || streams?.watts);
+    const isRun = mappedType === ActivityType.RUN;
+    const hasWattsData = isCycling || (!isRun && Boolean(effectiveAvgWatts || activity.device_watts || streams?.watts));
 
     if (hasWattsData) {
         const ftpWatts = user.ftpWatts ?? fallbackTitleWatts ?? null;
@@ -351,7 +356,23 @@ export function enrichActivityMetrics(input: MetricsInput): {
         if (npWatts && activity.average_heartrate && activity.average_heartrate > 0) {
             efficiencyFactor = calculateEfficiencyFactor(npWatts, activity.average_heartrate);
         }
+    } else if (isRun) {
+        const runningDrift = calculateRunningAerobicDecoupling(streams, {
+            totalElevationM: activity.total_elevation_gain,
+            distanceM: activity.distance,
+        });
+        if (runningDrift) {
+            aerobicDecoupling = runningDrift.decouplingPct;
+            efficiencyFactor = runningDrift.efficiencyFactor;
+        } else if (activity.average_speed > 0 && activity.average_heartrate && activity.average_heartrate > 0) {
+            // Fallback running EF in (m/min) / bpm when streams are absent or <20 min
+            efficiencyFactor = Math.round(((activity.average_speed * 60) / activity.average_heartrate) * 100) / 100;
+        }
     }
+
+    const locationLabel = offlineReverseGeocode(
+        extractStartLatLng({ rawJson: activity, streams })
+    );
 
     return {
         trimp,
@@ -365,6 +386,7 @@ export function enrichActivityMetrics(input: MetricsInput): {
         bikeTss,
         efficiencyFactor,
         aerobicDecoupling,
+        locationLabel,
         powerZoneTimes,
     };
 }
@@ -425,6 +447,7 @@ export function transformActivityData(
         bikeTss: metrics.bikeTss,
         efficiencyFactor: metrics.efficiencyFactor,
         aerobicDecoupling: metrics.aerobicDecoupling,
+        locationLabel: metrics.locationLabel,
         powerZone1Time: metrics.powerZoneTimes ? metrics.powerZoneTimes[0] : null,
         powerZone2Time: metrics.powerZoneTimes ? metrics.powerZoneTimes[1] : null,
         powerZone3Time: metrics.powerZoneTimes ? metrics.powerZoneTimes[2] : null,

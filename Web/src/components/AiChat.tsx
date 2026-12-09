@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Send, MessageSquare, Square, Loader2, AlertCircle, Settings2, Book, Plus, Camera, Menu, SquarePen, X } from 'lucide-react';
+import { Send, MessageSquare, Square, Loader2, AlertCircle, Settings2, Book, Plus, Camera, Menu, SquarePen, X, Zap, Brain, ChevronDown, ChevronRight, GitCompare, Check, Wrench } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
@@ -16,6 +17,9 @@ import WaterLoggedWidget from './chat/WaterLoggedWidget';
 import TimelineNode from './chat/TimelineNode';
 import { FoodScannerModal, type ScanResult } from './views/FoodScannerModal';
 import { FoodScanResultView } from './views/FoodScanResultView';
+import type { CoachVisualCardData } from './chat/CoachVisualCards';
+
+const CoachVisualCards = dynamic(() => import('./chat/CoachVisualCards'), { ssr: false });
 
 interface AiChatProps {
     activityId?: string;
@@ -41,10 +45,45 @@ interface AiChatProps {
     } | null;
 }
 
+interface ToolStatusItem {
+    id: string;
+    name: string;
+    label: string;
+    status: 'running' | 'done' | 'error';
+}
+
+interface AvailableModelOption {
+    id: string;
+    label: string;
+    providerType: string;
+    supportsReasoning: boolean;
+    tierHint: 'fast' | 'deep' | 'balanced';
+}
+
+interface PickerActivity {
+    id: string;
+    name: string;
+    type: string;
+    startDate: string;
+    distance: number;
+}
+
 interface ChatMessage {
     role: 'user' | 'assistant';
     content: string;
+    thinking?: string;
+    toolStatuses?: ToolStatusItem[];
+    cards?: CoachVisualCardData[];
+    metadata?: { cards?: CoachVisualCardData[] } | null;
 }
+
+const getLocalDateString = (): string => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
 
 // Helper to separate reasoning from response
 const cleanContent = (content: string) => {
@@ -167,6 +206,29 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     const [showFoodScanner, setShowFoodScanner] = useState(false);
     const [scanResult, setScanResult] = useState<ScanResult | null>(null);
     const [showPlusMenu, setShowPlusMenu] = useState(false);
+    const [chatMode, setChatMode] = useState<'fast' | 'deep'>('fast');
+    const [selectedModel, setSelectedModel] = useState<string>('');
+    const [attachedWorkouts, setAttachedWorkouts] = useState<PickerActivity[]>([]);
+    const [showWorkoutPicker, setShowWorkoutPicker] = useState(false);
+    const [expandedThinking, setExpandedThinking] = useState<Record<number, boolean>>({});
+
+    useEffect(() => {
+        try {
+            const saved = window.localStorage.getItem('runflow_ai_chat_mode');
+            if (saved === 'deep') setChatMode('deep');
+        } catch {
+            // Ignore storage errors in restricted environments
+        }
+    }, []);
+
+    const handleModeChange = (nextMode: 'fast' | 'deep') => {
+        setChatMode(nextMode);
+        try {
+            window.localStorage.setItem('runflow_ai_chat_mode', nextMode);
+        } catch {
+            // Ignore storage errors
+        }
+    };
 
     const isLibraryOpen = isPromptLibraryOpen !== undefined ? isPromptLibraryOpen : isPromptLibraryOpenLocal;
     const closeLibrary = onClosePromptLibrary || (() => setIsPromptLibraryOpenLocal(false));
@@ -179,17 +241,21 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
     const activeSessionIdRef = useRef<string | undefined>(sessionId);
 
-    // Ref to track the currently active session internally
-    // We only update this when we successfully load a chat or start a stream
-    // This allows us to detect when the PROP sessionId changes away from what we are showing
-
-    // Reset messages when sessionId changes, but NOT if it matches what we are currently streaming
+    // Reset state (and abort any in-flight stream) whenever the user navigates to a different session or New Chat
     useEffect(() => {
-        if (!isStreaming && sessionId !== activeSessionIdRef.current) {
+        if (sessionId !== activeSessionIdRef.current) {
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort();
+                abortControllerRef.current = null;
+            }
+            activeSessionIdRef.current = sessionId;
             setMessages([]);
             setError(null);
+            setAttachedWorkouts([]);
+            setExpandedThinking({});
+            setIsStreaming(false);
         }
-    }, [sessionId, isStreaming]);
+    }, [sessionId]);
 
     // Cleanup: Abort only on unmount (manual aborts are handled in send/newChat)
     useEffect(() => {
@@ -225,29 +291,54 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         enabled: !!settingsData && (!!sessionId || !!activityId),
     });
 
-    // Load history into messages when fetched
+    // Load history into messages when fetched (also accepts fresh refetches for the active session)
     useEffect(() => {
         if (historyData?.messages && !isStreaming) {
-            // Only load history if:
-            // 1. We have no messages currently
-            // 2. OR the sessionId prop has changed to a DIFFERENT chat than our current active one
-            const isDifferentSession = sessionId && activeSessionIdRef.current && sessionId !== activeSessionIdRef.current;
-            const hasNoMessages = messages.length === 0;
-
-            if (hasNoMessages || isDifferentSession) {
-                setMessages(historyData.messages);
-                // Sync our tracker to this new session we just loaded
-                activeSessionIdRef.current = sessionId;
-            }
+            setMessages(historyData.messages);
+            activeSessionIdRef.current = sessionId;
         }
-    }, [historyData, isStreaming, sessionId, messages.length]);
+    }, [historyData, isStreaming, sessionId]);
 
     const adminAllowed = settingsData?.settings?.adminAllowed;
     const aiEnabled = settingsData?.settings?.aiEnabled;
 
-    // Permission checks
+    // Permission checks & available models
     const accessActivityLogs = settingsData?.settings?.accessActivityLogs;
+    const accessActivityHistory = settingsData?.settings?.accessActivityHistory;
     const accessNutritionLogs = settingsData?.settings?.accessNutritionLogs;
+    const availableModels: AvailableModelOption[] = useMemo(
+        () => (Array.isArray(settingsData?.availableModels) ? settingsData.availableModels : []),
+        [settingsData?.availableModels]
+    );
+    const modeDefaults: { fast?: string | null; deep?: string | null } = settingsData?.modeDefaults ?? {};
+
+    // Clear stale selectedModel if tier/BYOK settings change
+    useEffect(() => {
+        if (selectedModel && !availableModels.some((m) => m.id === selectedModel)) {
+            setSelectedModel('');
+        }
+    }, [selectedModel, availableModels]);
+
+    const { data: pickerActivities = [], isLoading: pickerLoading } = useQuery({
+        queryKey: ['chat-picker-activities'],
+        queryFn: async () => {
+            const res = await fetch('/api/activities?limit=20');
+            if (!res.ok) return [];
+            const json = await res.json();
+            return Array.isArray(json.activities) ? (json.activities as PickerActivity[]) : [];
+        },
+        enabled: showWorkoutPicker && Boolean(accessActivityHistory || accessActivityLogs),
+        staleTime: 2 * 60 * 1000,
+    });
+
+    const toggleAttachedWorkout = (act: PickerActivity) => {
+        setAttachedWorkouts((prev) => {
+            const exists = prev.some((w) => w.id === act.id);
+            if (exists) return prev.filter((w) => w.id !== act.id);
+            if (prev.length >= 2) return [prev[1], act];
+            return [...prev, act];
+        });
+    };
 
     // --- PROACTIVE WIDGET DATA FETCHING ---
     const { data: recentActivity } = useQuery({
@@ -287,7 +378,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             let consumed = 0;
             if (historyRes.ok) {
                 const historyData = await historyRes.json();
-                const todayStr = new Date().toISOString().split('T')[0];
+                const todayStr = getLocalDateString();
                 const todayLogs = Array.isArray(historyData?.[todayStr]) ? historyData[todayStr] : [];
                 consumed = todayLogs.reduce((acc: number, log: { calories?: number }) => acc + (log.calories || 0), 0);
             }
@@ -329,24 +420,53 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         const userMessage = (overrideText || input).trim();
         if (!userMessage || isStreaming) return;
 
+        const workoutsToSend = attachedWorkouts;
         isNearBottomRef.current = true;
         setInput('');
         setError(null);
+        setShowWorkoutPicker(false);
+        setAttachedWorkouts([]);
         setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
         setIsStreaming(true);
 
-        abortControllerRef.current = new AbortController();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        let resolvedSessionId = sessionId ?? activeSessionIdRef.current;
+
+        const markToolsStopped = (prev: ChatMessage[]) => {
+            const last = prev[prev.length - 1];
+            if (last?.role === 'assistant' && !last.content && !last.thinking && !(last.cards && last.cards.length > 0)) {
+                return prev.slice(0, -1);
+            }
+            if (last?.role === 'assistant' && last.toolStatuses?.some((t) => t.status === 'running')) {
+                const updated = [...prev];
+                updated[updated.length - 1] = {
+                    ...last,
+                    toolStatuses: last.toolStatuses.map((t) => (t.status === 'running' ? { ...t, status: 'error' as const } : t)),
+                };
+                return updated;
+            }
+            return prev;
+        };
 
         try {
+            const effectiveModelOverride =
+                (selectedModel && availableModels.some((m) => m.id === selectedModel) ? selectedModel : '') ||
+                modeDefaults[chatMode] ||
+                undefined;
             const response = await fetch('/api/ai/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     message: userMessage,
                     activityId,
-                    sessionId: sessionId ?? activeSessionIdRef.current,
+                    activityIds: workoutsToSend.length > 0 ? workoutsToSend.map((w) => w.id) : undefined,
+                    sessionId: resolvedSessionId,
+                    clientLocalDate: getLocalDateString(),
+                    mode: chatMode,
+                    modelOverride: effectiveModelOverride,
                 }),
-                signal: abortControllerRef.current.signal,
+                signal: controller.signal,
             });
 
             if (!response.ok) {
@@ -384,88 +504,151 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             let receivedDone = false;
             let buffer = '';
 
+            const processSseLine = (line: string) => {
+                const trimmed = line.trim();
+                if (trimmed === 'data: [DONE]') {
+                    receivedDone = true;
+                    return;
+                }
+                if (!trimmed || !trimmed.startsWith('data: ')) return;
+
+                try {
+                    const json = JSON.parse(trimmed.slice(6));
+
+                    // Handle new session creation
+                    if (json.sessionId && !controller.signal.aborted && activeSessionIdRef.current !== json.sessionId) {
+                        activeSessionIdRef.current = json.sessionId;
+                        resolvedSessionId = json.sessionId;
+                        if (mode === 'page') {
+                            router.replace(`/chat?sessionId=${json.sessionId}`, { scroll: false });
+                        }
+                        queryClient.invalidateQueries({ queryKey: ['chat-sessions'] });
+                    }
+
+                    if (json.thinking) {
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                updated[lastIdx] = {
+                                    ...lastMsg,
+                                    thinking: (lastMsg.thinking || '') + json.thinking,
+                                };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.toolStatus) {
+                        const ts = json.toolStatus as ToolStatusItem;
+                        if (ts.status === 'done' && (ts.name === 'log_meal' || ts.name === 'log_water')) {
+                            queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                            queryClient.invalidateQueries({ queryKey: ['proactiveNutrition'] });
+                        }
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                const existing = lastMsg.toolStatuses || [];
+                                const matchIdx = existing.findIndex((t) => t.id === ts.id);
+                                const nextStatuses =
+                                    matchIdx >= 0
+                                        ? existing.map((t, idx) => (idx === matchIdx ? ts : t))
+                                        : [...existing, ts];
+                                updated[lastIdx] = { ...lastMsg, toolStatuses: nextStatuses };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.card) {
+                        const card = json.card as CoachVisualCardData;
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                updated[lastIdx] = {
+                                    ...lastMsg,
+                                    cards: [...(lastMsg.cards || []), card],
+                                };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.token) {
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                updated[lastIdx] = {
+                                    ...lastMsg,
+                                    content: lastMsg.content + json.token,
+                                };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.error) {
+                        const retryAfter = parseRetryAfterSeconds(json.retryAfterSeconds ?? json.retryAfter);
+                        throw new Error(
+                            formatAiErrorMessage(json.error, 'AI response failed. Please try again.', retryAfter)
+                        );
+                    }
+                } catch (e) {
+                    // Re-throw intentional errors (from json.error above)
+                    // Only swallow JSON parse errors from malformed SSE lines
+                    if (e instanceof SyntaxError) {
+                        console.warn('[AI CHAT] Malformed SSE line:', trimmed);
+                    } else {
+                        throw e;
+                    }
+                }
+            };
+
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) break;
+                if (done) {
+                    buffer += decoder.decode();
+                    if (buffer.trim()) {
+                        for (const line of buffer.split('\n')) {
+                            processSseLine(line);
+                        }
+                    }
+                    break;
+                }
 
                 buffer += decoder.decode(value, { stream: true });
                 const lines = buffer.split('\n');
                 buffer = lines.pop() || '';
 
                 for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (trimmed === 'data: [DONE]') {
-                        receivedDone = true;
-                        continue;
-                    }
-                    if (!trimmed || !trimmed.startsWith('data: ')) continue;
-
-                    try {
-                        const json = JSON.parse(trimmed.slice(6));
-
-                        // Handle new session creation
-                        if (json.sessionId && activeSessionIdRef.current !== json.sessionId) {
-                            activeSessionIdRef.current = json.sessionId;
-                            if (mode === 'page') {
-                                router.replace(`/chat?sessionId=${json.sessionId}`, { scroll: false });
-                            }
-                            queryClient.invalidateQueries({ queryKey: ['chat-sessions'] });
-                        }
-
-                        if (json.token) {
-                            setMessages((prev) => {
-                                const updated = [...prev];
-                                const lastMsg = updated[updated.length - 1];
-                                if (lastMsg?.role === 'assistant') {
-                                    lastMsg.content += json.token;
-                                }
-                                return updated;
-                            });
-                        }
-                        if (json.error) {
-                            const retryAfter = parseRetryAfterSeconds(json.retryAfterSeconds ?? json.retryAfter);
-                            throw new Error(
-                                formatAiErrorMessage(json.error, 'AI response failed. Please try again.', retryAfter)
-                            );
-                        }
-                    } catch (e) {
-                        // Re-throw intentional errors (from json.error above)
-                        // Only swallow JSON parse errors from malformed SSE lines
-                        if (e instanceof SyntaxError) {
-                            console.warn('[AI CHAT] Malformed SSE line:', trimmed);
-                        } else {
-                            throw e;
-                        }
-                    }
+                    processSseLine(line);
                 }
             }
+
+            setMessages(markToolsStopped);
 
             if (!receivedDone) {
                 console.warn('AI Chat: Stream ended without [DONE] signal');
                 // We don't necessarily throw here as some proxies might strip the last line
             }
+            if (resolvedSessionId) {
+                queryClient.invalidateQueries({ queryKey: ['chat-history', activityId, resolvedSessionId] });
+            }
         } catch (err) {
             if ((err as Error).name === 'AbortError') {
-                setMessages((prev) => {
-                    const last = prev[prev.length - 1];
-                    if (last?.role === 'assistant' && !last.content) {
-                        return prev.slice(0, -1);
-                    }
-                    return prev;
-                });
+                setMessages(markToolsStopped);
                 return;
             }
             setError(formatAiErrorMessage((err as Error)?.message, 'Failed to send message'));
-            setMessages((prev) => {
-                const last = prev[prev.length - 1];
-                if (last?.role === 'assistant' && !last.content) {
-                    return prev.slice(0, -1);
-                }
-                return prev;
-            });
+            setMessages(markToolsStopped);
         } finally {
             setIsStreaming(false);
-            abortControllerRef.current = null;
+            if (abortControllerRef.current === controller) {
+                abortControllerRef.current = null;
+            }
         }
     };
 
@@ -670,8 +853,49 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                                                     const mealData = parseMealLoggedData(cleanedContent);
                                                     const waterData = parseWaterLoggedData(cleanedContent);
                                                     const displayContent = stripWidgetComments(cleanedContent);
+                                                    const msgCards = msg.cards?.length ? msg.cards : (msg.metadata?.cards ?? []);
+                                                    const runningTools = (msg.toolStatuses || []).filter((t) => t.status === 'running');
+                                                    const doneTools = (msg.toolStatuses || []).filter((t) => t.status === 'done');
+                                                    const isThinkingExpanded = expandedThinking[i] ?? (isStreaming && i === messages.length - 1 && !displayContent);
                                                     return (
                                                         <>
+                                                            {msg.role === 'assistant' && (runningTools.length > 0 || doneTools.length > 0) && (
+                                                                <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+                                                                    {runningTools.map((t) => (
+                                                                        <span key={t.id} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-background-tertiary border border-line text-foreground-muted">
+                                                                            <Loader2 className="w-3 h-3 animate-spin text-accent-orange" />
+                                                                            <span>{t.label}</span>
+                                                                        </span>
+                                                                    ))}
+                                                                    {runningTools.length === 0 && doneTools.length > 0 && (
+                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-background-tertiary/70 border border-line/70 text-[11px] text-foreground-muted">
+                                                                            <Wrench className="w-3 h-3 text-emerald-400" />
+                                                                            <span>Used {doneTools.length} {doneTools.length === 1 ? 'tool' : 'tools'}</span>
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            {msg.role === 'assistant' && msg.thinking && (
+                                                                <div className="mb-2.5 rounded-md border border-line/80 bg-background-tertiary/60 text-xs">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setExpandedThinking((prev) => ({ ...prev, [i]: !isThinkingExpanded }))}
+                                                                        className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-left text-foreground-muted hover:text-foreground transition-colors"
+                                                                    >
+                                                                        {isThinkingExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                                                        <Brain className="w-3.5 h-3.5 text-[var(--accent-cobalt)]" />
+                                                                        <span className="font-medium">Coach reasoning</span>
+                                                                    </button>
+                                                                    {isThinkingExpanded && (
+                                                                        <div className="px-3 pb-2.5 pt-1 text-foreground-muted whitespace-pre-wrap border-t border-line/60 max-h-60 overflow-y-auto font-mono text-[11px] leading-relaxed">
+                                                                            {msg.thinking}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            {msg.role === 'assistant' && msgCards.length > 0 && (
+                                                                <CoachVisualCards cards={msgCards} />
+                                                            )}
                                                             {displayContent && (
                                                                 <ReactMarkdown
                                                                     remarkPlugins={[remarkGfm]}
@@ -753,7 +977,150 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             )}
 
             <div className={`z-20 mt-auto ${mode === 'drawer' ? 'pb-3 px-3' : 'pb-2 sm:pb-6 px-4 sm:px-0'}`}>
-                <div className="bg-background-secondary rounded-md p-1.5 flex items-end gap-1.5 max-w-5xl mx-auto border border-line">
+                <div className="max-w-5xl mx-auto space-y-1.5">
+                    {attachedWorkouts.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 px-1">
+                            {attachedWorkouts.map((w, idx) => (
+                                <span
+                                    key={w.id}
+                                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-background-secondary border border-line text-xs text-foreground max-w-full"
+                                >
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${idx === 0 ? 'bg-[var(--accent-orange)]' : 'bg-[var(--accent-cobalt)]'}`} />
+                                    <span className="truncate max-w-[180px]">{w.name}</span>
+                                    <span className="text-[11px] font-mono text-foreground-muted shrink-0">{(w.distance / 1000).toFixed(1)}km</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleAttachedWorkout(w)}
+                                        aria-label={`Remove ${w.name}`}
+                                        className="text-foreground-muted hover:text-foreground ml-0.5"
+                                    >
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                        {/* Fast / Deep Mode Toggle */}
+                        <div className="inline-flex items-center rounded-md bg-background-secondary border border-line p-0.5 text-xs" role="group" aria-label="Coaching depth">
+                            <button
+                                type="button"
+                                onClick={() => handleModeChange('fast')}
+                                aria-pressed={chatMode === 'fast'}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
+                                    chatMode === 'fast'
+                                        ? 'bg-background-tertiary text-foreground font-medium'
+                                        : 'text-foreground-muted hover:text-foreground'
+                                }`}
+                            >
+                                <Zap className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                                Fast
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleModeChange('deep')}
+                                aria-pressed={chatMode === 'deep'}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
+                                    chatMode === 'deep'
+                                        ? 'bg-background-tertiary text-foreground font-medium'
+                                        : 'text-foreground-muted hover:text-foreground'
+                                }`}
+                            >
+                                <Brain className="w-3 h-3 text-[var(--accent-cobalt)]" aria-hidden="true" />
+                                Deep
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                            {/* Model Picker */}
+                            {availableModels.length > 0 && (
+                                <select
+                                    aria-label="AI model"
+                                    value={selectedModel}
+                                    onChange={(e) => setSelectedModel(e.target.value)}
+                                    className="max-w-[150px] sm:max-w-[200px] truncate rounded-md bg-background-secondary border border-line px-2 py-1 text-xs text-foreground focus:outline-hidden focus:border-accent-orange"
+                                >
+                                    <option value="">Auto ({chatMode === 'deep' ? (modeDefaults.deep?.split('/').pop() || 'Deep') : (modeDefaults.fast?.split('/').pop() || 'Fast')})</option>
+                                    {availableModels.map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
+                            {/* Attach / Compare Workouts Button (available in both page and drawer modes) */}
+                            {(accessActivityHistory || accessActivityLogs) && (
+                                <div className="relative">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowWorkoutPicker((v) => !v)}
+                                        aria-label="Attach or compare workouts"
+                                        aria-expanded={showWorkoutPicker}
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs transition-colors ${
+                                            attachedWorkouts.length > 0
+                                                ? 'bg-accent-orange/15 border-accent-orange/40 text-foreground'
+                                                : 'bg-background-secondary border-line text-foreground-muted hover:text-foreground'
+                                        }`}
+                                    >
+                                        <GitCompare className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span className="hidden sm:inline">Compare</span>
+                                        {attachedWorkouts.length > 0 && (
+                                            <span className="font-mono text-[11px]">({attachedWorkouts.length})</span>
+                                        )}
+                                    </button>
+
+                                    {showWorkoutPicker && (
+                                        <>
+                                            <div className="fixed inset-0 z-10" onClick={() => setShowWorkoutPicker(false)} />
+                                            <div className="absolute bottom-9 right-0 w-72 max-h-64 overflow-y-auto bg-background-secondary border border-line rounded-md p-2 z-20 shadow-lg">
+                                                <div className="flex items-center justify-between px-1.5 pb-1.5 mb-1 border-b border-line text-xs">
+                                                    <span className="font-semibold text-foreground">Attach up to 2 workouts</span>
+                                                    <span className="text-[11px] text-foreground-muted">{attachedWorkouts.length}/2</span>
+                                                </div>
+                                                {pickerLoading ? (
+                                                    <div className="flex items-center justify-center py-4">
+                                                        <Loader2 className="w-4 h-4 animate-spin text-foreground-muted" />
+                                                    </div>
+                                                ) : pickerActivities.length === 0 ? (
+                                                    <p className="text-xs text-foreground-muted px-2 py-3">No recent activities found.</p>
+                                                ) : (
+                                                    <div className="space-y-0.5">
+                                                        {pickerActivities.map((act) => {
+                                                            const selected = attachedWorkouts.some((w) => w.id === act.id);
+                                                            return (
+                                                                <button
+                                                                    key={act.id}
+                                                                    type="button"
+                                                                    onClick={() => toggleAttachedWorkout(act)}
+                                                                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left text-xs transition-colors ${
+                                                                        selected
+                                                                            ? 'bg-accent-orange/15 text-foreground'
+                                                                            : 'hover:bg-background-tertiary text-foreground-muted'
+                                                                    }`}
+                                                                >
+                                                                    <div className="min-w-0">
+                                                                        <p className="truncate font-medium text-foreground">{act.name}</p>
+                                                                        <p className="text-[11px] font-mono text-foreground-muted">
+                                                                            {act.startDate.slice(0, 10)} · {(act.distance / 1000).toFixed(1)}km
+                                                                        </p>
+                                                                    </div>
+                                                                    {selected && <Check className="w-3.5 h-3.5 text-accent-orange shrink-0" />}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="bg-background-secondary rounded-md p-1.5 flex items-end gap-1.5 border border-line">
                     {!hideInputActions && (
                         <div className="relative">
                             <button
@@ -836,6 +1203,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                             <Send className="w-5 h-5" aria-hidden="true" />
                         </button>
                     )}
+                    </div>
                 </div>
             </div>
 

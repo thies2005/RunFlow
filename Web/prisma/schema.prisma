@@ -374,6 +374,7 @@ model Activity {
   bikeTss              Float?
   efficiencyFactor     Float?
   aerobicDecoupling    Float?
+  locationLabel        String?
   powerZone1Time       Int?
   powerZone2Time       Int?
   powerZone3Time       Int?
@@ -750,6 +751,7 @@ model ChatMessage {
   userId     String
   role       String
   content    String
+  metadata   Json?
   createdAt  DateTime     @default(now())
   activityId String?
   sessionId  String?

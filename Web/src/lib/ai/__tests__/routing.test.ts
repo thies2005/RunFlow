@@ -403,6 +403,28 @@ describe('AI Routing (routing.ts)', () => {
                 'openrouter:openai/gpt-4o-mini',
             ]);
         });
+
+        it('rejects unauthorized modelOverride with 403 UNAUTHORIZED_MODEL when enforceTierAllowlist is true', async () => {
+            mockPrisma.userAiSettings.findUnique.mockResolvedValue(
+                makeUserSettings({ usageTier: 'tier2' })
+            );
+
+            await expect(
+                resolveCandidateTargets('user-1', 'chat', {
+                    modelOverride: 'gemini-2.5-pro',
+                    enforceTierAllowlist: true,
+                })
+            ).rejects.toMatchObject({
+                code: 'UNAUTHORIZED_MODEL',
+                httpStatus: 403,
+            });
+
+            const allowedRes = await resolveCandidateTargets('user-1', 'chat', {
+                modelOverride: 'gemini-2.5-flash',
+                enforceTierAllowlist: true,
+            });
+            expect(allowedRes.candidates[0].model).toBe('gemini-2.5-flash');
+        });
     });
 
     describe('resolveCandidateTargets - legacy fallback & provider skipping', () => {

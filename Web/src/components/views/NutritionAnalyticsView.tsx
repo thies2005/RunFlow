@@ -96,6 +96,9 @@ interface AnalyticsData {
   daysWithLogs: number;
   exerciseCalories: number;
   exerciseBudget: number;
+  plannedExerciseCalories?: number;
+  plannedExerciseBudget?: number;
+  effectiveExerciseBudget?: number;
 }
 
 type DateRangePreset = '7days' | '30days' | '90days';
@@ -275,8 +278,10 @@ export default function NutritionAnalyticsView({ onClose, onOpenGoals, embedded 
 
             {/* Macro Breakdown */}
             {(() => {
+              const activeBudget = Math.max(0, analytics.effectiveExerciseBudget ?? analytics.exerciseBudget ?? 0);
+              const carbShare = Math.min(0.75, Math.max(0.4, (analytics.target.carbsPercent || 50) / 100));
               const effectiveTargetCarbs =
-                analytics.target.targetCarbs + Math.round(Math.max(0, analytics.exerciseBudget || 0) / 4);
+                analytics.target.targetCarbs + Math.round((activeBudget * carbShare) / 4);
               const macroPct = (val: number, target: number) =>
                 target > 0 ? Math.min(100, (val / target) * 100) : 0;
               return (

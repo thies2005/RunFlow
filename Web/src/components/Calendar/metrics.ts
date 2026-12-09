@@ -27,6 +27,9 @@ export interface DayEntry {
     bikeDuration: number;
     duration: number;
     vdots: number[];
+    zoneLowSec?: number;
+    zoneModSec?: number;
+    zoneHighSec?: number;
 }
 
 export interface WeekEntry {
@@ -45,6 +48,9 @@ export interface WeekEntry {
     ctl: number;
     atl: number;
     tsb: number;
+    zoneLowSec?: number;
+    zoneModSec?: number;
+    zoneHighSec?: number;
 }
 
 export interface MonthEntry {
@@ -118,6 +124,9 @@ export function buildDays(
                 bikeDuration: 0,
                 duration: 0,
                 vdots: [],
+                zoneLowSec: 0,
+                zoneModSec: 0,
+                zoneHighSec: 0,
             };
             byDay.set(k, e);
         }
@@ -152,6 +161,23 @@ export function buildDays(
             e.runDistance += a.distance ?? 0;
         }
         if (a.vdot != null) e.vdots.push(a.vdot);
+        const pLow = (a.powerZone1Time ?? 0) + (a.powerZone2Time ?? 0);
+        const pMod = (a.powerZone3Time ?? 0);
+        const pHigh = (a.powerZone4Time ?? 0) + (a.powerZone5Time ?? 0) + (a.powerZone6Time ?? 0) + (a.powerZone7Time ?? 0);
+        if (pLow + pMod + pHigh > 0) {
+            e.zoneLowSec = (e.zoneLowSec ?? 0) + pLow;
+            e.zoneModSec = (e.zoneModSec ?? 0) + pMod;
+            e.zoneHighSec = (e.zoneHighSec ?? 0) + pHigh;
+        } else {
+            const hLow = (a.hrZone1Time ?? 0) + (a.hrZone2Time ?? 0);
+            const hMod = (a.hrZone3Time ?? 0);
+            const hHigh = (a.hrZone4Time ?? 0) + (a.hrZone5Time ?? 0) + (a.hrZone6Time ?? 0) + (a.hrZone7Time ?? 0);
+            if (hLow + hMod + hHigh > 0) {
+                e.zoneLowSec = (e.zoneLowSec ?? 0) + hLow;
+                e.zoneModSec = (e.zoneModSec ?? 0) + hMod;
+                e.zoneHighSec = (e.zoneHighSec ?? 0) + hHigh;
+            }
+        }
     }
 
     for (const w of workouts) {
@@ -193,6 +219,9 @@ export function buildWeeks(
         const runDistance = dayEntries.reduce((s, d) => s + d.runDistance, 0);
         const bikeDistance = dayEntries.reduce((s, d) => s + d.bikeDistance, 0);
         const bikeDuration = dayEntries.reduce((s, d) => s + d.bikeDuration, 0);
+        const zoneLowSec = dayEntries.reduce((s, d) => s + (d.zoneLowSec ?? 0), 0);
+        const zoneModSec = dayEntries.reduce((s, d) => s + (d.zoneModSec ?? 0), 0);
+        const zoneHighSec = dayEntries.reduce((s, d) => s + (d.zoneHighSec ?? 0), 0);
         const allVdots = dayEntries.flatMap((d) => d.vdots);
         const avgVdot = allVdots.length ? allVdots.reduce((a, b) => a + b, 0) / allVdots.length : null;
 
@@ -215,6 +244,9 @@ export function buildWeeks(
             ctl: 0, // filled below
             atl: 0,
             tsb: 0,
+            zoneLowSec,
+            zoneModSec,
+            zoneHighSec,
         });
         cursor = addDays(cursor, 7);
     }

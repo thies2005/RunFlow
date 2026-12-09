@@ -102,6 +102,40 @@ export function CalendarWorkoutDetailDrawer({
         }
     }, [reduction]);
 
+    const [intervalCompliance, setIntervalCompliance] = useState<{
+        overallScore: number;
+        grade: string;
+        stepCount: number;
+        summary?: string;
+    } | null>(null);
+    useEffect(() => {
+        if (!showDrawer || !workout?.linkedActivityId) {
+            setIntervalCompliance(null);
+            return;
+        }
+        let cancelled = false;
+        fetch(`/api/activities/${workout.linkedActivityId}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (cancelled) return;
+                const ic = data?.intervalCompliance;
+                if (ic && typeof ic.overallScore === 'number') {
+                    setIntervalCompliance({
+                        overallScore: ic.overallScore,
+                        grade: ic.grade ?? (ic.overallScore >= 85 ? 'EXCELLENT' : ic.overallScore >= 70 ? 'GOOD' : 'FAIR'),
+                        stepCount: Array.isArray(ic.steps) ? ic.steps.length : 0,
+                        summary: ic.summary,
+                    });
+                } else {
+                    setIntervalCompliance(null);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setIntervalCompliance(null);
+            });
+        return () => { cancelled = true; };
+    }, [showDrawer, workout?.linkedActivityId]);
+
     const [returnTo, setReturnTo] = useState('');
     useEffect(() => {
         if (!showDrawer) return;
@@ -233,6 +267,16 @@ export function CalendarWorkoutDetailDrawer({
                                     {compliance.durationPct !== null && <span>Duration {Math.round(compliance.durationPct)}%</span>}
                                     {compliance.distancePct !== null && <span>Distance {Math.round(compliance.distancePct)}%</span>}
                                     {compliance.tssPct !== null && <span>Load {Math.round(compliance.tssPct)}%</span>}
+                                </div>
+                            )}
+                            {intervalCompliance && (
+                                <div className="pt-1.5 mt-1.5 border-t border-line/60 flex items-center justify-between text-xs">
+                                    <span className="text-foreground-muted">
+                                        Interval execution ({intervalCompliance.stepCount} laps)
+                                    </span>
+                                    <span className="font-mono font-semibold text-accent-blue tabular-nums">
+                                        {Math.round(intervalCompliance.overallScore)}% · {intervalCompliance.grade}
+                                    </span>
                                 </div>
                             )}
                         </div>

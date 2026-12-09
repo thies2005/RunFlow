@@ -29,6 +29,20 @@ export interface MockActivity {
     averageWatts?: number | null;
     npWatts?: number | null;
     bikeTss?: number | null;
+    hrZone1Time?: number | null;
+    hrZone2Time?: number | null;
+    hrZone3Time?: number | null;
+    hrZone4Time?: number | null;
+    hrZone5Time?: number | null;
+    hrZone6Time?: number | null;
+    hrZone7Time?: number | null;
+    powerZone1Time?: number | null;
+    powerZone2Time?: number | null;
+    powerZone3Time?: number | null;
+    powerZone4Time?: number | null;
+    powerZone5Time?: number | null;
+    powerZone6Time?: number | null;
+    powerZone7Time?: number | null;
 }
 
 export interface MockWorkout {

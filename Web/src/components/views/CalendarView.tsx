@@ -273,6 +273,20 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
             averageWatts: (a as unknown as { averageWatts?: number }).averageWatts ?? null,
             npWatts: (a as unknown as { npWatts?: number }).npWatts ?? null,
             bikeTss: (a as unknown as { bikeTss?: number }).bikeTss ?? null,
+            hrZone1Time: (a as unknown as { hrZone1Time?: number | null }).hrZone1Time ?? null,
+            hrZone2Time: (a as unknown as { hrZone2Time?: number | null }).hrZone2Time ?? null,
+            hrZone3Time: (a as unknown as { hrZone3Time?: number | null }).hrZone3Time ?? null,
+            hrZone4Time: (a as unknown as { hrZone4Time?: number | null }).hrZone4Time ?? null,
+            hrZone5Time: (a as unknown as { hrZone5Time?: number | null }).hrZone5Time ?? null,
+            hrZone6Time: (a as unknown as { hrZone6Time?: number | null }).hrZone6Time ?? null,
+            hrZone7Time: (a as unknown as { hrZone7Time?: number | null }).hrZone7Time ?? null,
+            powerZone1Time: (a as unknown as { powerZone1Time?: number | null }).powerZone1Time ?? null,
+            powerZone2Time: (a as unknown as { powerZone2Time?: number | null }).powerZone2Time ?? null,
+            powerZone3Time: (a as unknown as { powerZone3Time?: number | null }).powerZone3Time ?? null,
+            powerZone4Time: (a as unknown as { powerZone4Time?: number | null }).powerZone4Time ?? null,
+            powerZone5Time: (a as unknown as { powerZone5Time?: number | null }).powerZone5Time ?? null,
+            powerZone6Time: (a as unknown as { powerZone6Time?: number | null }).powerZone6Time ?? null,
+            powerZone7Time: (a as unknown as { powerZone7Time?: number | null }).powerZone7Time ?? null,
         }));
     }, [activitiesData]);
 

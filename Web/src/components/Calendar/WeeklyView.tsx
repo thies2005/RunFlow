@@ -105,6 +105,10 @@ function WeekSummary({ week }: { week: WeekEntry }) {
         .map((w) => w.phase)
         .find((p): p is NonNullable<typeof p> => Boolean(p && PHASE_PILL_LABELS[p]));
     const weekPhaseLabel = weekPhaseRaw ? PHASE_PILL_LABELS[weekPhaseRaw] : null;
+    const totalZoneSec = (week.zoneLowSec ?? 0) + (week.zoneModSec ?? 0) + (week.zoneHighSec ?? 0);
+    const lowPct = totalZoneSec > 0 ? Math.round(((week.zoneLowSec ?? 0) / totalZoneSec) * 100) : 0;
+    const modPct = totalZoneSec > 0 ? Math.round(((week.zoneModSec ?? 0) / totalZoneSec) * 100) : 0;
+    const highPct = totalZoneSec > 0 ? Math.max(0, 100 - lowPct - modPct) : 0;
     return (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 border-b border-line bg-background-secondary">
             <div className="flex items-center gap-3">
@@ -138,6 +142,21 @@ function WeekSummary({ week }: { week: WeekEntry }) {
                     value={`${week.tss.toFixed(0)} / ${week.plannedTss.toFixed(0)}`}
                     className="text-workout-tempo"
                 />
+                {totalZoneSec > 0 && (
+                    <span
+                        className="inline-flex items-center gap-1.5"
+                        title={`Intensity distribution — Low (Z1–Z2): ${lowPct}%, Moderate (Z3): ${modPct}%, High (Z4+): ${highPct}%`}
+                    >
+                        <span className="flex h-2 w-16 overflow-hidden rounded-full bg-background-tertiary border border-line/60">
+                            <span style={{ width: `${lowPct}%` }} className="bg-emerald-500" />
+                            <span style={{ width: `${modPct}%` }} className="bg-amber-400" />
+                            <span style={{ width: `${highPct}%` }} className="bg-rose-500" />
+                        </span>
+                        <span className="text-[10px] font-mono text-foreground-muted tabular-nums">
+                            {lowPct}/{modPct}/{highPct}%
+                        </span>
+                    </span>
+                )}
             </div>
         </div>
     );

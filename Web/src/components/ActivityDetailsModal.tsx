@@ -11,6 +11,7 @@ import InteractiveStreamsChart from './InteractiveStreamsChart';
 import ActivityRoute from './ActivityRoute';
 import { useActivityPowerMetrics } from './activity-details/useActivityPowerMetrics';
 import ActivityStatsAndZonesSection from './activity-details/ActivityStatsAndZonesSection';
+import { ActivityPostWorkoutBar } from '@/components/activities/ActivityPostWorkoutBar';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
@@ -529,6 +530,8 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                     </div>
 
                     {/* AI Coach Feedback Section */}
+                    <ActivityPostWorkoutBar activityId={activity.id} />
+
                     {aiFeedback ? (
                         <div className="mb-8">
                             <div className="flex items-center justify-between border-b border-line pb-2 mb-4">

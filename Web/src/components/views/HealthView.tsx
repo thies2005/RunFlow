@@ -7,18 +7,20 @@ import { toast } from 'sonner';
 import { useSession } from 'next-auth/react';
 import { Footer } from '@/components/Footer';
 import { AppTopBar } from '@/components/layout/AppTopBar';
-import { AddSupplementModal } from './AddSupplementModal';
-import { HealthTrendContent } from './HealthTrendModal';
-import { BodyCompositionTab } from './BodyCompositionTab';
-import { WeeklyInsightsCard } from './WeeklyInsightsCard';
-import NutritionAnalyticsView from './NutritionAnalyticsView';
-import { NutritionGoalsModal } from './NutritionGoalsModal';
-import { FoodScanResultView } from './FoodScanResultView';
-import { NutritionLogHistoryView } from './NutritionLogHistoryView';
-import { AddStackModal } from './AddStackModal';
-import { SupplementStatsModal } from './SupplementStatsModal';
-import { ReminderSettingsModal } from './ReminderSettingsModal';
-import SupplementAnalyticsView from './SupplementAnalyticsView';
+import dynamic from 'next/dynamic';
+
+const AddSupplementModal = dynamic(() => import('./AddSupplementModal').then(m => ({ default: m.AddSupplementModal })), { ssr: false });
+const HealthTrendContent = dynamic(() => import('./HealthTrendModal').then(m => ({ default: m.HealthTrendContent })), { ssr: false });
+const BodyCompositionTab = dynamic(() => import('./BodyCompositionTab').then(m => ({ default: m.BodyCompositionTab })), { ssr: false });
+const WeeklyInsightsCard = dynamic(() => import('./WeeklyInsightsCard').then(m => ({ default: m.WeeklyInsightsCard })), { ssr: false });
+const NutritionAnalyticsView = dynamic(() => import('./NutritionAnalyticsView'), { ssr: false });
+const NutritionGoalsModal = dynamic(() => import('./NutritionGoalsModal').then(m => ({ default: m.NutritionGoalsModal })), { ssr: false });
+const FoodScanResultView = dynamic(() => import('./FoodScanResultView').then(m => ({ default: m.FoodScanResultView })), { ssr: false });
+const NutritionLogHistoryView = dynamic(() => import('./NutritionLogHistoryView').then(m => ({ default: m.NutritionLogHistoryView })), { ssr: false });
+const AddStackModal = dynamic(() => import('./AddStackModal').then(m => ({ default: m.AddStackModal })), { ssr: false });
+const SupplementStatsModal = dynamic(() => import('./SupplementStatsModal').then(m => ({ default: m.SupplementStatsModal })), { ssr: false });
+const ReminderSettingsModal = dynamic(() => import('./ReminderSettingsModal').then(m => ({ default: m.ReminderSettingsModal })), { ssr: false });
+const SupplementAnalyticsView = dynamic(() => import('./SupplementAnalyticsView'), { ssr: false });
 import type { Supplement, SupplementStack, SupplementLog, NutritionLog, FoodScanResult } from '@/lib/types/health';
 import { isSameDay } from 'date-fns';
 import { getCurrentUtcDayKey, parseUtcDayKey } from '@/lib/health/dates';
@@ -30,7 +32,8 @@ import { QuickActions } from './health/QuickActions';
 import { MealSection } from './health/MealSection';
 import { SupplementsSection } from './health/SupplementsSection';
 import { SectionErrorCard, SectionLoadingCard } from './health/SectionStates';
-import { AddFoodSheet, type AddFoodTab } from './health/AddFoodSheet';
+import type { AddFoodTab } from './health/AddFoodSheet';
+const AddFoodSheet = dynamic(() => import('./health/AddFoodSheet').then(m => ({ default: m.AddFoodSheet })), { ssr: false });
 
 type HealthTab = 'today' | 'trends' | 'insights';
 
@@ -603,6 +606,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         )}
                     </div>
 
+                    {foodSheetState.isOpen && (
                     <AddFoodSheet
                         isOpen={foodSheetState.isOpen}
                         onClose={closeFoodSheet}
@@ -620,37 +624,46 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         }}
                         onScanResult={(result) => setScanResult(result)}
                     />
+                    )}
 
-                    <AddSupplementModal
-                        isOpen={isAddModalOpen}
-                        onClose={() => {
-                            setIsAddModalOpen(false);
-                            setSupplementToEdit(null);
-                        }}
-                        supplementToEdit={supplementToEdit}
-                    />
+                    {isAddModalOpen && (
+                        <AddSupplementModal
+                            isOpen={isAddModalOpen}
+                            onClose={() => {
+                                setIsAddModalOpen(false);
+                                setSupplementToEdit(null);
+                            }}
+                            supplementToEdit={supplementToEdit}
+                        />
+                    )}
 
-                    <AddStackModal
-                        isOpen={isAddStackModalOpen}
-                        onClose={() => {
-                            setIsAddStackModalOpen(false);
-                            setStackToEdit(null);
-                        }}
-                        stackToEdit={stackToEdit}
-                    />
+                    {isAddStackModalOpen && (
+                        <AddStackModal
+                            isOpen={isAddStackModalOpen}
+                            onClose={() => {
+                                setIsAddStackModalOpen(false);
+                                setStackToEdit(null);
+                            }}
+                            stackToEdit={stackToEdit}
+                        />
+                    )}
 
-                    <SupplementStatsModal
-                        isOpen={statsConfig.isOpen}
-                        onClose={() => setStatsConfig({ ...statsConfig, isOpen: false })}
-                        targetId={statsConfig.targetId}
-                        targetType={statsConfig.targetType}
-                        targetName={statsConfig.targetName}
-                    />
+                    {statsConfig.isOpen && (
+                        <SupplementStatsModal
+                            isOpen={statsConfig.isOpen}
+                            onClose={() => setStatsConfig({ ...statsConfig, isOpen: false })}
+                            targetId={statsConfig.targetId}
+                            targetType={statsConfig.targetType}
+                            targetName={statsConfig.targetName}
+                        />
+                    )}
 
-                    <NutritionGoalsModal
-                        isOpen={isGoalsOpen}
-                        onClose={() => setIsGoalsOpen(false)}
-                    />
+                    {isGoalsOpen && (
+                        <NutritionGoalsModal
+                            isOpen={isGoalsOpen}
+                            onClose={() => setIsGoalsOpen(false)}
+                        />
+                    )}
 
                     {scanResult && (
                         <FoodScanResultView
@@ -663,15 +676,19 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         />
                     )}
 
-                    <NutritionLogHistoryView
-                        isOpen={isHistoryOpen}
-                        onClose={() => setIsHistoryOpen(false)}
-                    />
+                    {isHistoryOpen && (
+                        <NutritionLogHistoryView
+                            isOpen={isHistoryOpen}
+                            onClose={() => setIsHistoryOpen(false)}
+                        />
+                    )}
 
-                    <ReminderSettingsModal
-                        isOpen={isRemindersOpen}
-                        onClose={() => setIsRemindersOpen(false)}
-                    />
+                    {isRemindersOpen && (
+                        <ReminderSettingsModal
+                            isOpen={isRemindersOpen}
+                            onClose={() => setIsRemindersOpen(false)}
+                        />
+                    )}
                 </>
             )}
             {showHeader && <Footer />}

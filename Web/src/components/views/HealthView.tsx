@@ -121,7 +121,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
     });
 
     const { data: dashboardData } = useQuery({
-        queryKey: ['health-dashboard-context', todayStr],
+        queryKey: ['dashboard-data'],
         queryFn: async () => {
             const res = await fetch(`/api/dashboard?date=${todayStr}`);
             if (!res.ok) throw new Error('Failed to fetch dashboard context');

@@ -47,16 +47,44 @@ export async function GET(request: Request) {
             case '1_YEAR': default: cutoff.setFullYear(now.getFullYear() - 1); break;
         }
 
-        // --- 1. Ensure the DailyFitness cache is up to date ---
+        // --- 1. Ensure the DailyFitness cache is up to date & fetch activities in parallel ---
         // updateFitnessCache (via ensureFitnessCacheUpToDate) is the single authoritative
         // cache writer. The legacy inline incremental writer that used to live here wrote
         // bike-blind rows (ctlBike/atlBike/tsbBike/bikeTss = 0) that won the insert race
         // and poisoned the multi-sport PMC series.
-        await ensureFitnessCacheUpToDate(userId);
+        const sixMonthsAgo = new Date();
+        sixMonthsAgo.setDate(sixMonthsAgo.getDate() - 180);
+        const minDate = cutoff < sixMonthsAgo ? cutoff : sixMonthsAgo;
 
-        // --- 2. Fetch Data for Response ---
+        const [, allActivities] = await Promise.all([
+            ensureFitnessCacheUpToDate(userId),
+            prisma.activity.findMany({
+                where: {
+                    userId,
+                    startDate: { gte: minDate }
+                },
+                select: {
+                    startDate: true,
+                    distance: true,
+                    movingTime: true,
+                    type: true,
+                    hrZone1Time: true,
+                    hrZone2Time: true,
+                    hrZone3Time: true,
+                    hrZone4Time: true,
+                    hrZone5Time: true,
+                    hrZone6Time: true,
+                    hrZone7Time: true,
+                    estimatedVdot: true,
+                    averageHr: true,
+                    hasHeartrate: true,
+                },
+                orderBy: { startDate: 'asc' },
+                take: 2000,
+            }),
+        ]);
 
-        // A. Fetch Fitness Trends from Cache (now updated)
+        // --- 2. Fetch Fitness Trends from Cache (now updated) ---
         const cachedFitness = await prisma.dailyFitness.findMany({
             where: {
                 userId,
@@ -95,38 +123,7 @@ export async function GET(request: Request) {
         });
 
 
-        // B. Fetch All Required Activities (Consolidated Query)
-        // We need activities for both the "view range" (cutoff) AND the "marathon shape" (6 months)
-        // We fetch the superset and filter in memory to avoid redundant DB calls.
-        const sixMonthsAgo = new Date();
-        sixMonthsAgo.setDate(sixMonthsAgo.getDate() - 180);
-
-        const minDate = cutoff < sixMonthsAgo ? cutoff : sixMonthsAgo;
-
-        const allActivities = await prisma.activity.findMany({
-            where: {
-                userId,
-                startDate: { gte: minDate }
-            },
-            select: {
-                startDate: true,
-                distance: true,
-                movingTime: true,
-                type: true,
-                hrZone1Time: true,
-                hrZone2Time: true,
-                hrZone3Time: true,
-                hrZone4Time: true,
-                hrZone5Time: true,
-                hrZone6Time: true,
-                hrZone7Time: true,
-                estimatedVdot: true,
-                averageHr: true,
-                hasHeartrate: true,
-            },
-            orderBy: { startDate: 'asc' },
-            take: 2000,
-        });
+        // B. Activities already fetched in parallel with fitness cache update above
 
         // Filter for View (Volume/Zones)
         const viewActivities = allActivities.filter(a => new Date(a.startDate) >= cutoff);

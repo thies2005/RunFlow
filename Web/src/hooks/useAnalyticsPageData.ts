@@ -24,8 +24,8 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
 
     const { data: activitiesData, isLoading } = useQuery({
         queryKey: ['all-activities'],
-        staleTime: 0,
-        refetchOnWindowFocus: true,
+        staleTime: 2 * 60 * 1000,
+        refetchOnWindowFocus: false,
         queryFn: async () => {
             const res = await fetch('/api/activities?limit=500', { cache: 'no-store' });
             if (!res.ok) throw new Error('Failed to fetch activities');
@@ -41,7 +41,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
             if (!res.ok) throw new Error('Failed to fetch user settings');
             return res.json();
         },
-        enabled: status === 'authenticated',
+        enabled: isAuthedAndEnabled,
     });
 
     const { data: goalsData } = useQuery({

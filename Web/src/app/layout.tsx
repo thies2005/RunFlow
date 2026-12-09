@@ -58,8 +58,6 @@ export default function RootLayout({
     return (
         <html lang="en" suppressHydrationWarning className={`${archivo.variable} ${plexMono.variable}`}>
             <head>
-                <link rel="preconnect" href="https://fonts.googleapis.com" />
-                <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
                 <link rel="dns-prefetch" href="https://www.strava.com" />
                 <link rel="dns-prefetch" href="https://dgalywyr863hv.cloudfront.net" />
             </head>
@@ -81,5 +79,3 @@ export default function RootLayout({
         </html>
     );
 }
-
-

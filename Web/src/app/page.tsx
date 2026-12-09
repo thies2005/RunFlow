@@ -5,7 +5,9 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { PullToRefresh } from '@/components';
-import EditWorkoutModal from '@/components/EditWorkoutModal';
+import dynamic from 'next/dynamic';
+
+const EditWorkoutModal = dynamic(() => import('@/components/EditWorkoutModal'), { ssr: false });
 import DashboardView from '@/components/views/DashboardView';
 import { useDashboardData } from '@/hooks/useDashboardData';
 
@@ -97,14 +99,16 @@ export default function Dashboard() {
                 showHeader={true}
             />
 
-            <EditWorkoutModal
-                key={editingWorkout?.id ?? 'new'}
-                isOpen={!!editingWorkout}
-                onClose={closeEditWorkout}
-                workout={editingWorkout}
-                goalId={activeGoal?.id}
-                initialComplete={initialComplete}
-            />
+            {editingWorkout && (
+                <EditWorkoutModal
+                    key={editingWorkout.id ?? 'new'}
+                    isOpen={true}
+                    onClose={closeEditWorkout}
+                    workout={editingWorkout}
+                    goalId={activeGoal?.id}
+                    initialComplete={initialComplete}
+                />
+            )}
         </PullToRefresh>
     );
 }

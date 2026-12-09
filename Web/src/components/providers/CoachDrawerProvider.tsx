@@ -3,7 +3,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { MessageSquare, X } from 'lucide-react';
-import AiChat from '@/components/AiChat';
+import dynamic from 'next/dynamic';
+
+const AiChat = dynamic(() => import('@/components/AiChat'), { ssr: false });
 
 export type CoachContextType = 'readiness' | 'nutrition' | 'insight' | 'workout' | 'activity' | 'general';
 

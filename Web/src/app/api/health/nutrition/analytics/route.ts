@@ -112,6 +112,39 @@ export async function GET(request: Request) {
     const exerciseCalorieFactor = userTarget?.exerciseCalorieFactor ?? 0.5;
     const exerciseBudget = Math.round(exerciseCalories * exerciseCalorieFactor);
 
+    // Proactive planned-day fueling: query today's incomplete planned workouts from active goals
+    const plannedTodayWorkouts = await prisma.workout.findMany({
+      where: {
+        goal: { userId: session.user.id, isActive: true, deletedAt: null },
+        isCompleted: false,
+        workoutType: { not: 'REST' },
+        OR: [
+          { scheduledDateLocal: todayStart },
+          {
+            scheduledDateLocal: null,
+            scheduledDate: { gte: todayStart, lt: todayEnd },
+          },
+        ],
+      },
+      select: { targetDuration: true, targetDistance: true, plannedTss: true, sport: true },
+    });
+
+    const plannedExerciseCalories = plannedTodayWorkouts.reduce((sum, w) => {
+      if (w.targetDuration && w.targetDuration > 0) {
+        const kcalPerMin = w.sport === 'BIKE' ? 9 : w.sport === 'SWIM' ? 8 : 10;
+        return sum + Math.round((w.targetDuration / 60) * kcalPerMin);
+      }
+      if (w.targetDistance && w.targetDistance > 0) {
+        return sum + Math.round((w.targetDistance / 1000) * 65);
+      }
+      if (w.plannedTss && w.plannedTss > 0) {
+        return sum + Math.round(w.plannedTss * 7.5);
+      }
+      return sum;
+    }, 0);
+    const plannedExerciseBudget = Math.round(plannedExerciseCalories * exerciseCalorieFactor);
+    const effectiveExerciseBudget = Math.max(exerciseBudget, plannedExerciseBudget);
+
     // OPTIMIZATION: Use Prisma's groupBy for database-level aggregation
     // This performs the summation at the database level instead of in-memory
     const groupedData = await prisma.nutritionLog.groupBy({
@@ -288,7 +321,10 @@ export async function GET(request: Request) {
       topContributors,
       daysWithLogs,
       exerciseCalories,
-      exerciseBudget
+      exerciseBudget,
+      plannedExerciseCalories,
+      plannedExerciseBudget,
+      effectiveExerciseBudget
     });
 
   } catch (error) {

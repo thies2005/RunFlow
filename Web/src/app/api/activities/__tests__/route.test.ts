@@ -136,13 +136,16 @@ describe('GET /api/activities', () => {
         expect(prisma.activity.findMany).toHaveBeenCalled();
     });
 
-    it.each([['strava', { gt: BigInt(0) }], ['runflow', { lt: BigInt(0) }]])(
-        'filters %s before pagination and count', async (source, stravaId) => {
+    it.each([
+        ['strava', { stravaId: { gt: BigInt(0) } }],
+        ['runflow', { OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }] }],
+    ])(
+        'filters %s before pagination and count', async (source, expectedFilter) => {
             await GET(new NextRequest(`http://localhost/api/activities?source=${source}&limit=10&offset=20`));
             expect(prisma.activity.findMany).toHaveBeenCalledWith(expect.objectContaining({
-                where: expect.objectContaining({ userId: 'user-1', stravaId }), take: 10, skip: 20,
+                where: expect.objectContaining({ userId: 'user-1', ...expectedFilter }), take: 10, skip: 20,
             }));
-            expect(prisma.activity.count).toHaveBeenCalledWith({ where: expect.objectContaining({ userId: 'user-1', stravaId }) });
+            expect(prisma.activity.count).toHaveBeenCalledWith({ where: expect.objectContaining({ userId: 'user-1', ...expectedFilter }) });
         },
     );
 

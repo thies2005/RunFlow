@@ -91,8 +91,8 @@ const DATA_ACCESS_OPTIONS = [
     },
     {
         key: 'accessAllActivities',
-        label: 'All Activity History (Lazy Load)',
-        description: 'Allow AI to search older activities when needed',
+        label: 'All Activity History (Live Tool Search)',
+        description: 'Allow AI tools to search older activities, compare workouts, and compute multi-month decoupling trends',
     },
     {
         key: 'accessActivityLogs',

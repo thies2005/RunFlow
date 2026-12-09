@@ -5,6 +5,7 @@ import {
     buildUserContext,
     buildActivityContext,
     formatContextForAi,
+    formatActivityContextForAi,
     buildSystemPrompt,
     reserveUsageSlot,
     releaseUsageReservation,
@@ -13,7 +14,10 @@ import {
     countTokens,
 } from '@/lib/ai';
 import type { ChatMessage } from '@/lib/ai';
-import { executeCompletionWithFallback, executeStreamWithFallback } from '@/lib/ai/executor';
+import { executeCompletionWithFallback, executeStreamWithFallback, executeWithToolsFallback } from '@/lib/ai/executor';
+import type { AiToolLoopMessage } from '@/lib/ai/providers';
+import { executeCoachTool, getAllowedToolsForUser, getToolProgressLabel, type CoachVisualCard } from '@/lib/ai/tools';
+import type { UserAiSettings } from '@/generated/prisma/client';
 import { AiProviderError, toSafeUserError } from '@/lib/ai/errors';
 import { checkRateLimitAsync } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
@@ -436,14 +440,40 @@ export async function executeAiChatPipeline({
         const {
             message,
             activityId,
+            activityIds: rawActivityIds,
             sessionId: requestedSessionId,
             clientLocalDate,
+            mode: rawMode,
+            modelOverride: rawModelOverride,
         } = body as {
             message: string;
             activityId?: string;
+            activityIds?: unknown;
             sessionId?: string;
             clientLocalDate?: string;
+            mode?: unknown;
+            modelOverride?: unknown;
         };
+
+        const chatMode: 'fast' | 'deep' = rawMode === 'deep' ? 'deep' : 'fast';
+        const modelOverride =
+            typeof rawModelOverride === 'string' && rawModelOverride.trim().length > 0 && rawModelOverride.trim().length <= 120
+                ? rawModelOverride.trim()
+                : undefined;
+
+        const attachedActivityIds: string[] = [];
+        if (Array.isArray(rawActivityIds)) {
+            for (const item of rawActivityIds) {
+                if (typeof item === 'string' && item.trim() && !attachedActivityIds.includes(item.trim())) {
+                    attachedActivityIds.push(item.trim());
+                }
+                if (attachedActivityIds.length >= 2) break;
+            }
+        }
+        if (typeof activityId === 'string' && activityId.trim() && !attachedActivityIds.includes(activityId.trim()) && attachedActivityIds.length < 2) {
+            attachedActivityIds.unshift(activityId.trim());
+        }
+        const primaryActivityId = attachedActivityIds[0] ?? activityId;
 
         if (!message || typeof message !== 'string' || !message.trim()) {
             return wrap(NextResponse.json({ error: 'Message is required' }, { status: 400 }));
@@ -550,7 +580,15 @@ export async function executeAiChatPipeline({
         let contextString = formatContextForAi(userContext);
 
         const settingsAccess = userSettings as UserAiSettingsAccess | null;
-        if (settingsAccess?.accessAllActivities) {
+        const allowedTools =
+            userSettings && typeof executeWithToolsFallback === 'function'
+                ? getAllowedToolsForUser(userSettings as UserAiSettings)
+                : [];
+        const useNativeTools = allowedTools.length > 0;
+
+        // Retire detectIntent + 1,000-row prompt dump when native tool calling is active.
+        // Keep fallback only when native tools are unavailable (e.g. legacy callers or all tools disabled).
+        if (!useNativeTools && settingsAccess?.accessAllActivities) {
             const intent = await detectIntent(userId, message, request.signal, () => {
                 upstreamLlmSpent = true;
             });
@@ -560,27 +598,35 @@ export async function executeAiChatPipeline({
             }
         }
 
-        if (activityId && (settingsAccess?.accessActivityHistory || settingsAccess?.accessActivityLogs)) {
-            const activityContext = await buildActivityContext(activityId, userId);
-            if (activityContext) {
-                contextString += `\n\n--- Current Activity ---\n`;
-                contextString += `Activity: ${fenceUntrusted(activityContext.activity.name)} on ${activityContext.activity.date}\n`;
-                contextString += `Type: ${activityContext.activity.type}\n`;
-                contextString += `Distance: ${(activityContext.activity.distance / 1000).toFixed(2)}km\n`;
-                contextString += `Duration: ${Math.floor(activityContext.activity.duration / 60)}:${(activityContext.activity.duration % 60).toString().padStart(2, '0')}\n`;
-                contextString += `Pace: ${Math.floor(activityContext.activity.pace / 60)}:${Math.floor(activityContext.activity.pace % 60).toString().padStart(2, '0')}/km\n`;
-                if (activityContext.activity.avgHr) contextString += `Avg HR: ${activityContext.activity.avgHr.toFixed(0)} bpm\n`;
-                if (activityContext.activity.elevationGain) contextString += `Elevation: +${activityContext.activity.elevationGain.toFixed(0)}m\n`;
-                if (activityContext.plannedWorkout) {
-                    contextString += `\nPlanned workout: ${activityContext.plannedWorkout.type} - ${fenceUntrusted(activityContext.plannedWorkout.description)}\n`;
-                }
+        if (attachedActivityIds.length > 0 && (settingsAccess?.accessActivityHistory || settingsAccess?.accessActivityLogs)) {
+            const activityContexts = await Promise.all(
+                attachedActivityIds.map((id) => buildActivityContext(id, userId))
+            );
+            const validContexts = activityContexts.filter((c): c is NonNullable<typeof c> => c !== null);
+            if (validContexts.length === 1) {
+                const formatted = typeof formatActivityContextForAi === 'function'
+                    ? formatActivityContextForAi(validContexts[0])
+                    : `${fenceUntrusted(validContexts[0].activity.name)} on ${validContexts[0].activity.date}`;
+                contextString += `\n\n--- Focused Activity ---\n${formatted}\n`;
+            } else if (validContexts.length === 2) {
+                const fmtA = typeof formatActivityContextForAi === 'function'
+                    ? formatActivityContextForAi(validContexts[0])
+                    : fenceUntrusted(validContexts[0].activity.name);
+                const fmtB = typeof formatActivityContextForAi === 'function'
+                    ? formatActivityContextForAi(validContexts[1])
+                    : fenceUntrusted(validContexts[1].activity.name);
+                contextString += `\n\n--- Attached Activities for Comparison ---\n[Activity A]\n${fmtA}\n\n[Activity B]\n${fmtB}\n`;
             }
         }
 
-        const systemPrompt = buildSystemPrompt(
+        const baseSystemPrompt = buildSystemPrompt(
             globalSettings?.systemPrompt || '',
             userSettings?.customPromptAddition
         );
+        const toolGuidance = useNativeTools
+            ? '\n\nTOOL CALLING GUIDELINES: You have live tools to query activities, inspect stream-derived per-km splits, compare two workouts 1-to-1, calculate running/cycling aerobic decoupling trends, check fitness/readiness trends, review the training plan, and log meals/water. Always use tools for historical lookups, decoupling trends, location ("where did I run"), or 1-to-1 workout comparisons instead of guessing. When logging meals or water, call log_meal or log_water directly instead of writing HTML widget comments.'
+            : '';
+        const systemPrompt = `${baseSystemPrompt}${toolGuidance}`;
 
         const aiMessages: ChatMessage[] = [
             {
@@ -594,36 +640,173 @@ export async function executeAiChatPipeline({
             },
         ];
 
-        logger.debug('Stream starting', { sessionId, userId });
-        const { stream, targetUsed } = await executeStreamWithFallback(
-            userId,
-            'chat',
-            aiMessages,
-            { signal: request.signal }
-        );
-
-        const activeModel = targetUsed.model;
-        const historyTokens = priorMessages.reduce((sum, m) => sum + countTokens(m.content, activeModel), 0);
-        const inputTokens =
-            countTokens(`${systemPrompt}\n\n--- Athlete Data ---\n${contextString}`, activeModel) +
-            historyTokens +
-            countTokens(message, activeModel);
-
         const encoder = new TextEncoder();
-        let fullResponse = '';
-        let heartbeat: NodeJS.Timeout | undefined;
-        let firstTokenSent = false;
+        const streamOptionsBase = {
+            signal: request.signal,
+            modelOverride,
+            enforceTierAllowlist: Boolean(modelOverride),
+            reasoningMode: chatMode,
+        };
 
+        // Fast-path when native tools are NOT active: preserve exact pre-stream error behavior for tests & legacy clients
+        if (!useNativeTools) {
+            logger.debug('Stream starting (direct mode)', { sessionId, userId, chatMode });
+            let heartbeat: NodeJS.Timeout | undefined;
+            let fullResponse = '';
+            let firstTokenSent = false;
+
+            const { stream, targetUsed } = await executeStreamWithFallback(
+                userId,
+                'chat',
+                aiMessages,
+                streamOptionsBase
+            );
+
+            const activeModel = targetUsed.model;
+            const historyTokens = priorMessages.reduce((sum, m) => sum + countTokens(m.content, activeModel), 0);
+            const inputTokens =
+                countTokens(`${systemPrompt}\n\n--- Athlete Data ---\n${contextString}`, activeModel) +
+                historyTokens +
+                countTokens(message, activeModel);
+
+            const readableStream = new ReadableStream({
+                async start(controller) {
+                    logger.info('AI Chat: Starting stream', {
+                        userId,
+                        sessionId,
+                        model: targetUsed.model,
+                        providerId: targetUsed.providerId,
+                    });
+                    try {
+                        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sessionId })}\n\n`));
+
+                        heartbeat = setInterval(() => {
+                            try {
+                                controller.enqueue(encoder.encode(': heartbeat\n\n'));
+                            } catch {
+                                if (heartbeat) clearInterval(heartbeat);
+                            }
+                        }, 15000);
+
+                        for await (const token of stream) {
+                            fullResponse += token;
+                            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ token })}\n\n`));
+                            if (token.length > 0) {
+                                firstTokenSent = true;
+                            }
+                        }
+
+                        if (heartbeat) clearInterval(heartbeat);
+                        controller.enqueue(encoder.encode(`data: [DONE]\n\n`));
+                        controller.close();
+
+                        try {
+                            await persistWidgetLogs(userId, sessionId!, fullResponse, clientLocalDate);
+
+                            await prisma.chatMessage.create({
+                                data: { userId, role: 'assistant', content: fullResponse, activityId: primaryActivityId, sessionId },
+                            });
+                            await prisma.chatSession.update({
+                                where: { id: sessionId },
+                                data: { updatedAt: new Date() },
+                            });
+
+                            const outputTokens = countTokens(fullResponse, targetUsed.model);
+                            await incrementUsage(
+                                userId,
+                                { inputTokens, outputTokens },
+                                targetUsed.providerId,
+                                { messagesAlreadyCounted: !!usageReservedAt, model: targetUsed.model }
+                            );
+                        } catch (dbError) {
+                            logger.error('Failed to save AI response or update usage', {
+                                sessionId,
+                                error: dbError instanceof Error ? dbError.message : String(dbError),
+                            });
+                        } finally {
+                            if (heartbeat) clearInterval(heartbeat);
+                        }
+                    } catch (error) {
+                        const safe = toSafeUserError(error);
+                        logger.error('Stream error', {
+                            sessionId,
+                            code: safe.code,
+                            firstTokenSent,
+                            error: error instanceof Error ? error.message : String(error),
+                        });
+                        if (heartbeat) clearInterval(heartbeat);
+
+                        if (!firstTokenSent) {
+                            await cleanupPreFirstToken();
+                        } else {
+                            try {
+                                const outputTokens = countTokens(fullResponse, targetUsed.model);
+                                await incrementUsage(
+                                    userId,
+                                    { inputTokens, outputTokens },
+                                    targetUsed.providerId,
+                                    { messagesAlreadyCounted: !!usageReservedAt, model: targetUsed.model }
+                                );
+                            } catch (usageError) {
+                                logger.error('Failed to finalize usage after mid-stream error', {
+                                    sessionId,
+                                    error: usageError instanceof Error ? usageError.message : String(usageError),
+                                });
+                            }
+                        }
+
+                        try {
+                            controller.enqueue(
+                                encoder.encode(
+                                    `data: ${JSON.stringify({ error: safe.message, errorCode: safe.code })}\n\n`
+                                )
+                            );
+                            controller.close();
+                        } catch {
+                            // Stream controller already closed
+                        }
+                    }
+                },
+            });
+
+            return wrap(
+                new Response(readableStream, {
+                    headers: {
+                        'Content-Type': 'text/event-stream',
+                        'Cache-Control': 'no-cache, no-transform',
+                        'Connection': 'keep-alive',
+                        'X-Accel-Buffering': 'no',
+                    },
+                })
+            );
+        }
+
+        // Native tool-calling path: open SSE stream + heartbeat immediately so Android (30s readTimeout)
+        // and Coolify Traefik receive sessionId, toolStatus, thinking, and heartbeats from t=0.
+        const maxToolRounds = chatMode === 'deep' ? 6 : 2;
         const readableStream = new ReadableStream({
             async start(controller) {
-                logger.info('AI Chat: Starting stream', {
-                    userId,
-                    sessionId,
-                    model: targetUsed.model,
-                    providerId: targetUsed.providerId,
-                });
+                let heartbeat: NodeJS.Timeout | undefined;
+                let fullResponse = '';
+                let firstTokenSent = false;
+                let totalInputTokens = 0;
+                let totalOutputTokens = 0;
+                let lastProviderId: string | undefined;
+                let lastModel = 'unknown';
+                let toolLoggedWidgets = false;
+                const collectedCards: CoachVisualCard[] = [];
+                const collectedWidgetMarkers: string[] = [];
+
+                const enqueueEvent = (payload: Record<string, unknown>) => {
+                    try {
+                        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+                    } catch {
+                        // Stream closed
+                    }
+                };
+
                 try {
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sessionId })}\n\n`));
+                    enqueueEvent({ sessionId });
 
                     heartbeat = setInterval(() => {
                         try {
@@ -633,46 +816,209 @@ export async function executeAiChatPipeline({
                         }
                     }, 15000);
 
-                    let tokenCount = 0;
-                    for await (const token of stream) {
-                        tokenCount++;
-                        fullResponse += token;
-                        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ token })}\n\n`));
-                        if (token.length > 0) {
-                            firstTokenSent = true;
-                        }
-                        if (tokenCount % 10 === 0) {
-                            logger.debug('Stream progress', { sessionId, tokenCount, responseLength: fullResponse.length });
+                    const loopMessages: AiToolLoopMessage[] = aiMessages.map((m) => ({
+                        role: m.role,
+                        content: m.content,
+                    }));
+
+                    let usedTools = false;
+                    let directRound0Text: string | null = null;
+                    let toolsUnsupportedFallback = false;
+
+                    for (let round = 0; round < maxToolRounds; round++) {
+                        if (request.signal.aborted) break;
+
+                        try {
+                            const { result, targetUsed } = await executeWithToolsFallback(
+                                userId,
+                                'chat',
+                                loopMessages,
+                                allowedTools,
+                                {
+                                    signal: request.signal,
+                                    modelOverride,
+                                    enforceTierAllowlist: Boolean(modelOverride),
+                                    temperature: 0.3,
+                                    maxTokens: 4096,
+                                }
+                            );
+                            upstreamLlmSpent = true;
+                            lastProviderId = targetUsed.providerId;
+                            lastModel = targetUsed.model;
+                            totalInputTokens += result.usage?.inputTokens ?? countTokens(JSON.stringify(loopMessages), targetUsed.model);
+                            totalOutputTokens += result.usage?.outputTokens ?? countTokens(result.content || '', targetUsed.model);
+
+                            if (!result.toolCalls || result.toolCalls.length === 0) {
+                                // Model answered directly without calling tools
+                                if (round === 0 && chatMode === 'fast' && result.content) {
+                                    directRound0Text = result.content;
+                                }
+                                break;
+                            }
+
+                            usedTools = true;
+                            loopMessages.push({
+                                role: 'assistant',
+                                content: result.content || null,
+                                toolCalls: result.toolCalls,
+                            });
+
+                            const toolResults = await Promise.all(
+                                result.toolCalls.map(async (tc) => {
+                                    const label = getToolProgressLabel(tc.name, tc.arguments);
+                                    enqueueEvent({
+                                        toolStatus: { id: tc.id, name: tc.name, label, status: 'running' },
+                                    });
+                                    try {
+                                        const out = await executeCoachTool(tc.name, tc.arguments, {
+                                            userId,
+                                            settings: userSettings as UserAiSettings,
+                                            clientLocalDate,
+                                        });
+                                        if (out.card) {
+                                            collectedCards.push(out.card);
+                                            enqueueEvent({ card: out.card });
+                                        }
+                                        if (out.widgetMarker) {
+                                            toolLoggedWidgets = true;
+                                            collectedWidgetMarkers.push(out.widgetMarker);
+                                        }
+                                        enqueueEvent({
+                                            toolStatus: { id: tc.id, name: tc.name, label, status: 'done' },
+                                        });
+                                        return {
+                                            toolCallId: tc.id,
+                                            name: tc.name,
+                                            content: JSON.stringify(out.result),
+                                        };
+                                    } catch (toolErr) {
+                                        enqueueEvent({
+                                            toolStatus: { id: tc.id, name: tc.name, label, status: 'error' },
+                                        });
+                                        return {
+                                            toolCallId: tc.id,
+                                            name: tc.name,
+                                            content: JSON.stringify({
+                                                error: toolErr instanceof Error ? toolErr.message : 'Tool execution failed',
+                                            }),
+                                        };
+                                    }
+                                })
+                            );
+
+                            for (const tr of toolResults) {
+                                loopMessages.push({
+                                    role: 'tool',
+                                    toolCallId: tr.toolCallId,
+                                    name: tr.name,
+                                    content: tr.content,
+                                });
+                            }
+                        } catch (toolRoundErr) {
+                            // If a custom BYOK endpoint rejects `tools` with 400/422, fall back cleanly to direct streaming
+                            if (
+                                round === 0 &&
+                                toolRoundErr instanceof AiProviderError &&
+                                (toolRoundErr.upstreamStatus === 400 || toolRoundErr.upstreamStatus === 422)
+                            ) {
+                                logger.warn('[AI Chat] Provider rejected tool schema; falling back to direct stream', {
+                                    sessionId,
+                                    model: toolRoundErr.model,
+                                });
+                                toolsUnsupportedFallback = true;
+                                break;
+                            }
+                            throw toolRoundErr;
                         }
                     }
 
-                    logger.debug('Stream ended', { sessionId, tokenCount, responseLength: fullResponse.length });
+                    if (directRound0Text !== null && !usedTools && !toolsUnsupportedFallback) {
+                        fullResponse = directRound0Text;
+                        enqueueEvent({ token: directRound0Text });
+                        firstTokenSent = true;
+                    } else {
+                        // Build clean synthesis messages containing all retrieved tool findings for final streamed answer
+                        const synthesisMessages: ChatMessage[] = [...aiMessages];
+                        if (usedTools) {
+                            const toolFindingsSummary = loopMessages
+                                .filter((m): m is Extract<AiToolLoopMessage, { role: 'tool' }> => m.role === 'tool')
+                                .map((m) => `[Tool ${m.name} result]: ${m.content}`)
+                                .join('\n\n');
+                            synthesisMessages.push({
+                                role: 'system',
+                                content: `Retrieved live athlete telemetry from tool calls (use these exact figures in your response):\n${toolFindingsSummary}`,
+                            });
+                        }
+
+                        const { stream, targetUsed } = await executeStreamWithFallback(
+                            userId,
+                            'chat',
+                            synthesisMessages,
+                            {
+                                ...streamOptionsBase,
+                                onThinking: (chunk) => {
+                                    enqueueEvent({ thinking: chunk });
+                                },
+                            }
+                        );
+                        upstreamLlmSpent = true;
+                        lastProviderId = targetUsed.providerId;
+                        lastModel = targetUsed.model;
+                        totalInputTokens += countTokens(
+                            synthesisMessages.map((m) => m.content).join('\n'),
+                            targetUsed.model
+                        );
+
+                        for await (const token of stream) {
+                            fullResponse += token;
+                            enqueueEvent({ token });
+                            if (token.length > 0) {
+                                firstTokenSent = true;
+                            }
+                        }
+                        totalOutputTokens += countTokens(fullResponse, targetUsed.model);
+                    }
+
+                    // Append server-generated widget markers (from log_meal / log_water tools) for frontend card rendering
+                    if (collectedWidgetMarkers.length > 0) {
+                        const suffix = `\n\n${collectedWidgetMarkers.join('\n')}`;
+                        fullResponse += suffix;
+                        enqueueEvent({ token: suffix });
+                    }
 
                     if (heartbeat) clearInterval(heartbeat);
                     controller.enqueue(encoder.encode(`data: [DONE]\n\n`));
                     controller.close();
 
                     try {
-                        await persistWidgetLogs(userId, sessionId!, fullResponse, clientLocalDate);
+                        // Bypass persistWidgetLogs when native tools already persisted meal/water logs (prevents double-logging)
+                        if (!toolLoggedWidgets && toolsUnsupportedFallback) {
+                            await persistWidgetLogs(userId, sessionId!, fullResponse, clientLocalDate);
+                        }
 
                         await prisma.chatMessage.create({
-                            data: { userId, role: 'assistant', content: fullResponse, activityId, sessionId },
+                            data: {
+                                userId,
+                                role: 'assistant',
+                                content: fullResponse,
+                                metadata: collectedCards.length > 0 ? ({ cards: collectedCards } as any) : undefined,
+                                activityId: primaryActivityId,
+                                sessionId,
+                            },
                         });
                         await prisma.chatSession.update({
                             where: { id: sessionId },
                             data: { updatedAt: new Date() },
                         });
 
-                        const outputTokens = countTokens(fullResponse, targetUsed.model);
                         await incrementUsage(
                             userId,
-                            { inputTokens, outputTokens },
-                            targetUsed.providerId,
-                            { messagesAlreadyCounted: !!usageReservedAt, model: targetUsed.model }
+                            { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
+                            lastProviderId,
+                            { messagesAlreadyCounted: !!usageReservedAt, model: lastModel }
                         );
-                        logger.debug('Saved AI response to database', { sessionId, responseLength: fullResponse.length });
                     } catch (dbError) {
-                        logger.error('Failed to save AI response or update usage', {
+                        logger.error('Failed to save AI tool-chat response or update usage', {
                             sessionId,
                             error: dbError instanceof Error ? dbError.message : String(dbError),
                         });
@@ -681,7 +1027,7 @@ export async function executeAiChatPipeline({
                     }
                 } catch (error) {
                     const safe = toSafeUserError(error);
-                    logger.error('Stream error', {
+                    logger.error('Tool-chat stream error', {
                         sessionId,
                         code: safe.code,
                         firstTokenSent,
@@ -689,34 +1035,29 @@ export async function executeAiChatPipeline({
                     });
                     if (heartbeat) clearInterval(heartbeat);
 
-                    if (!firstTokenSent) {
+                    if (!firstTokenSent && !upstreamLlmSpent) {
                         await cleanupPreFirstToken();
-                    } else {
+                    } else if (totalInputTokens > 0 || totalOutputTokens > 0) {
                         try {
-                            const outputTokens = countTokens(fullResponse, targetUsed.model);
                             await incrementUsage(
                                 userId,
-                                { inputTokens, outputTokens },
-                                targetUsed.providerId,
-                                { messagesAlreadyCounted: !!usageReservedAt, model: targetUsed.model }
+                                { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
+                                lastProviderId,
+                                { messagesAlreadyCounted: !!usageReservedAt, model: lastModel }
                             );
                         } catch (usageError) {
-                            logger.error('Failed to finalize usage after mid-stream error', {
+                            logger.error('Failed to finalize usage after tool-chat error', {
                                 sessionId,
                                 error: usageError instanceof Error ? usageError.message : String(usageError),
                             });
                         }
                     }
 
+                    enqueueEvent({ error: safe.message, errorCode: safe.code });
                     try {
-                        controller.enqueue(
-                            encoder.encode(
-                                `data: ${JSON.stringify({ error: safe.message, errorCode: safe.code })}\n\n`
-                            )
-                        );
                         controller.close();
                     } catch {
-                        // Stream controller already closed
+                        // Already closed
                     }
                 }
             },
@@ -726,8 +1067,9 @@ export async function executeAiChatPipeline({
             new Response(readableStream, {
                 headers: {
                     'Content-Type': 'text/event-stream',
-                    'Cache-Control': 'no-cache',
+                    'Cache-Control': 'no-cache, no-transform',
                     'Connection': 'keep-alive',
+                    'X-Accel-Buffering': 'no',
                 },
             })
         );

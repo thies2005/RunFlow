@@ -19,7 +19,8 @@ export type AiErrorCode =
     | 'TIMEOUT'
     | 'NETWORK_ERROR'
     | 'PROVIDER_UNAVAILABLE'
-    | 'INVALID_RESPONSE';
+    | 'INVALID_RESPONSE'
+    | 'UNAUTHORIZED_MODEL';
 
 export type AiProviderType = 'openai' | 'anthropic' | 'google';
 

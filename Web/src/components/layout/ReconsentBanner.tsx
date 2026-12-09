@@ -4,9 +4,10 @@ import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { CheckCircle, Shield } from 'lucide-react';
 import Link from 'next/link';
+import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
 export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
-    const { data: _session, status } = useSession();
+    const { data: session, status } = useSession();
     const [needsConsent, setNeedsConsent] = useState(false);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
@@ -29,12 +30,32 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                 return;
             }
 
+            const userKey = session?.user?.id || session?.user?.email;
+            const policyStamp = Object.values(POLICY_VERSIONS).join('|');
+            const cacheKey = userKey ? `runflow-consent-ok:${userKey}:${policyStamp}` : null;
+            if (cacheKey) {
+                try {
+                    if (sessionStorage.getItem(cacheKey) === '1') {
+                        setLoading(false);
+                        return;
+                    }
+                } catch {
+                    // Ignore storage errors
+                }
+            }
+
             try {
                 const res = await fetch('/api/user/consent/check');
                 const data = await res.json();
 
                 if (data.needsReconsent) {
                     setNeedsConsent(true);
+                } else if (cacheKey) {
+                    try {
+                        sessionStorage.setItem(cacheKey, '1');
+                    } catch {
+                        // Ignore storage errors
+                    }
                 }
             } catch (error) {
                 console.error('Failed to check consent status:', error);
@@ -44,7 +65,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
         };
 
         checkConsentStatus();
-    }, [status]);
+    }, [status, session?.user?.id, session?.user?.email]);
 
     const handleAcceptAll = async () => {
         setSubmitting(true);
@@ -66,6 +87,15 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
 
             if (!response.ok) {
                 throw new Error('Failed to update consents');
+            }
+
+            const userKey = session?.user?.id || session?.user?.email;
+            if (userKey) {
+                try {
+                    sessionStorage.setItem(`runflow-consent-ok:${userKey}:${Object.values(POLICY_VERSIONS).join('|')}`, '1');
+                } catch {
+                    // Ignore storage errors
+                }
             }
 
             setNeedsConsent(false);

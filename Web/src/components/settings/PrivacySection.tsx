@@ -69,6 +69,16 @@ export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }:
                                             body: JSON.stringify({ consentType: 'HEALTH_DATA', action: 'WITHDRAWN' }),
                                         });
                                         if (!res.ok) throw new Error('Failed');
+                                        try {
+                                            for (let i = sessionStorage.length - 1; i >= 0; i--) {
+                                                const k = sessionStorage.key(i);
+                                                if (k && k.startsWith('runflow-consent-ok:')) {
+                                                    sessionStorage.removeItem(k);
+                                                }
+                                            }
+                                        } catch {
+                                            // Ignore storage errors
+                                        }
                                         setHealthTrackingEnabled(false);
                                         setShowWithdrawConfirm(false);
                                         setMessage('Consent withdrawn. Health data deleted.');

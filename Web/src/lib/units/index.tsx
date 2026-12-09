@@ -14,55 +14,78 @@ const UnitContext = createContext<UnitContextType>({
     isLoading: true,
 });
 
+const UNITS_STORAGE_KEY = 'runflow-units';
+const UNITS_SESSION_SYNC_KEY = 'runflow-units-synced';
+
 export function UnitProvider({ children }: { children: ReactNode }) {
-    const { status } = useSession();
+    const { data: session, status } = useSession();
+    const userKey = session?.user?.id || session?.user?.email || null;
+    const storageKey = userKey ? `${UNITS_STORAGE_KEY}:${userKey}` : UNITS_STORAGE_KEY;
+    const sessionSyncKey = userKey ? `${UNITS_SESSION_SYNC_KEY}:${userKey}` : null;
+
+    // Local state to handle immediate storage sync and avoid flash if possible
+    const [useImperial, setUseImperial] = useState(false);
+    const [isInitialized, setIsInitialized] = useState(false);
+    const [needsServerSync, setNeedsServerSync] = useState(false);
+
+    // Load user-scoped unit preference and re-evaluate whenever auth state or account changes
+    useEffect(() => {
+        if (status === 'unauthenticated') {
+            setUseImperial(false);
+            setNeedsServerSync(false);
+            setIsInitialized(true);
+            return;
+        }
+        try {
+            const saved = localStorage.getItem(storageKey);
+            if (saved) {
+                setUseImperial(saved === 'imperial');
+            } else {
+                setUseImperial(false);
+            }
+            const alreadySynced = sessionSyncKey ? sessionStorage.getItem(sessionSyncKey) === '1' : false;
+            setNeedsServerSync(status === 'authenticated' && !(saved && alreadySynced));
+        } catch (e) {
+            console.error('Failed to read units from local storage', e);
+            setNeedsServerSync(status === 'authenticated');
+        } finally {
+            setIsInitialized(true);
+        }
+    }, [status, storageKey, sessionSyncKey]);
+
     const { data: settings, isLoading: isQueryLoading } = useQuery({
-        queryKey: ['user-settings'],
+        queryKey: ['user-settings', userKey],
         queryFn: async () => {
             const res = await fetch('/api/settings/update-vdot');
             if (!res.ok) throw new Error('Failed to fetch settings');
             return res.json();
         },
-        enabled: status === 'authenticated',
-        staleTime: 5 * 60 * 1000,
+        enabled: status === 'authenticated' && isInitialized && needsServerSync,
+        staleTime: 30 * 60 * 1000,
         refetchOnWindowFocus: false,
     });
-
-    // Local state to handle immediate storage sync and avoid flash if possible
-    const [useImperial, setUseImperial] = useState(false);
-    const [isInitialized, setIsInitialized] = useState(false);
-
-    // Load from local storage on mount
-    useEffect(() => {
-        try {
-            const saved = localStorage.getItem('runflow-units');
-            if (saved) {
-                setUseImperial(saved === 'imperial');
-            }
-        } catch (e) {
-            console.error('Failed to read units from local storage', e);
-        } finally {
-            setIsInitialized(true);
-        }
-    }, []);
 
     // Sync from server settings when available
     useEffect(() => {
         if (settings?.useImperial !== undefined) {
             setUseImperial(settings.useImperial);
+            setNeedsServerSync(false);
             try {
-                localStorage.setItem('runflow-units', settings.useImperial ? 'imperial' : 'metric');
+                localStorage.setItem(storageKey, settings.useImperial ? 'imperial' : 'metric');
+                if (sessionSyncKey) {
+                    sessionStorage.setItem(sessionSyncKey, '1');
+                }
             } catch {
                 // Ignore storage errors
             }
         }
-    }, [settings]);
+    }, [settings, storageKey, sessionSyncKey]);
 
     // Safe access to local storage
     const getStoredUnit = () => {
         if (typeof window === 'undefined') return null;
         try {
-            return localStorage.getItem('runflow-units');
+            return localStorage.getItem(storageKey);
         } catch {
             return null;
         }

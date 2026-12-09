@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes';
 import { toast, Toaster } from 'sonner';
 
 // Polling configuration
+const INITIAL_POLL_DELAY_MS = 4000; // Defer initial poll so it does not compete with critical page APIs
 const POLL_INTERVAL = 30000; // 30 seconds
 const MAX_RETRY_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 5000; // Start with 5 seconds
@@ -23,9 +24,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     const retryCountRef = useRef(0);
     const pollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const retryTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const activeRef = useRef(false);
 
     const pollNotifications = useCallback(async () => {
-        if (!session?.user?.id) return;
+        if (!session?.user?.id || !activeRef.current) return;
 
         try {
             const res = await fetch('/api/notifications');
@@ -34,6 +36,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             }
 
             const notifications = await res.json();
+            if (!activeRef.current) return;
 
             if (Array.isArray(notifications) && notifications.length > 0) {
                 const idsToMarkRead: string[] = [];
@@ -63,7 +66,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             // Exponential backoff on consecutive errors
             retryCountRef.current++;
 
-            if (retryCountRef.current <= MAX_RETRY_ATTEMPTS) {
+            if (activeRef.current && retryCountRef.current <= MAX_RETRY_ATTEMPTS) {
                 const backoffDelay = BASE_BACKOFF_MS * Math.pow(2, retryCountRef.current - 1);
 
                 retryTimeoutRef.current = setTimeout(() => {
@@ -74,7 +77,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         }
 
         // Schedule next poll only if we haven't hit max retries
-        if (retryCountRef.current === 0) {
+        if (activeRef.current && retryCountRef.current === 0) {
             pollTimeoutRef.current = setTimeout(pollNotifications, POLL_INTERVAL);
         }
     }, [session?.user?.id]);
@@ -86,11 +89,13 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     useEffect(() => {
         if (!session?.user?.id) return;
 
-        // Initial check
-        pollNotifications();
+        activeRef.current = true;
+        // Defer initial check so above-the-fold page requests finish first
+        pollTimeoutRef.current = setTimeout(pollNotifications, INITIAL_POLL_DELAY_MS);
 
         // Cleanup
         return () => {
+            activeRef.current = false;
             if (pollTimeoutRef.current) {
                 clearTimeout(pollTimeoutRef.current);
             }

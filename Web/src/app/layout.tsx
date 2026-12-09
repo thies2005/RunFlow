@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Archivo, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
+import { auth } from '@/auth';
 import AdaptiveLayout from './adaptive-layout';
 import ConsentBanners from '@/components/layout/ConsentBanners';
 import { PendingConsentHandler } from '@/components/PendingConsentHandler';
@@ -18,7 +19,7 @@ const plexMono = IBM_Plex_Mono({
     subsets: ['latin'],
     weight: ['400', '500', '600'],
     display: 'swap',
-    preload: true,
+    preload: false,
     variable: '--font-plex-mono',
     fallback: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
 });
@@ -50,21 +51,21 @@ export const viewport: Viewport = {
     maximumScale: 5,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
     children,
 }: {
     children: React.ReactNode;
 }) {
+    const session = await auth().catch(() => undefined);
+
     return (
         <html lang="en" suppressHydrationWarning className={`${archivo.variable} ${plexMono.variable}`}>
             <head>
-                <link rel="preconnect" href="https://fonts.googleapis.com" />
-                <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
                 <link rel="dns-prefetch" href="https://www.strava.com" />
                 <link rel="dns-prefetch" href="https://dgalywyr863hv.cloudfront.net" />
             </head>
             <body>
-                <Providers>
+                <Providers session={session}>
                     <a
                         href="#main-content"
                         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-white focus:px-4 focus:py-2 focus:text-black"
@@ -81,5 +82,3 @@ export default function RootLayout({
         </html>
     );
 }
-
-

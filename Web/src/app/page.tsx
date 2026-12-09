@@ -4,8 +4,10 @@ import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
-import { PullToRefresh } from '@/components';
-import EditWorkoutModal from '@/components/EditWorkoutModal';
+import { PullToRefresh } from '@/components/PullToRefresh';
+import dynamic from 'next/dynamic';
+
+const EditWorkoutModal = dynamic(() => import('@/components/EditWorkoutModal'), { ssr: false });
 import DashboardView from '@/components/views/DashboardView';
 import { useDashboardData } from '@/hooks/useDashboardData';
 
@@ -31,6 +33,12 @@ export default function Dashboard() {
         closeEditWorkout,
         invalidateAll,
     } = useDashboardData({ status, userId: session?.user?.id });
+
+    useEffect(() => {
+        if (status === 'unauthenticated') {
+            router.replace('/login');
+        }
+    }, [status, router]);
 
     useEffect(() => {
         if (status === 'loading') {
@@ -66,16 +74,7 @@ export default function Dashboard() {
         );
     }
 
-    if (status === 'authenticated' && isLoading) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-background">
-                <div className="text-foreground-muted">Loading dashboard...</div>
-            </div>
-        );
-    }
-
     if (status === 'unauthenticated') {
-        router.push('/login');
         return null;
     }
 
@@ -97,14 +96,16 @@ export default function Dashboard() {
                 showHeader={true}
             />
 
-            <EditWorkoutModal
-                key={editingWorkout?.id ?? 'new'}
-                isOpen={!!editingWorkout}
-                onClose={closeEditWorkout}
-                workout={editingWorkout}
-                goalId={activeGoal?.id}
-                initialComplete={initialComplete}
-            />
+            {editingWorkout && (
+                <EditWorkoutModal
+                    key={editingWorkout.id ?? 'new'}
+                    isOpen={true}
+                    onClose={closeEditWorkout}
+                    workout={editingWorkout}
+                    goalId={activeGoal?.id}
+                    initialComplete={initialComplete}
+                />
+            )}
         </PullToRefresh>
     );
 }

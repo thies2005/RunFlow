@@ -126,7 +126,7 @@ export default function WorkoutScheduleCard({
     }, []);
 
     // Fetch daily readiness score (share queryKey with ReadinessCard to deduplicate request)
-    const todayStr = useMemo(() => getCurrentUtcDayKey(), []);
+    const todayStr = getCurrentUtcDayKey();
     const { data: readinessData } = useQuery({
         queryKey: ['readiness-daily', todayStr],
         queryFn: async () => {

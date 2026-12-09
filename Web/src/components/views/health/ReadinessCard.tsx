@@ -75,9 +75,10 @@ interface ReadinessCardProps {
     tsb?: number | null;
     workloadRatio?: number | null;
     hasLoad?: boolean;
+    deferFetch?: boolean;
 }
 
-export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoad }: ReadinessCardProps = {}) {
+export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoad, deferFetch = false }: ReadinessCardProps = {}) {
     const queryClient = useQueryClient();
     const { openCoach } = useCoachDrawer();
     const today = getCurrentUtcDayKey();
@@ -85,14 +86,17 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
     const sixDaysAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6));
     const startKey = toUtcDayKey(sixDaysAgo);
 
-    const { data: daily, isLoading, isError, error, refetch } = useQuery({
+    const { data: daily, isLoading: isDailyQueryLoading, isError, error, refetch } = useQuery({
         queryKey: ['readiness-daily', today],
         queryFn: async () => {
             const res = await fetch(`/api/health/readiness/daily?date=${today}`);
             if (!res.ok) throw new Error('Failed to fetch readiness');
             return res.json() as Promise<DailyReadiness | null>;
         },
+        enabled: !deferFetch,
+        staleTime: 60_000,
     });
+    const isLoading = deferFetch || isDailyQueryLoading;
 
     const { data: history = [] } = useQuery({
         queryKey: ['readiness-history', startKey, today],
@@ -364,7 +368,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                 const span = maxS - minS || 1;
                 const pts = chartData.map((d, i) => {
                     const x = (i / (chartData.length - 1)) * w;
-                    const y = h - padY - ((d.score - minS) / span) * (h - padY * 2);
+                    const y = maxS === minS ? h / 2 : h - padY - ((d.score - minS) / span) * (h - padY * 2);
                     return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
                 });
                 const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');

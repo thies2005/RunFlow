@@ -9,12 +9,15 @@ import {
     XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
 import { chartAxis, chartGrid } from '@/components/charts/chartTheme';
-import RacePredictionChart from '@/components/RacePredictionChart';
-import RacePredictionTimeChart from '@/components/RacePredictionTimeChart';
+import dynamic from 'next/dynamic';
 import CombinedAnalyticsChart, { TimeRange } from '@/components/CombinedAnalyticsChart';
-import SplitPmcChart, { PmcRange } from '@/components/Analytics/SplitPmcChart';
-import ZoneDistributionSection from '@/components/Analytics/ZoneDistributionSection';
-import CyclingAnalyticsSection from '@/components/Analytics/CyclingAnalyticsSection';
+import type { PmcRange } from '@/components/Analytics/SplitPmcChart';
+
+const RacePredictionChart = dynamic(() => import('@/components/RacePredictionChart'), { ssr: false });
+const RacePredictionTimeChart = dynamic(() => import('@/components/RacePredictionTimeChart'), { ssr: false });
+const SplitPmcChart = dynamic(() => import('@/components/Analytics/SplitPmcChart'), { ssr: false });
+const ZoneDistributionSection = dynamic(() => import('@/components/Analytics/ZoneDistributionSection'), { ssr: false });
+const CyclingAnalyticsSection = dynamic(() => import('@/components/Analytics/CyclingAnalyticsSection'), { ssr: false });
 import { Footer } from '@/components';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
 import { formatTime, formatPace } from '@/lib/metrics/vdot';

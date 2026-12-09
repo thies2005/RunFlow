@@ -3,7 +3,10 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { RefreshCw, ArrowLeft, Plus } from 'lucide-react';
-import { ActivityList, Footer, ErrorBoundary, PullToRefresh } from '@/components';
+import { ActivityList } from '@/components/ActivityList';
+import { Footer } from '@/components/Footer';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import { AppTopBar } from '@/components/layout/AppTopBar';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useSession } from 'next-auth/react';

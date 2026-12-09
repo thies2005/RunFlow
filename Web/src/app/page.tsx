@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
-import { PullToRefresh } from '@/components';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import dynamic from 'next/dynamic';
 
 const EditWorkoutModal = dynamic(() => import('@/components/EditWorkoutModal'), { ssr: false });
@@ -64,14 +64,6 @@ export default function Dashboard() {
                         Retry
                     </button>
                 </div>
-            </div>
-        );
-    }
-
-    if (status === 'authenticated' && isLoading) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-background">
-                <div className="text-foreground-muted">Loading dashboard...</div>
             </div>
         );
     }

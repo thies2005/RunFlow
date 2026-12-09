@@ -1,12 +1,7 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { Suspense } from 'react';
-
-const HealthView = dynamic(() => import('@/components/views/HealthView'), {
-    loading: () => <div className="min-h-screen bg-background flex items-center justify-center"><div className="text-foreground-muted">Loading health...</div></div>,
-    ssr: false,
-});
+import HealthView from '@/components/views/HealthView';
 
 export default function HealthPage() {
     return (

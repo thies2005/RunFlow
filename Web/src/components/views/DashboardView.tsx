@@ -7,7 +7,11 @@ import { useState, useEffect, useRef } from 'react';
 import { Session } from 'next-auth';
 import { signIn } from 'next-auth/react';
 import { useQueryClient, type UseMutationResult } from '@tanstack/react-query';
-import { RaceCountdown, ActivityList, Footer, MinimalistPillsMenu, UserAvatar } from '@/components';
+import { RaceCountdown } from '@/components/RaceCountdown';
+import { ActivityList } from '@/components/ActivityList';
+import { Footer } from '@/components/Footer';
+import { MinimalistPillsMenu } from '@/components/MinimalistPillsMenu';
+import { UserAvatar } from '@/components/UserAvatar';
 import { AppTopBar } from '@/components/layout/AppTopBar';
 import TrainingStatusCard, {
     readDashboardLayoutMode,

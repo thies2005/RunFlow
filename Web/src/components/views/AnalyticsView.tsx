@@ -15,7 +15,7 @@ const RacePredictionTimeChart = dynamic(() => import('@/components/RacePredictio
 const SplitPmcChart = dynamic(() => import('@/components/Analytics/SplitPmcChart'), { ssr: false });
 const ZoneDistributionSection = dynamic(() => import('@/components/Analytics/ZoneDistributionSection'), { ssr: false });
 const CyclingAnalyticsSection = dynamic(() => import('@/components/Analytics/CyclingAnalyticsSection'), { ssr: false });
-import { Footer } from '@/components';
+import { Footer } from '@/components/Footer';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
 import { formatTime, formatPace } from '@/lib/metrics/vdot';
 

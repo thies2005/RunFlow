@@ -5,7 +5,7 @@ import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
-import { ConnectWithStravaButton } from '@/components';
+import { ConnectWithStravaButton } from '@/components/StravaLogos';
 import ForgotPasswordModal from '@/components/auth/ForgotPasswordModal';
 
 import { safeRelativePath } from '@/lib/safe-relative-path';

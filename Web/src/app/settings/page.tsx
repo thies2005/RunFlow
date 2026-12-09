@@ -9,10 +9,12 @@ import { AppSettingsSubPage } from '@/components/settings/AppSettingsSubPage';
 import { BiometricsSubPage } from '@/components/settings/BiometricsSubPage';
 import { ConnectionsSubPage } from '@/components/settings/ConnectionsSubPage';
 import { HrZonesSubPage } from '@/components/settings/HrZonesSubPage';
+import { GearManager } from '@/components/gear/GearManager';
 
 const tabs = [
     { id: 'biometrics', label: 'Biometrics', Content: BiometricsSubPage },
     { id: 'hr-zones', label: 'Heart Rate & Power Zones', Content: HrZonesSubPage },
+    { id: 'gear', label: 'Gear & Shoes', Content: GearManager },
     { id: 'connections', label: 'Connections', Content: ConnectionsSubPage },
     { id: 'app-settings', label: 'App Settings', Content: AppSettingsSubPage },
 ];

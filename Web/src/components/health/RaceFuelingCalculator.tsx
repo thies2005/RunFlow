@@ -1,0 +1,184 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Flame, Droplets, Zap, Clock } from 'lucide-react';
+import {
+    calculateRaceFuelingPlan,
+    type HeatCondition,
+    type RaceFuelingPreset,
+} from '@/lib/metrics/raceFueling';
+
+const PRESET_DEFAULTS: Record<RaceFuelingPreset, { label: string; minutes: number }> = {
+    TEN_K: { label: '10K', minutes: 45 },
+    HALF_MARATHON: { label: 'Half Marathon', minutes: 100 },
+    MARATHON: { label: 'Marathon', minutes: 210 },
+    HALF_IRONMAN: { label: '70.3 Triathlon', minutes: 300 },
+    IRONMAN: { label: '140.6 Triathlon', minutes: 630 },
+    CUSTOM: { label: 'Custom', minutes: 120 },
+};
+
+export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightKg?: number }) {
+    const [preset, setPreset] = useState<RaceFuelingPreset>('HALF_MARATHON');
+    const [durationMinutes, setDurationMinutes] = useState<number>(PRESET_DEFAULTS.HALF_MARATHON.minutes);
+    const [bodyWeightKg, setBodyWeightKg] = useState<number>(defaultWeightKg);
+    const [heat, setHeat] = useState<HeatCondition>('MODERATE');
+    const [gelCarbsGrams, setGelCarbsGrams] = useState<number>(25);
+    const [gutTrained, setGutTrained] = useState<boolean>(false);
+
+    const plan = useMemo(
+        () =>
+            calculateRaceFuelingPlan({
+                preset,
+                durationMinutes,
+                bodyWeightKg,
+                heat,
+                gelCarbsGrams,
+                gutTrained,
+            }),
+        [preset, durationMinutes, bodyWeightKg, heat, gelCarbsGrams, gutTrained]
+    );
+
+    return (
+        <div className="rounded-xl border border-line bg-background-secondary p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 className="text-sm font-semibold text-foreground">Race Fueling Calculator</h3>
+                    <p className="text-xs text-foreground-muted">
+                        Hourly carbs, gel timing, fluids, and sodium tailored to race duration and heat.
+                    </p>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                    {(Object.keys(PRESET_DEFAULTS) as RaceFuelingPreset[]).map((key) => (
+                        <button
+                            key={key}
+                            type="button"
+                            onClick={() => {
+                                setPreset(key);
+                                if (key !== 'CUSTOM') setDurationMinutes(PRESET_DEFAULTS[key].minutes);
+                            }}
+                            className={`rounded px-2 py-1 text-[11px] font-medium border transition-colors ${
+                                preset === key
+                                    ? 'border-accent-blue bg-accent-blue text-white'
+                                    : 'border-line bg-background text-foreground-muted hover:text-foreground'
+                            }`}
+                        >
+                            {PRESET_DEFAULTS[key].label}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                    <label className="block text-[11px] text-foreground-muted mb-1">Est. Finish (min)</label>
+                    <input
+                        type="number"
+                        min={20}
+                        max={1200}
+                        value={durationMinutes}
+                        onChange={(e) => {
+                            setPreset('CUSTOM');
+                            setDurationMinutes(Math.max(20, Number(e.target.value) || 60));
+                        }}
+                        className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
+                    />
+                </div>
+                <div>
+                    <label className="block text-[11px] text-foreground-muted mb-1">Body Weight (kg)</label>
+                    <input
+                        type="number"
+                        min={35}
+                        max={150}
+                        value={bodyWeightKg}
+                        onChange={(e) => setBodyWeightKg(Math.max(35, Number(e.target.value) || 70))}
+                        className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
+                    />
+                </div>
+                <div>
+                    <label className="block text-[11px] text-foreground-muted mb-1">Conditions</label>
+                    <select
+                        value={heat}
+                        onChange={(e) => setHeat(e.target.value as HeatCondition)}
+                        className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground"
+                    >
+                        <option value="COOL">Cool (&lt;12°C)</option>
+                        <option value="MODERATE">Moderate (12–20°C)</option>
+                        <option value="WARM">Warm (20–27°C)</option>
+                        <option value="HOT">Hot (&gt;27°C)</option>
+                    </select>
+                </div>
+                <div>
+                    <label className="block text-[11px] text-foreground-muted mb-1">Gel Size (g carbs)</label>
+                    <input
+                        type="number"
+                        min={15}
+                        max={50}
+                        value={gelCarbsGrams}
+                        onChange={(e) => setGelCarbsGrams(Math.max(15, Number(e.target.value) || 25))}
+                        className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
+                    />
+                </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-foreground-muted cursor-pointer">
+                <input
+                    type="checkbox"
+                    checked={gutTrained}
+                    onChange={(e) => setGutTrained(e.target.checked)}
+                    className="rounded border-line"
+                />
+                Gut-trained athlete (high-carb 65–85 g/hr dual-source mix)
+            </label>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
+                <div className="rounded-lg border border-line bg-background p-3">
+                    <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
+                        <Flame className="w-3.5 h-3.5 text-amber-400" />
+                        Carbs / hr
+                    </div>
+                    <div className="text-lg font-bold text-foreground mt-0.5">{plan.carbsPerHourGrams} g</div>
+                    <div className="text-[11px] text-foreground-muted">{plan.totalCarbsGrams} g total</div>
+                </div>
+                <div className="rounded-lg border border-line bg-background p-3">
+                    <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
+                        <Clock className="w-3.5 h-3.5 text-accent-blue" />
+                        Gel Schedule
+                    </div>
+                    <div className="text-lg font-bold text-foreground mt-0.5">
+                        {plan.gelsTotal > 0 ? `${plan.gelsTotal} gels` : 'Optional'}
+                    </div>
+                    <div className="text-[11px] text-foreground-muted">
+                        {plan.gelIntervalMinutes > 0 ? `Every ~${plan.gelIntervalMinutes} min` : 'Mouth rinse'}
+                    </div>
+                </div>
+                <div className="rounded-lg border border-line bg-background p-3">
+                    <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
+                        <Droplets className="w-3.5 h-3.5 text-sky-400" />
+                        Fluids / hr
+                    </div>
+                    <div className="text-lg font-bold text-foreground mt-0.5">{plan.fluidPerHourMl} ml</div>
+                    <div className="text-[11px] text-foreground-muted">{(plan.totalFluidMl / 1000).toFixed(1)} L total</div>
+                </div>
+                <div className="rounded-lg border border-line bg-background p-3">
+                    <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
+                        <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                        Sodium / hr
+                    </div>
+                    <div className="text-lg font-bold text-foreground mt-0.5">{plan.sodiumPerHourMg} mg</div>
+                    <div className="text-[11px] text-foreground-muted">{plan.totalSodiumMg} mg total</div>
+                </div>
+            </div>
+
+            <div className="rounded-lg bg-background-tertiary/70 border border-line/70 p-3 text-xs text-foreground-muted space-y-1">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-foreground">
+                    <span>Carb-load (48h): <strong className="font-mono">{plan.preRaceCarbLoadGramsPerDay} g/day</strong></span>
+                    <span>Race breakfast: <strong className="font-mono">{plan.preRaceBreakfastCarbsGrams} g carbs</strong></span>
+                    <span>Caffeine: <strong className="font-mono">{plan.caffeineRangeMg.min}–{plan.caffeineRangeMg.max} mg</strong></span>
+                </div>
+                {plan.notes.map((note, idx) => (
+                    <p key={idx} className="text-[11px] text-foreground-muted">• {note}</p>
+                ))}
+            </div>
+        </div>
+    );
+}

@@ -37,6 +37,7 @@ Open **Environment Variables → Preview Deployment Environment Variables**. Ena
 | `CRON_SECRET` | `openssl rand -hex 32` |
 | `NEXTAUTH_URL` | `$COOLIFY_URL` with interpolation enabled |
 | `NEXT_PUBLIC_APP_URL` | `$COOLIFY_URL` with interpolation enabled |
+| `AUTH_TRUST_HOST` | `true` |
 | `ALLOW_SIGNUPS` | `false` |
 | `PREVIEW_DEV_PASSWORD` | `openssl rand -hex 32` |
 

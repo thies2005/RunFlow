@@ -145,6 +145,19 @@ describe('Environment Validation', () => {
       expect(env.ENCRYPTION_KEY).toBe(validEncryptionKey);
     });
 
+    it('treats empty optional Compose secrets as unset in production', () => {
+      process.env.NEXTAUTH_SECRET = 'super-secret-key-that-is-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+      process.env.ENCRYPTION_KEY = validEncryptionKey;
+      process.env.JWT_SECRET = '';
+      process.env.STRAVA_CLIENT_SECRET = '';
+      Object.defineProperty(process.env, 'NODE_ENV', { value: 'production', writable: true });
+
+      const env = getValidatedEnv();
+      expect(env.JWT_SECRET).toBeUndefined();
+      expect(env.STRAVA_CLIENT_SECRET).toBeUndefined();
+    });
+
     it('should return undefined for missing variables in development', () => {
       Object.defineProperty(process.env, 'NODE_ENV', { value: 'development', writable: true });
       delete process.env.NEXTAUTH_SECRET;

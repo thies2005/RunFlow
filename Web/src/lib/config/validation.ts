@@ -81,8 +81,8 @@ export function validateEnvironmentVariables(): void {
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
     DATABASE_URL: process.env.DATABASE_URL,
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
-    JWT_SECRET: process.env.JWT_SECRET,
-    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET,
+    JWT_SECRET: process.env.JWT_SECRET || undefined,
+    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET || undefined,
   }
 
   const validationResult = envVarSchema.safeParse(envConfig)
@@ -115,7 +115,7 @@ export function getValidatedEnv(): EnvVarSchema {
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET!,
     DATABASE_URL: process.env.DATABASE_URL!,
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,
-    JWT_SECRET: process.env.JWT_SECRET,
-    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET,
+    JWT_SECRET: process.env.JWT_SECRET || undefined,
+    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET || undefined,
   }
 }

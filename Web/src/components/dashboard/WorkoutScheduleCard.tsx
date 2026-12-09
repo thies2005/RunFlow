@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { format, isSameDay, parseISO, startOfDay, startOfWeek, endOfWeek } from 'date-fns';
 import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
+import { getCurrentUtcDayKey } from '@/lib/health/dates';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     Pencil,
@@ -121,10 +122,10 @@ export default function WorkoutScheduleCard({
         };
     }, []);
 
-    // Fetch daily readiness score
-    const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+    // Fetch daily readiness score (share queryKey with ReadinessCard to deduplicate request)
+    const todayStr = useMemo(() => getCurrentUtcDayKey(), []);
     const { data: readinessData } = useQuery({
-        queryKey: ['readiness-today', todayStr],
+        queryKey: ['readiness-daily', todayStr],
         queryFn: async () => {
             const res = await fetch(`/api/health/readiness/daily?date=${todayStr}`);
             if (!res.ok) return null;

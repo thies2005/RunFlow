@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, ReactNode, useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 
 interface UnitContextType {
@@ -18,6 +18,7 @@ const UNITS_STORAGE_KEY = 'runflow-units';
 const UNITS_SESSION_SYNC_KEY = 'runflow-units-synced';
 
 export function UnitProvider({ children }: { children: ReactNode }) {
+    const queryClient = useQueryClient();
     const { data: session, status } = useSession();
     const userKey = session?.user?.id || session?.user?.email || null;
     const storageKey = userKey ? `${UNITS_STORAGE_KEY}:${userKey}` : UNITS_STORAGE_KEY;
@@ -80,6 +81,38 @@ export function UnitProvider({ children }: { children: ReactNode }) {
             }
         }
     }, [settings, storageKey, sessionSyncKey]);
+
+    // Stay in sync when other components (e.g. BiometricsSubPage) invalidate or refetch ['user-settings']
+    useEffect(() => {
+        if (status !== 'authenticated') return;
+        return queryClient.getQueryCache().subscribe((event) => {
+            if (event.type !== 'updated' || event.query.queryKey[0] !== 'user-settings') return;
+            if (event.action.type === 'invalidate') {
+                try {
+                    if (sessionSyncKey) {
+                        sessionStorage.removeItem(sessionSyncKey);
+                    }
+                } catch {
+                    // Ignore storage errors
+                }
+                setNeedsServerSync(true);
+            } else if (event.action.type === 'success') {
+                const nextUseImperial = (event.query.state.data as { useImperial?: boolean } | undefined)?.useImperial;
+                if (typeof nextUseImperial === 'boolean') {
+                    setUseImperial(nextUseImperial);
+                    setNeedsServerSync(false);
+                    try {
+                        localStorage.setItem(storageKey, nextUseImperial ? 'imperial' : 'metric');
+                        if (sessionSyncKey) {
+                            sessionStorage.setItem(sessionSyncKey, '1');
+                        }
+                    } catch {
+                        // Ignore storage errors
+                    }
+                }
+            }
+        });
+    }, [queryClient, status, storageKey, sessionSyncKey]);
 
     // Safe access to local storage
     const getStoredUnit = () => {

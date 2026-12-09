@@ -113,6 +113,22 @@ describe('Phase 4 Navigation & Health IA Simplification', () => {
         });
         global.fetch = jest.fn(async (input: RequestInfo | URL) => {
             const url = typeof input === 'string' ? input : input.toString();
+            if (url.includes('/api/health/bootstrap')) {
+                return new Response(JSON.stringify({
+                    daily: { dailyHealth: { waterIntake: 1000, weight: 70 }, foodLogs: [], supplementLogs: [], meta: {} },
+                    supplements: [],
+                    stacks: [],
+                    target: { dailyCalories: 2200, proteinPercent: 30, carbsPercent: 45, fatsPercent: 25 },
+                    fasting: { enabled: true, goalHours: 16, currentSession: null },
+                    readiness: {
+                        date: '2026-11-15',
+                        compositeScore: 78,
+                        status: 'OPTIMAL',
+                        hrvJson: { todayHrv: 55 },
+                        componentScores: {},
+                    },
+                }), { status: 200 });
+            }
             if (url.includes('/api/health/daily')) {
                 return new Response(JSON.stringify({ dailyHealth: { waterIntake: 1000, weight: 70 }, foodLogs: [], supplementLogs: [], meta: {} }), { status: 200 });
             }
@@ -228,12 +244,12 @@ describe('Phase 4 Navigation & Health IA Simplification', () => {
         // Keyboard navigation ArrowRight -> Trends & Body
         fireEvent.keyDown(todayTab, { key: 'ArrowRight' });
         expect(trendsTab).toHaveAttribute('aria-selected', 'true');
-        expect(screen.getByText('Body Composition')).toBeInTheDocument();
+        expect(await screen.findByText('Body Composition')).toBeInTheDocument();
 
         // Keyboard navigation ArrowRight -> Insights
         fireEvent.keyDown(trendsTab, { key: 'ArrowRight' });
         expect(insightsTab).toHaveAttribute('aria-selected', 'true');
-        expect(screen.getByText('AI Weekly Insights')).toBeInTheDocument();
+        expect(await screen.findByText('AI Weekly Insights')).toBeInTheDocument();
 
         // ArrowLeft -> Trends & Body, then click Today
         fireEvent.keyDown(insightsTab, { key: 'ArrowLeft' });

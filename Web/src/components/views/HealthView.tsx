@@ -113,17 +113,25 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
 
     useEffect(() => {
         const data = bootstrapQuery.data;
-        if (!data || !isAuthed) return;
-        queryClient.setQueryData(['daily-health', todayStr], data.daily);
-        queryClient.setQueryData(['supplements'], data.supplements);
-        queryClient.setQueryData(['supplement-stacks'], data.stacks);
+        const updatedAt = bootstrapQuery.dataUpdatedAt;
+        if (!data || !isAuthed || !updatedAt) return;
+        const hydrateIfNewer = (queryKey: readonly unknown[], value: unknown) => {
+            if (value === undefined) return;
+            const existingUpdatedAt = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+            if (existingUpdatedAt < updatedAt) {
+                queryClient.setQueryData(queryKey, value, { updatedAt });
+            }
+        };
+        hydrateIfNewer(['daily-health', todayStr], data.daily);
+        hydrateIfNewer(['supplements'], data.supplements);
+        hydrateIfNewer(['supplement-stacks'], data.stacks);
         if (session?.user?.id) {
-            queryClient.setQueryData(['nutrition-target', session.user.id], data.target);
+            hydrateIfNewer(['nutrition-target', session.user.id], data.target);
         }
-        queryClient.setQueryData(['fasting-state'], data.fasting);
-        queryClient.setQueryData(['readiness-daily', todayStr], data.readiness);
+        hydrateIfNewer(['fasting-state'], data.fasting);
+        hydrateIfNewer(['readiness-daily', todayStr], data.readiness);
         setHydratedBootstrapKey(bootstrapKey);
-    }, [bootstrapQuery.data, isAuthed, todayStr, session?.user?.id, bootstrapKey, queryClient]);
+    }, [bootstrapQuery.data, bootstrapQuery.dataUpdatedAt, isAuthed, todayStr, session?.user?.id, bootstrapKey, queryClient]);
 
     const isBootstrapSettled = isAuthed && (hydratedBootstrapKey === bootstrapKey || bootstrapQuery.isError);
 

@@ -115,7 +115,7 @@ function PerformanceLoadSvgChart({ series, showStaticDots }: { series: SeriesPoi
         <div className="relative flex-1 min-h-[200px] w-full select-none">
             <svg
                 viewBox={`0 0 ${W} ${H}`}
-                className="w-full h-full min-h-[200px] overflow-visible touch-none"
+                className="w-full h-full min-h-[200px] overflow-visible touch-pan-y"
                 onPointerMove={updateHoverFromPointer}
                 onPointerDown={updateHoverFromPointer}
                 onPointerLeave={() => setHoverIndex(null)}

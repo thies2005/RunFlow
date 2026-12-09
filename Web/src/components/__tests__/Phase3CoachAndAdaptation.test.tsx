@@ -53,7 +53,7 @@ describe('Phase 3 CoachDrawer & ReadinessCard Adaptation', () => {
         });
     });
 
-    it('opens and closes CoachDrawer with contextual prompt and drawer mode', () => {
+    it('opens and closes CoachDrawer with contextual prompt and drawer mode', async () => {
         function Trigger() {
             const { openCoach, isOpen } = useCoachDrawer();
             return (
@@ -81,7 +81,7 @@ describe('Phase 3 CoachDrawer & ReadinessCard Adaptation', () => {
 
         fireEvent.click(screen.getByText('Open'));
         expect(screen.getByTestId('drawer-state').textContent).toBe('open');
-        const chat = screen.getByTestId('mock-aichat');
+        const chat = await screen.findByTestId('mock-aichat');
         expect(chat.getAttribute('data-mode')).toBe('drawer');
         expect(chat.getAttribute('data-prompt')).toBe('How is my readiness?');
         expect(chat.getAttribute('data-autosend')).toBe('true');

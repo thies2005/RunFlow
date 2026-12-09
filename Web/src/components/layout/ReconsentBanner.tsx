@@ -46,6 +46,9 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
 
             try {
                 const res = await fetch('/api/user/consent/check');
+                if (!res.ok) {
+                    return;
+                }
                 const data = await res.json();
 
                 if (data.needsReconsent) {

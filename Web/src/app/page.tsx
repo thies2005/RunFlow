@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
-import { PullToRefresh } from '@/components';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import EditWorkoutModal from '@/components/EditWorkoutModal';
 import DashboardView from '@/components/views/DashboardView';
 import { useDashboardData } from '@/hooks/useDashboardData';

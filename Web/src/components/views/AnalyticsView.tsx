@@ -15,7 +15,7 @@ import CombinedAnalyticsChart, { TimeRange } from '@/components/CombinedAnalytic
 import SplitPmcChart, { PmcRange } from '@/components/Analytics/SplitPmcChart';
 import ZoneDistributionSection from '@/components/Analytics/ZoneDistributionSection';
 import CyclingAnalyticsSection from '@/components/Analytics/CyclingAnalyticsSection';
-import { Footer } from '@/components';
+import { Footer } from '@/components/Footer';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
 import { formatTime, formatPace } from '@/lib/metrics/vdot';
 

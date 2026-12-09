@@ -513,7 +513,7 @@ export async function getCyclingAnalytics(
 
     // Chronological rides series (scrub Strava titles when requested by MCP)
     const ridesSeries = enrichedRides.map(r => {
-        const isStrava = (r as any).stravaId !== null && (r as any).stravaId !== undefined;
+        const isStrava = (r as any).source === 'STRAVA' || ((r as any).stravaId !== null && (r as any).stravaId !== undefined && (r as any).stravaId > 0n);
         const shouldScrub = Boolean(options?.scrubStrava && isStrava);
         return {
             id: r.id,

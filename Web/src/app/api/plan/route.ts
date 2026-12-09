@@ -139,7 +139,7 @@ export async function GET(req: Request) {
             // Cast bigint stravaId to string
             unlinkedActivities = rawUnlinkedActivities.map(a => ({
                 ...a,
-                stravaId: a.stravaId.toString(),
+                stravaId: (a.stravaId?.toString() ?? null),
                 startDate: a.startDate.toISOString() // Ensure Date is string for client consistency if needed, though JSON serialization handles Date
             })) as unknown as ActivityListItem[];
         }
@@ -149,7 +149,7 @@ export async function GET(req: Request) {
             ...w,
             linkedActivity: w.linkedActivity ? {
                 ...w.linkedActivity,
-                stravaId: w.linkedActivity.stravaId.toString(),
+                stravaId: (w.linkedActivity.stravaId?.toString() ?? null),
                 startDate: w.linkedActivity.startDate.toISOString()
             } : null
         }));

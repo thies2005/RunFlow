@@ -20,7 +20,8 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate, type WebhookActivityJob } from './persistence';
+import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate, resolveStravaGear, persistActivityLaps, type WebhookActivityJob } from './persistence';
+import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -304,24 +305,37 @@ export async function syncUserActivities(
                         }
                     }
 
+                    const gearId = await resolveStravaGear(userId, activity);
+                    let savedActivityId: string | null = null;
                     if (isNew) {
                         const createdActivity = await prisma.activity.create({
                             data: {
                                 userId,
                                 stravaId: BigInt(activity.id),
+                                source: 'STRAVA',
+                                externalId: String(activity.id),
+                                gearId,
                                 ...activityData
                             },
                         });
+                        savedActivityId = createdActivity.id;
                         syncedActivityIds.push(createdActivity.id);
                     } else if (needsUpdate) {
                         const updatedActivity = await prisma.activity.update({
                             where: { id: existing.id },
                             data: {
                                 ...activityData,
+                                source: 'STRAVA',
+                                externalId: String(activity.id),
+                                ...(gearId ? { gearId } : {}),
                                 updatedAt: new Date()
                             }
                         });
+                        savedActivityId = updatedActivity.id;
                         syncedActivityIds.push(updatedActivity.id);
+                    }
+                    if (savedActivityId && Array.isArray(activity.laps) && activity.laps.length > 0) {
+                        await persistActivityLaps(savedActivityId, activity.laps, activityData.startDate);
                     }
 
                     if (isNew || needsUpdate) {
@@ -367,6 +381,17 @@ export async function syncUserActivities(
 
         assertLease();
         if (earliestRecoveredActivity) modifiedActivities.push({ startDate: earliestRecoveredActivity });
+        if (syncedActivityIds.length > 0) {
+            try {
+                const pairable = await prisma.activity.findMany({
+                    where: { id: { in: syncedActivityIds }, userId },
+                    select: { id: true, type: true, startDate: true, distance: true, movingTime: true },
+                });
+                await autoPairActivitiesToWorkouts(userId, pairable);
+            } catch (err) {
+                logger.warn('Auto-pair after Strava sync failed', { userId, error: err instanceof Error ? err.message : String(err) });
+            }
+        }
         if (modifiedActivities.length > 0) {
             try {
                 await recomputeStravaFitness(userId, modifiedActivities, true);
@@ -545,9 +570,30 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: () 
     }
 
     assertLease();
+    const gearId = await resolveStravaGear(userId, activity);
     const result = await upsertWebhookActivity(job, activityData);
     if (!result) return null;
     const { created, id, startDate } = result;
+    if (gearId) {
+        await prisma.activity.update({
+            where: { id },
+            data: { gearId, source: 'STRAVA', externalId: String(activity.id) },
+        }).catch(() => {});
+    }
+    if (Array.isArray(activity.laps) && activity.laps.length > 0) {
+        await persistActivityLaps(id, activity.laps, activityData.startDate);
+    }
+    try {
+        await autoPairActivitiesToWorkouts(userId, [{
+            id,
+            type: activityData.type,
+            startDate: activityData.startDate,
+            distance: activityData.distance,
+            movingTime: activityData.movingTime,
+        }]);
+    } catch (err) {
+        logger.warn('Auto-pair after webhook sync failed', { userId, activityId: id, error: err instanceof Error ? err.message : String(err) });
+    }
     if (created) await createNewActivityNotification(userId, activityData.name);
     return { id, startDate };
 }

@@ -645,7 +645,7 @@ export async function GET(req: NextRequest) {
         // Serialize BigInt for recent activities
         const serializedActivities = recentActivities.map(a => ({
             ...a,
-            stravaId: a.stravaId.toString()
+            stravaId: (a.stravaId?.toString() ?? null)
         }));
 
         const responseData = {

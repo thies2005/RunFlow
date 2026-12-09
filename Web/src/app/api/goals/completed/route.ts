@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
                 ...goal.raceResult,
                 raceActivity: goal.raceResult.raceActivity ? {
                     ...goal.raceResult.raceActivity,
-                    stravaId: goal.raceResult.raceActivity.stravaId.toString(),
+                    stravaId: (goal.raceResult.raceActivity.stravaId?.toString() ?? null),
                     startDate: goal.raceResult.raceActivity.startDate.toISOString(),
                 } : null,
             } : null;

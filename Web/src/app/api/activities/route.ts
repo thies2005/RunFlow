@@ -22,6 +22,7 @@ type ActivityWhereClause = {
     distance?: { gte: number };
     startDate?: { gte: Date };
     stravaId?: { gt?: bigint; lt?: bigint };
+    OR?: Array<Record<string, unknown>>;
 };
 
 export async function GET(request: NextRequest) {
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
 
         const where: ActivityWhereClause = { userId: session.user.id };
         if (source === 'strava') where.stravaId = { gt: BigInt(0) };
-        if (source === 'runflow') where.stravaId = { lt: BigInt(0) };
+        if (source === 'runflow') where.OR = [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }];
         if (type) {
             // Validate type against allowed values to prevent Prisma errors
             const validTypes: ActivityType[] = ['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -114,6 +115,17 @@ export async function GET(request: NextRequest) {
                     hrZone5Time: true,
                     hrZone6Time: true,
                     hrZone7Time: true,
+                    powerZone1Time: true,
+                    powerZone2Time: true,
+                    powerZone3Time: true,
+                    powerZone4Time: true,
+                    powerZone5Time: true,
+                    powerZone6Time: true,
+                    powerZone7Time: true,
+                    source: true,
+                    gearId: true,
+                    actualRpe: true,
+                    feel: true,
                     _count: {
                         select: {
                             laps: true,
@@ -137,7 +149,7 @@ export async function GET(request: NextRequest) {
         // Convert BigInt to string and add isLinked flag
         const serialized = activities.map(a => ({
             ...a,
-            stravaId: a.stravaId.toString(),
+            stravaId: a.stravaId?.toString() ?? null,
             isLinked: linkedActivityIds.has(a.id)
         }));
 
@@ -215,7 +227,7 @@ export async function POST(request: NextRequest) {
             // Return the existing activity instead of creating a duplicate
             return NextResponse.json({
                 ...existingActivity,
-                stravaId: existingActivity.stravaId.toString(),
+                stravaId: existingActivity.stravaId?.toString() ?? null,
                 duplicate: true,
                 message: 'Activity already exists'
             });
@@ -287,7 +299,7 @@ export async function POST(request: NextRequest) {
         // Convert BigInt for response
         return NextResponse.json({
             ...activity,
-            stravaId: activity.stravaId.toString(),
+            stravaId: activity.stravaId?.toString() ?? null,
         });
 
     } catch (error) {

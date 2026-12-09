@@ -10,7 +10,9 @@ import {
     Zap,
 } from 'lucide-react';
 import type { WorkoutType, ActivityListItem } from '@/lib/types';
-import ActivityDetailsModal from './ActivityDetailsModal';
+import dynamic from 'next/dynamic';
+
+const ActivityDetailsModal = dynamic(() => import('./ActivityDetailsModal'), { ssr: false });
 import { resolveActivityEffectiveTss } from '@/lib/metrics/effectiveTss';
 
 export function getDisplayActivityName(activity: {
@@ -492,13 +494,15 @@ export function ActivityList({
                 </div>
             </div>
 
-            <ActivityDetailsModal
-                isOpen={!!selectedActivity}
-                onClose={handleModalClose}
-                activity={selectedActivity}
-                userHrMax={userHrMax}
-                vdotCorrectionFactor={vdotCorrectionFactor}
-            />
+            {selectedActivity && (
+                <ActivityDetailsModal
+                    isOpen={true}
+                    onClose={handleModalClose}
+                    activity={selectedActivity}
+                    userHrMax={userHrMax}
+                    vdotCorrectionFactor={vdotCorrectionFactor}
+                />
+            )}
         </>
     );
 }

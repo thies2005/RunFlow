@@ -31,7 +31,10 @@ import {
     type PrimaryLoadMetricMode,
 } from './TrainingStatusCard';
 import { findSmartRescheduleDay } from '@/lib/plans/schedule-utils';
-import ActivityDetailsModal, { getDisplayActivityName } from '../ActivityDetailsModal';
+import dynamic from 'next/dynamic';
+import { getDisplayActivityName } from '../ActivityList';
+
+const ActivityDetailsModal = dynamic(() => import('../ActivityDetailsModal'), { ssr: false });
 
 export type DashboardWorkout = Workout & {
     scheduledDateLocal?: string | null;

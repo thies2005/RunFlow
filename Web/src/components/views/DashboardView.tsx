@@ -25,8 +25,11 @@ import ReadinessCard from '@/components/views/health/ReadinessCard';
 import { UserMetricsProvider } from '@/components/providers/UserMetricsProvider';
 import { interpretTsb } from '@/lib/metrics/fitness';
 import type { Workout, Goal, ActivityListItem, AnalyticsStats, SuggestedRaceActivity } from '@/lib/types';
-import RaceResultModal from '@/components/RaceResultModal';
-import CustomizeDashboardDrawer, { type DashboardSaveStatus } from '@/components/dashboard/CustomizeDashboardDrawer';
+import dynamic from 'next/dynamic';
+import type { DashboardSaveStatus } from '@/components/dashboard/CustomizeDashboardDrawer';
+
+const RaceResultModal = dynamic(() => import('@/components/RaceResultModal'), { ssr: false });
+const CustomizeDashboardDrawer = dynamic(() => import('@/components/dashboard/CustomizeDashboardDrawer'), { ssr: false });
 import {
     applyDashboardPreset,
     normalizeDashboardCustomization,

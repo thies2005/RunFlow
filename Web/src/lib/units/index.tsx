@@ -14,8 +14,34 @@ const UnitContext = createContext<UnitContextType>({
     isLoading: true,
 });
 
+const UNITS_STORAGE_KEY = 'runflow-units';
+const UNITS_SESSION_SYNC_KEY = 'runflow-units-synced';
+
 export function UnitProvider({ children }: { children: ReactNode }) {
     const { status } = useSession();
+
+    // Local state to handle immediate storage sync and avoid flash if possible
+    const [useImperial, setUseImperial] = useState(false);
+    const [isInitialized, setIsInitialized] = useState(false);
+    const [needsServerSync, setNeedsServerSync] = useState(false);
+
+    // Load from local storage on mount and check if already synced this session
+    useEffect(() => {
+        try {
+            const saved = localStorage.getItem(UNITS_STORAGE_KEY);
+            if (saved) {
+                setUseImperial(saved === 'imperial');
+            }
+            const alreadySynced = sessionStorage.getItem(UNITS_SESSION_SYNC_KEY) === '1';
+            setNeedsServerSync(!(saved && alreadySynced));
+        } catch (e) {
+            console.error('Failed to read units from local storage', e);
+            setNeedsServerSync(true);
+        } finally {
+            setIsInitialized(true);
+        }
+    }, []);
+
     const { data: settings, isLoading: isQueryLoading } = useQuery({
         queryKey: ['user-settings'],
         queryFn: async () => {
@@ -23,35 +49,19 @@ export function UnitProvider({ children }: { children: ReactNode }) {
             if (!res.ok) throw new Error('Failed to fetch settings');
             return res.json();
         },
-        enabled: status === 'authenticated',
-        staleTime: 5 * 60 * 1000,
+        enabled: status === 'authenticated' && isInitialized && needsServerSync,
+        staleTime: 30 * 60 * 1000,
         refetchOnWindowFocus: false,
     });
-
-    // Local state to handle immediate storage sync and avoid flash if possible
-    const [useImperial, setUseImperial] = useState(false);
-    const [isInitialized, setIsInitialized] = useState(false);
-
-    // Load from local storage on mount
-    useEffect(() => {
-        try {
-            const saved = localStorage.getItem('runflow-units');
-            if (saved) {
-                setUseImperial(saved === 'imperial');
-            }
-        } catch (e) {
-            console.error('Failed to read units from local storage', e);
-        } finally {
-            setIsInitialized(true);
-        }
-    }, []);
 
     // Sync from server settings when available
     useEffect(() => {
         if (settings?.useImperial !== undefined) {
             setUseImperial(settings.useImperial);
+            setNeedsServerSync(false);
             try {
-                localStorage.setItem('runflow-units', settings.useImperial ? 'imperial' : 'metric');
+                localStorage.setItem(UNITS_STORAGE_KEY, settings.useImperial ? 'imperial' : 'metric');
+                sessionStorage.setItem(UNITS_SESSION_SYNC_KEY, '1');
             } catch {
                 // Ignore storage errors
             }
@@ -62,7 +72,7 @@ export function UnitProvider({ children }: { children: ReactNode }) {
     const getStoredUnit = () => {
         if (typeof window === 'undefined') return null;
         try {
-            return localStorage.getItem('runflow-units');
+            return localStorage.getItem(UNITS_STORAGE_KEY);
         } catch {
             return null;
         }

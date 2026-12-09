@@ -15,13 +15,14 @@ export function UndoRedoButtons({ goalId }: UndoRedoButtonsProps) {
     const queryClient = useQueryClient();
 
     const { data: snapshots } = useQuery({
-        queryKey: ['plan-advanced', goalId, 'snapshots'],
+        queryKey: ['plan-advanced', goalId],
         queryFn: async () => {
             const res = await fetch(`/api/plan-advanced/${goalId}`);
             if (!res.ok) throw new Error('Failed to fetch plan');
-            const data = await res.json();
-            return data.plan?.snapshots || [];
+            return res.json();
         },
+        select: (data: any) => data?.plan?.snapshots || [],
+        enabled: !!goalId,
     });
 
     const undoMutation = useMutation({

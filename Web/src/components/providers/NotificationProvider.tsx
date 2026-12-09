@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes';
 import { toast, Toaster } from 'sonner';
 
 // Polling configuration
+const INITIAL_POLL_DELAY_MS = 4000; // Defer initial poll so it does not compete with critical page APIs
 const POLL_INTERVAL = 30000; // 30 seconds
 const MAX_RETRY_ATTEMPTS = 3;
 const BASE_BACKOFF_MS = 5000; // Start with 5 seconds
@@ -86,8 +87,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     useEffect(() => {
         if (!session?.user?.id) return;
 
-        // Initial check
-        pollNotifications();
+        // Defer initial check so above-the-fold page requests finish first
+        pollTimeoutRef.current = setTimeout(pollNotifications, INITIAL_POLL_DELAY_MS);
 
         // Cleanup
         return () => {

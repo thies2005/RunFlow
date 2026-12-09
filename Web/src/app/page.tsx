@@ -66,14 +66,6 @@ export default function Dashboard() {
         );
     }
 
-    if (status === 'authenticated' && isLoading) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-background">
-                <div className="text-foreground-muted">Loading dashboard...</div>
-            </div>
-        );
-    }
-
     if (status === 'unauthenticated') {
         router.push('/login');
         return null;

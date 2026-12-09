@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Archivo, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
+import { auth } from '@/auth';
 import AdaptiveLayout from './adaptive-layout';
 import ConsentBanners from '@/components/layout/ConsentBanners';
 import { PendingConsentHandler } from '@/components/PendingConsentHandler';
@@ -50,11 +51,13 @@ export const viewport: Viewport = {
     maximumScale: 5,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
     children,
 }: {
     children: React.ReactNode;
 }) {
+    const session = await auth().catch(() => null);
+
     return (
         <html lang="en" suppressHydrationWarning className={`${archivo.variable} ${plexMono.variable}`}>
             <head>
@@ -64,7 +67,7 @@ export default function RootLayout({
                 <link rel="dns-prefetch" href="https://dgalywyr863hv.cloudfront.net" />
             </head>
             <body>
-                <Providers>
+                <Providers session={session}>
                     <a
                         href="#main-content"
                         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-white focus:px-4 focus:py-2 focus:text-black"
@@ -81,5 +84,3 @@ export default function RootLayout({
         </html>
     );
 }
-
-

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { CheckCircle, Shield } from 'lucide-react';
 import Link from 'next/link';
+import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
 export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
     const { data: session, status } = useSession();
@@ -30,7 +31,8 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
             }
 
             const userKey = session?.user?.id || session?.user?.email;
-            const cacheKey = userKey ? `runflow-consent-ok:${userKey}` : null;
+            const policyStamp = Object.values(POLICY_VERSIONS).join('|');
+            const cacheKey = userKey ? `runflow-consent-ok:${userKey}:${policyStamp}` : null;
             if (cacheKey) {
                 try {
                     if (sessionStorage.getItem(cacheKey) === '1') {
@@ -90,7 +92,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
             const userKey = session?.user?.id || session?.user?.email;
             if (userKey) {
                 try {
-                    sessionStorage.setItem(`runflow-consent-ok:${userKey}`, '1');
+                    sessionStorage.setItem(`runflow-consent-ok:${userKey}:${Object.values(POLICY_VERSIONS).join('|')}`, '1');
                 } catch {
                     // Ignore storage errors
                 }

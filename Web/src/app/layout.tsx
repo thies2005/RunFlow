@@ -17,7 +17,7 @@ const archivo = Archivo({
 
 const plexMono = IBM_Plex_Mono({
     subsets: ['latin'],
-    weight: ['400', '600'],
+    weight: ['400', '500', '600'],
     display: 'swap',
     preload: false,
     variable: '--font-plex-mono',
@@ -56,7 +56,7 @@ export default async function RootLayout({
 }: {
     children: React.ReactNode;
 }) {
-    const session = await auth().catch(() => null);
+    const session = await auth().catch(() => undefined);
 
     return (
         <html lang="en" suppressHydrationWarning className={`${archivo.variable} ${plexMono.variable}`}>

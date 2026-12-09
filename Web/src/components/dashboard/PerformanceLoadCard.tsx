@@ -92,19 +92,34 @@ function PerformanceLoadSvgChart({ series, showStaticDots }: { series: SeriesPoi
     const active = hoverIndex !== null ? series[hoverIndex] : null;
     const activeX = hoverIndex !== null ? xAt(hoverIndex) : 0;
 
+    const updateHoverFromPointer = (e: React.PointerEvent<SVGSVGElement>) => {
+        if (series.length === 0) return;
+        const svg = e.currentTarget;
+        let relX: number;
+        const ctm = svg.getScreenCTM();
+        if (ctm) {
+            const pt = svg.createSVGPoint();
+            pt.x = e.clientX;
+            pt.y = e.clientY;
+            relX = pt.matrixTransform(ctm.inverse()).x;
+        } else {
+            const rect = svg.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            relX = ((e.clientX - rect.left) / rect.width) * W;
+        }
+        const ratio = Math.max(0, Math.min(1, (relX - padL) / plotW));
+        setHoverIndex(Math.round(ratio * (series.length - 1)));
+    };
+
     return (
-        <div
-            className="relative flex-1 min-h-[200px] w-full select-none"
-            onMouseLeave={() => setHoverIndex(null)}
-            onMouseMove={(e) => {
-                if (series.length === 0) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const relX = ((e.clientX - rect.left) / rect.width) * W;
-                const ratio = Math.max(0, Math.min(1, (relX - padL) / plotW));
-                setHoverIndex(Math.round(ratio * (series.length - 1)));
-            }}
-        >
-            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full min-h-[200px] overflow-visible">
+        <div className="relative flex-1 min-h-[200px] w-full select-none">
+            <svg
+                viewBox={`0 0 ${W} ${H}`}
+                className="w-full h-full min-h-[200px] overflow-visible touch-none"
+                onPointerMove={updateHoverFromPointer}
+                onPointerDown={updateHoverFromPointer}
+                onPointerLeave={() => setHoverIndex(null)}
+            >
                 {/* Horizontal gridlines */}
                 {loadTicks.map((t) => {
                     const y = yLoad(t);

@@ -35,6 +35,12 @@ export default function Dashboard() {
     } = useDashboardData({ status, userId: session?.user?.id });
 
     useEffect(() => {
+        if (status === 'unauthenticated') {
+            router.replace('/login');
+        }
+    }, [status, router]);
+
+    useEffect(() => {
         if (status === 'loading') {
             sessionTimerRef.current = setTimeout(() => {
                 setSessionTimedOut(true);
@@ -69,7 +75,6 @@ export default function Dashboard() {
     }
 
     if (status === 'unauthenticated') {
-        router.push('/login');
         return null;
     }
 

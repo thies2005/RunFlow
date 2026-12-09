@@ -144,15 +144,7 @@ const withPWAConfig = withPWA({
 
                     return !url.pathname.startsWith("/api/");
                 },
-                handler: "NetworkFirst",
-                options: {
-                    cacheName: "pages",
-                    networkTimeoutSeconds: 5,
-                    expiration: {
-                        maxEntries: 32,
-                        maxAgeSeconds: 24 * 60 * 60,
-                    },
-                },
+                handler: "NetworkOnly",
             },
         ],
     },

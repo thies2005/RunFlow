@@ -5,6 +5,7 @@
 import { prisma } from '@/lib/db';
 import { DAY_MS } from '@/lib/constants';
 import { fenceUntrusted, stripWidgetMarkers } from '@/lib/ai/prompts';
+import { classifyTerrain } from '@/lib/metrics/offlineGeocode';
 
 export interface UserContext {
     // Basic info
@@ -16,10 +17,17 @@ export interface UserContext {
         atl: number;
         tsb: number;
         ctlRunning: number;
+        ctlBike?: number;
+        atlBike?: number;
+        tsbBike?: number;
+        ctl7dDelta?: number;
+        ctl28dDelta?: number;
     };
 
     // Activity history (if accessActivityHistory)
     recentActivities?: {
+        id?: string;
+        name?: string;
         date: string;
         type: string;
         distance: number; // meters
@@ -30,6 +38,8 @@ export interface UserContext {
         cadence?: number;
         tss?: number;
         trimp?: number;
+        aerobicDecoupling?: number;
+        locationLabel?: string;
     }[];
 
     // Heart rate data (if accessHeartRateData)
@@ -109,6 +119,13 @@ export interface UserContext {
             startedAt: string;
             elapsedHours: number;
         };
+        readinessTrend7d?: {
+            days: number;
+            avgScore?: number;
+            avgHrv?: number;
+            avgSleepHours?: number;
+            avgRestingHr?: number;
+        };
         supplements?: {
             totalScheduled: number;
             takenCount: number;
@@ -161,6 +178,10 @@ export interface ActivityContext {
         }[];
         trimp?: number;
         tss?: number;
+        aerobicDecoupling?: number;
+        efficiencyFactor?: number;
+        locationLabel?: string;
+        terrainType?: string;
     };
 
     plannedWorkout?: {
@@ -183,11 +204,10 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
             include: {
                 goals: {
                     where: { isActive: true },
-                    include: { workouts: true },
                 },
                 DailyFitness: {
                     orderBy: { date: 'desc' },
-                    take: 1,
+                    take: 28,
                 },
             },
         }),
@@ -207,11 +227,18 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
     // Fitness metrics
     if (settings.accessFitnessMetrics && user.DailyFitness[0]) {
         const latest = user.DailyFitness[0];
+        const day7 = user.DailyFitness[Math.min(6, user.DailyFitness.length - 1)];
+        const day28 = user.DailyFitness[user.DailyFitness.length - 1];
         context.fitnessMetrics = {
             ctl: latest.ctl,
             atl: latest.atl,
             tsb: latest.tsb,
             ctlRunning: latest.ctlRunning,
+            ctlBike: latest.ctlBike > 0 ? latest.ctlBike : undefined,
+            atlBike: latest.atlBike > 0 ? latest.atlBike : undefined,
+            tsbBike: latest.ctlBike > 0 ? latest.tsbBike : undefined,
+            ctl7dDelta: user.DailyFitness.length >= 2 ? Math.round((latest.ctl - day7.ctl) * 10) / 10 : undefined,
+            ctl28dDelta: user.DailyFitness.length >= 14 ? Math.round((latest.ctl - day28.ctl) * 10) / 10 : undefined,
         };
     }
 
@@ -222,6 +249,8 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
             orderBy: { startDate: 'desc' },
             take: 20,
             select: {
+                id: true,
+                name: true,
                 startDate: true,
                 type: true,
                 distance: true,
@@ -230,11 +259,16 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
                 totalElevation: true,
                 averageCadence: true,
                 runningTss: true,
+                bikeTss: true,
                 trimp: true,
+                aerobicDecoupling: true,
+                locationLabel: true,
             },
         });
 
         context.recentActivities = activities.map((a) => ({
+            id: a.id,
+            name: a.name || undefined,
             date: a.startDate.toISOString().split('T')[0],
             type: a.type,
             distance: a.distance,
@@ -243,8 +277,10 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
             avgHr: a.averageHr || undefined,
             elevationGain: a.totalElevation || undefined,
             cadence: a.averageCadence || undefined,
-            tss: a.runningTss || undefined,
+            tss: a.runningTss || a.bikeTss || undefined,
             trimp: a.trimp || undefined,
+            aerobicDecoupling: a.aerobicDecoupling ?? undefined,
+            locationLabel: a.locationLabel || undefined,
         }));
     }
 
@@ -620,7 +656,11 @@ export async function buildActivityContext(activityId: string, userId: string): 
                 { zone: 7, seconds: activity.hrZone7Time || 0 },
             ].filter((z) => z.seconds > 0),
             trimp: activity.trimp || undefined,
-            tss: activity.runningTss || undefined,
+            tss: activity.runningTss || activity.bikeTss || undefined,
+            aerobicDecoupling: activity.aerobicDecoupling ?? undefined,
+            efficiencyFactor: activity.efficiencyFactor ?? undefined,
+            locationLabel: activity.locationLabel || undefined,
+            terrainType: classifyTerrain(activity.totalElevation, activity.distance),
         },
         plannedWorkout: plannedWorkout
             ? {
@@ -658,7 +698,11 @@ export function formatContextForAi(context: UserContext): string {
 
     if (context.fitnessMetrics) {
         const fm = context.fitnessMetrics;
-        parts.push(`Current Fitness: CTL ${fm.ctl.toFixed(1)}, ATL ${fm.atl.toFixed(1)}, TSB ${fm.tsb.toFixed(1)} (Form: ${fm.tsb > 10 ? 'Fresh' : fm.tsb < -10 ? 'Fatigued' : 'Balanced'})`);
+        let fitLine = `Current Fitness: CTL ${fm.ctl.toFixed(1)}, ATL ${fm.atl.toFixed(1)}, TSB ${fm.tsb.toFixed(1)} (Form: ${fm.tsb > 10 ? 'Fresh' : fm.tsb < -10 ? 'Fatigued' : 'Balanced'})`;
+        if (fm.ctl7dDelta != null) fitLine += ` | 7d CTL ${fm.ctl7dDelta >= 0 ? '+' : ''}${fm.ctl7dDelta}`;
+        if (fm.ctl28dDelta != null) fitLine += `, 28d CTL ${fm.ctl28dDelta >= 0 ? '+' : ''}${fm.ctl28dDelta}`;
+        if (fm.ctlBike != null) fitLine += ` | Bike CTL ${fm.ctlBike.toFixed(1)}, ATL ${(fm.atlBike ?? 0).toFixed(1)}, TSB ${(fm.tsbBike ?? 0).toFixed(1)}`;
+        parts.push(fitLine);
     }
 
     if (context.heartRateData) {
@@ -715,6 +759,10 @@ export function formatContextForAi(context: UserContext): string {
             if (a.avgHr) details += ` | ${Math.round(a.avgHr)}bpm`;
             if (a.elevationGain) details += ` | +${Math.round(a.elevationGain)}m`;
             if (a.tss) details += ` | TSS ${Math.round(a.tss)}`;
+            if (a.aerobicDecoupling != null) details += ` | Decoupling ${a.aerobicDecoupling.toFixed(1)}%`;
+            if (a.locationLabel) details += ` | ${a.locationLabel}`;
+            if (a.name) details += ` | ${fenceUntrusted(a.name.slice(0, 40))}`;
+            if (a.id) details += ` [id:${a.id}]`;
 
             parts.push(`  ${details}`);
         });
@@ -785,6 +833,58 @@ export function formatContextForAi(context: UserContext): string {
     }
 
     return parts.join('\n');
+}
+
+
+/**
+ * Format a focused activity context (including HR zones, decoupling, location, and planned targets)
+ */
+export function formatActivityContextForAi(activityContext: ActivityContext): string {
+    const a = activityContext.activity;
+    const distKm = (a.distance / 1000).toFixed(2);
+    const durMin = Math.round(a.duration / 60);
+    const paceMin = Math.floor(a.pace / 60);
+    const paceSec = Math.floor(a.pace % 60).toString().padStart(2, '0');
+
+    const lines = [
+        `Activity: ${fenceUntrusted(a.name)} [id:${a.id}] (${a.date})`,
+        `Type: ${a.type}${a.locationLabel ? ` | Location: ${a.locationLabel}` : ''}${a.terrainType ? ` | Terrain: ${a.terrainType}` : ''}`,
+        `Distance: ${distKm} km | Duration: ${durMin} min | Pace: ${paceMin}:${paceSec}/km`,
+    ];
+
+    const hrParts: string[] = [];
+    if (a.avgHr) hrParts.push(`Avg HR: ${Math.round(a.avgHr)} bpm`);
+    if (a.maxHr) hrParts.push(`Max HR: ${Math.round(a.maxHr)} bpm`);
+    if (a.aerobicDecoupling != null) hrParts.push(`Aerobic Decoupling: ${a.aerobicDecoupling.toFixed(1)}%`);
+    if (a.efficiencyFactor != null) hrParts.push(`EF: ${a.efficiencyFactor.toFixed(2)}`);
+    if (hrParts.length > 0) lines.push(hrParts.join(' | '));
+
+    const loadParts: string[] = [];
+    if (a.elevationGain) loadParts.push(`Elevation: +${Math.round(a.elevationGain)} m`);
+    if (a.tss) loadParts.push(`TSS: ${Math.round(a.tss)}`);
+    if (a.trimp) loadParts.push(`TRIMP: ${Math.round(a.trimp)}`);
+    if (loadParts.length > 0) lines.push(loadParts.join(' | '));
+
+    if (a.hrZones && a.hrZones.length > 0) {
+        const totalZ = a.hrZones.reduce((s, z) => s + z.seconds, 0);
+        if (totalZ > 0) {
+            const zStr = a.hrZones
+                .map((z) => `Z${z.zone}: ${Math.round((z.seconds / totalZ) * 100)}% (${Math.round(z.seconds / 60)}m)`)
+                .join(', ');
+            lines.push(`HR Zones: ${zStr}`);
+        }
+    }
+
+    if (activityContext.plannedWorkout) {
+        const pw = activityContext.plannedWorkout;
+        const pwParts = [`Planned: ${pw.type} (${fenceUntrusted(pw.description.slice(0, 120))})`];
+        if (pw.targetDistance) pwParts.push(`Target Dist: ${(pw.targetDistance / 1000).toFixed(1)}km`);
+        if (pw.targetDuration) pwParts.push(`Target Dur: ${Math.round(pw.targetDuration / 60)}m`);
+        if (pw.targetHrZone) pwParts.push(`Target HR Zone: Z${pw.targetHrZone}`);
+        lines.push(pwParts.join(' | '));
+    }
+
+    return lines.join('\n');
 }
 
 function formatTime(seconds: number): string {

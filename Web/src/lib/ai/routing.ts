@@ -42,6 +42,7 @@ export const FunctionRouteConfigSchema = z.object({
 export const TierRouteConfigSchema = z.object({
     defaultPrimary: ModelTargetSchema.optional(),
     defaultFallbacks: z.array(ModelTargetSchema).optional(),
+    allowedModels: z.array(ModelTargetSchema).optional(),
     functions: z.partialRecord(z.enum(AI_FUNCTIONS), FunctionRouteConfigSchema.optional()).optional(),
 });
 
@@ -74,6 +75,25 @@ export type GlobalAiSettingsWithProviders = GlobalAiSettings & {
     activeProvider?: AiProvider | null;
     fallbackProvider?: AiProvider | null;
 };
+
+export type AiChatMode = 'fast' | 'deep';
+
+export interface AvailableModelOption {
+    id: string;
+    label: string;
+    providerType: AiProviderType;
+    supportsReasoning: boolean;
+    tierHint: 'fast' | 'deep' | 'balanced';
+}
+
+export interface AvailableModelsResult {
+    isByok: boolean;
+    models: AvailableModelOption[];
+    modeDefaults: {
+        fast: string | null;
+        deep: string | null;
+    };
+}
 
 export interface ResolveCandidateTargetsResult {
     candidates: CandidateTarget[];
@@ -205,7 +225,7 @@ type SkipReason = 'missing_provider' | 'inactive' | 'monthly_limit_exceeded' | '
 export async function resolveCandidateTargets(
     userId: string,
     fn: AiFunction,
-    opts?: { modelOverride?: string }
+    opts?: { modelOverride?: string; enforceTierAllowlist?: boolean }
 ): Promise<ResolveCandidateTargetsResult> {
     const [userSettings, globalSettings] = await Promise.all([
         prisma.userAiSettings.findUnique({ where: { userId } }),
@@ -351,6 +371,39 @@ export async function resolveCandidateTargets(
     const overrideModel = opts?.modelOverride?.trim();
     if (overrideModel) {
         const lowerOverride = overrideModel.toLowerCase();
+
+        // Enforce tier allowlist when requested (e.g. user-supplied modelOverride from /api/ai/chat)
+        if (opts?.enforceTierAllowlist) {
+            const allowedSet = new Set<string>();
+            if (primaryTarget) allowedSet.add(primaryTarget.model.toLowerCase().trim());
+            for (const fb of fallbackTargets) {
+                allowedSet.add(fb.model.toLowerCase().trim());
+            }
+            const tierConfigForAllowlist = tierRoute;
+            if (tierConfigForAllowlist?.allowedModels) {
+                for (const am of tierConfigForAllowlist.allowedModels) {
+                    allowedSet.add(am.model.toLowerCase().trim());
+                }
+            }
+            if (tierConfigForAllowlist?.defaultPrimary) {
+                allowedSet.add(tierConfigForAllowlist.defaultPrimary.model.toLowerCase().trim());
+            }
+            if (tierConfigForAllowlist?.defaultFallbacks) {
+                for (const fb of tierConfigForAllowlist.defaultFallbacks) {
+                    allowedSet.add(fb.model.toLowerCase().trim());
+                }
+            }
+            if (!allowedSet.has(lowerOverride)) {
+                throw new AiProviderError({
+                    code: 'UNAUTHORIZED_MODEL',
+                    httpStatus: 403,
+                    userMessage: `Model "${overrideModel}" is not available on your current plan tier.`,
+                    retryable: false,
+                    shouldFallback: false,
+                });
+            }
+        }
+
         const primaryProvider = primaryTarget ? providerMap.get(primaryTarget.providerId) : undefined;
         if (
             primaryProvider?.isActive &&
@@ -510,6 +563,11 @@ function transformRoutingTargets(
                 ?.map(mapTarget)
                 .filter((t): t is ModelTarget => t !== null)
         );
+        const nextAllowedModels = dedupeTargets(
+            tierConfig.allowedModels
+                ?.map(mapTarget)
+                .filter((t): t is ModelTarget => t !== null)
+        );
 
         let nextFunctions: TierRouteConfig['functions'];
         if (tierConfig.functions) {
@@ -541,9 +599,10 @@ function transformRoutingTargets(
         const cleanedTier: TierRouteConfig = {};
         if (nextPrimary) cleanedTier.defaultPrimary = nextPrimary;
         if (nextFallbacks && nextFallbacks.length > 0) cleanedTier.defaultFallbacks = nextFallbacks;
+        if (nextAllowedModels && nextAllowedModels.length > 0) cleanedTier.allowedModels = nextAllowedModels;
         if (nextFunctions) cleanedTier.functions = nextFunctions;
 
-        if (cleanedTier.defaultPrimary || cleanedTier.defaultFallbacks || cleanedTier.functions) {
+        if (cleanedTier.defaultPrimary || cleanedTier.defaultFallbacks || cleanedTier.allowedModels || cleanedTier.functions) {
             nextTiers[tier] = cleanedTier;
         }
     }
@@ -653,4 +712,146 @@ export async function checkPlanBuilderEligibility(
     }
 
     return { isPremium, canUsePlanBuilder: false };
+}
+
+
+function classifyModelHint(model: string): { supportsReasoning: boolean; tierHint: 'fast' | 'deep' | 'balanced' } {
+    const lower = model.toLowerCase();
+    const isFast =
+        lower.includes('flash') ||
+        lower.includes('mini') ||
+        lower.includes('haiku') ||
+        lower.includes('nano') ||
+        lower.includes('instant');
+    const isDeep =
+        lower.includes('pro') ||
+        lower.includes('opus') ||
+        lower.includes('sonnet') ||
+        lower.includes('r1') ||
+        lower.includes('o1') ||
+        lower.includes('o3') ||
+        lower.includes('o4') ||
+        lower.includes('gpt-5') ||
+        lower.includes('kimi-k2') ||
+        lower.includes('reasoning') ||
+        lower.includes('thinking');
+    const supportsReasoning =
+        isDeep ||
+        lower.includes('gemini-2.5') ||
+        lower.includes('gemini-3') ||
+        lower.includes('claude-3-7') ||
+        lower.includes('claude-4') ||
+        lower.includes('claude-sonnet-4') ||
+        lower.includes('claude-opus-4');
+
+    const tierHint: 'fast' | 'deep' | 'balanced' = isFast ? 'fast' : isDeep ? 'deep' : 'balanced';
+    return { supportsReasoning, tierHint };
+}
+
+function formatModelLabel(model: string): string {
+    const clean = model.replace(/^models\//, '');
+    const parts = clean.split('/');
+    return parts[parts.length - 1] || clean;
+}
+
+/**
+ * Return the tier-allowed models (or BYOK model) and fast/deep defaults for the in-app Model Picker.
+ */
+export async function getAvailableModelsForUser(userId: string): Promise<AvailableModelsResult> {
+    const [userSettings, globalSettings, allProviders] = await Promise.all([
+        prisma.userAiSettings.findUnique({ where: { userId } }),
+        prisma.globalAiSettings.findUnique({
+            where: { id: 'singleton' },
+            include: { activeProvider: true, fallbackProvider: true },
+        }),
+        prisma.aiProvider.findMany({ where: { isActive: true } }),
+    ]);
+
+    if (!userSettings) {
+        return { isByok: false, models: [], modeDefaults: { fast: null, deep: null } };
+    }
+
+    // BYOK user
+    if (userSettings.customApiKey) {
+        const defaultModel = userSettings.customModel || 'gpt-4o-mini';
+        const hint = classifyModelHint(defaultModel);
+        return {
+            isByok: true,
+            models: [
+                {
+                    id: defaultModel,
+                    label: formatModelLabel(defaultModel),
+                    providerType: 'openai',
+                    supportsReasoning: hint.supportsReasoning,
+                    tierHint: hint.tierHint,
+                },
+            ],
+            modeDefaults: { fast: defaultModel, deep: defaultModel },
+        };
+    }
+
+    if (!globalSettings) {
+        return { isByok: false, models: [], modeDefaults: { fast: null, deep: null } };
+    }
+
+    const usageTier = (userSettings.usageTier || 'none').toLowerCase().trim();
+    const parsedRouting = parseRoutingConfig(globalSettings.routingConfig);
+    const providerMap = new Map<string, AiProvider>(allProviders.map((p) => [p.id, p]));
+
+    const collected: Array<{ model: string; providerType: AiProviderType }> = [];
+    const seen = new Set<string>();
+    const addTarget = (target?: ModelTarget | null) => {
+        if (!target?.model) return;
+        const provider = providerMap.get(target.providerId);
+        if (!provider?.isActive) return;
+        const key = target.model.toLowerCase().trim();
+        if (seen.has(key)) return;
+        seen.add(key);
+        collected.push({
+            model: target.model.trim(),
+            providerType: provider.type as AiProviderType,
+        });
+    };
+
+    const tierConfig = isAiTier(usageTier) ? parsedRouting?.tiers?.[usageTier] : undefined;
+    if (tierConfig) {
+        const chatConfig = tierConfig.functions?.chat;
+        addTarget(chatConfig?.primary);
+        chatConfig?.fallbacks?.forEach(addTarget);
+        addTarget(tierConfig.defaultPrimary);
+        tierConfig.defaultFallbacks?.forEach(addTarget);
+        tierConfig.allowedModels?.forEach(addTarget);
+    } else {
+        if (globalSettings.activeProvider?.isActive) {
+            const legacyModel = getLegacyModelForFunction(globalSettings, 'chat');
+            addTarget({ providerId: globalSettings.activeProvider.id, model: legacyModel });
+        }
+        if (globalSettings.fallbackProvider?.isActive) {
+            const fbModel = getLegacyModelForFunction(globalSettings, 'chat');
+            addTarget({ providerId: globalSettings.fallbackProvider.id, model: fbModel });
+        }
+    }
+
+    const models: AvailableModelOption[] = collected.map(({ model, providerType }) => {
+        const { supportsReasoning, tierHint } = classifyModelHint(model);
+        return {
+            id: model,
+            label: formatModelLabel(model),
+            providerType,
+            supportsReasoning,
+            tierHint,
+        };
+    });
+
+    const fastCandidate = models.find((m) => m.tierHint === 'fast')?.id ?? models[0]?.id ?? null;
+    const deepCandidate = models.find((m) => m.tierHint === 'deep')?.id ?? models[models.length - 1]?.id ?? fastCandidate;
+
+    return {
+        isByok: false,
+        models,
+        modeDefaults: {
+            fast: fastCandidate,
+            deep: deepCandidate,
+        },
+    };
 }

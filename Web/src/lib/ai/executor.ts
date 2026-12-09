@@ -16,8 +16,12 @@ import {
 import {
     AiImageInput,
     AiRequestOptions,
+    AiToolCompletionResult,
+    AiToolDefinition,
+    AiToolLoopMessage,
     ChatMessage,
     generateCompletion,
+    generateCompletionWithTools,
     generateVisionCompletion,
     streamChat,
 } from './providers';
@@ -35,8 +39,16 @@ export interface StreamExecutionResult {
     attempts: number;
 }
 
+export interface ToolExecutionResult {
+    result: AiToolCompletionResult;
+    targetUsed: CandidateTarget;
+    attempts: number;
+}
+
 export type ExecutorRequestOptions = AiRequestOptions & {
     modelOverride?: string;
+    enforceTierAllowlist?: boolean;
+    onThinking?: (_chunk: string) => void;
     signal?: AbortSignal;
 };
 
@@ -79,13 +91,15 @@ function selectMostInformativeError(errors: AiProviderError[]): AiProviderError 
     return errors[errors.length - 1];
 }
 
-function buildProviderRequestOptions(options?: ExecutorRequestOptions): AiRequestOptions & { signal?: AbortSignal } {
+function buildProviderRequestOptions(options?: ExecutorRequestOptions): AiRequestOptions & { signal?: AbortSignal; onThinking?: (_chunk: string) => void } {
     if (!options) return {};
     return {
         ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
         ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
         ...(options.responseMimeType !== undefined ? { responseMimeType: options.responseMimeType } : {}),
+        ...(options.reasoningMode !== undefined ? { reasoningMode: options.reasoningMode } : {}),
+        ...(options.onThinking !== undefined ? { onThinking: options.onThinking } : {}),
         ...(options.signal !== undefined ? { signal: options.signal } : {}),
     };
 }
@@ -390,6 +404,39 @@ export async function executeVisionWithFallback(
             if (!aiError.shouldFallback) {
                 throw aiError;
             }
+        }
+    }
+
+    throw selectMostInformativeError(errors);
+}
+
+
+export async function executeWithToolsFallback(
+    userId: string,
+    fn: AiFunction,
+    messages: AiToolLoopMessage[],
+    tools: AiToolDefinition[],
+    options?: ExecutorRequestOptions
+): Promise<ToolExecutionResult> {
+    const { candidates } = await resolveCandidateTargets(userId, fn, {
+        modelOverride: options?.modelOverride,
+        enforceTierAllowlist: options?.enforceTierAllowlist,
+    });
+    const providerOptions = buildProviderRequestOptions(options);
+    const errors: AiProviderError[] = [];
+
+    for (let i = 0; i < candidates.length; i++) {
+        const target = candidates[i];
+        try {
+            const result = await generateCompletionWithTools(target, messages, tools, providerOptions);
+            return { result, targetUsed: target, attempts: i + 1 };
+        } catch (error) {
+            const providerError = toTargetProviderError(error, target);
+            errors.push(providerError);
+            if (!providerError.shouldFallback || i === candidates.length - 1 || options?.signal?.aborted) {
+                throw providerError;
+            }
+            logFallbackWarning(fn, target, providerError, i + 1, candidates.length);
         }
     }
 

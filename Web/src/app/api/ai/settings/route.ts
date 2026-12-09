@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { getUsageStats } from '@/lib/ai';
+import { getAvailableModelsForUser } from '@/lib/ai/routing';
 import { encryptToken } from '@/lib/crypto';
 import { handleError } from '@/lib/errors/handler';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
@@ -39,10 +40,13 @@ export async function GET() {
         // Get usage stats
         const usage = await getUsageStats(userId);
 
-        // Get global limits for display
-        const globalSettings = await prisma.globalAiSettings.findUnique({
-            where: { id: 'singleton' },
-        });
+        // Get global limits & tier-allowed models in parallel
+        const [globalSettings, availableModelsInfo] = await Promise.all([
+            prisma.globalAiSettings.findUnique({
+                where: { id: 'singleton' },
+            }),
+            getAvailableModelsForUser(userId),
+        ]);
 
         return NextResponse.json({
             settings: safeSettings,
@@ -50,7 +54,10 @@ export async function GET() {
             limits: {
                 daily: globalSettings?.dailyMessageLimit || 50,
                 monthly: globalSettings?.monthlyMessageLimit || 500,
-            }
+            },
+            availableModels: availableModelsInfo.models,
+            modeDefaults: availableModelsInfo.modeDefaults,
+            isByok: availableModelsInfo.isByok,
         });
     } catch (error) {
         return handleError(error);

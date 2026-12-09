@@ -337,7 +337,7 @@ export const getRecentActivitiesTool: McpTool = {
         });
 
         const formattedActivities = activities.map(a => {
-            const isStrava = a.stravaId !== null && a.stravaId !== undefined;
+            const isStrava = (a as { source?: string }).source === 'STRAVA' || (a.stravaId !== null && a.stravaId !== undefined && a.stravaId > 0n);
             const isRide = a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE';
             let intensityFactor = a.intensityFactor;
             let bikeTss = a.bikeTss;
@@ -744,7 +744,7 @@ export const getRunningAnalyticsTool: McpTool = {
         ];
 
         const runsSeries = runs.map(r => {
-            const isStrava = r.stravaId !== null && r.stravaId !== undefined;
+            const isStrava = (r as { source?: string }).source === 'STRAVA' || (r.stravaId !== null && r.stravaId !== undefined && r.stravaId > 0n);
             const paceSecPerKm = r.distance > 0 ? Math.round((r.movingTime / r.distance) * 1000) : null;
             return {
                 id: r.id,
@@ -824,7 +824,7 @@ export const getSwimmingAnalyticsTool: McpTool = {
             totalDistanceM > 0 ? Math.round((totalMovingTimeSec / totalDistanceM) * 100) : null;
 
         const swimsSeries = swims.map(a => {
-            const isStrava = a.stravaId !== null && a.stravaId !== undefined;
+            const isStrava = (a as { source?: string }).source === 'STRAVA' || (a.stravaId !== null && a.stravaId !== undefined && a.stravaId > 0n);
             const paceSecPer100m = a.distance > 0 ? Math.round((a.movingTime / a.distance) * 100) : null;
             return {
                 id: a.id,

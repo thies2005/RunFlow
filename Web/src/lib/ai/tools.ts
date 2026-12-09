@@ -27,9 +27,10 @@ import {
 import { calculateAerobicDecoupling, calculateEfficiencyFactor, calculateNormalizedPower } from '@/lib/metrics/power';
 import type { UserAiSettings } from '@/generated/prisma/client';
 import { ActivityType } from '@/generated/prisma/client';
+import { previewPlanChange } from '@/lib/plans/plan-change';
 
 export interface CoachVisualCard {
-    type: 'workout_comparison' | 'decoupling_trends';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal';
     data: Record<string, unknown>;
 }
 
@@ -115,6 +116,8 @@ export function getToolProgressLabel(name: string, args?: Record<string, unknown
             return 'Analyzing CTL/ATL & readiness trends…';
         case 'get_training_plan':
             return 'Checking training plan & race goals…';
+        case 'propose_plan_change':
+            return 'Drafting a safe training plan adjustment…';
         case 'log_meal':
             return 'Logging meal to nutrition diary…';
         case 'log_water':
@@ -258,6 +261,36 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
                 },
             }
         );
+    }
+
+    if (settings.accessGoals) {
+        tools.push({
+            name: 'propose_plan_change',
+            description:
+                'Propose a safe, reviewable adjustment to the athlete\'s active training plan (MOVE a workout to another YYYY-MM-DD date, or REDUCE a time-based workout\'s targetDurationSeconds). Does NOT modify the plan immediately—returns an interactive Approve/Undo card for the user. Call get_training_plan first to obtain exact goalId and workoutId values.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    goalId: { type: 'string', description: 'Active goal ID from get_training_plan' },
+                    reason: { type: 'string', description: 'Brief athlete-facing explanation for this adjustment' },
+                    operations: {
+                        type: 'array',
+                        description: 'List of MOVE or REDUCE operations',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                type: { type: 'string', enum: ['MOVE', 'REDUCE'] },
+                                workoutId: { type: 'string' },
+                                scheduledDate: { type: 'string', description: 'Target YYYY-MM-DD date (for MOVE)' },
+                                targetDurationSeconds: { type: 'number', description: 'Reduced target duration in seconds (for REDUCE)' },
+                            },
+                            required: ['type', 'workoutId'],
+                        },
+                    },
+                },
+                required: ['goalId', 'operations'],
+            },
+        });
     }
 
     return tools;
@@ -888,6 +921,7 @@ export async function executeCoachTool(
             return {
                 result: {
                     goals: goals.map((g) => ({
+                        id: g.id,
                         name: fenceUntrusted(clampString(g.name, 80) || 'Goal'),
                         raceType: g.raceType,
                         raceDate: g.raceDate?.toISOString().slice(0, 10) ?? null,
@@ -895,6 +929,7 @@ export async function executeCoachTool(
                         currentVdot: g.currentVdot,
                     })),
                     workouts: workouts.map((w) => ({
+                        id: w.id,
                         date: w.scheduledDate.toISOString().slice(0, 10),
                         type: w.workoutType,
                         description: fenceUntrusted(clampString(w.description, 150) || ''),
@@ -902,6 +937,66 @@ export async function executeCoachTool(
                         targetDurationMin: w.targetDuration ? Math.round(w.targetDuration / 60) : null,
                         isCompleted: w.isCompleted,
                     })),
+                },
+            };
+        }
+
+        case 'propose_plan_change': {
+            if (!settings.accessGoals) {
+                return { result: { error: 'Training plan access is disabled in AI Settings.' } };
+            }
+            const goalId = typeof args.goalId === 'string' ? args.goalId.trim() : '';
+            const reason = clampString(typeof args.reason === 'string' ? args.reason : 'Coach suggested plan adjustment', 240) || 'Coach suggested plan adjustment';
+            const rawOps = Array.isArray(args.operations) ? args.operations : [];
+            if (!goalId || rawOps.length === 0) {
+                return { result: { error: 'goalId and at least one operation are required.' } };
+            }
+
+            const operations = rawOps
+                .map((op: unknown) => {
+                    if (!op || typeof op !== 'object') return null;
+                    const o = op as Record<string, unknown>;
+                    if (o.type === 'MOVE' && typeof o.workoutId === 'string' && typeof o.scheduledDate === 'string') {
+                        return { type: 'MOVE' as const, workoutId: o.workoutId, scheduledDate: o.scheduledDate };
+                    }
+                    if (o.type === 'REDUCE' && typeof o.workoutId === 'string' && typeof o.targetDurationSeconds === 'number') {
+                        return { type: 'REDUCE' as const, workoutId: o.workoutId, targetDurationSeconds: Math.round(o.targetDurationSeconds) };
+                    }
+                    return null;
+                })
+                .filter((x): x is NonNullable<typeof x> => x !== null);
+
+            if (operations.length === 0) {
+                return { result: { error: 'No valid MOVE or REDUCE operations provided.' } };
+            }
+
+            const preview = await previewPlanChange({ userId, goalId, operations });
+            if ('error' in preview) {
+                return { result: { error: preview.error, status: preview.status } };
+            }
+
+            const cardData: Record<string, unknown> = {
+                goalId,
+                reason,
+                operations,
+                basePlanRevision: preview.basePlanRevision,
+                proposalHash: preview.proposalHash,
+                changes: preview.changes,
+                safetyAdvisories: preview.safetyAdvisories ?? [],
+            };
+
+            return {
+                result: {
+                    proposed: true,
+                    goalId,
+                    basePlanRevision: preview.basePlanRevision,
+                    changeCount: preview.changes.length,
+                    safetyAdvisories: preview.safetyAdvisories ?? [],
+                    note: 'Proposal card shown to the athlete for explicit Approve or Undo.',
+                },
+                card: {
+                    type: 'plan_change_proposal',
+                    data: cardData,
                 },
             };
         }

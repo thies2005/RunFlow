@@ -4,15 +4,12 @@ import { memo, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Settings, Activity as ActivityIcon, Zap, Layers, TrendingUp, ChevronRight } from 'lucide-react';
 import { AppTopBar } from '@/components/layout/AppTopBar';
-import {
-    LineChart, Line, AreaChart, Area,
-    XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
-} from 'recharts';
-import { chartAxis, chartGrid } from '@/components/charts/chartTheme';
 import dynamic from 'next/dynamic';
-import CombinedAnalyticsChart, { TimeRange } from '@/components/CombinedAnalyticsChart';
+import type { TimeRange } from '@/components/CombinedAnalyticsChart';
 import type { PmcRange } from '@/components/Analytics/SplitPmcChart';
 
+const CombinedAnalyticsChart = dynamic(() => import('@/components/CombinedAnalyticsChart'), { ssr: false });
+const RunningTrendCharts = dynamic(() => import('@/components/Analytics/RunningTrendCharts'), { ssr: false });
 const RacePredictionChart = dynamic(() => import('@/components/RacePredictionChart'), { ssr: false });
 const RacePredictionTimeChart = dynamic(() => import('@/components/RacePredictionTimeChart'), { ssr: false });
 const SplitPmcChart = dynamic(() => import('@/components/Analytics/SplitPmcChart'), { ssr: false });
@@ -22,9 +19,7 @@ import { Footer } from '@/components';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
 import { formatTime, formatPace } from '@/lib/metrics/vdot';
 
-import { ChartTooltip } from '@/components/charts/ChartTooltip';
 
-const formatAnalyticsValue = (value: string | number) => typeof value === 'number' ? value.toFixed(1) : value;
 
 interface RunalyzeDetails {
     avgWeeklyKm: number;
@@ -596,43 +591,7 @@ export function AnalyticsView({
                         </div>
 
                         {/* Trend Charts */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            {/* VO2max Trend */}
-                            <LazyChartWrapper autoHeight height="20rem">
-                                <div className="glass-card p-6">
-                                    <h3 className="text-lg font-semibold text-foreground mb-4">Aerobic Fitness (VO2max) Trend</h3>
-                                    <div className="h-64">
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <LineChart data={vo2TrendData}>
-                                                <CartesianGrid {...chartGrid} />
-                                                <XAxis {...chartAxis} dataKey="date" />
-                                                <YAxis {...chartAxis} domain={['auto', 'auto']} />
-                                                <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
-                                                <Line type="monotone" dataKey="vo2Rolling" stroke="var(--positive)" strokeWidth={2} dot={false} isAnimationActive={false} name="Aerobic Fitness (VO2max)" />
-                                            </LineChart>
-                                        </ResponsiveContainer>
-                                    </div>
-                                </div>
-                            </LazyChartWrapper>
-
-                            {/* Shape Trend */}
-                            <LazyChartWrapper autoHeight height="20rem">
-                                <div className="glass-card p-6">
-                                    <h3 className="text-lg font-semibold text-foreground mb-4">Shape Trend</h3>
-                                    <div className="h-64">
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <AreaChart data={shapeTrendData}>
-                                                <CartesianGrid {...chartGrid} />
-                                                <XAxis {...chartAxis} dataKey="week" />
-                                                <YAxis {...chartAxis} domain={[0, 120]} />
-                                                <Tooltip content={<ChartTooltip formatter={formatAnalyticsValue} />} />
-                                                <Area type="monotone" dataKey="shape" stroke="var(--accent-blue)" fill="var(--accent-blue)" fillOpacity={0.08} isAnimationActive={false} name="Shape %" />
-                                            </AreaChart>
-                                        </ResponsiveContainer>
-                                    </div>
-                                </div>
-                            </LazyChartWrapper>
-                        </div>
+                        <RunningTrendCharts vo2TrendData={vo2TrendData} shapeTrendData={shapeTrendData} />
 
                     </div>
                 )}

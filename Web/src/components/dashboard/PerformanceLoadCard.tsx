@@ -1,19 +1,8 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
-import {
-    ResponsiveContainer,
-    ComposedChart,
-    Line,
-    XAxis,
-    YAxis,
-    CartesianGrid,
-    Tooltip,
-    ReferenceLine,
-    ReferenceArea,
-} from 'recharts';
 import { getRampRateSeverity, interpretTsb } from '@/lib/metrics/fitness';
 import type { DashboardStatusLayoutMode } from './TrainingStatusCard';
 
@@ -40,6 +29,224 @@ interface HistoryResponse {
 interface PerformanceLoadCardProps {
     layoutMode?: DashboardStatusLayoutMode;
     className?: string;
+}
+
+interface SeriesPoint {
+    date: string;
+    label: string;
+    ctl: number;
+    atl: number;
+    tsb: number;
+}
+
+function PerformanceLoadSvgChart({ series, showStaticDots }: { series: SeriesPoint[]; showStaticDots: boolean }) {
+    const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+
+    const W = 440;
+    const H = 200;
+    const padL = 28;
+    const padR = 32;
+    const padT = 10;
+    const padB = 22;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const { loadMax, tsbMin, tsbMax, loadTicks, tsbTicks, xIndices } = useMemo(() => {
+        const maxLoadRaw = Math.max(10, ...series.map((p) => Math.max(p.ctl, p.atl)));
+        const lMax = Math.ceil(maxLoadRaw / 10) * 10;
+        const minTsbRaw = Math.min(...series.map((p) => p.tsb), -35);
+        const maxTsbRaw = Math.max(...series.map((p) => p.tsb), 10);
+        const tMin = Math.floor(minTsbRaw / 10) * 10;
+        const tMax = Math.ceil(maxTsbRaw / 10) * 10;
+
+        const lTicks = [0, Math.round(lMax / 2), lMax];
+        const tTicks = [tMin, 0, tMax];
+        const count = series.length;
+        const xIdxs = count <= 1
+            ? [0]
+            : count <= 4
+                ? series.map((_, i) => i)
+                : [0, Math.round((count - 1) / 3), Math.round(((count - 1) * 2) / 3), count - 1];
+
+        return { loadMax: lMax, tsbMin: tMin, tsbMax: tMax, loadTicks: lTicks, tsbTicks: tTicks, xIndices: xIdxs };
+    }, [series]);
+
+    const xAt = (i: number) =>
+        series.length <= 1 ? padL + plotW / 2 : padL + (i / (series.length - 1)) * plotW;
+    const yLoad = (v: number) => padT + plotH - (Math.max(0, v) / (loadMax || 1)) * plotH;
+    const yTsb = (v: number) => padT + plotH - ((v - tsbMin) / (tsbMax - tsbMin || 1)) * plotH;
+
+    const toPath = (fn: (p: SeriesPoint) => number) =>
+        series.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${fn(p).toFixed(1)}`).join(' ');
+
+    const atlPath = toPath((p) => yLoad(p.atl));
+    const ctlPath = toPath((p) => yLoad(p.ctl));
+    const tsbPath = toPath((p) => yTsb(p.tsb));
+
+    const freshTop = Math.max(padT, yTsb(Math.min(25, tsbMax)));
+    const freshBottom = Math.min(padT + plotH, yTsb(Math.max(5, tsbMin)));
+    const buildTop = Math.max(padT, yTsb(Math.min(-10, tsbMax)));
+    const buildBottom = Math.min(padT + plotH, yTsb(Math.max(-30, tsbMin)));
+    const zeroY = yTsb(0);
+
+    const active = hoverIndex !== null ? series[hoverIndex] : null;
+    const activeX = hoverIndex !== null ? xAt(hoverIndex) : 0;
+
+    return (
+        <div
+            className="relative flex-1 min-h-[200px] w-full select-none"
+            onMouseLeave={() => setHoverIndex(null)}
+            onMouseMove={(e) => {
+                if (series.length === 0) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = ((e.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (relX - padL) / plotW));
+                setHoverIndex(Math.round(ratio * (series.length - 1)));
+            }}
+        >
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full min-h-[200px] overflow-visible">
+                {/* Horizontal gridlines */}
+                {loadTicks.map((t) => {
+                    const y = yLoad(t);
+                    return (
+                        <g key={`l-${t}`}>
+                            <line
+                                x1={padL}
+                                x2={W - padR}
+                                y1={y}
+                                y2={y}
+                                stroke="var(--line)"
+                                strokeDasharray="2 2"
+                            />
+                            <text
+                                x={padL - 5}
+                                y={y + 3}
+                                textAnchor="end"
+                                fill="var(--foreground-muted)"
+                                fontSize="10"
+                                fontFamily="var(--font-mono)"
+                            >
+                                {t}
+                            </text>
+                        </g>
+                    );
+                })}
+
+                {/* Right TSB axis labels */}
+                {tsbTicks.map((t) => {
+                    const y = yTsb(t);
+                    return (
+                        <text
+                            key={`t-${t}`}
+                            x={W - padR + 5}
+                            y={y + 3}
+                            textAnchor="start"
+                            fill="var(--foreground-muted)"
+                            fontSize="10"
+                            fontFamily="var(--font-mono)"
+                        >
+                            {t}
+                        </text>
+                    );
+                })}
+
+                {/* Reference bands: Fresh (+5..+25) and Build (-30..-10) */}
+                {freshBottom > freshTop && (
+                    <rect
+                        x={padL}
+                        y={freshTop}
+                        width={plotW}
+                        height={freshBottom - freshTop}
+                        fill="var(--positive)"
+                        fillOpacity={0.06}
+                    />
+                )}
+                {buildBottom > buildTop && (
+                    <rect
+                        x={padL}
+                        y={buildTop}
+                        width={plotW}
+                        height={buildBottom - buildTop}
+                        fill="var(--accent-cobalt)"
+                        fillOpacity={0.06}
+                    />
+                )}
+
+                {/* TSB zero reference line */}
+                {zeroY >= padT && zeroY <= padT + plotH && (
+                    <line
+                        x1={padL}
+                        x2={W - padR}
+                        y1={zeroY}
+                        y2={zeroY}
+                        stroke="var(--line-strong)"
+                        strokeDasharray="3 3"
+                    />
+                )}
+
+                {/* ATL, CTL, TSB lines */}
+                <path d={atlPath} fill="none" stroke="var(--accent-orange)" strokeWidth={1.75} />
+                <path d={ctlPath} fill="none" stroke="var(--accent-cobalt)" strokeWidth={2} />
+                <path d={tsbPath} fill="none" stroke="var(--positive)" strokeWidth={1.5} strokeDasharray="4 3" />
+
+                {/* Static dots for sparse series */}
+                {showStaticDots && series.map((p, i) => (
+                    <g key={p.date}>
+                        <circle cx={xAt(i)} cy={yLoad(p.atl)} r={3} fill="var(--accent-orange)" />
+                        <circle cx={xAt(i)} cy={yLoad(p.ctl)} r={3.5} fill="var(--accent-cobalt)" />
+                        <circle cx={xAt(i)} cy={yTsb(p.tsb)} r={3} fill="var(--positive)" />
+                    </g>
+                ))}
+
+                {/* Hover crosshair & active dots */}
+                {active && hoverIndex !== null && (
+                    <g>
+                        <line
+                            x1={activeX}
+                            x2={activeX}
+                            y1={padT}
+                            y2={padT + plotH}
+                            stroke="var(--line-strong)"
+                            strokeWidth={1}
+                        />
+                        <circle cx={activeX} cy={yLoad(active.atl)} r={3} fill="var(--accent-orange)" />
+                        <circle cx={activeX} cy={yLoad(active.ctl)} r={3.5} fill="var(--accent-cobalt)" />
+                        <circle cx={activeX} cy={yTsb(active.tsb)} r={3} fill="var(--positive)" />
+                    </g>
+                )}
+
+                {/* X-axis date ticks */}
+                {xIndices.map((idx) => (
+                    <text
+                        key={`x-${idx}`}
+                        x={xAt(idx)}
+                        y={H - 4}
+                        textAnchor={idx === 0 ? 'start' : idx === series.length - 1 ? 'end' : 'middle'}
+                        fill="var(--foreground-muted)"
+                        fontSize="10"
+                        fontFamily="var(--font-mono)"
+                    >
+                        {series[idx]?.label}
+                    </text>
+                ))}
+            </svg>
+
+            {active && hoverIndex !== null && (
+                <div
+                    className="pointer-events-none absolute top-2 z-10 rounded-md border border-line-strong bg-[var(--panel-bg)] px-2.5 py-1.5 text-xs font-mono text-foreground shadow-sm"
+                    style={{
+                        left: hoverIndex > series.length / 2 ? '12px' : 'auto',
+                        right: hoverIndex > series.length / 2 ? 'auto' : '12px',
+                    }}
+                >
+                    <div className="text-foreground-muted mb-1">{active.label}</div>
+                    <div className="text-[var(--accent-cobalt)]">CTL: {active.ctl.toFixed(1)}</div>
+                    <div className="text-[var(--accent-orange)]">ATL: {active.atl.toFixed(1)}</div>
+                    <div className="text-[var(--positive)]">TSB: {active.tsb.toFixed(1)}</div>
+                </div>
+            )}
+        </div>
+    );
 }
 
 export default function PerformanceLoadCard({
@@ -176,111 +383,11 @@ export default function PerformanceLoadCard({
                     </div>
                 ) : (
                     <div
-                        className="flex-1 min-h-[200px] w-full"
+                        className="flex-1 min-h-[200px] w-full flex flex-col"
                         role="img"
                         aria-label={`6-week performance load chart: CTL ${ctlRounded ?? 0}, ATL ${atlRounded ?? 0}, TSB ${tsbRounded ?? 0}`}
                     >
-                        <ResponsiveContainer width="100%" height="100%" minHeight={200}>
-                            <ComposedChart data={series} margin={{ top: 8, right: 6, left: -20, bottom: 0 }}>
-                                <CartesianGrid stroke="var(--line)" strokeDasharray="2 2" vertical={false} />
-                                <XAxis
-                                    dataKey="label"
-                                    tick={{ fill: 'var(--foreground-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    minTickGap={28}
-                                />
-                                <YAxis
-                                    yAxisId="load"
-                                    tick={{ fill: 'var(--foreground-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    domain={[0, 'auto']}
-                                />
-                                <YAxis
-                                    yAxisId="tsb"
-                                    orientation="right"
-                                    tick={{ fill: 'var(--foreground-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}
-                                    tickLine={false}
-                                    axisLine={false}
-                                    width={38}
-                                    allowDecimals={false}
-                                    tickFormatter={(v: number) => `${Math.round(v)}`}
-                                    domain={[
-                                        (dataMin: number) => Math.floor(Math.min(dataMin, -35) / 10) * 10,
-                                        (dataMax: number) => Math.ceil(Math.max(dataMax, 10) / 10) * 10,
-                                    ]}
-                                />
-                                <ReferenceArea
-                                    yAxisId="tsb"
-                                    y1={5}
-                                    y2={25}
-                                    fill="var(--positive)"
-                                    fillOpacity={0.06}
-                                    ifOverflow="hidden"
-                                />
-                                <ReferenceArea
-                                    yAxisId="tsb"
-                                    y1={-30}
-                                    y2={-10}
-                                    fill="var(--accent-cobalt)"
-                                    fillOpacity={0.06}
-                                    ifOverflow="hidden"
-                                />
-                                <ReferenceLine
-                                    yAxisId="tsb"
-                                    y={0}
-                                    stroke="var(--line-strong)"
-                                    strokeDasharray="3 3"
-                                />
-                                <Tooltip
-                                    formatter={(value: unknown) => (typeof value === 'number' ? value.toFixed(1) : String(value ?? ''))}
-                                    contentStyle={{
-                                        backgroundColor: 'var(--panel-bg)',
-                                        borderColor: 'var(--line-strong)',
-                                        borderRadius: '6px',
-                                        fontSize: '12px',
-                                        fontFamily: 'var(--font-mono)',
-                                        color: 'var(--foreground)',
-                                    }}
-                                    labelStyle={{ color: 'var(--foreground-muted)', marginBottom: '4px' }}
-                                />
-                                <Line
-                                    yAxisId="load"
-                                    type="monotone"
-                                    dataKey="atl"
-                                    name="ATL"
-                                    stroke="var(--accent-orange)"
-                                    strokeWidth={1.75}
-                                    dot={showStaticDots ? { r: 3 } : false}
-                                    activeDot={{ r: 3 }}
-                                    isAnimationActive={false}
-                                />
-                                <Line
-                                    yAxisId="load"
-                                    type="monotone"
-                                    dataKey="ctl"
-                                    name="CTL"
-                                    stroke="var(--accent-cobalt)"
-                                    strokeWidth={2}
-                                    dot={showStaticDots ? { r: 3.5 } : false}
-                                    activeDot={{ r: 3.5 }}
-                                    isAnimationActive={false}
-                                />
-                                <Line
-                                    yAxisId="tsb"
-                                    type="monotone"
-                                    dataKey="tsb"
-                                    name="TSB"
-                                    stroke="var(--positive)"
-                                    strokeWidth={1.5}
-                                    strokeDasharray="4 3"
-                                    dot={showStaticDots ? { r: 3 } : false}
-                                    activeDot={{ r: 3 }}
-                                    isAnimationActive={false}
-                                />
-                            </ComposedChart>
-                        </ResponsiveContainer>
+                        <PerformanceLoadSvgChart series={series} showStaticDots={showStaticDots} />
                     </div>
                 )}
             </div>

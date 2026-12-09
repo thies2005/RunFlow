@@ -43,7 +43,10 @@ import { SeasonTimelineCard } from '@/components/plan/SeasonTimelineCard';
 import { analyzeSeason, type SeasonGoal } from '@/lib/plans/season';
 import type { ActivityListItem } from '@/lib/types';
 import dynamic from 'next/dynamic';
-import { CalendarWorkoutDetailDrawer } from '@/components/Calendar/CalendarWorkoutDetailDrawer';
+const CalendarWorkoutDetailDrawer = dynamic(
+    () => import('@/components/Calendar/CalendarWorkoutDetailDrawer').then((m) => ({ default: m.CalendarWorkoutDetailDrawer })),
+    { ssr: false, loading: () => null },
+);
 import { CalendarMoveNotice } from '@/components/Calendar/CalendarMoveNotice';
 import { calendarMoveBase, calendarPlanQuery, useRevisionedCalendarMove } from '@/components/Calendar/useRevisionedCalendarMove';
 import { calendarDate } from '@/lib/plans/calendar-date';
@@ -543,6 +546,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                 )}
 
                 {/* Workout Detail Slide-over Drawer */}
+                {selectedWorkout && (
                 <CalendarWorkoutDetailDrawer
                     workout={selectedWorkout}
                     linkedActivity={
@@ -567,8 +571,10 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                         void queryClient.invalidateQueries({ queryKey: ['goals'] });
                     }}
                 />
+                )}
 
                 {/* Activity Details Modal */}
+                {isActivityModalOpen && selectedActivity && (
                 <ActivityDetailsModal
                     isOpen={isActivityModalOpen}
                     onClose={() => {
@@ -577,6 +583,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     }}
                     activity={selectedActivity}
                 />
+                )}
             </div>
         </DndContext>
     );

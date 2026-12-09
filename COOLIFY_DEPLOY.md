@@ -21,6 +21,29 @@ This guide walks you through deploying RunFlow (frontend + PostgreSQL database) 
 
 ---
 
+## Pull request previews
+
+In the RunFlow resource, open **Preview Deployments**, enable previews, and set **PR deployment access** to **Repository members only**. Keep the URL template at `{{pr_id}}.{{domain}}`.
+
+Open **Environment Variables → Preview Deployment Environment Variables**. Enable **Runtime** and disable **Build time** for these entries. Generate a fresh value for each secret and store the dev password in your password manager.
+
+| Variable | Value |
+|---|---|
+| `POSTGRES_PASSWORD` | `openssl rand -hex 32` |
+| `REDIS_PASSWORD` | `openssl rand -hex 32` |
+| `ENCRYPTION_KEY` | `openssl rand -base64 32` |
+| `NEXTAUTH_SECRET` | `openssl rand -hex 32` |
+| `JWT_SECRET` | `openssl rand -hex 32` |
+| `CRON_SECRET` | `openssl rand -hex 32` |
+| `NEXTAUTH_URL` | `$COOLIFY_URL` with interpolation enabled |
+| `NEXT_PUBLIC_APP_URL` | `$COOLIFY_URL` with interpolation enabled |
+| `ALLOW_SIGNUPS` | `false` |
+| `PREVIEW_DEV_PASSWORD` | `openssl rand -hex 32` |
+
+Leave the preview `APP_BASE_URL` unset or disabled so Compose targets the preview's app container. Keep production integration credentials out of the preview entries.
+
+Deploy a same-repository PR that includes the preview changes through **Preview Deployments**. Check `GET /api/health` over HTTPS, then open `/login` at the PR URL and sign in as `dev@runflow.test` with the preview password. Each PR with a `db-pr-<id>` database hostname gets its own verified, non-admin account after migrations. A redeploy updates the account password and preserves its data.
+
 ## Prerequisites
 
 - A running Coolify instance (v4.x or later)

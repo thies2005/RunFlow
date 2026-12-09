@@ -8,7 +8,7 @@
 #  - No tunnel service (Coolify's built-in proxy handles HTTPS)
 #  - No host port mappings (Coolify routes traffic internally)
 #  - SERVICE_FQDN_APP tells Coolify which container to expose
-#  - DATABASE_URL uses internal service name "db"
+#  - Coolify supplies deployment-specific service names for PR previews
 # =============================================================
 
 services:
@@ -22,8 +22,13 @@ services:
       - sh
       - -c
       - |
-          psql -h db -U ${POSTGRES_USER:-runflow} -d ${POSTGRES_DB:-runflow} -c "DELETE FROM public._prisma_migrations WHERE migration_name IN ('00000000000000_init', '20250212120000_optimize_activity_indexes', '20260513120000_add_advanced_plan_features');" 2>/dev/null || true
+          set -e
+          psql -h "${SERVICE_NAME_DB:-db}" -U ${POSTGRES_USER:-runflow} -d ${POSTGRES_DB:-runflow} -c "DELETE FROM public._prisma_migrations WHERE migration_name IN ('00000000000000_init', '20250212120000_optimize_activity_indexes', '20260513120000_add_advanced_plan_features');" 2>/dev/null || true
           node node_modules/prisma/build/index.js migrate deploy
+          if [ -n "$$PREVIEW_DEV_PASSWORD" ]; then
+            node docker/seed-preview-dev.cjs
+            unset PREVIEW_DEV_PASSWORD
+          fi
           exec node server.js
     # Coolify reads SERVICE_FQDN_APP to route external traffic here
     # Note: The healthcheck with a 300s start_period serves as a readiness check
@@ -34,7 +39,8 @@ services:
       - PORT=3000
       - NODE_OPTIONS=--max-old-space-size=8192
       - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-runflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-runflow}?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-runflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@${SERVICE_NAME_DB:-db}:5432/${POSTGRES_DB:-runflow}?schema=public
+      - PREVIEW_DEV_PASSWORD=${PREVIEW_DEV_PASSWORD:-}
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
       - NEXTAUTH_URL=${NEXTAUTH_URL}
       - STRAVA_CLIENT_ID=${STRAVA_CLIENT_ID}
@@ -64,7 +70,7 @@ services:
       - FATSECRET_CLIENT_ID=${FATSECRET_CLIENT_ID}
       - FATSECRET_CLIENT_SECRET=${FATSECRET_CLIENT_SECRET}
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
-      - REDIS_URL=redis://redis:6379
+      - REDIS_URL=redis://${SERVICE_NAME_REDIS:-redis}:6379
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     depends_on:
       db:
@@ -185,7 +191,7 @@ services:
     exclude_from_hc: true
     restart: unless-stopped
     environment:
-      - POSTGRES_HOST=db
+      - POSTGRES_HOST=${SERVICE_NAME_DB:-db}
       - POSTGRES_DB=${POSTGRES_DB:-runflow}
       - POSTGRES_USER=${POSTGRES_USER:-runflow}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
@@ -225,7 +231,7 @@ services:
     command: ["reminders"]
     environment:
       - CRON_SECRET=${CRON_SECRET}
-      - APP_BASE_URL=${APP_BASE_URL:-http://app:3000}
+      - APP_BASE_URL=${APP_BASE_URL:-http://${SERVICE_NAME_APP:-app}:3000}
     depends_on:
       app:
         condition: service_started
@@ -249,7 +255,7 @@ services:
     command: ["feedback"]
     environment:
       - CRON_SECRET=${CRON_SECRET}
-      - APP_BASE_URL=${APP_BASE_URL:-http://app:3000}
+      - APP_BASE_URL=${APP_BASE_URL:-http://${SERVICE_NAME_APP:-app}:3000}
     depends_on:
       app:
         condition: service_started

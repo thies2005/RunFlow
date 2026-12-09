@@ -27,11 +27,11 @@ COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
 RUN npx prisma generate
 
-# Stage Prisma CLI and its transitive runtime dependencies for migrator in runner
+# Stage dependencies used by the migration and preview account scripts.
 RUN node -e ' \
   const fs = require("fs"), path = require("path"); \
   const src = "/app/node_modules", dst = "/tmp/prisma-deps/node_modules"; \
-  const seen = new Set(), q = ["prisma", "dotenv"]; \
+  const seen = new Set(), q = ["prisma", "dotenv", "bcryptjs", "pg"]; \
   while (q.length) { \
     const pkg = q.shift(); \
     if (seen.has(pkg)) continue; \
@@ -91,6 +91,7 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src/generated ./src/generated
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /tmp/prisma-deps/node_modules ./node_modules
+COPY --from=builder /app/docker/seed-preview-dev.cjs ./docker/seed-preview-dev.cjs
 
 # Declare public build-time ARGs at end of runner stage so Coolify does not inject them after FROM
 ARG NEXT_PUBLIC_SENTRY_DSN

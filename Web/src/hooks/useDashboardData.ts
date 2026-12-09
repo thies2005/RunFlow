@@ -24,7 +24,7 @@ export function useDashboardData({ status, userId }: UseDashboardDataOptions) {
     const { data: dashboardData, isLoading, error } = useQuery({
         queryKey: ['dashboard-data'],
         // Workout links can change in the Android app while this view is idle.
-        staleTime: 0,
+        staleTime: 30_000,
         refetchOnWindowFocus: true,
         queryFn: async () => {
             const todayStr = format(new Date(), 'yyyy-MM-dd');

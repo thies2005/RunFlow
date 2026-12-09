@@ -186,6 +186,9 @@ export async function PATCH(request: NextRequest) {
                             ...(existing.originalTargetPace > 0
                                 ? { targetPace: existing.originalTargetPace }
                                 : {}),
+                            ...(workout.adaptationType === 'REDUCE' && workout.plannedTss != null
+                                ? { plannedTss: Math.round(workout.plannedTss / 0.75) }
+                                : {}),
                         },
                     });
                 }

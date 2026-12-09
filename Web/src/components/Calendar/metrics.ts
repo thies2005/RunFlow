@@ -140,7 +140,11 @@ export function buildDays(
         e.distance += a.distance;
         e.duration += a.duration;
         const isRide = a.sport === 'BIKE' || a.type === 'RIDE';
-        const isRun = !isRide && !isStrength && (a.sport === 'RUN' || (!a.sport && a.type === 'RUN'));
+        const isSwim = a.sport === 'SWIM' || a.type === 'SWIM';
+        const isRun = !isRide && !isSwim && !isStrength && (
+            a.sport === 'RUN' ||
+            (!a.sport && a.type !== 'REST' && a.type !== 'BRICK' && a.type !== 'OTHER')
+        );
         if (isRide) {
             e.bikeDistance += a.distance ?? 0;
             e.bikeDuration += a.duration ?? 0;

@@ -62,15 +62,15 @@ export default function ClientAnalysis({ activity }: ClientAnalysisProps) {
     const badgeLabel = useMemo(() => {
         if (isRide) {
             if (/\bftp\s*test\b|\bramp\s*test\b/i.test(activity.name)) return 'FTP TEST';
-            if (activity.trainingType && activity.trainingType !== 'EASY') return activity.trainingType.replace('_', ' ');
+            if (activity.trainingType && activity.trainingType !== 'EASY') return activity.trainingType.replace(/_/g, ' ');
             return 'CYCLING';
         }
         if (isSwim) {
-            if (activity.trainingType && activity.trainingType !== 'EASY') return activity.trainingType.replace('_', ' ');
+            if (activity.trainingType && activity.trainingType !== 'EASY') return activity.trainingType.replace(/_/g, ' ');
             return 'SWIM';
         }
-        if (isRun) return activity.trainingType?.replace('_', ' ') || 'RUN';
-        return activity.trainingType?.replace('_', ' ') || activity.type?.replace('_', ' ') || 'WORKOUT';
+        if (isRun) return activity.trainingType?.replace(/_/g, ' ') || 'RUN';
+        return activity.trainingType?.replace(/_/g, ' ') || activity.type?.replace(/_/g, ' ') || 'WORKOUT';
     }, [activity.name, activity.trainingType, activity.type, isRide, isSwim, isRun]);
 
     // Memoize chart data transformation to avoid recalculation on re-render

@@ -178,8 +178,8 @@ export async function PATCH(req: Request, ctx: RouteContext) {
 
                 case 'CHANGE_INTENSITY': {
                     const { paceAdjustment } = params || {};
-                    if (typeof paceAdjustment !== 'number') {
-                        throw new BulkValidationError('params.paceAdjustment is required for CHANGE_INTENSITY');
+                    if (typeof paceAdjustment !== 'number' || !Number.isFinite(paceAdjustment) || paceAdjustment < -600 || paceAdjustment > 600) {
+                        throw new BulkValidationError('params.paceAdjustment must be a finite number between -600 and 600 for CHANGE_INTENSITY');
                     }
                     const updated = await tx.workout.updateMany({
                         where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null }, targetPace: { not: null } },

@@ -476,20 +476,29 @@ export function compareTwoActivities(
     actA: ActivityComparisonInput,
     actB: ActivityComparisonInput
 ): ActivityComparisonResult {
-    const driftA = calculateRunningAerobicDecoupling(actA.streams, {
-        totalElevationM: actA.totalElevation,
-        distanceM: actA.distance,
-    });
-    const driftB = calculateRunningAerobicDecoupling(actB.streams, {
-        totalElevationM: actB.totalElevation,
-        distanceM: actB.distance,
-    });
+    const isRideA = actA.type === 'RIDE' || actA.type === 'VIRTUAL_RIDE';
+    const isRideB = actB.type === 'RIDE' || actB.type === 'VIRTUAL_RIDE';
+
+    const driftA = !isRideA
+        ? calculateRunningAerobicDecoupling(actA.streams, {
+              totalElevationM: actA.totalElevation,
+              distanceM: actA.distance,
+          })
+        : null;
+    const driftB = !isRideB
+        ? calculateRunningAerobicDecoupling(actB.streams, {
+              totalElevationM: actB.totalElevation,
+              distanceM: actB.distance,
+          })
+        : null;
 
     const sumA = summarizeActivity(actA, driftA);
     const sumB = summarizeActivity(actB, driftB);
 
-    const splitsA = computeStreamSplits(actA.streams, 1000, 30);
-    const splitsB = computeStreamSplits(actB.streams, 1000, 30);
+    const maxDistM = Math.max(actA.distance || 0, actB.distance || 0);
+    const sharedSplitM = maxDistM > 30000 ? Math.ceil(maxDistM / 30 / 1000) * 1000 : 1000;
+    const splitsA = computeStreamSplits(actA.streams, sharedSplitM, 30);
+    const splitsB = computeStreamSplits(actB.streams, sharedSplitM, 30);
     const alignedCount = Math.min(splitsA.length, splitsB.length);
 
     const splitComparisons: ActivityComparisonResult['splitComparisons'] = [];
@@ -509,9 +518,7 @@ export function compareTwoActivities(
         });
     }
 
-    const sameSportFamily =
-        (sumA.type === 'RIDE' || sumA.type === 'VIRTUAL_RIDE') ===
-        (sumB.type === 'RIDE' || sumB.type === 'VIRTUAL_RIDE');
+    const sameSportFamily = isRideA === isRideB;
 
     const efficiencyPct =
         sameSportFamily &&

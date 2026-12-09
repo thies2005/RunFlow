@@ -35,6 +35,7 @@ export async function GET() {
         const safeSettings = settings ? {
             ...settings,
             customApiKey: settings.customApiKey ? `••••••••${settings.customApiKey.slice(-4)}` : null,
+            hasCustomApiKey: Boolean(settings.customApiKey),
         } : null;
 
         // Get usage stats
@@ -166,6 +167,7 @@ export async function PUT(request: NextRequest) {
         const safeSettings = settings ? {
             ...settings,
             customApiKey: settings.customApiKey ? `••••••••${settings.customApiKey.slice(-4)}` : null,
+            hasCustomApiKey: Boolean(settings.customApiKey),
         } : null;
 
         return NextResponse.json({ success: true, settings: safeSettings });

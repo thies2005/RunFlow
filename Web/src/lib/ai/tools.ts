@@ -56,14 +56,45 @@ function clampString(val: string | null | undefined, maxLen = 200): string | nul
     return trimmed.length > maxLen ? `${trimmed.slice(0, maxLen)}…` : trimmed;
 }
 
+const VALID_MEAL_TYPES = new Set(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']);
+
+function isValidIsoDate(val: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+    const [y, m, d] = val.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 function getEffectiveDateString(dateArg?: unknown, clientLocalDate?: string): string {
-    if (typeof dateArg === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateArg)) {
+    if (typeof dateArg === 'string' && isValidIsoDate(dateArg)) {
         return dateArg;
     }
-    if (clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(clientLocalDate)) {
+    if (clientLocalDate && isValidIsoDate(clientLocalDate)) {
         return clientLocalDate;
     }
     return new Date().toISOString().split('T')[0];
+}
+
+function finiteBoundedInt(val: unknown, fallback: number, min: number, max: number): number {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+    return Math.min(Math.max(min, Math.round(val)), max);
+}
+
+function finiteNonNegative(val: unknown, max: number): number {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(n, max);
+}
+
+function safeWidgetJson(payload: Record<string, unknown>): string {
+    return JSON.stringify(payload).replace(/-->/g, '--\\u003e');
+}
+
+function stripHeartRateFromStreams(streams: unknown): unknown {
+    if (!streams || typeof streams !== 'object' || Array.isArray(streams)) return streams;
+    const copy = { ...(streams as Record<string, unknown>) };
+    delete copy.heartrate;
+    return copy;
 }
 
 export function getToolProgressLabel(name: string, args?: Record<string, unknown>): string {
@@ -333,7 +364,7 @@ export async function executeCoachTool(
             if (!settings.accessActivityHistory) {
                 return { result: { error: 'Activity history access is disabled in AI Settings.' } };
             }
-            const requestedLimit = typeof args.limit === 'number' ? Math.min(Math.max(1, Math.round(args.limit)), 25) : 15;
+            const requestedLimit = finiteBoundedInt(args.limit, 15, 1, 25);
             const where: Record<string, unknown> = { userId };
 
             // Enforce accessAllActivities gate for lookbacks > 30 days
@@ -366,10 +397,12 @@ export async function executeCoachTool(
                     { description: { contains: q, mode: 'insensitive' } },
                 ];
             }
-            if (typeof args.minDistanceKm === 'number' || typeof args.maxDistanceKm === 'number') {
+            const hasMinDist = typeof args.minDistanceKm === 'number' && Number.isFinite(args.minDistanceKm) && args.minDistanceKm >= 0;
+            const hasMaxDist = typeof args.maxDistanceKm === 'number' && Number.isFinite(args.maxDistanceKm) && args.maxDistanceKm >= 0;
+            if (hasMinDist || hasMaxDist) {
                 const distFilter: Record<string, number> = {};
-                if (typeof args.minDistanceKm === 'number') distFilter.gte = args.minDistanceKm * 1000;
-                if (typeof args.maxDistanceKm === 'number') distFilter.lte = args.maxDistanceKm * 1000;
+                if (hasMinDist) distFilter.gte = Math.min(args.minDistanceKm as number, 1000) * 1000;
+                if (hasMaxDist) distFilter.lte = Math.min(args.maxDistanceKm as number, 1000) * 1000;
                 where.distance = distFilter;
             }
 
@@ -457,14 +490,20 @@ export async function executeCoachTool(
             const activityId = typeof args.activityId === 'string' ? args.activityId.trim() : '';
             if (!activityId) return { result: { error: 'Missing required activityId.' } };
 
+            const thirtyDaysAgo = new Date(Date.now() - 30 * DAY_MS);
             const act = await prisma.activity.findFirst({
-                where: { id: activityId, userId },
+                where: {
+                    id: activityId,
+                    userId,
+                    ...(!settings.accessAllActivities ? { startDate: { gte: thirtyDaysAgo } } : {}),
+                },
             });
-            if (!act) return { result: { error: 'Activity not found.' } };
+            if (!act) return { result: { error: 'Activity not found or outside allowed history window.' } };
 
             const derived = await ensureDerivedMetrics(act);
             const includeSplits = args.includeSplits !== false;
-            const splits = includeSplits ? computeStreamSplits(act.streams, 1000, 35) : [];
+            const safeStreams = settings.accessHeartRateData ? act.streams : stripHeartRateFromStreams(act.streams);
+            const splits = includeSplits ? computeStreamSplits(safeStreams, 1000, 35) : [];
             const halfSplitDrift =
                 settings.accessHeartRateData && act.type === 'RUN'
                     ? calculateRunningAerobicDecoupling(act.streams, {
@@ -536,32 +575,37 @@ export async function executeCoachTool(
             const idB = typeof args.activityIdB === 'string' ? args.activityIdB.trim() : '';
             if (!idA || !idB) return { result: { error: 'Both activityIdA and activityIdB are required.' } };
 
+            const thirtyDaysAgo = new Date(Date.now() - 30 * DAY_MS);
+            const historyWindowFilter = !settings.accessAllActivities ? { startDate: { gte: thirtyDaysAgo } } : {};
             const [actA, actB] = await Promise.all([
-                prisma.activity.findFirst({ where: { id: idA, userId } }),
-                prisma.activity.findFirst({ where: { id: idB, userId } }),
+                prisma.activity.findFirst({ where: { id: idA, userId, ...historyWindowFilter } }),
+                prisma.activity.findFirst({ where: { id: idB, userId, ...historyWindowFilter } }),
             ]);
             if (!actA || !actB) {
-                return { result: { error: !actA ? `Activity ${idA} not found.` : `Activity ${idB} not found.` } };
+                return { result: { error: !actA ? `Activity ${idA} not found or outside allowed history window.` : `Activity ${idB} not found or outside allowed history window.` } };
             }
 
             const [derA, derB] = await Promise.all([ensureDerivedMetrics(actA), ensureDerivedMetrics(actB)]);
+            const allowHr = Boolean(settings.accessHeartRateData);
+            const sanitizeForCompare = (act: typeof actA, der: typeof derA) => ({
+                ...act,
+                streams: allowHr ? act.streams : stripHeartRateFromStreams(act.streams),
+                aerobicDecoupling: allowHr ? der.aerobicDecoupling : null,
+                efficiencyFactor: allowHr ? der.efficiencyFactor : null,
+                averageHr: allowHr ? act.averageHr : null,
+                maxHr: allowHr ? act.maxHr : null,
+                hrZone1Time: allowHr ? act.hrZone1Time : null,
+                hrZone2Time: allowHr ? act.hrZone2Time : null,
+                hrZone3Time: allowHr ? act.hrZone3Time : null,
+                hrZone4Time: allowHr ? act.hrZone4Time : null,
+                hrZone5Time: allowHr ? act.hrZone5Time : null,
+                hrZone6Time: allowHr ? act.hrZone6Time : null,
+                hrZone7Time: allowHr ? act.hrZone7Time : null,
+                locationLabel: der.locationLabel,
+            });
             const comparison: ActivityComparisonResult = compareTwoActivities(
-                {
-                    ...actA,
-                    aerobicDecoupling: settings.accessHeartRateData ? derA.aerobicDecoupling : null,
-                    efficiencyFactor: settings.accessHeartRateData ? derA.efficiencyFactor : null,
-                    averageHr: settings.accessHeartRateData ? actA.averageHr : null,
-                    maxHr: settings.accessHeartRateData ? actA.maxHr : null,
-                    locationLabel: derA.locationLabel,
-                },
-                {
-                    ...actB,
-                    aerobicDecoupling: settings.accessHeartRateData ? derB.aerobicDecoupling : null,
-                    efficiencyFactor: settings.accessHeartRateData ? derB.efficiencyFactor : null,
-                    averageHr: settings.accessHeartRateData ? actB.averageHr : null,
-                    maxHr: settings.accessHeartRateData ? actB.maxHr : null,
-                    locationLabel: derB.locationLabel,
-                }
+                sanitizeForCompare(actA, derA),
+                sanitizeForCompare(actB, derB)
             );
 
             // Fence names before returning to LLM
@@ -613,8 +657,8 @@ export async function executeCoachTool(
             }
             const sport = args.sport === 'RIDE' ? 'RIDE' : 'RUN';
             const maxDays = settings.accessAllActivities ? 365 : 30;
-            const days = typeof args.days === 'number' ? Math.min(Math.max(7, Math.round(args.days)), maxDays) : Math.min(90, maxDays);
-            const minDurSec = (typeof args.minDurationMin === 'number' ? Math.max(15, args.minDurationMin) : 25) * 60;
+            const days = finiteBoundedInt(args.days, Math.min(90, maxDays), 7, maxDays);
+            const minDurSec = finiteBoundedInt(args.minDurationMin, 25, 15, 720) * 60;
             const since = new Date(Date.now() - days * DAY_MS);
 
             // Phase 1: Scalar-only query (no streams/rawJson) to avoid OOM
@@ -758,7 +802,7 @@ export async function executeCoachTool(
         }
 
         case 'get_fitness_and_readiness_trends': {
-            const days = typeof args.days === 'number' ? Math.min(Math.max(7, Math.round(args.days)), 180) : 28;
+            const days = finiteBoundedInt(args.days, 28, 7, 180);
             const since = new Date(Date.now() - days * DAY_MS);
 
             const [fitnessRows, readinessRows] = await Promise.all([
@@ -818,8 +862,8 @@ export async function executeCoachTool(
             if (!settings.accessTrainingPlan && !settings.accessGoals) {
                 return { result: { error: 'Training plan & goals access are disabled in AI Settings.' } };
             }
-            const daysAhead = typeof args.daysAhead === 'number' ? Math.min(Math.max(1, Math.round(args.daysAhead)), 60) : 14;
-            const daysBack = typeof args.daysBack === 'number' ? Math.min(Math.max(1, Math.round(args.daysBack)), 30) : 7;
+            const daysAhead = finiteBoundedInt(args.daysAhead, 14, 1, 60);
+            const daysBack = finiteBoundedInt(args.daysBack, 7, 1, 30);
             const now = new Date();
 
             const [goals, workouts] = await Promise.all([
@@ -867,15 +911,17 @@ export async function executeCoachTool(
                 return { result: { error: 'Nutrition logging access is disabled in AI Settings.' } };
             }
             const mealName = clampString(typeof args.name === 'string' ? args.name : 'Logged Meal', 120) || 'Logged Meal';
-            const calories = Number(args.calories) || 0;
-            const protein = Number(args.protein) || 0;
-            const carbs = Number(args.carbs) || 0;
-            const fats = Number(args.fats) || 0;
-            const mealType = typeof args.mealType === 'string' ? args.mealType : 'SNACK';
+            const calories = finiteNonNegative(args.calories, 10000);
+            const protein = finiteNonNegative(args.protein, 1000);
+            const carbs = finiteNonNegative(args.carbs, 1000);
+            const fats = finiteNonNegative(args.fats, 1000);
+            const rawMealType = typeof args.mealType === 'string' ? args.mealType.trim().toUpperCase() : 'SNACK';
+            const mealType = VALID_MEAL_TYPES.has(rawMealType) ? rawMealType : 'SNACK';
             const dateStr = getEffectiveDateString(args.date, clientLocalDate);
 
             const foodItem = await prisma.foodItem.create({
                 data: {
+                    userId,
                     name: mealName,
                     calories,
                     protein,
@@ -901,7 +947,7 @@ export async function executeCoachTool(
             const widgetPayload = { name: mealName, calories, protein, carbs, fats };
             return {
                 result: { logged: true, date: dateStr, ...widgetPayload },
-                widgetMarker: `<!-- MEAL_LOGGED_WIDGET: ${JSON.stringify(widgetPayload)} -->`,
+                widgetMarker: `<!-- MEAL_LOGGED_WIDGET: ${safeWidgetJson(widgetPayload)} -->`,
             };
         }
 
@@ -909,25 +955,25 @@ export async function executeCoachTool(
             if (!settings.accessNutritionLogs) {
                 return { result: { error: 'Nutrition logging access is disabled in AI Settings.' } };
             }
-            const amountMl = Math.max(0, Math.round(Number(args.amountMl) || 0));
+            const rawAmount = Number(args.amountMl);
+            if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+                return { result: { error: 'amountMl must be a positive number.' } };
+            }
+            const amountMl = Math.min(Math.round(rawAmount), 10000);
             const dateStr = getEffectiveDateString(args.date, clientLocalDate);
             const dateObj = new Date(`${dateStr}T00:00:00.000Z`);
 
-            const existing = await prisma.dailyHealthLog.findUnique({
-                where: { userId_date: { userId, date: dateObj } },
-            });
-            const newTotal = (existing?.waterIntake ?? 0) + amountMl;
-
-            await prisma.dailyHealthLog.upsert({
+            const updated = await prisma.dailyHealthLog.upsert({
                 where: { userId_date: { userId, date: dateObj } },
                 create: { userId, date: dateObj, waterIntake: amountMl },
-                update: { waterIntake: newTotal },
+                update: { waterIntake: { increment: amountMl } },
             });
+            const newTotal = updated?.waterIntake ?? amountMl;
 
             const widgetPayload = { amount: amountMl, total: newTotal };
             return {
                 result: { logged: true, date: dateStr, amountMl, totalMl: newTotal },
-                widgetMarker: `<!-- WATER_LOGGED_WIDGET: ${JSON.stringify(widgetPayload)} -->`,
+                widgetMarker: `<!-- WATER_LOGGED_WIDGET: ${safeWidgetJson(widgetPayload)} -->`,
             };
         }
 

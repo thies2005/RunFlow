@@ -134,6 +134,7 @@ export async function executeCompletionWithFallback(
 ): Promise<ExecutionResult> {
     const { candidates } = await resolveCandidateTargets(userId, fn, {
         modelOverride: options?.modelOverride,
+        enforceTierAllowlist: options?.enforceTierAllowlist,
     });
     const reqOpts = buildProviderRequestOptions(options);
     const errors: AiProviderError[] = [];
@@ -215,6 +216,7 @@ export async function executeStreamWithFallback(
 ): Promise<StreamExecutionResult> {
     const { candidates } = await resolveCandidateTargets(userId, fn, {
         modelOverride: options?.modelOverride,
+        enforceTierAllowlist: options?.enforceTierAllowlist,
     });
     const reqOpts = buildProviderRequestOptions(options);
     const errors: AiProviderError[] = [];
@@ -342,6 +344,7 @@ export async function executeVisionWithFallback(
 ): Promise<ExecutionResult> {
     const { candidates } = await resolveCandidateTargets(userId, fn, {
         modelOverride: options?.modelOverride,
+        enforceTierAllowlist: options?.enforceTierAllowlist,
     });
     const reqOpts = buildProviderRequestOptions(options);
     const errors: AiProviderError[] = [];
@@ -427,16 +430,51 @@ export async function executeWithToolsFallback(
 
     for (let i = 0; i < candidates.length; i++) {
         const target = candidates[i];
+        if (options?.signal?.aborted) {
+            throw classifyFetchError(
+                options.signal.reason ?? new Error('Request aborted'),
+                {
+                    providerId: target.providerId,
+                    providerSlug: target.providerSlug,
+                    model: target.model,
+                    isByok: target.isByok,
+                }
+            );
+        }
         try {
             const result = await generateCompletionWithTools(target, messages, tools, providerOptions);
+            if (!result.content.trim() && result.toolCalls.length === 0) {
+                throw new AiProviderError({
+                    code: 'INVALID_RESPONSE',
+                    httpStatus: 502,
+                    userMessage: 'The AI provider returned an empty response. Please try again.',
+                    retryable: true,
+                    shouldFallback: true,
+                    providerId: target.providerId,
+                    providerSlug: target.providerSlug,
+                    model: target.model,
+                    internalMessage: 'Tool completion returned empty content and zero tool calls',
+                });
+            }
             return { result, targetUsed: target, attempts: i + 1 };
         } catch (error) {
+            if (options?.signal?.aborted) {
+                throw classifyFetchError(error, {
+                    providerId: target.providerId,
+                    providerSlug: target.providerSlug,
+                    model: target.model,
+                    isByok: target.isByok,
+                });
+            }
             const providerError = toTargetProviderError(error, target);
             errors.push(providerError);
-            if (!providerError.shouldFallback || i === candidates.length - 1 || options?.signal?.aborted) {
+            if (providerError.shouldFallback && i < candidates.length - 1) {
+                logFallbackWarning(fn, target, providerError, i + 1, candidates.length);
+                continue;
+            }
+            if (!providerError.shouldFallback) {
                 throw providerError;
             }
-            logFallbackWarning(fn, target, providerError, i + 1, candidates.length);
         }
     }
 

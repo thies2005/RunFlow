@@ -64,6 +64,7 @@ export interface AiToolCall {
     id: string;
     name: string;
     arguments: Record<string, unknown>;
+    thoughtSignature?: string;
 }
 
 export type AiToolLoopMessage =
@@ -838,7 +839,10 @@ async function streamAnthropic(
 
     try {
         const keys = resolveApiKeys(config);
-        const systemMessage = messages.find(m => m.role === 'system');
+        const systemText = messages
+            .filter(m => m.role === 'system' && m.content)
+            .map(m => m.content)
+            .join('\n\n');
         const userMessages = messages.filter(m => m.role !== 'system');
         const url = `${normalizeBaseUrl(config.baseUrl)}/v1/messages`;
         const allowedUrls = getAllowedUrls(config);
@@ -867,7 +871,7 @@ async function streamAnthropic(
                             : (options?.maxTokens ?? 4096);
                         const body: Record<string, unknown> = {
                             model: config.model,
-                            system: systemMessage?.content,
+                            system: systemText || undefined,
                             messages: userMessages.map(m => ({ role: m.role, content: m.content })),
                             stream: true,
                             max_tokens: maxTokens,
@@ -1038,7 +1042,10 @@ async function streamGoogle(
 
     try {
         const keys = resolveApiKeys(config);
-        const systemMessage = messages.find(m => m.role === 'system');
+        const systemText = messages
+            .filter(m => m.role === 'system' && m.content)
+            .map(m => m.content)
+            .join('\n\n');
         const chatMessages = messages.filter(m => m.role !== 'system');
 
         const geminiContent = chatMessages.map(m => ({
@@ -1056,11 +1063,13 @@ async function streamGoogle(
         const lowerGeminiModel = config.model.toLowerCase();
         const isGeminiThinkingCapable = lowerGeminiModel.includes('gemini-2.5') || lowerGeminiModel.includes('gemini-3');
         if (isGeminiThinkingCapable && options?.reasoningMode === 'deep') {
+            const thinkingBudget = 4096;
+            generationConfig.maxOutputTokens = Math.max(options?.maxTokens ?? 4096, thinkingBudget + 4096);
             generationConfig.thinkingConfig = {
-                thinkingBudget: 4096,
+                thinkingBudget,
                 includeThoughts: true,
             };
-        } else if (isGeminiThinkingCapable && options?.reasoningMode === 'fast' && lowerGeminiModel.includes('flash')) {
+        } else if (lowerGeminiModel.includes('gemini-2.5') && lowerGeminiModel.includes('flash') && options?.reasoningMode === 'fast') {
             generationConfig.thinkingConfig = {
                 thinkingBudget: 0,
             };
@@ -1082,8 +1091,8 @@ async function streamGoogle(
                         'x-goog-api-key': currentKey,
                     },
                     body: JSON.stringify({
-                        system_instruction: systemMessage ? {
-                            parts: [{ text: systemMessage.content }],
+                        system_instruction: systemText ? {
+                            parts: [{ text: systemText }],
                         } : undefined,
                         contents: geminiContent,
                         generationConfig,
@@ -2175,19 +2184,38 @@ export async function generateCompletionWithTools(
             if (!response || !response.ok) {
                 throw new AiProviderError({ code: 'PROVIDER_UNAVAILABLE', httpStatus: 502, userMessage: 'AI provider unavailable.', ...ctx });
             }
-            const data = await response.json();
+            const data = (await parseJsonResponseOrThrow(response, ctx)) as {
+                error?: unknown;
+                stop_reason?: string;
+                content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }>;
+                usage?: { input_tokens?: number; output_tokens?: number };
+            };
+            if (data?.error) {
+                throw parseUpstreamProviderError('anthropic', 502, JSON.stringify(data), undefined, ctx);
+            }
+            const stopReason = String(data?.stop_reason || '').toLowerCase();
+            if (stopReason === 'refusal' || stopReason === 'content_filter') {
+                throw createContentFilteredError(ctx, `Anthropic tool response blocked (stop_reason=${stopReason})`);
+            }
             const blocks = Array.isArray(data.content) ? data.content : [];
             const content = blocks
-                .filter((b: { type?: string; text?: string }) => b.type === 'text' && typeof b.text === 'string')
-                .map((b: { text: string }) => b.text)
+                .filter((b) => b.type === 'text' && typeof b.text === 'string')
+                .map((b) => b.text as string)
                 .join('');
             const toolCalls: AiToolCall[] = blocks
-                .filter((b: { type?: string }) => b.type === 'tool_use')
-                .map((b: { id?: string; name?: string; input?: Record<string, unknown> }) => ({
+                .filter((b) => b.type === 'tool_use')
+                .map((b) => ({
                     id: b.id || `call_${Math.random().toString(36).slice(2, 10)}`,
                     name: b.name || '',
                     arguments: (b.input && typeof b.input === 'object') ? b.input : {},
                 }));
+            if (!content.trim() && toolCalls.length === 0) {
+                throw createEmptyResponseError(
+                    ctx,
+                    `Anthropic tool response empty (stop_reason=${stopReason || 'unknown'})`,
+                    stopReason === 'max_tokens'
+                );
+            }
             return {
                 content,
                 toolCalls,
@@ -2199,7 +2227,10 @@ export async function generateCompletionWithTools(
         }
 
         if (config.provider === 'google') {
-            const systemMsg = messages.find((m) => m.role === 'system');
+            const systemText = messages
+                .filter((m): m is { role: 'system'; content: string } => m.role === 'system' && typeof m.content === 'string' && m.content.length > 0)
+                .map((m) => m.content)
+                .join('\n\n');
             const contents: Array<{ role: 'user' | 'model'; parts: unknown[] }> = [];
 
             for (const m of messages) {
@@ -2225,7 +2256,10 @@ export async function generateCompletionWithTools(
                     const parts: unknown[] = [];
                     if (m.content) parts.push({ text: m.content });
                     for (const tc of m.toolCalls) {
-                        parts.push({ functionCall: { name: tc.name, args: tc.arguments } });
+                        parts.push({
+                            functionCall: { name: tc.name, args: tc.arguments },
+                            ...(tc.thoughtSignature ? { thoughtSignature: tc.thoughtSignature } : {}),
+                        });
                     }
                     contents.push({ role: 'model', parts });
                 } else if (m.content) {
@@ -2247,7 +2281,7 @@ export async function generateCompletionWithTools(
                             'x-goog-api-key': keys[i],
                         },
                         body: JSON.stringify({
-                            system_instruction: systemMsg && 'content' in systemMsg ? { parts: [{ text: systemMsg.content }] } : undefined,
+                            system_instruction: systemText ? { parts: [{ text: systemText }] } : undefined,
                             contents,
                             tools: [{
                                 functionDeclarations: tools.map((t) => ({
@@ -2279,19 +2313,56 @@ export async function generateCompletionWithTools(
             if (!response || !response.ok) {
                 throw new AiProviderError({ code: 'PROVIDER_UNAVAILABLE', httpStatus: 502, userMessage: 'AI provider unavailable.', ...ctx });
             }
-            const data = await response.json();
-            const parts = Array.isArray(data.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
+            const data = (await parseJsonResponseOrThrow(response, ctx)) as {
+                error?: { code?: number; message?: string };
+                promptFeedback?: { blockReason?: string };
+                candidates?: Array<{
+                    finishReason?: string;
+                    content?: {
+                        parts?: Array<{
+                            text?: string;
+                            thought?: boolean;
+                            thoughtSignature?: string;
+                            functionCall?: { name?: string; args?: Record<string, unknown> };
+                        }>;
+                    };
+                }>;
+                usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+            };
+            if (data?.error) {
+                const code = typeof data.error.code === 'number' && data.error.code >= 400 && data.error.code < 600
+                    ? data.error.code
+                    : 502;
+                throw parseUpstreamProviderError('google', code, JSON.stringify(data), undefined, ctx);
+            }
+            const candidate = data.candidates?.[0];
+            const finishReason = String(candidate?.finishReason || '').toUpperCase();
+            if (
+                data.promptFeedback?.blockReason ||
+                ['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(finishReason)
+            ) {
+                throw createContentFilteredError(ctx, `Google tool response blocked (${data.promptFeedback?.blockReason || finishReason})`);
+            }
+            const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
             const content = parts
-                .filter((pt: { text?: string; thought?: boolean }) => typeof pt?.text === 'string' && !pt?.thought)
-                .map((pt: { text: string }) => pt.text)
+                .filter((pt) => typeof pt?.text === 'string' && !pt?.thought)
+                .map((pt) => pt.text as string)
                 .join('');
             const toolCalls: AiToolCall[] = parts
-                .filter((pt: { functionCall?: unknown }) => Boolean(pt?.functionCall))
-                .map((pt: { functionCall: { name?: string; args?: Record<string, unknown> } }, idx: number) => ({
+                .filter((pt) => Boolean(pt?.functionCall))
+                .map((pt, idx) => ({
                     id: `gemini_call_${idx}_${Date.now()}`,
-                    name: pt.functionCall.name || '',
-                    arguments: (pt.functionCall.args && typeof pt.functionCall.args === 'object') ? pt.functionCall.args : {},
+                    name: pt.functionCall?.name || '',
+                    arguments: (pt.functionCall?.args && typeof pt.functionCall.args === 'object') ? pt.functionCall.args : {},
+                    ...(pt.thoughtSignature ? { thoughtSignature: pt.thoughtSignature } : {}),
                 }));
+            if (!content.trim() && toolCalls.length === 0) {
+                throw createEmptyResponseError(
+                    ctx,
+                    `Google tool response empty (finishReason=${finishReason || 'unknown'})`,
+                    finishReason === 'MAX_TOKENS'
+                );
+            }
             return {
                 content,
                 toolCalls,
@@ -2329,25 +2400,28 @@ export async function generateCompletionWithTools(
         });
 
         const url = `${normalizeBaseUrl(config.baseUrl)}/chat/completions`;
+        const openAiTools = tools.map((t) => ({
+            type: 'function',
+            function: {
+                name: t.name,
+                description: t.description,
+                parameters: t.parameters,
+            },
+        }));
         let response: Response | undefined;
         for (let i = 0; i < keys.length; i++) {
+            const useMaxCompletionTokens = isReasoningModel(config.model);
+            const includeTemperature = !isStrictOSeriesModel(config.model) && !/(?:^|[^a-z0-9])gpt-5/i.test(config.model);
             const payload = buildOpenAiPayload({
                 model: config.model,
                 messages: openAiMsgs,
                 stream: false,
                 maxTokens: options?.maxTokens ?? 4096,
                 temperature: options?.temperature ?? 0.3,
-                useMaxCompletionTokens: isReasoningModel(config.model),
-                includeTemperature: !isStrictOSeriesModel(config.model),
+                useMaxCompletionTokens,
+                includeTemperature,
             });
-            payload.tools = tools.map((t) => ({
-                type: 'function',
-                function: {
-                    name: t.name,
-                    description: t.description,
-                    parameters: t.parameters,
-                },
-            }));
+            payload.tools = openAiTools;
             payload.tool_choice = 'auto';
 
             try {
@@ -2365,7 +2439,44 @@ export async function generateCompletionWithTools(
                 throw classifyFetchError(error, ctx);
             }
             if (response.ok) break;
-            const rawBody = await readResponseTextSafe(response);
+            let rawBody = await readResponseTextSafe(response);
+            if (shouldRetryOpenAiWithoutUnsupportedParams(response.status, rawBody)) {
+                const retryPayload = buildOpenAiPayload({
+                    model: config.model,
+                    messages: openAiMsgs,
+                    stream: false,
+                    maxTokens: options?.maxTokens ?? 4096,
+                    temperature: options?.temperature ?? 0.3,
+                    useMaxCompletionTokens: /max_completion_tokens/i.test(rawBody) && useMaxCompletionTokens
+                        ? false
+                        : /max_tokens/i.test(rawBody) && !useMaxCompletionTokens
+                            ? true
+                            : useMaxCompletionTokens,
+                    includeTemperature: false,
+                });
+                retryPayload.tools = openAiTools;
+                retryPayload.tool_choice = 'auto';
+                try {
+                    const retryRes = await safeFetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${keys[i]}`,
+                        },
+                        body: JSON.stringify(retryPayload),
+                        signal: reqSignal.signal,
+                        allowedUrls,
+                    });
+                    if (retryRes.ok) {
+                        response = retryRes;
+                        break;
+                    }
+                    response = retryRes;
+                    rawBody = await readResponseTextSafe(retryRes);
+                } catch (error) {
+                    throw classifyFetchError(error, ctx);
+                }
+            }
             const parsedErr = parseUpstreamProviderError('openai', response.status, rawBody, response.headers, ctx);
             if (i < keys.length - 1 && (KEY_ROTATION_STATUSES.has(response.status) || parsedErr.shouldRotateKey)) {
                 continue;
@@ -2377,11 +2488,32 @@ export async function generateCompletionWithTools(
             throw new AiProviderError({ code: 'PROVIDER_UNAVAILABLE', httpStatus: 502, userMessage: 'AI provider unavailable.', ...ctx });
         }
 
-        const data = await response.json();
-        const msg = data.choices?.[0]?.message;
+        const data = (await parseJsonResponseOrThrow(response, ctx)) as {
+            error?: { code?: number; message?: string };
+            choices?: Array<{
+                finish_reason?: string | null;
+                message?: {
+                    content?: string | null;
+                    tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+                };
+            }>;
+            usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+        if (data?.error) {
+            const code = typeof data.error.code === 'number' && data.error.code >= 400 && data.error.code < 600
+                ? data.error.code
+                : 502;
+            throw parseUpstreamProviderError('openai', code, JSON.stringify(data), undefined, ctx);
+        }
+        const firstChoice = data.choices?.[0];
+        const finishReason = String(firstChoice?.finish_reason || '').toLowerCase();
+        if (finishReason === 'content_filter') {
+            throw createContentFilteredError(ctx, 'OpenAI tool response blocked (finish_reason=content_filter)');
+        }
+        const msg = firstChoice?.message;
         const content = typeof msg?.content === 'string' ? msg.content : '';
         const rawToolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
-        const toolCalls: AiToolCall[] = rawToolCalls.map((tc: { id?: string; function?: { name?: string; arguments?: string } }) => {
+        const toolCalls: AiToolCall[] = rawToolCalls.map((tc) => {
             let parsedArgs: Record<string, unknown> = {};
             if (typeof tc.function?.arguments === 'string') {
                 try {
@@ -2397,6 +2529,13 @@ export async function generateCompletionWithTools(
                 arguments: parsedArgs,
             };
         });
+        if (!content.trim() && toolCalls.length === 0) {
+            throw createEmptyResponseError(
+                ctx,
+                `OpenAI tool response empty (finish_reason=${finishReason || 'unknown'})`,
+                finishReason === 'length'
+            );
+        }
 
         return {
             content,

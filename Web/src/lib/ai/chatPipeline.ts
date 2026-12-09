@@ -937,17 +937,28 @@ export async function executeAiChatPipeline({
                         enqueueEvent({ token: directRound0Text });
                         firstTokenSent = true;
                     } else {
-                        // Build clean synthesis messages containing all retrieved tool findings for final streamed answer
-                        const synthesisMessages: ChatMessage[] = [...aiMessages];
+                        // Build clean synthesis messages containing all retrieved tool findings for final streamed answer.
+                        // Merge tool findings into the single leading system message so Anthropic/Gemini/strict OpenAI
+                        // providers never drop a trailing second system message.
+                        const synthesisMessages: ChatMessage[] = aiMessages.map((m) => ({ ...m }));
                         if (usedTools) {
                             const toolFindingsSummary = loopMessages
                                 .filter((m): m is Extract<AiToolLoopMessage, { role: 'tool' }> => m.role === 'tool')
                                 .map((m) => `[Tool ${m.name} result]: ${m.content}`)
                                 .join('\n\n');
-                            synthesisMessages.push({
-                                role: 'system',
-                                content: `Retrieved live athlete telemetry from tool calls (use these exact figures in your response):\n${toolFindingsSummary}`,
-                            });
+                            const toolContextBlock = `\n\n--- Retrieved Live Athlete Telemetry (use these exact figures in your response) ---\n${toolFindingsSummary}`;
+                            const sysIdx = synthesisMessages.findIndex((m) => m.role === 'system');
+                            if (sysIdx >= 0) {
+                                synthesisMessages[sysIdx] = {
+                                    ...synthesisMessages[sysIdx],
+                                    content: `${synthesisMessages[sysIdx].content}${toolContextBlock}`,
+                                };
+                            } else {
+                                synthesisMessages.unshift({
+                                    role: 'system',
+                                    content: toolContextBlock.trim(),
+                                });
+                            }
                         }
 
                         const { stream, targetUsed } = await executeStreamWithFallback(
@@ -992,7 +1003,7 @@ export async function executeAiChatPipeline({
 
                     try {
                         // Bypass persistWidgetLogs when native tools already persisted meal/water logs (prevents double-logging)
-                        if (!toolLoggedWidgets && toolsUnsupportedFallback) {
+                        if (!toolLoggedWidgets) {
                             await persistWidgetLogs(userId, sessionId!, fullResponse, clientLocalDate);
                         }
 

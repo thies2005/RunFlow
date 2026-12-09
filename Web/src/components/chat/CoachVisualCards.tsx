@@ -65,8 +65,11 @@ interface DecouplingPayload {
 }
 
 function WorkoutComparisonCard({ data }: { data: ComparisonPayload }) {
+    if (!data?.activityA || !data?.activityB || !data?.deltas) return null;
     const { activityA, activityB, deltas, splitComparisons = [] } = data;
-    const hrSplits = splitComparisons.filter((s) => s.hrA !== null && s.hrB !== null);
+    const hrSplits = splitComparisons.filter(
+        (s) => typeof s?.hrA === 'number' && Number.isFinite(s.hrA) && typeof s?.hrB === 'number' && Number.isFinite(s.hrB)
+    );
 
     // Compute inline SVG HR overlay sparkline bounds
     let svgContent: React.ReactNode = null;
@@ -222,8 +225,12 @@ function WorkoutComparisonCard({ data }: { data: ComparisonPayload }) {
 }
 
 function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
-    const { sport, days, sampleCount, avgDecouplingPct, avgEfficiencyFactor, efficiencyUnit, trendDeltaPct, points = [] } = data;
-    const improving = trendDeltaPct <= 0;
+    if (!data || !Array.isArray(data.points)) return null;
+    const { sport, days, sampleCount, avgDecouplingPct, avgEfficiencyFactor, efficiencyUnit, trendDeltaPct } = data;
+    const points = data.points.filter((p) => typeof p?.decouplingPct === 'number' && Number.isFinite(p.decouplingPct));
+    const safeAvgDecoupling = Number.isFinite(avgDecouplingPct) ? avgDecouplingPct : 0;
+    const safeTrendDelta = Number.isFinite(trendDeltaPct) ? trendDeltaPct : 0;
+    const improving = safeTrendDelta <= 0;
 
     // Inline SVG bar chart for decoupling values with 5% threshold line
     const w = 320;
@@ -244,15 +251,15 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
                     }`}
                 >
                     {improving ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
-                    {trendDeltaPct > 0 ? '+' : ''}{trendDeltaPct}%
+                    {safeTrendDelta > 0 ? '+' : ''}{safeTrendDelta}%
                 </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 mb-2.5 font-mono tabular-nums">
                 <div className="rounded bg-background-secondary/80 border border-line/70 px-2.5 py-1.5">
                     <div className="text-[10px] text-foreground-muted font-sans">Avg Decoupling</div>
-                    <div className={`text-sm font-semibold ${avgDecouplingPct <= 5 ? 'text-emerald-400' : avgDecouplingPct <= 8 ? 'text-amber-400' : 'text-negative'}`}>
-                        {avgDecouplingPct}%
+                    <div className={`text-sm font-semibold ${safeAvgDecoupling <= 5 ? 'text-emerald-400' : safeAvgDecoupling <= 8 ? 'text-amber-400' : 'text-negative'}`}>
+                        {safeAvgDecoupling}%
                     </div>
                 </div>
                 <div className="rounded bg-background-secondary/80 border border-line/70 px-2.5 py-1.5">

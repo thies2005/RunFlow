@@ -404,8 +404,13 @@ export async function resolveCandidateTargets(
             }
         }
 
+        const allowedTargetMatch = tierRoute?.allowedModels?.find(
+            (am) => am.model.toLowerCase().trim() === lowerOverride && providerMap.get(am.providerId)?.isActive
+        );
         const primaryProvider = primaryTarget ? providerMap.get(primaryTarget.providerId) : undefined;
-        if (
+        if (allowedTargetMatch) {
+            rawTargets.push({ providerId: allowedTargetMatch.providerId, model: overrideModel });
+        } else if (
             primaryProvider?.isActive &&
             primaryProvider.models.some((m) => m.toLowerCase().trim() === lowerOverride)
         ) {
@@ -772,16 +777,17 @@ export async function getAvailableModelsForUser(userId: string): Promise<Availab
     }
 
     // BYOK user
-    if (userSettings.customApiKey) {
+    if (isByokActive(userSettings)) {
         const defaultModel = userSettings.customModel || 'gpt-4o-mini';
         const hint = classifyModelHint(defaultModel);
+        const providerType = detectByokProviderType(userSettings.customBaseUrl);
         return {
             isByok: true,
             models: [
                 {
                     id: defaultModel,
                     label: formatModelLabel(defaultModel),
-                    providerType: 'openai',
+                    providerType,
                     supportsReasoning: hint.supportsReasoning,
                     tierHint: hint.tierHint,
                 },

@@ -46,10 +46,12 @@ export function haversineDistanceKm(
 ): number {
     const dLat = toRad(lat2 - lat1);
     const dLng = toRad(lng2 - lng1);
-    const a =
+    const a = Math.min(
+        1,
         Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-        Math.sin(dLng / 2) * Math.sin(dLng / 2);
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2)
+    );
     return 2 * EARTH_RADIUS_KM * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -85,10 +87,14 @@ export function offlineReverseGeocode(
     let bestCity: string | null = null;
     let bestDist = Infinity;
 
-    // Search 3x3 surrounding 1-degree cells (~111 km radius)
-    for (let dLat = -1; dLat <= 1; dLat++) {
-        for (let dLng = -1; dLng <= 1; dLng++) {
-            const bucket = spatialGrid.get(gridKey(latB + dLat, lngB + dLng));
+    const latRadius = Math.max(1, Math.ceil(maxDistanceKm / 111));
+    const cosLat = Math.max(Math.cos(toRad(lat)), 0.1);
+    const lngRadius = Math.max(1, Math.ceil(maxDistanceKm / (111 * cosLat)));
+
+    for (let dLat = -latRadius; dLat <= latRadius; dLat++) {
+        for (let dLng = -lngRadius; dLng <= lngRadius; dLng++) {
+            const wrappedLng = ((((lngB + dLng) + 180) % 360) + 360) % 360 - 180;
+            const bucket = spatialGrid.get(gridKey(latB + dLat, wrappedLng));
             if (!bucket) continue;
             for (const [cLat, cLng, label] of bucket) {
                 const dist = haversineDistanceKm(lat, lng, cLat, cLng);

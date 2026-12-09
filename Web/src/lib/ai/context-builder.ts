@@ -274,12 +274,12 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
             distance: a.distance,
             duration: a.movingTime,
             pace: a.distance > 0 ? (a.movingTime / (a.distance / 1000)) : 0,
-            avgHr: a.averageHr || undefined,
+            avgHr: settings.accessHeartRateData ? (a.averageHr || undefined) : undefined,
             elevationGain: a.totalElevation || undefined,
             cadence: a.averageCadence || undefined,
             tss: a.runningTss || a.bikeTss || undefined,
             trimp: a.trimp || undefined,
-            aerobicDecoupling: a.aerobicDecoupling ?? undefined,
+            aerobicDecoupling: settings.accessHeartRateData ? (a.aerobicDecoupling ?? undefined) : undefined,
             locationLabel: a.locationLabel || undefined,
         }));
     }

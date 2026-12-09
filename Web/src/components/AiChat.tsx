@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -206,20 +206,27 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     const [showFoodScanner, setShowFoodScanner] = useState(false);
     const [scanResult, setScanResult] = useState<ScanResult | null>(null);
     const [showPlusMenu, setShowPlusMenu] = useState(false);
-    const [chatMode, setChatMode] = useState<'fast' | 'deep'>(() => {
-        if (typeof window === 'undefined') return 'fast';
-        const saved = window.localStorage.getItem('runflow_ai_chat_mode');
-        return saved === 'deep' ? 'deep' : 'fast';
-    });
+    const [chatMode, setChatMode] = useState<'fast' | 'deep'>('fast');
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [attachedWorkouts, setAttachedWorkouts] = useState<PickerActivity[]>([]);
     const [showWorkoutPicker, setShowWorkoutPicker] = useState(false);
     const [expandedThinking, setExpandedThinking] = useState<Record<number, boolean>>({});
 
+    useEffect(() => {
+        try {
+            const saved = window.localStorage.getItem('runflow_ai_chat_mode');
+            if (saved === 'deep') setChatMode('deep');
+        } catch {
+            // Ignore storage errors in restricted environments
+        }
+    }, []);
+
     const handleModeChange = (nextMode: 'fast' | 'deep') => {
         setChatMode(nextMode);
-        if (typeof window !== 'undefined') {
+        try {
             window.localStorage.setItem('runflow_ai_chat_mode', nextMode);
+        } catch {
+            // Ignore storage errors
         }
     };
 
@@ -234,17 +241,21 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
     const activeSessionIdRef = useRef<string | undefined>(sessionId);
 
-    // Ref to track the currently active session internally
-    // We only update this when we successfully load a chat or start a stream
-    // This allows us to detect when the PROP sessionId changes away from what we are showing
-
-    // Reset messages when sessionId changes, but NOT if it matches what we are currently streaming
+    // Reset state (and abort any in-flight stream) whenever the user navigates to a different session or New Chat
     useEffect(() => {
-        if (!isStreaming && sessionId !== activeSessionIdRef.current) {
+        if (sessionId !== activeSessionIdRef.current) {
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort();
+                abortControllerRef.current = null;
+            }
+            activeSessionIdRef.current = sessionId;
             setMessages([]);
             setError(null);
+            setAttachedWorkouts([]);
+            setExpandedThinking({});
+            setIsStreaming(false);
         }
-    }, [sessionId, isStreaming]);
+    }, [sessionId]);
 
     // Cleanup: Abort only on unmount (manual aborts are handled in send/newChat)
     useEffect(() => {
@@ -280,22 +291,13 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         enabled: !!settingsData && (!!sessionId || !!activityId),
     });
 
-    // Load history into messages when fetched
+    // Load history into messages when fetched (also accepts fresh refetches for the active session)
     useEffect(() => {
         if (historyData?.messages && !isStreaming) {
-            // Only load history if:
-            // 1. We have no messages currently
-            // 2. OR the sessionId prop has changed to a DIFFERENT chat than our current active one
-            const isDifferentSession = sessionId && activeSessionIdRef.current && sessionId !== activeSessionIdRef.current;
-            const hasNoMessages = messages.length === 0;
-
-            if (hasNoMessages || isDifferentSession) {
-                setMessages(historyData.messages);
-                // Sync our tracker to this new session we just loaded
-                activeSessionIdRef.current = sessionId;
-            }
+            setMessages(historyData.messages);
+            activeSessionIdRef.current = sessionId;
         }
-    }, [historyData, isStreaming, sessionId, messages.length]);
+    }, [historyData, isStreaming, sessionId]);
 
     const adminAllowed = settingsData?.settings?.adminAllowed;
     const aiEnabled = settingsData?.settings?.aiEnabled;
@@ -304,10 +306,18 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     const accessActivityLogs = settingsData?.settings?.accessActivityLogs;
     const accessActivityHistory = settingsData?.settings?.accessActivityHistory;
     const accessNutritionLogs = settingsData?.settings?.accessNutritionLogs;
-    const availableModels: AvailableModelOption[] = Array.isArray(settingsData?.availableModels)
-        ? settingsData.availableModels
-        : [];
+    const availableModels: AvailableModelOption[] = useMemo(
+        () => (Array.isArray(settingsData?.availableModels) ? settingsData.availableModels : []),
+        [settingsData?.availableModels]
+    );
     const modeDefaults: { fast?: string | null; deep?: string | null } = settingsData?.modeDefaults ?? {};
+
+    // Clear stale selectedModel if tier/BYOK settings change
+    useEffect(() => {
+        if (selectedModel && !availableModels.some((m) => m.id === selectedModel)) {
+            setSelectedModel('');
+        }
+    }, [selectedModel, availableModels]);
 
     const { data: pickerActivities = [], isLoading: pickerLoading } = useQuery({
         queryKey: ['chat-picker-activities'],
@@ -410,29 +420,53 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         const userMessage = (overrideText || input).trim();
         if (!userMessage || isStreaming) return;
 
+        const workoutsToSend = attachedWorkouts;
         isNearBottomRef.current = true;
         setInput('');
         setError(null);
         setShowWorkoutPicker(false);
+        setAttachedWorkouts([]);
         setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
         setIsStreaming(true);
 
-        abortControllerRef.current = new AbortController();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        let resolvedSessionId = sessionId ?? activeSessionIdRef.current;
+
+        const markToolsStopped = (prev: ChatMessage[]) => {
+            const last = prev[prev.length - 1];
+            if (last?.role === 'assistant' && !last.content && !last.thinking && !(last.cards && last.cards.length > 0)) {
+                return prev.slice(0, -1);
+            }
+            if (last?.role === 'assistant' && last.toolStatuses?.some((t) => t.status === 'running')) {
+                const updated = [...prev];
+                updated[updated.length - 1] = {
+                    ...last,
+                    toolStatuses: last.toolStatuses.map((t) => (t.status === 'running' ? { ...t, status: 'error' as const } : t)),
+                };
+                return updated;
+            }
+            return prev;
+        };
 
         try {
+            const effectiveModelOverride =
+                (selectedModel && availableModels.some((m) => m.id === selectedModel) ? selectedModel : '') ||
+                modeDefaults[chatMode] ||
+                undefined;
             const response = await fetch('/api/ai/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     message: userMessage,
                     activityId,
-                    activityIds: attachedWorkouts.length > 0 ? attachedWorkouts.map((w) => w.id) : undefined,
-                    sessionId: sessionId ?? activeSessionIdRef.current,
+                    activityIds: workoutsToSend.length > 0 ? workoutsToSend.map((w) => w.id) : undefined,
+                    sessionId: resolvedSessionId,
                     clientLocalDate: getLocalDateString(),
                     mode: chatMode,
-                    modelOverride: selectedModel || modeDefaults[chatMode] || undefined,
+                    modelOverride: effectiveModelOverride,
                 }),
-                signal: abortControllerRef.current.signal,
+                signal: controller.signal,
             });
 
             if (!response.ok) {
@@ -470,137 +504,140 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             let receivedDone = false;
             let buffer = '';
 
+            const processSseLine = (line: string) => {
+                const trimmed = line.trim();
+                if (trimmed === 'data: [DONE]') {
+                    receivedDone = true;
+                    return;
+                }
+                if (!trimmed || !trimmed.startsWith('data: ')) return;
+
+                try {
+                    const json = JSON.parse(trimmed.slice(6));
+
+                    // Handle new session creation
+                    if (json.sessionId && !controller.signal.aborted && activeSessionIdRef.current !== json.sessionId) {
+                        activeSessionIdRef.current = json.sessionId;
+                        resolvedSessionId = json.sessionId;
+                        if (mode === 'page') {
+                            router.replace(`/chat?sessionId=${json.sessionId}`, { scroll: false });
+                        }
+                        queryClient.invalidateQueries({ queryKey: ['chat-sessions'] });
+                    }
+
+                    if (json.thinking) {
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                updated[lastIdx] = {
+                                    ...lastMsg,
+                                    thinking: (lastMsg.thinking || '') + json.thinking,
+                                };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.toolStatus) {
+                        const ts = json.toolStatus as ToolStatusItem;
+                        if (ts.status === 'done' && (ts.name === 'log_meal' || ts.name === 'log_water')) {
+                            queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                            queryClient.invalidateQueries({ queryKey: ['proactiveNutrition'] });
+                        }
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                const existing = lastMsg.toolStatuses || [];
+                                const matchIdx = existing.findIndex((t) => t.id === ts.id);
+                                const nextStatuses =
+                                    matchIdx >= 0
+                                        ? existing.map((t, idx) => (idx === matchIdx ? ts : t))
+                                        : [...existing, ts];
+                                updated[lastIdx] = { ...lastMsg, toolStatuses: nextStatuses };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.card) {
+                        const card = json.card as CoachVisualCardData;
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                updated[lastIdx] = {
+                                    ...lastMsg,
+                                    cards: [...(lastMsg.cards || []), card],
+                                };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.token) {
+                        setMessages((prev) => {
+                            const updated = [...prev];
+                            const lastIdx = updated.length - 1;
+                            const lastMsg = updated[lastIdx];
+                            if (lastMsg?.role === 'assistant') {
+                                updated[lastIdx] = {
+                                    ...lastMsg,
+                                    content: lastMsg.content + json.token,
+                                };
+                            }
+                            return updated;
+                        });
+                    }
+                    if (json.error) {
+                        const retryAfter = parseRetryAfterSeconds(json.retryAfterSeconds ?? json.retryAfter);
+                        throw new Error(
+                            formatAiErrorMessage(json.error, 'AI response failed. Please try again.', retryAfter)
+                        );
+                    }
+                } catch (e) {
+                    // Re-throw intentional errors (from json.error above)
+                    // Only swallow JSON parse errors from malformed SSE lines
+                    if (e instanceof SyntaxError) {
+                        console.warn('[AI CHAT] Malformed SSE line:', trimmed);
+                    } else {
+                        throw e;
+                    }
+                }
+            };
+
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) break;
+                if (done) {
+                    buffer += decoder.decode();
+                    if (buffer.trim()) {
+                        for (const line of buffer.split('\n')) {
+                            processSseLine(line);
+                        }
+                    }
+                    break;
+                }
 
                 buffer += decoder.decode(value, { stream: true });
                 const lines = buffer.split('\n');
                 buffer = lines.pop() || '';
 
                 for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (trimmed === 'data: [DONE]') {
-                        receivedDone = true;
-                        continue;
-                    }
-                    if (!trimmed || !trimmed.startsWith('data: ')) continue;
-
-                    try {
-                        const json = JSON.parse(trimmed.slice(6));
-
-                        // Handle new session creation
-                        if (json.sessionId && activeSessionIdRef.current !== json.sessionId) {
-                            activeSessionIdRef.current = json.sessionId;
-                            if (mode === 'page') {
-                                router.replace(`/chat?sessionId=${json.sessionId}`, { scroll: false });
-                            }
-                            queryClient.invalidateQueries({ queryKey: ['chat-sessions'] });
-                        }
-
-                        if (json.thinking) {
-                            setMessages((prev) => {
-                                const updated = [...prev];
-                                const lastIdx = updated.length - 1;
-                                const lastMsg = updated[lastIdx];
-                                if (lastMsg?.role === 'assistant') {
-                                    updated[lastIdx] = {
-                                        ...lastMsg,
-                                        thinking: (lastMsg.thinking || '') + json.thinking,
-                                    };
-                                }
-                                return updated;
-                            });
-                        }
-                        if (json.toolStatus) {
-                            const ts = json.toolStatus as ToolStatusItem;
-                            if (ts.status === 'done' && (ts.name === 'log_meal' || ts.name === 'log_water')) {
-                                queryClient.invalidateQueries({ queryKey: ['daily-health'] });
-                                queryClient.invalidateQueries({ queryKey: ['proactiveNutrition'] });
-                            }
-                            setMessages((prev) => {
-                                const updated = [...prev];
-                                const lastIdx = updated.length - 1;
-                                const lastMsg = updated[lastIdx];
-                                if (lastMsg?.role === 'assistant') {
-                                    const existing = lastMsg.toolStatuses || [];
-                                    const matchIdx = existing.findIndex((t) => t.id === ts.id);
-                                    const nextStatuses =
-                                        matchIdx >= 0
-                                            ? existing.map((t, idx) => (idx === matchIdx ? ts : t))
-                                            : [...existing, ts];
-                                    updated[lastIdx] = { ...lastMsg, toolStatuses: nextStatuses };
-                                }
-                                return updated;
-                            });
-                        }
-                        if (json.card) {
-                            const card = json.card as CoachVisualCardData;
-                            setMessages((prev) => {
-                                const updated = [...prev];
-                                const lastIdx = updated.length - 1;
-                                const lastMsg = updated[lastIdx];
-                                if (lastMsg?.role === 'assistant') {
-                                    updated[lastIdx] = {
-                                        ...lastMsg,
-                                        cards: [...(lastMsg.cards || []), card],
-                                    };
-                                }
-                                return updated;
-                            });
-                        }
-                        if (json.token) {
-                            setMessages((prev) => {
-                                const updated = [...prev];
-                                const lastIdx = updated.length - 1;
-                                const lastMsg = updated[lastIdx];
-                                if (lastMsg?.role === 'assistant') {
-                                    updated[lastIdx] = {
-                                        ...lastMsg,
-                                        content: lastMsg.content + json.token,
-                                    };
-                                }
-                                return updated;
-                            });
-                        }
-                        if (json.error) {
-                            const retryAfter = parseRetryAfterSeconds(json.retryAfterSeconds ?? json.retryAfter);
-                            throw new Error(
-                                formatAiErrorMessage(json.error, 'AI response failed. Please try again.', retryAfter)
-                            );
-                        }
-                    } catch (e) {
-                        // Re-throw intentional errors (from json.error above)
-                        // Only swallow JSON parse errors from malformed SSE lines
-                        if (e instanceof SyntaxError) {
-                            console.warn('[AI CHAT] Malformed SSE line:', trimmed);
-                        } else {
-                            throw e;
-                        }
-                    }
+                    processSseLine(line);
                 }
             }
+
+            setMessages(markToolsStopped);
 
             if (!receivedDone) {
                 console.warn('AI Chat: Stream ended without [DONE] signal');
                 // We don't necessarily throw here as some proxies might strip the last line
             }
+            if (resolvedSessionId) {
+                queryClient.invalidateQueries({ queryKey: ['chat-history', activityId, resolvedSessionId] });
+            }
         } catch (err) {
-            const markToolsStopped = (prev: ChatMessage[]) => {
-                const last = prev[prev.length - 1];
-                if (last?.role === 'assistant' && !last.content && !last.thinking && !(last.cards && last.cards.length > 0)) {
-                    return prev.slice(0, -1);
-                }
-                if (last?.role === 'assistant' && last.toolStatuses?.some((t) => t.status === 'running')) {
-                    const updated = [...prev];
-                    updated[updated.length - 1] = {
-                        ...last,
-                        toolStatuses: last.toolStatuses.map((t) => (t.status === 'running' ? { ...t, status: 'error' as const } : t)),
-                    };
-                    return updated;
-                }
-                return prev;
-            };
             if ((err as Error).name === 'AbortError') {
                 setMessages(markToolsStopped);
                 return;
@@ -609,7 +646,9 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             setMessages(markToolsStopped);
         } finally {
             setIsStreaming(false);
-            abortControllerRef.current = null;
+            if (abortControllerRef.current === controller) {
+                abortControllerRef.current = null;
+            }
         }
     };
 

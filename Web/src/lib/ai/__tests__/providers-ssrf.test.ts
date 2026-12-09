@@ -418,4 +418,33 @@ describe('SSRF Protection - bounded error-body echo (testAiConfig)', () => {
     expect(result.error).toContain('SSRF Protection: Blocked request to host resolving to a private/reserved address');
     expect(global.fetch).not.toHaveBeenCalled();
   });
+
+  it('returns streaming responses without blocking on dispatcher.close()', async () => {
+    (resolveHostAddresses as jest.Mock).mockResolvedValue(['93.184.216.34']);
+    let resolveClose!: () => void;
+    const closeSpy = jest.fn(() => new Promise<void>((resolve) => {
+      resolveClose = resolve;
+    }));
+
+    (global.fetch as jest.Mock).mockImplementationOnce(async (_url: unknown, init?: { dispatcher?: { close: () => Promise<void> } }) => {
+      if (init?.dispatcher) {
+        init.dispatcher.close = closeSpy;
+      }
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://my-llm.example.test/v1/chat/completions',
+        headers: new Headers(),
+        body: { getReader: jest.fn() },
+      };
+    });
+
+    const res = await safeFetch('https://my-llm.example.test/v1/chat/completions', {
+      allowedUrls: ['https://my-llm.example.test'],
+    });
+
+    expect(res.ok).toBe(true);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    resolveClose();
+  });
 });

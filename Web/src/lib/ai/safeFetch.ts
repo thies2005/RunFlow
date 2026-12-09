@@ -343,13 +343,15 @@ export async function safeFetch(input: RequestInfo | URL, init?: RequestInit & {
                 dispatcher,
             } as RequestInit;
             response = await fetch(hop === 0 ? input : currentUrl, hopInit);
-        } finally {
+        } catch (err) {
             await dispatcher.close().catch(() => {});
+            throw err;
         }
 
         if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get('location');
-            response.body?.cancel();
+            await Promise.resolve(response.body?.cancel()).catch(() => {});
+            await dispatcher.close().catch(() => {});
             if (!location) {
                 return response;
             }
@@ -380,13 +382,22 @@ export async function safeFetch(input: RequestInfo | URL, init?: RequestInit & {
 
         const finalUrl = response.url;
         if (finalUrl && finalUrl !== currentUrl) {
-            if (!validateUrl(finalUrl, allowedList)) {
-                response.body?.cancel();
-                throw new Error(`SSRF Protection: Blocked redirect to disallowed URL: ${finalUrl}`);
+            try {
+                if (!validateUrl(finalUrl, allowedList)) {
+                    throw new Error(`SSRF Protection: Blocked redirect to disallowed URL: ${finalUrl}`);
+                }
+                await assertResolvesToPublicHost(new URL(finalUrl).hostname);
+            } catch (err) {
+                await Promise.resolve(response.body?.cancel()).catch(() => {});
+                await dispatcher.close().catch(() => {});
+                throw err;
             }
-            await assertResolvesToPublicHost(new URL(finalUrl).hostname);
         }
 
+        // Initiate graceful close without awaiting: undici's Agent.close() waits for
+        // in-flight response bodies to finish, so awaiting here buffers/blocks streams
+        // and deadlocks responses larger than the stream highWaterMark.
+        void dispatcher.close().catch(() => {});
         return response;
     }
 

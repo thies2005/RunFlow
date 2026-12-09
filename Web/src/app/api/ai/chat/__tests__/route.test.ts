@@ -71,9 +71,9 @@ jest.mock('@/lib/ai/executor', () => {
                 attempts: 1,
             };
         }),
-        executeCompletionWithFallback: jest.fn(async (userId: string, _fn: string, messages: unknown[]) => {
+        executeCompletionWithFallback: jest.fn(async (userId: string, _fn: string, messages: unknown[], opts?: unknown) => {
             const config = await ai.getAiConfig(userId);
-            const text = await ai.generateCompletion(config, messages);
+            const text = await ai.generateCompletion(config, messages, opts);
             return {
                 text,
                 targetUsed: {
@@ -624,10 +624,17 @@ describe('POST /api/ai/chat', () => {
         const res = await POST(req);
         expect(res.status).toBe(500);
         expect(generateCompletion).toHaveBeenCalledTimes(1);
-        const [, intentMessages] = (generateCompletion as jest.Mock).mock.calls[0];
+        const [, intentMessages, intentOptions] = (generateCompletion as jest.Mock).mock.calls[0];
         const intentPrompt = String(intentMessages[0].content);
         expect(intentPrompt).toContain('[untrusted user data:');
         expect(intentPrompt).not.toContain('z'.repeat(501));
+        expect(intentOptions).toEqual(
+            expect.objectContaining({
+                maxTokens: 1024,
+                temperature: 0,
+                timeoutMs: 8000,
+            })
+        );
         expect(incrementUsage).toHaveBeenCalledTimes(1);
         expect(releaseUsageReservation).not.toHaveBeenCalled();
     });

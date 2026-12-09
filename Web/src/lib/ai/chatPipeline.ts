@@ -182,7 +182,7 @@ Reply ONLY with "HISTORY_QUERY" or "NORMAL".`;
                     content: prompt,
                 },
             ],
-            { signal, maxTokens: 16 }
+            { signal, maxTokens: 1024, temperature: 0, timeoutMs: 8000 }
         );
         onUpstreamSpent?.();
 

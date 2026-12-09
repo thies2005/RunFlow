@@ -59,7 +59,7 @@ export function isSwimmingActivity(type: string | null | undefined): boolean {
  */
 export interface Activity {
     id: string;
-    stravaId: bigint;
+    stravaId: bigint | null;
     userId: string;
     type: ActivityType;
     sportType: string | null;
@@ -234,7 +234,7 @@ export interface Workout {
  */
 export interface ActivityListItem {
     id: string;
-    stravaId: string;
+    stravaId: string | null;
     type: ActivityType;
     sportType: string | null;
     name: string;

@@ -49,7 +49,7 @@ export const mobileActivitySelect = {
 export function serializeMobileActivity(activity: Prisma.ActivityGetPayload<{ select: typeof mobileActivitySelect }>) {
     return {
         ...activity,
-        stravaId: activity.stravaId.toString(),
+        stravaId: (activity.stravaId?.toString() ?? null),
         startDate: activity.startDate.toISOString(),
     };
 }

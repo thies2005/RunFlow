@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Clock, Utensils, Zap, Play, Square } from 'lucide-react';
 import { differenceInSeconds } from 'date-fns';
 
-export function FastingWidget() {
+export function FastingWidget({ deferFetch = false }: { deferFetch?: boolean } = {}) {
     const queryClient = useQueryClient();
     const [now, setNow] = useState(new Date());
 
@@ -14,14 +14,17 @@ export function FastingWidget() {
         return () => clearInterval(interval);
     }, []);
 
-    const { data, isLoading } = useQuery({
+    const { data, isLoading: isFastingQueryLoading } = useQuery({
         queryKey: ['fasting-state'],
         queryFn: async () => {
             const res = await fetch('/api/health/fasting');
             if (!res.ok) throw new Error('Failed to fetch fasting state');
             return res.json();
-        }
+        },
+        enabled: !deferFetch,
+        staleTime: 60_000,
     });
+    const isLoading = deferFetch || isFastingQueryLoading;
 
     const actionMutation = useMutation({
         mutationFn: async (action: 'start' | 'end' | 'cancel') => {

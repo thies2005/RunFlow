@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Heart, HeartPulse, Moon, Activity, Zap, RefreshCw, AlertTriangle, MessageSquare, Check } from 'lucide-react';
-import { ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { getCurrentUtcDayKey, toUtcDayKey } from '@/lib/health/dates';
 import { useCoachDrawer } from '@/components/providers/CoachDrawerProvider';
 
@@ -76,9 +75,10 @@ interface ReadinessCardProps {
     tsb?: number | null;
     workloadRatio?: number | null;
     hasLoad?: boolean;
+    deferFetch?: boolean;
 }
 
-export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoad }: ReadinessCardProps = {}) {
+export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoad, deferFetch = false }: ReadinessCardProps = {}) {
     const queryClient = useQueryClient();
     const { openCoach } = useCoachDrawer();
     const today = getCurrentUtcDayKey();
@@ -86,14 +86,17 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
     const sixDaysAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6));
     const startKey = toUtcDayKey(sixDaysAgo);
 
-    const { data: daily, isLoading, isError, error, refetch } = useQuery({
+    const { data: daily, isLoading: isDailyQueryLoading, isError, error, refetch } = useQuery({
         queryKey: ['readiness-daily', today],
         queryFn: async () => {
             const res = await fetch(`/api/health/readiness/daily?date=${today}`);
             if (!res.ok) throw new Error('Failed to fetch readiness');
             return res.json() as Promise<DailyReadiness | null>;
         },
+        enabled: !deferFetch,
+        staleTime: 60_000,
     });
+    const isLoading = deferFetch || isDailyQueryLoading;
 
     const { data: history = [] } = useQuery({
         queryKey: ['readiness-history', startKey, today],
@@ -102,6 +105,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
             if (!res.ok) throw new Error('Failed to fetch history');
             return res.json() as Promise<DailyReadiness[]>;
         },
+        enabled: Boolean(daily),
     });
 
     const { data: adaptation } = useQuery({
@@ -117,6 +121,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
             }
         },
         retry: false,
+        enabled: Boolean(daily),
     });
 
     const adaptMutation = useMutation({
@@ -353,22 +358,30 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                 )}
             </div>
 
-            {chartData.length > 1 && (
-                <div className="h-16 mb-3">
-                    <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={chartData}>
-                            <Area
-                                type="monotone"
-                                dataKey="score"
-                                stroke={chartColor}
-                                strokeWidth={2}
-                                fill={chartColor}
-                                fillOpacity={0.12}
-                                dot={false} isAnimationActive={false} />
-                        </AreaChart>
-                    </ResponsiveContainer>
-                </div>
-            )}
+            {chartData.length > 1 && (() => {
+                const w = 300;
+                const h = 64;
+                const padY = 6;
+                const scores = chartData.map((d) => d.score);
+                const minS = Math.min(...scores);
+                const maxS = Math.max(...scores);
+                const span = maxS - minS || 1;
+                const pts = chartData.map((d, i) => {
+                    const x = (i / (chartData.length - 1)) * w;
+                    const y = maxS === minS ? h / 2 : h - padY - ((d.score - minS) / span) * (h - padY * 2);
+                    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+                });
+                const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
+                const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
+                return (
+                    <div className="h-16 mb-3" role="img" aria-label="7-day readiness trend">
+                        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
+                            <path d={areaPath} fill={chartColor} fillOpacity={0.12} />
+                            <path d={linePath} fill="none" stroke={chartColor} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                        </svg>
+                    </div>
+                );
+            })()}
 
             {adaptation && (
                 <div className="border border-line rounded-[3px] p-3 bg-background-tertiary mb-3">

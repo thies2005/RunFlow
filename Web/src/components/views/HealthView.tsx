@@ -1,26 +1,29 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSession } from 'next-auth/react';
 import { Footer } from '@/components/Footer';
 import { AppTopBar } from '@/components/layout/AppTopBar';
-import { AddSupplementModal } from './AddSupplementModal';
-import { HealthTrendContent } from './HealthTrendModal';
-import { BodyCompositionTab } from './BodyCompositionTab';
-import { WeeklyInsightsCard } from './WeeklyInsightsCard';
-import NutritionAnalyticsView from './NutritionAnalyticsView';
-import { NutritionGoalsModal } from './NutritionGoalsModal';
-import { FoodScanResultView } from './FoodScanResultView';
-import { NutritionLogHistoryView } from './NutritionLogHistoryView';
-import { AddStackModal } from './AddStackModal';
-import { SupplementStatsModal } from './SupplementStatsModal';
-import { ReminderSettingsModal } from './ReminderSettingsModal';
-import SupplementAnalyticsView from './SupplementAnalyticsView';
+import dynamic from 'next/dynamic';
+
+const AddSupplementModal = dynamic(() => import('./AddSupplementModal').then(m => ({ default: m.AddSupplementModal })), { ssr: false });
+const HealthTrendContent = dynamic(() => import('./HealthTrendModal').then(m => ({ default: m.HealthTrendContent })), { ssr: false });
+const BodyCompositionTab = dynamic(() => import('./BodyCompositionTab').then(m => ({ default: m.BodyCompositionTab })), { ssr: false });
+const WeeklyInsightsCard = dynamic(() => import('./WeeklyInsightsCard').then(m => ({ default: m.WeeklyInsightsCard })), { ssr: false });
+const NutritionAnalyticsView = dynamic(() => import('./NutritionAnalyticsView'), { ssr: false });
+const NutritionGoalsModal = dynamic(() => import('./NutritionGoalsModal').then(m => ({ default: m.NutritionGoalsModal })), { ssr: false });
+const FoodScanResultView = dynamic(() => import('./FoodScanResultView').then(m => ({ default: m.FoodScanResultView })), { ssr: false });
+const NutritionLogHistoryView = dynamic(() => import('./NutritionLogHistoryView').then(m => ({ default: m.NutritionLogHistoryView })), { ssr: false });
+const AddStackModal = dynamic(() => import('./AddStackModal').then(m => ({ default: m.AddStackModal })), { ssr: false });
+const SupplementStatsModal = dynamic(() => import('./SupplementStatsModal').then(m => ({ default: m.SupplementStatsModal })), { ssr: false });
+const ReminderSettingsModal = dynamic(() => import('./ReminderSettingsModal').then(m => ({ default: m.ReminderSettingsModal })), { ssr: false });
+const SupplementAnalyticsView = dynamic(() => import('./SupplementAnalyticsView'), { ssr: false });
 import type { Supplement, SupplementStack, SupplementLog, NutritionLog, FoodScanResult } from '@/lib/types/health';
-import { isSameDay } from 'date-fns';
+import { format, isSameDay } from 'date-fns';
 import { getCurrentUtcDayKey, parseUtcDayKey } from '@/lib/health/dates';
 import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { NutritionSummary } from './health/NutritionSummary';
@@ -30,7 +33,8 @@ import { QuickActions } from './health/QuickActions';
 import { MealSection } from './health/MealSection';
 import { SupplementsSection } from './health/SupplementsSection';
 import { SectionErrorCard, SectionLoadingCard } from './health/SectionStates';
-import { AddFoodSheet, type AddFoodTab } from './health/AddFoodSheet';
+import type { AddFoodTab } from './health/AddFoodSheet';
+const AddFoodSheet = dynamic(() => import('./health/AddFoodSheet').then(m => ({ default: m.AddFoodSheet })), { ssr: false });
 
 type HealthTab = 'today' | 'trends' | 'insights';
 
@@ -45,7 +49,8 @@ interface HealthViewProps {
 }
 
 export default function HealthView({ showHeader = true }: HealthViewProps) {
-    const { data: session } = useSession();
+    const { data: session, status } = useSession();
+    const router = useRouter();
     const queryClient = useQueryClient();
     const [activeHealthTab, setActiveHealthTab] = useState<HealthTab>('today');
     const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -82,53 +87,103 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
     }, []);
 
     const todayStr = getCurrentUtcDayKey();
+    const localDateStr = format(new Date(), 'yyyy-MM-dd');
     const todayDayOfWeek = parseUtcDayKey(todayStr).getUTCDay();
-    const { data: dailyData, isLoading: isDailyLoading, isError: isDailyError, error: dailyError, refetch: refetchDaily } = useQuery({
+    const isAuthed = status === 'authenticated' && !!session?.user?.id;
+    const bootstrapKey = `${session?.user?.id ?? ''}:${todayStr}`;
+    const [hydratedBootstrapKey, setHydratedBootstrapKey] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (status === 'unauthenticated') {
+            router.replace('/login');
+        }
+    }, [status, router]);
+
+    const bootstrapQuery = useQuery({
+        queryKey: ['health-bootstrap', todayStr],
+        queryFn: async () => {
+            const res = await fetch(`/api/health/bootstrap?date=${todayStr}`);
+            if (!res.ok) throw new Error('Failed to fetch health bootstrap');
+            return res.json();
+        },
+        enabled: isAuthed,
+        staleTime: 60_000,
+        retry: false,
+    });
+
+    useEffect(() => {
+        const data = bootstrapQuery.data;
+        if (!data || !isAuthed) return;
+        queryClient.setQueryData(['daily-health', todayStr], data.daily);
+        queryClient.setQueryData(['supplements'], data.supplements);
+        queryClient.setQueryData(['supplement-stacks'], data.stacks);
+        if (session?.user?.id) {
+            queryClient.setQueryData(['nutrition-target', session.user.id], data.target);
+        }
+        queryClient.setQueryData(['fasting-state'], data.fasting);
+        queryClient.setQueryData(['readiness-daily', todayStr], data.readiness);
+        setHydratedBootstrapKey(bootstrapKey);
+    }, [bootstrapQuery.data, isAuthed, todayStr, session?.user?.id, bootstrapKey, queryClient]);
+
+    const isBootstrapSettled = isAuthed && (hydratedBootstrapKey === bootstrapKey || bootstrapQuery.isError);
+
+    const { data: dailyData, isLoading: isDailyQueryLoading, isError: isDailyError, error: dailyError, refetch: refetchDaily } = useQuery({
         queryKey: ['daily-health', todayStr],
         queryFn: async () => {
             const res = await fetch(`/api/health/daily?date=${todayStr}`);
             if (!res.ok) throw new Error('Failed to fetch daily health');
             return res.json();
         },
+        enabled: isBootstrapSettled,
+        staleTime: 60_000,
     });
+    const isDailyLoading = !isBootstrapSettled || isDailyQueryLoading;
 
-    const { data: supplements, isLoading: isSupplementsLoading, isError: isSupplementsError, error: supplementsError, refetch: refetchSupplements } = useQuery({
+    const { data: supplements, isLoading: isSupplementsQueryLoading, isError: isSupplementsError, error: supplementsError, refetch: refetchSupplements } = useQuery({
         queryKey: ['supplements'],
         queryFn: async () => {
             const res = await fetch('/api/health/supplements');
             if (!res.ok) throw new Error('Failed to fetch supplements');
             return res.json();
         },
+        enabled: isBootstrapSettled,
+        staleTime: 60_000,
     });
+    const isSupplementsLoading = !isBootstrapSettled || isSupplementsQueryLoading;
 
-    const { data: stacks, isLoading: isStacksLoading, isError: isStacksError, error: stacksError, refetch: refetchStacks } = useQuery({
+    const { data: stacks, isLoading: isStacksQueryLoading, isError: isStacksError, error: stacksError, refetch: refetchStacks } = useQuery({
         queryKey: ['supplement-stacks'],
         queryFn: async () => {
             const res = await fetch('/api/health/supplements/stacks');
             if (!res.ok) throw new Error('Failed to fetch stacks');
             return res.json();
         },
+        enabled: isBootstrapSettled,
+        staleTime: 60_000,
     });
+    const isStacksLoading = !isBootstrapSettled || isStacksQueryLoading;
 
-    const { data: targetData, isLoading: isTargetLoading, isError: isTargetError, error: targetError, refetch: refetchTarget } = useQuery({
+    const { data: targetData, isLoading: isTargetQueryLoading, isError: isTargetError, error: targetError, refetch: refetchTarget } = useQuery({
         queryKey: ['nutrition-target', session?.user?.id],
         queryFn: async () => {
             const res = await fetch(`/api/health/nutrition/target?userId=${session?.user?.id}`);
             if (!res.ok) throw new Error('Failed to fetch targets');
             return res.json();
         },
-        enabled: !!session?.user?.id,
+        enabled: isBootstrapSettled && !!session?.user?.id,
+        staleTime: 60_000,
     });
+    const isTargetLoading = !isBootstrapSettled || isTargetQueryLoading;
 
     const { data: dashboardData } = useQuery({
-        queryKey: ['health-dashboard-context', todayStr],
+        queryKey: ['dashboard-data'],
         queryFn: async () => {
-            const res = await fetch(`/api/dashboard?date=${todayStr}`);
+            const res = await fetch(`/api/dashboard?date=${localDateStr}`);
             if (!res.ok) throw new Error('Failed to fetch dashboard context');
             return res.json();
         },
-        enabled: !!session?.user?.id,
-        staleTime: 60_000,
+        enabled: isAuthed,
+        staleTime: 30_000,
     });
 
     const todayWorkout = (() => {
@@ -449,6 +504,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                         )}
 
                                         <QuickActions
+                                            deferFastingFetch={!isBootstrapSettled}
                                             onOpenAiScan={() => setFoodSheetState({ isOpen: true, tab: 'photo' })}
                                             onOpenBarcode={async () => {
                                                 try {
@@ -497,6 +553,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
 
                                         <div className="health-readiness min-w-0">
                                             <ReadinessCard
+                                                deferFetch={!isBootstrapSettled}
                                                 tsb={dashboardData?.stats?.tsb ?? null}
                                                 workloadRatio={dashboardData?.stats?.workloadRatio ?? null}
                                                 hasLoad={
@@ -603,6 +660,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         )}
                     </div>
 
+                    {foodSheetState.isOpen && (
                     <AddFoodSheet
                         isOpen={foodSheetState.isOpen}
                         onClose={closeFoodSheet}
@@ -620,37 +678,46 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         }}
                         onScanResult={(result) => setScanResult(result)}
                     />
+                    )}
 
-                    <AddSupplementModal
-                        isOpen={isAddModalOpen}
-                        onClose={() => {
-                            setIsAddModalOpen(false);
-                            setSupplementToEdit(null);
-                        }}
-                        supplementToEdit={supplementToEdit}
-                    />
+                    {isAddModalOpen && (
+                        <AddSupplementModal
+                            isOpen={isAddModalOpen}
+                            onClose={() => {
+                                setIsAddModalOpen(false);
+                                setSupplementToEdit(null);
+                            }}
+                            supplementToEdit={supplementToEdit}
+                        />
+                    )}
 
-                    <AddStackModal
-                        isOpen={isAddStackModalOpen}
-                        onClose={() => {
-                            setIsAddStackModalOpen(false);
-                            setStackToEdit(null);
-                        }}
-                        stackToEdit={stackToEdit}
-                    />
+                    {isAddStackModalOpen && (
+                        <AddStackModal
+                            isOpen={isAddStackModalOpen}
+                            onClose={() => {
+                                setIsAddStackModalOpen(false);
+                                setStackToEdit(null);
+                            }}
+                            stackToEdit={stackToEdit}
+                        />
+                    )}
 
-                    <SupplementStatsModal
-                        isOpen={statsConfig.isOpen}
-                        onClose={() => setStatsConfig({ ...statsConfig, isOpen: false })}
-                        targetId={statsConfig.targetId}
-                        targetType={statsConfig.targetType}
-                        targetName={statsConfig.targetName}
-                    />
+                    {statsConfig.isOpen && (
+                        <SupplementStatsModal
+                            isOpen={statsConfig.isOpen}
+                            onClose={() => setStatsConfig({ ...statsConfig, isOpen: false })}
+                            targetId={statsConfig.targetId}
+                            targetType={statsConfig.targetType}
+                            targetName={statsConfig.targetName}
+                        />
+                    )}
 
-                    <NutritionGoalsModal
-                        isOpen={isGoalsOpen}
-                        onClose={() => setIsGoalsOpen(false)}
-                    />
+                    {isGoalsOpen && (
+                        <NutritionGoalsModal
+                            isOpen={isGoalsOpen}
+                            onClose={() => setIsGoalsOpen(false)}
+                        />
+                    )}
 
                     {scanResult && (
                         <FoodScanResultView
@@ -663,15 +730,19 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         />
                     )}
 
-                    <NutritionLogHistoryView
-                        isOpen={isHistoryOpen}
-                        onClose={() => setIsHistoryOpen(false)}
-                    />
+                    {isHistoryOpen && (
+                        <NutritionLogHistoryView
+                            isOpen={isHistoryOpen}
+                            onClose={() => setIsHistoryOpen(false)}
+                        />
+                    )}
 
-                    <ReminderSettingsModal
-                        isOpen={isRemindersOpen}
-                        onClose={() => setIsRemindersOpen(false)}
-                    />
+                    {isRemindersOpen && (
+                        <ReminderSettingsModal
+                            isOpen={isRemindersOpen}
+                            onClose={() => setIsRemindersOpen(false)}
+                        />
+                    )}
                 </>
             )}
             {showHeader && <Footer />}

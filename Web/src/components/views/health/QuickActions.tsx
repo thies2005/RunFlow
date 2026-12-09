@@ -6,12 +6,13 @@ interface Props {
     onOpenBarcode: () => void;
     onOpenSearch: () => void;
     onOpenLibrary: () => void;
+    deferFastingFetch?: boolean;
 }
 
-export function QuickActions({ onOpenAiScan, onOpenBarcode, onOpenSearch, onOpenLibrary }: Props) {
+export function QuickActions({ onOpenAiScan, onOpenBarcode, onOpenSearch, onOpenLibrary, deferFastingFetch = false }: Props) {
     return (
         <div className="flex flex-col gap-3">
-            <FastingWidget />
+            <FastingWidget deferFetch={deferFastingFetch} />
             <div className="glass-card p-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
                 <span className="text-xs font-medium text-foreground-muted px-1">Quick log</span>
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">

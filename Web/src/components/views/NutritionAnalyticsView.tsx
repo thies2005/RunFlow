@@ -158,14 +158,19 @@ export default function NutritionAnalyticsView({ onClose, onOpenGoals, embedded 
     }));
   }, [analytics]);
 
-  // Calculate remaining calories for today (including exercise budget)
-  const remainingCalories = useMemo(() => {
+  // Calculate remaining calories for today (including effective exercise budget)
+  const effectiveExerciseBudget = useMemo(() => {
     if (!analytics) return 0;
-    const effectiveTarget = analytics.target.dailyCalories + (analytics.exerciseBudget || 0);
-    return Math.max(0, effectiveTarget - analytics.today.calories);
+    const raw = analytics.effectiveExerciseBudget ?? analytics.exerciseBudget ?? 0;
+    return Number.isFinite(raw) ? Math.max(0, raw) : 0;
   }, [analytics]);
 
-  const effectiveTarget = analytics ? analytics.target.dailyCalories + (analytics.exerciseBudget || 0) : 0;
+  const effectiveTarget = analytics ? analytics.target.dailyCalories + effectiveExerciseBudget : 0;
+
+  const remainingCalories = useMemo(() => {
+    if (!analytics) return 0;
+    return Math.max(0, effectiveTarget - analytics.today.calories);
+  }, [analytics, effectiveTarget]);
 
   // Render content conditionally
   const renderContent = () => {
@@ -270,16 +275,19 @@ export default function NutritionAnalyticsView({ onClose, onOpenGoals, embedded 
                   {Math.round(analytics.today.calories)}
                 </span>
                 <span className="text-xs text-foreground-muted font-mono tabular-nums">/ {effectiveTarget}</span>
-              {analytics.exerciseBudget > 0 && (
-                <span className="text-[10px] text-positive font-mono tabular-nums block">+{analytics.exerciseBudget} active</span>
+              {effectiveExerciseBudget > 0 && (
+                <span className="text-[10px] text-positive font-mono tabular-nums block">
+                  +{effectiveExerciseBudget} {(analytics.plannedExerciseBudget ?? 0) > (analytics.exerciseBudget ?? 0) ? 'planned' : 'active'}
+                </span>
               )}
               </div>
             </div>
 
             {/* Macro Breakdown */}
             {(() => {
-              const activeBudget = Math.max(0, analytics.effectiveExerciseBudget ?? analytics.exerciseBudget ?? 0);
-              const carbShare = Math.min(0.75, Math.max(0.4, (analytics.target.carbsPercent || 50) / 100));
+              const activeBudget = effectiveExerciseBudget;
+              const rawCarbsPct = analytics.target.carbsPercent ?? 50;
+              const carbShare = Math.min(0.75, Math.max(0.4, (Number.isFinite(rawCarbsPct) ? rawCarbsPct : 50) / 100));
               const effectiveTargetCarbs =
                 analytics.target.targetCarbs + Math.round((activeBudget * carbShare) / 4);
               const macroPct = (val: number, target: number) =>

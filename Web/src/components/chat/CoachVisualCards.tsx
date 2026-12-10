@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp, CalendarClock, Check, Undo2, AlertTriangle } from 'lucide-react';
 
 export interface CoachVisualCardData {
@@ -323,13 +324,28 @@ interface PlanChangeProposalPayload {
 }
 
 function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
+    const queryClient = useQueryClient();
+    const inFlightRef = useRef(false);
     const [status, setStatus] = useState<'idle' | 'applying' | 'applied' | 'undoing' | 'undone' | 'error'>('idle');
     const [receiptId, setReceiptId] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     if (!data?.goalId || !Array.isArray(data.operations) || !data.proposalHash) return null;
 
+    async function invalidatePlanCaches() {
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['plans'] }),
+            queryClient.invalidateQueries({ queryKey: ['plan'] }),
+            queryClient.invalidateQueries({ queryKey: ['goals'] }),
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+            queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
+            queryClient.invalidateQueries({ queryKey: ['plan-advanced', data.goalId] }),
+        ]);
+    }
+
     async function handleApply() {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         setStatus('applying');
         setErrorMsg(null);
         try {
@@ -340,7 +356,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                     operations: data.operations,
                     expectedPlanRevision: data.basePlanRevision,
                     proposalHash: data.proposalHash,
-                    idempotencyKey: `chat-${data.proposalHash.slice(0, 24)}`,
+                    idempotencyKey: `chat-${data.proposalHash.slice(0, 16)}-${Date.now()}`,
                 }),
             });
             const body = await res.json().catch(() => ({}));
@@ -356,14 +372,18 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             }
             setReceiptId(body.receiptId ?? body.receipt?.id ?? null);
             setStatus('applied');
+            await invalidatePlanCaches();
         } catch {
             setStatus('error');
             setErrorMsg('Network error applying plan change.');
+        } finally {
+            inFlightRef.current = false;
         }
     }
 
     async function handleUndo() {
-        if (!receiptId) return;
+        if (!receiptId || inFlightRef.current) return;
+        inFlightRef.current = true;
         setStatus('undoing');
         setErrorMsg(null);
         try {
@@ -374,14 +394,17 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             });
             if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
-                setStatus('error');
+                setStatus('applied');
                 setErrorMsg(body.error || 'Could not undo plan change.');
                 return;
             }
             setStatus('undone');
+            await invalidatePlanCaches();
         } catch {
-            setStatus('error');
+            setStatus('applied');
             setErrorMsg('Network error undoing plan change.');
+        } finally {
+            inFlightRef.current = false;
         }
     }
 
@@ -404,14 +427,13 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                     {data.changes.map((c, idx) => {
                         const dateChanged = c.before.scheduledDate !== c.after.scheduledDate;
                         const durChanged = c.before.targetDuration !== c.after.targetDuration;
+                        const parts: string[] = [];
+                        if (dateChanged) parts.push(`Move: ${c.before.scheduledDate} → ${c.after.scheduledDate}`);
+                        if (durChanged) parts.push(`Reduce: ${Math.round((c.before.targetDuration ?? 0) / 60)}m → ${Math.round((c.after.targetDuration ?? 0) / 60)}m`);
                         return (
                             <div key={`${c.workoutId}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-foreground">
-                                    {dateChanged
-                                        ? `Move: ${c.before.scheduledDate} → ${c.after.scheduledDate}`
-                                        : durChanged
-                                            ? `Reduce: ${Math.round((c.before.targetDuration ?? 0) / 60)}m → ${Math.round((c.after.targetDuration ?? 0) / 60)}m`
-                                            : `Update on ${c.after.scheduledDate}`}
+                                    {parts.length > 0 ? parts.join(' · ') : `Update on ${c.after.scheduledDate}`}
                                 </span>
                             </div>
                         );
@@ -420,7 +442,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             )}
 
             {Array.isArray(data.safetyAdvisories) && data.safetyAdvisories.length > 0 && (
-                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-300 flex items-start gap-1.5">
+                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <div>
                         {data.safetyAdvisories.map((a, i) => (
@@ -431,26 +453,27 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             )}
 
             {errorMsg && (
-                <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-300">
+                <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-700 dark:text-rose-300">
                     {errorMsg}
                 </div>
             )}
 
             <div className="flex items-center gap-2 pt-1">
-                {status === 'applied' ? (
+                {status === 'applied' || status === 'undoing' ? (
                     <>
-                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                             <Check className="w-3.5 h-3.5" />
                             Applied to plan
                         </span>
                         {receiptId && (
                             <button
                                 type="button"
+                                disabled={status === 'undoing'}
                                 onClick={handleUndo}
-                                className="ml-auto inline-flex items-center gap-1 rounded border border-line px-2.5 py-1 text-[11px] text-foreground-muted hover:text-foreground hover:bg-surface-hover"
+                                className="ml-auto inline-flex items-center gap-1 rounded border border-line px-2.5 py-1 text-[11px] text-foreground-muted hover:text-foreground hover:bg-surface-hover disabled:opacity-50"
                             >
                                 <Undo2 className="w-3 h-3" />
-                                Undo
+                                {status === 'undoing' ? 'Undoing...' : 'Undo'}
                             </button>
                         )}
                     </>
@@ -459,7 +482,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                 ) : (
                     <button
                         type="button"
-                        disabled={status === 'applying' || status === 'undoing'}
+                        disabled={status === 'applying'}
                         onClick={handleApply}
                         className="inline-flex items-center gap-1.5 rounded bg-accent-blue px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
                     >

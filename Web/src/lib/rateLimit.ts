@@ -270,11 +270,15 @@ export function getClientIdentifier(request: Request): string {
 }
 
 export function rateLimitHeaders(result: RateLimitResult): Record<string, string> {
-    return {
+    const headers: Record<string, string> = {
         'X-RateLimit-Limit': result.limit.toString(),
         'X-RateLimit-Remaining': result.remaining.toString(),
         'X-RateLimit-Reset': result.resetAt.toString(),
     };
+    if (result.retryAfter !== undefined) {
+        headers['Retry-After'] = result.retryAfter.toString();
+    }
+    return headers;
 }
 
 export function withRateLimit(

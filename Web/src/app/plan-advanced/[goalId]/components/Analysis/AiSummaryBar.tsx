@@ -83,7 +83,7 @@ export function AiSummaryBar({ goalId, isNoRace }: AiSummaryBarProps) {
 
     return (
         <div className="border border-glass-border bg-background-secondary rounded-md p-4">
-            <div className="flex items-center gap-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
                 {analysis?.overallScore != null ? (
                     <div className="shrink-0">
                         <PlanScoreGauge score={analysis.overallScore} />

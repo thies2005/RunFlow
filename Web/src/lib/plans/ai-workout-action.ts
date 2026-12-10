@@ -5,6 +5,19 @@ import { PlanPhase, WorkoutType } from '@/generated/prisma/enums';
 export const MAX_AI_WORKOUT_ACTIONS = 100;
 
 const PHASES = new Set<string>([...Object.values(PlanPhase), 'OFF']);
+const ISO_DATE_OR_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+
+const MODIFY_FIELDS = [
+    'scheduledDate',
+    'workoutType',
+    'customName',
+    'description',
+    'phase',
+    'targetDistance',
+    'targetDuration',
+    'targetFtpPercent',
+    'notes',
+] as const;
 
 /**
  * Models drift in how they spell enums and dates ("Tempo", "LONG RIDE",
@@ -21,10 +34,15 @@ function normalizeWorkoutAction(value: unknown) {
         }
     }
     if (typeof item.phase === 'string' && !PHASES.has(item.phase)) delete item.phase;
-    if (typeof item.scheduledDate === 'string') item.scheduledDate = item.scheduledDate.trim().slice(0, 10);
+    if (typeof item.scheduledDate === 'string') {
+        const trimmed = item.scheduledDate.trim();
+        const match = trimmed.match(ISO_DATE_OR_TIMESTAMP);
+        item.scheduledDate = match ? match[1] : trimmed;
+    }
     for (const field of ['targetDistance', 'targetDuration', 'targetFtpPercent']) {
-        if (typeof item[field] === 'string' && (item[field] as string).trim() !== '') {
-            item[field] = Number(item[field]);
+        if (typeof item[field] === 'string') {
+            const trimmed = (item[field] as string).trim();
+            item[field] = trimmed === '' ? undefined : Number(trimmed);
         }
     }
     return item;
@@ -48,6 +66,9 @@ export const aiWorkoutActionSchema = z.preprocess(
     }).refine(
         item => item.action === 'add' ? Boolean(item.scheduledDate) : Boolean(item.workoutId),
         'Adds require a date and edits or removals require a workout ID.',
+    ).refine(
+        item => item.action !== 'modify' || MODIFY_FIELDS.some(field => item[field] !== undefined),
+        'Modifications require at least one field to change.',
     ),
 );
 
@@ -64,19 +85,22 @@ export const WORKOUT_CARD_TOKEN = '%%WORKOUT_CARD_';
  */
 export function splitWorkoutActions(text: string): { cleanText: string; workouts: AiWorkoutAction[] } {
     const workouts: AiWorkoutAction[] = [];
-    const cleanText = text.replace(/```(workout|json)[ \t]*\r?\n([\s\S]*?)```/g, (fence, language: string, body: string) => {
-        let raw: unknown;
-        try {
-            raw = JSON.parse(body.trim());
-        } catch {
-            return fence;
-        }
-        const parsed = aiWorkoutActionSchema.safeParse(raw);
-        if (!parsed.success) return fence;
-        const declaresAction = raw !== null && typeof raw === 'object' && 'action' in raw;
-        if (language !== 'workout' && !declaresAction) return fence;
-        workouts.push(parsed.data);
-        return `\n\n${WORKOUT_CARD_TOKEN}${workouts.length - 1}%%\n\n`;
-    });
+    const cleanText = text.replace(
+        /^```(workout|json)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*$/gmi,
+        (fence, language: string, body: string) => {
+            let raw: unknown;
+            try {
+                raw = JSON.parse(body.trim());
+            } catch {
+                return fence;
+            }
+            const parsed = aiWorkoutActionSchema.safeParse(raw);
+            if (!parsed.success) return fence;
+            const declaresAction = raw !== null && typeof raw === 'object' && 'action' in raw;
+            if (language.toLowerCase() !== 'workout' && !declaresAction) return fence;
+            workouts.push(parsed.data);
+            return `\n\n${WORKOUT_CARD_TOKEN}${workouts.length - 1}%%\n\n`;
+        },
+    );
     return { cleanText, workouts };
 }

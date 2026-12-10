@@ -44,7 +44,7 @@ const COMPONENTS: Components = {
         <blockquote className="my-1.5 border-l-2 border-line-strong pl-2 italic text-foreground-muted" {...props} />
     ),
     a: ({ node: _node, ...props }: ElementProps<'a'>) => (
-        <a className="text-accent-blue underline hover:no-underline" target="_blank" rel="noopener noreferrer" {...props} />
+        <a {...props} className="text-accent-blue underline hover:no-underline" target="_blank" rel="noopener noreferrer" />
     ),
     pre: ({ node: _node, children, ...props }: ElementProps<'pre'>) => (
         <pre
@@ -74,8 +74,9 @@ export function EditorMarkdown({ children, className }: { children: string; clas
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={[rehypeSanitize]}
-                // Models sometimes emit HTML; never show or interpret it.
+                // Models sometimes emit HTML or external images; never show or fetch them.
                 skipHtml
+                disallowedElements={['img']}
                 components={COMPONENTS}
             >
                 {children}

@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
-import { lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
+import { isConcurrentWrite, lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
 import { WorkoutType as WT, PlanPhase, type Prisma } from '@/generated/prisma/client';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { aiWorkoutActionSchema, MAX_AI_WORKOUT_ACTIONS } from '@/lib/plans/ai-workout-action';
@@ -251,8 +251,7 @@ export async function POST(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const clientId = getClientIdentifier(req);
-        const rateLimitResult = await checkRateLimitAsync(clientId, RATE_LIMITS.planEdits);
+        const rateLimitResult = await checkRateLimitAsync(user.id, RATE_LIMITS.planEdits);
         if (!rateLimitResult.allowed) {
             return NextResponse.json(
                 { error: 'Too many requests. Please try again later.' },
@@ -287,7 +286,7 @@ export async function POST(req: Request, ctx: RouteContext) {
         }
         const requestHash = createHash('sha256').update(JSON.stringify(['ai_batch_apply', goalId, actions])).digest('hex');
 
-        const result = await prisma.$transaction(async (tx) => {
+        const runBatchTx = () => prisma.$transaction(async (tx) => {
             const locked = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
             if (!locked) return { status: 404, body: { error: 'Plan not found' } };
             if (locked.requireWorkoutRevisions) return { status: 428, body: revisionRequired };
@@ -329,24 +328,91 @@ export async function POST(req: Request, ctx: RouteContext) {
                     if (!item.workoutId) throw new BulkValidationError('Missing workout ID');
                     const updateData: Prisma.WorkoutUpdateManyMutationInput = {};
                     if (item.scheduledDate) updateData.scheduledDate = new Date(item.scheduledDate);
-                    if (item.workoutType) {
-                        updateData.workoutType = item.workoutType;
-                        updateData.sport = resolveWorkoutSport(item.workoutType, null);
-                    }
-                    if (item.customName !== undefined) updateData.customName = item.customName;
+                    if (item.customName !== undefined) updateData.customName = item.customName || null;
                     if (item.description) updateData.description = item.description.trim();
                     if (resolvedPhase) updateData.phase = resolvedPhase;
                     if (item.targetDistance !== undefined) updateData.targetDistance = item.targetDistance;
                     if (item.targetDuration !== undefined) updateData.targetDuration = item.targetDuration;
                     if (item.targetFtpPercent !== undefined) updateData.targetFtpPercent = item.targetFtpPercent;
-                    if (item.notes !== undefined) updateData.notes = item.notes;
+                    if (item.notes !== undefined) updateData.notes = item.notes || null;
 
-                    if (Object.keys(updateData).length === 0) throw new BulkValidationError('An edit has no changes');
-                    const res = await tx.workout.updateMany({
-                        where: { id: item.workoutId, goalId, goal: { userId: user.id, deletedAt: null } },
-                        data: updateData,
-                    });
-                    if (!res.count) throw new BulkValidationError('A workout to edit is no longer in this plan');
+                    const affectsLoad = Boolean(
+                        item.workoutType ||
+                        item.description ||
+                        item.targetDistance !== undefined ||
+                        item.targetDuration !== undefined ||
+                        item.targetFtpPercent !== undefined,
+                    );
+
+                    if (affectsLoad) {
+                        const existing = await tx.workout.findFirst({
+                            where: { id: item.workoutId, goalId, goal: { userId: user.id, deletedAt: null } },
+                            select: {
+                                id: true,
+                                workoutType: true,
+                                sport: true,
+                                description: true,
+                                targetDistance: true,
+                                targetDuration: true,
+                                targetFtpPercent: true,
+                                targetPace: true,
+                                targetHrZone: true,
+                            },
+                        });
+                        if (!existing) throw new BulkValidationError('A workout to edit is no longer in this plan');
+
+                        const nextType = item.workoutType ?? existing.workoutType;
+                        const nextSport = item.workoutType
+                            ? resolveWorkoutSport(nextType, existing.sport)
+                            : existing.sport;
+                        const nextDesc = item.description ? item.description.trim() : existing.description;
+                        const nextDistance = item.targetDistance !== undefined ? item.targetDistance : existing.targetDistance;
+                        const nextDuration = item.targetDuration !== undefined ? item.targetDuration : existing.targetDuration;
+                        const nextFtp = item.targetFtpPercent !== undefined ? item.targetFtpPercent : existing.targetFtpPercent;
+
+                        const nextSteps = buildStructuredStepsForWorkout(
+                            {
+                                type: nextType,
+                                description: nextDesc,
+                                totalDistance: nextDistance ?? 0,
+                                targetDuration: nextDuration ?? undefined,
+                                targetPace: existing.targetPace ?? undefined,
+                                targetHrZone: existing.targetHrZone ?? undefined,
+                                targetFtpPercent: nextFtp,
+                            },
+                            { vdot, ftpWatts },
+                        );
+                        const nextPlannedTss = calculateWorkoutPlannedTss({
+                            workoutType: nextType,
+                            sport: nextSport,
+                            targetDistance: nextDistance || 0,
+                            targetDuration: nextDuration || null,
+                            targetPace: existing.targetPace ?? null,
+                            structuredSteps: nextSteps,
+                            ftpWatts,
+                        });
+
+                        if (item.workoutType) {
+                            updateData.workoutType = nextType;
+                            updateData.sport = nextSport;
+                        }
+                        updateData.plannedTss = nextPlannedTss;
+                        updateData.structuredSteps = nextSteps
+                            ? (nextSteps as unknown as Prisma.InputJsonValue)
+                            : undefined;
+
+                        await tx.workout.update({
+                            where: { id: existing.id },
+                            data: updateData,
+                        });
+                    } else {
+                        if (Object.keys(updateData).length === 0) throw new BulkValidationError('An edit has no changes');
+                        const res = await tx.workout.updateMany({
+                            where: { id: item.workoutId, goalId, goal: { userId: user.id, deletedAt: null } },
+                            data: updateData,
+                        });
+                        if (!res.count) throw new BulkValidationError('A workout to edit is no longer in this plan');
+                    }
                     modified++;
                     continue;
                 }
@@ -412,6 +478,29 @@ export async function POST(req: Request, ctx: RouteContext) {
             }
             return { status: 201, body };
         }, { timeout: 15_000 });
+
+        let result: { status: number; body: unknown };
+        try {
+            result = await runBatchTx();
+        } catch (txError) {
+            const isP2002 = isConcurrentWrite(txError) ||
+                (typeof txError === 'object' && txError !== null && (txError as { code?: string }).code === 'P2002');
+            if (isP2002 && requestKey) {
+                const previous = await prisma.planSnapshot.findUnique({
+                    where: { actorId_requestKey: { actorId: user.id, requestKey } },
+                    select: { requestHash: true, result: true },
+                });
+                if (previous) {
+                    result = previous.requestHash === requestHash
+                        ? { status: 200, body: previous.result }
+                        : { status: 409, body: { error: 'Idempotency key already used for a different edit' } };
+                } else {
+                    throw txError;
+                }
+            } else {
+                throw txError;
+            }
+        }
 
         if (result.status === 201 || result.status === 200) {
             await invalidateUserDashboardCache(user.id).catch(() => {});

@@ -114,6 +114,7 @@ describe('ApiError', () => {
                 'X-RateLimit-Limit': '10',
                 'X-RateLimit-Remaining': '0',
                 'X-RateLimit-Reset': '1900000000',
+                'Retry-After': '42',
             });
 
             const response = error.toResponse() as unknown as MockApiResponse;
@@ -121,6 +122,7 @@ describe('ApiError', () => {
                 'X-RateLimit-Limit': '10',
                 'X-RateLimit-Remaining': '0',
                 'X-RateLimit-Reset': '1900000000',
+                'Retry-After': '42',
             });
         });
 

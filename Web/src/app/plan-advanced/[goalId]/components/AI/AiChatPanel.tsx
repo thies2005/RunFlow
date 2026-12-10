@@ -39,8 +39,11 @@ interface BatchApplyResult {
 /** `crypto.randomUUID` is unavailable on plain-HTTP origins; fall back to getRandomValues. */
 function newRequestKey(): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 /** Workout card widget rendered inline in chat */
@@ -113,7 +116,7 @@ function WorkoutCard({ workout, applied, applying, busy, onApply }: {
                         applied
                             ? 'bg-positive/15 text-positive cursor-default'
                             : workout.action === 'delete'
-                                ? 'bg-negative/20 text-negative hover:bg-negative/20'
+                                ? 'bg-negative/15 text-negative hover:bg-negative/25'
                                 : 'bg-accent-orange/15 text-accent-orange hover:bg-accent-orange/25'
                     } disabled:opacity-50`}
                 >
@@ -154,35 +157,42 @@ function MessageContent({ content, goalId, onWorkoutApplied }: { content: string
         if (indexes.length === 0 || applyInFlight.current) return;
         applyInFlight.current = true;
         setPending(indexes);
+        const summary = { added: 0, modified: 0, deleted: 0 };
+        let anyApplied = false;
         try {
-            const summary = { added: 0, modified: 0, deleted: 0 };
             // One atomic request per server-sized chunk.
             for (let start = 0; start < indexes.length; start += MAX_AI_WORKOUT_ACTIONS) {
                 const chunk = indexes.slice(start, start + MAX_AI_WORKOUT_ACTIONS);
                 const request = JSON.stringify({ actions: chunk.map(index => workouts[index]) });
-                const requestKey = requestKeys.current.get(request) ?? newRequestKey();
-                requestKeys.current.set(request, requestKey);
+                const cacheKey = `${chunk.join(',')}:${request}`;
+                const requestKey = requestKeys.current.get(cacheKey) ?? newRequestKey();
+                requestKeys.current.set(cacheKey, requestKey);
                 const res = await fetch(`/api/plan-advanced/${encodeURIComponent(goalId)}/workouts/bulk`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey },
                     body: request,
                 });
                 const data: BatchApplyResult | null = await res.json().catch(() => null);
+                if (res.status === 409) {
+                    requestKeys.current.delete(cacheKey);
+                }
                 if (res.status === 428) {
                     throw new Error('This plan requires revision-checked edits, which the AI chat cannot apply. Move workouts from the calendar instead.');
                 }
                 if (!res.ok) throw new Error(data?.error || `Failed to apply plan changes (HTTP ${res.status}).`);
-                requestKeys.current.delete(request);
+                requestKeys.current.delete(cacheKey);
+                anyApplied = true;
                 setApplied(previous => [...previous, ...chunk]);
                 summary.added += data?.added ?? 0;
                 summary.modified += data?.modified ?? 0;
                 summary.deleted += data?.deleted ?? 0;
             }
             toast.success(`Plan updated (${describe(summary)})`);
-            onWorkoutApplied();
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : 'Failed to apply plan changes');
+            const msg = error instanceof Error ? error.message : 'Failed to apply plan changes';
+            toast.error(anyApplied ? `Partially updated (${describe(summary)}), then failed: ${msg}` : msg);
         } finally {
+            if (anyApplied) onWorkoutApplied();
             applyInFlight.current = false;
             setPending([]);
         }
@@ -344,6 +354,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
         setStreamingContent('');
 
         abortRef.current = new AbortController();
+        let fullResponse = '';
 
         try {
             const res = await fetch(`/api/plan-advanced/${encodeURIComponent(goalId)}/ai-chat`, {
@@ -366,7 +377,6 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
             if (!reader) throw new Error('No response body');
 
             const decoder = new TextDecoder();
-            let fullResponse = '';
             let lineBuffer = '';
 
             while (true) {
@@ -402,7 +412,12 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
             const assistantMsg: ChatMessage = { role: 'assistant', content: fullResponse };
             setMessages(prev => [...prev, assistantMsg]);
         } catch (err) {
-            if ((err as Error).name === 'AbortError') return;
+            if ((err as Error).name === 'AbortError') {
+                if (fullResponse.trim()) {
+                    setMessages(prev => [...prev, { role: 'assistant', content: fullResponse }]);
+                }
+                return;
+            }
             toast.error(err instanceof Error ? err.message : 'Chat failed');
             // Remove the user message on error
             setMessages(messages);
@@ -494,8 +509,10 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                     {messages.length > 0 && (
                         <button
                             type="button"
+                            disabled={streaming}
                             onClick={() => setMessages([])}
-                            className="p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors"
+                            aria-label="Clear chat"
+                            className="p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors disabled:opacity-40"
                             title="Clear chat"
                         >
                             <Trash2 className="w-3 h-3" />
@@ -504,6 +521,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                     <button
                         type="button"
                         onClick={onClose}
+                        aria-label="Close AI Plan Chat"
                         className="p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors"
                     >
                         <X className="w-3.5 h-3.5" />
@@ -525,9 +543,9 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center justify-center gap-1.5 w-full mt-2 border-b border-glass-border pb-3">
-                            <button onClick={handleStartNewPlan} className="px-2 py-1 bg-background-tertiary hover:bg-foreground/15 text-foreground-secondary rounded text-[10px]">Start New Plan</button>
-                            <button onClick={handleDeletePlan} className="px-2 py-1 bg-negative/10 hover:bg-negative/15 text-negative rounded text-[10px]">Delete Plan</button>
-                            <button onClick={handleSavePlan} className="px-2 py-1 bg-positive/10 hover:bg-positive/15 text-positive rounded text-[10px]">Save Plan</button>
+                            <button type="button" onClick={handleStartNewPlan} className="px-2 py-1 bg-background-tertiary hover:bg-foreground/15 text-foreground-secondary rounded text-[10px]">Start New Plan</button>
+                            <button type="button" onClick={handleDeletePlan} className="px-2 py-1 bg-negative/10 hover:bg-negative/15 text-negative rounded text-[10px]">Delete Plan</button>
+                            <button type="button" onClick={handleSavePlan} className="px-2 py-1 bg-positive/10 hover:bg-positive/15 text-positive rounded text-[10px]">Save Plan</button>
                         </div>
                         <div className="space-y-1.5 w-full mt-1">
                             {[
@@ -593,6 +611,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         {filteredMentions.map((opt, i) => (
                             <button
                                 key={opt}
+                                type="button"
                                 className={`w-full text-left px-3 py-1.5 text-xs transition-colors ${i === mentionIndex ? 'bg-accent-orange/15 text-accent-orange' : 'text-foreground-secondary hover:bg-foreground/15'}`}
                                 onClick={() => insertMention(opt)}
                             >
@@ -607,6 +626,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         <button
                             type="button"
                             onClick={() => setAttachedImage(null)}
+                            aria-label="Remove attached image"
                             className="ml-2 text-foreground-muted hover:text-foreground"
                         >
                             <X className="w-3 h-3" />
@@ -625,6 +645,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         type="button"
                         onClick={() => imageInputRef.current?.click()}
                         disabled={streaming}
+                        aria-label="Upload calendar screenshot"
                         className="p-1.5 rounded-md bg-background-secondary border border-foreground/20 text-positive hover:bg-positive/10 transition-colors shrink-0"
                         title="Upload Calendar Screenshot / Plan Image"
                     >
@@ -649,6 +670,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         <button
                             type="button"
                             onClick={handleStop}
+                            aria-label="Stop generating"
                             className="p-1.5 rounded-md bg-negative/15 text-negative hover:bg-negative/20 transition-colors shrink-0"
                             title="Stop generating"
                         >
@@ -659,6 +681,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                             type="button"
                             onClick={sendMessage}
                             disabled={!input.trim() && !attachedImage}
+                            aria-label="Send message"
                             className="p-1.5 rounded-md bg-accent-orange/15 text-accent-orange hover:bg-accent-orange/25 disabled:opacity-30 disabled:cursor-not-allowed transition-colors shrink-0"
                         >
                             <Send className="w-3.5 h-3.5" />

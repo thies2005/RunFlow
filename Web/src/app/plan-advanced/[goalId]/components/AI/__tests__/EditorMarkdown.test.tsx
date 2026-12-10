@@ -18,9 +18,11 @@ jest.mock('react-markdown', () => ({
         return null;
     },
 }));
-jest.mock('remark-gfm', () => () => {});
-jest.mock('rehype-sanitize', () => () => {});
+jest.mock('remark-gfm', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('rehype-sanitize', () => ({ __esModule: true, default: jest.fn() }));
 
+import remarkGfm from 'remark-gfm';
+import rehypeSanitize from 'rehype-sanitize';
 import { EditorMarkdown } from '../EditorMarkdown';
 
 type Renderer = (props: Record<string, any>) => ReactElement;
@@ -34,8 +36,13 @@ describe('EditorMarkdown', () => {
     it('drops raw HTML, sanitizes the rest and hands over the untouched source', () => {
         mapping();
 
-        expect(mockOptions.at(-1)).toMatchObject({ skipHtml: true, children: '**hi**' });
-        expect(mockOptions.at(-1)!.rehypePlugins).toEqual([expect.any(Function)]);
+        expect(mockOptions.at(-1)).toMatchObject({
+            skipHtml: true,
+            disallowedElements: ['img'],
+            children: '**hi**',
+        });
+        expect(mockOptions.at(-1)!.remarkPlugins).toEqual([remarkGfm]);
+        expect(mockOptions.at(-1)!.rehypePlugins).toEqual([rehypeSanitize]);
     });
 
     it('styles headings, lists and tables explicitly (no typography plugin)', () => {

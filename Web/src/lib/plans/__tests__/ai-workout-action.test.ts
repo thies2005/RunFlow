@@ -45,6 +45,12 @@ describe('aiWorkoutActionSchema', () => {
         expect(aiWorkoutActionSchema.parse({ ...add, phase: 'PREP' }).phase).toBeUndefined();
     });
 
+    it('treats empty numeric strings as omitted instead of rejecting the card', () => {
+        const parsed = aiWorkoutActionSchema.parse({ ...add, targetDistance: '', targetDuration: '  ' });
+        expect(parsed.targetDistance).toBeUndefined();
+        expect(parsed.targetDuration).toBeUndefined();
+    });
+
     it.each([
         ['an add without a date', { action: 'add', workoutType: 'EASY' }],
         ['a modification without a workout ID', { action: 'modify', scheduledDate: '2026-12-15' }],
@@ -55,6 +61,8 @@ describe('aiWorkoutActionSchema', () => {
         ['a non-numeric duration', { ...add, targetDuration: '60 min' }],
         ['a duration over 24 hours', { ...add, targetDuration: 90000 }],
         ['a workout ID with path characters', { action: 'delete', workoutId: '../workout' }],
+        ['a date with malformed trailing garbage', { ...add, scheduledDate: '2026-12-15not-a-date' }],
+        ['a no-op modification without editable fields', { action: 'modify', workoutId: 'w-1' }],
     ])('rejects %s', (_case, action) => {
         expect(aiWorkoutActionSchema.safeParse(action).success).toBe(false);
     });
@@ -95,5 +103,13 @@ describe('splitWorkoutActions', () => {
 
     it('ignores a fence that the model never closed', () => {
         expect(splitWorkoutActions(`\`\`\`workout\n${JSON.stringify(first)}\n`).workouts).toEqual([]);
+    });
+
+    it('supports uppercase language tags and inline triple backticks inside notes', () => {
+        const withTicks = { ...add, notes: 'Do not use ``` raw fences' };
+        const text = `\`\`\`WORKOUT\n${JSON.stringify(withTicks)}\n\`\`\``;
+        const { workouts } = splitWorkoutActions(text);
+        expect(workouts).toHaveLength(1);
+        expect(workouts[0].notes).toBe('Do not use ``` raw fences');
     });
 });

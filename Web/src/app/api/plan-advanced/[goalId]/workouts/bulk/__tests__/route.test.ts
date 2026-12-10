@@ -37,6 +37,7 @@ jest.mock('@/lib/db', () => ({
         planSnapshot: { findUnique: jest.fn(), update: jest.fn() },
         workout: {
             create: jest.fn(),
+            findFirst: jest.fn(),
             findMany: jest.fn(),
             deleteMany: jest.fn(),
             updateMany: jest.fn(),
@@ -101,6 +102,17 @@ beforeEach(() => {
     (prisma.workout.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.workout.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.workout.update as jest.Mock).mockResolvedValue({ id: 'w-1' });
+    (prisma.workout.findFirst as jest.Mock).mockResolvedValue({
+        id: 'w-1',
+        workoutType: 'LONG_RIDE',
+        sport: 'BIKE',
+        description: 'Long Ride',
+        targetDistance: 60000,
+        targetDuration: 5400,
+        targetFtpPercent: 75,
+        targetPace: null,
+        targetHrZone: null,
+    });
 });
 
 describe('PATCH /api/plan-advanced/[goalId]/workouts/bulk on an enrolled plan', () => {
@@ -274,5 +286,50 @@ describe('POST /api/plan-advanced/[goalId]/workouts/bulk', () => {
         expect(response.status).toBe(400);
         expect(prisma.workout.create).toHaveBeenCalledTimes(1);
         expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
+    });
+
+    it('recomputes plannedTss and structuredSteps when modifying training-load fields and preserves sport for sport-neutral types', async () => {
+        const response = await POST(request({
+            actions: [{ action: 'modify', workoutId: 'w-1', workoutType: 'RACE', targetDuration: 3600 }],
+        }, 'POST'), ctx);
+
+        expect(response.status).toBe(201);
+        expect(prisma.workout.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+            where: { id: 'w-1', goalId: 'goal-1', goal: { userId: 'user-1', deletedAt: null } },
+        }));
+        expect(prisma.workout.update).toHaveBeenCalledWith(expect.objectContaining({
+            where: { id: 'w-1' },
+            data: expect.objectContaining({
+                workoutType: 'RACE',
+                sport: 'BIKE',
+                targetDuration: 3600,
+                plannedTss: expect.any(Number),
+            }),
+        }));
+    });
+
+    it('scopes delete actions to the caller goal and user', async () => {
+        const response = await POST(request({
+            actions: [{ action: 'delete', workoutId: 'w-1' }],
+        }, 'POST'), ctx);
+
+        expect(response.status).toBe(201);
+        expect(await response.json()).toEqual({ success: true, added: 0, modified: 0, deleted: 1 });
+        expect(prisma.workout.deleteMany).toHaveBeenCalledWith({
+            where: { id: 'w-1', goalId: 'goal-1', goal: { userId: 'user-1', deletedAt: null } },
+        });
+    });
+
+    it('returns 409 instead of 500 on a P2002 cross-goal idempotency key race', async () => {
+        (prisma.$transaction as jest.Mock).mockRejectedValueOnce({ code: 'P2002' });
+        (prisma.planSnapshot.findUnique as jest.Mock).mockResolvedValueOnce({
+            requestHash: 'different-goal-hash',
+            result: { success: true, added: 1, modified: 0, deleted: 0 },
+        });
+
+        const response = await POST(request({ actions: [modify] }, 'POST', 'shared-key'), ctx);
+
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ error: 'Idempotency key already used for a different edit' });
     });
 });

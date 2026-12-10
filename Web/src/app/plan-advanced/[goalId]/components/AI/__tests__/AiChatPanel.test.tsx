@@ -175,4 +175,48 @@ describe('AiChatPanel workout cards', () => {
         expect(jest.mocked(toast.error).mock.calls[0][0]).toContain('revision-checked edits');
         expect(screen.queryByRole('button', { name: 'All Applied' })).toBeNull();
     });
+
+    it('evicts the cached idempotency key on 409 Conflict so retry sends a fresh key', async () => {
+        fetchMock
+            .mockResolvedValueOnce(streamReply([frame(reply), 'data: [DONE]\n\n']))
+            .mockResolvedValueOnce({
+                ok: false,
+                status: 409,
+                json: async () => ({ error: 'Idempotency key already used for a different edit' }),
+            })
+            .mockResolvedValueOnce(bulkOk(2));
+        renderPanel();
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Apply All (2)' }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Idempotency key already used for a different edit'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Apply All (2)' }));
+        await screen.findByRole('button', { name: 'All Applied' });
+        const [[, first], [, second]] = bulkCalls();
+        expect(second.headers['Idempotency-Key']).not.toBe(first.headers['Idempotency-Key']);
+    });
+
+    it('invalidates plan caches and reports partial progress when chunk 2 of >100 cards fails', async () => {
+        const queryClient = new QueryClient();
+        const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+        const manyBlocks = Array.from({ length: 102 }, (_, i) => block(`Ride ${i + 1}`)).join('\n');
+        fetchMock
+            .mockResolvedValueOnce(streamReply([frame(manyBlocks), 'data: [DONE]\n\n']))
+            .mockResolvedValueOnce(bulkOk(100))
+            .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'DB timeout' }) });
+
+        render(
+            <QueryClientProvider client={queryClient}>
+                <AiChatPanel goalId="goal-1" isOpen onClose={() => {}} />
+            </QueryClientProvider>,
+        );
+        const input = screen.getByPlaceholderText(/Ask or upload a calendar screenshot/);
+        fireEvent.change(input, { target: { value: 'Add 102 rides' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Apply All (102)' }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Partially updated (100 added), then failed: DB timeout'));
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['plan-advanced', 'goal-1'] });
+        expect(screen.getByRole('button', { name: 'Apply All (2)' })).toBeEnabled();
+    });
 });

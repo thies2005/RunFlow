@@ -100,6 +100,9 @@ model User {
   guidedPlanSessions        GuidedPlanSession[]
   foodItems                 FoodItem[]
   mobileRefreshTokens       MobileRefreshToken[]
+  gear                      Gear[]
+  calendarStatusTags        CalendarStatusTag[]
+  syncConnections           SyncConnection[]
 }
 
 model UserConsent {
@@ -329,7 +332,9 @@ model AuthCode {
 model Activity {
   id                 String        @id @default(cuid())
   userId             String
-  stravaId           BigInt        @unique
+  stravaId           BigInt?       @unique
+  source             String        @default("STRAVA")
+  externalId         String?
   type               ActivityType
   sportType          String?
   name               String
@@ -375,6 +380,9 @@ model Activity {
   efficiencyFactor     Float?
   aerobicDecoupling    Float?
   locationLabel        String?
+  gearId               String?
+  actualRpe            Int?
+  feel                 String?
   powerZone1Time       Int?
   powerZone2Time       Int?
   powerZone3Time       Int?
@@ -392,6 +400,7 @@ model Activity {
   raceResults        RaceResult[] @relation("GoalRaceActivity")
   aiFeedback         ActivityAiFeedback?
   feedbackJob        FeedbackJob?
+  gear               Gear?         @relation(fields: [gearId], references: [id], onDelete: SetNull)
 
   @@index([userId, id])
   @@index([userId, startDate])
@@ -400,6 +409,8 @@ model Activity {
   @@index([userId, hasHeartrate])
   @@index([userId, estimatedVdot])
   @@index([stravaId])
+  @@index([userId, gearId])
+  @@unique([userId, source, externalId])
 }
 
 model Lap {
@@ -411,6 +422,9 @@ model Lap {
   distance           Float?
   movingTime         Int?
   totalElevationGain Float?
+  averageHr          Float?
+  averageWatts       Float?
+  averageSpeed       Float?
   activity           Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
 
   @@index([activityId])
@@ -1511,4 +1525,84 @@ model ActivityFeedChange {
   @@id([userId, activityId])
   @@index([userId, version])
   @@index([userId, deletedAt])
+}
+
+
+model Gear {
+  id                    String          @id @default(cuid())
+  userId                String
+  externalId            String?
+  name                  String
+  type                  String          @default("SHOE")
+  brand                 String?
+  model                 String?
+  initialDistanceMeters Float           @default(0)
+  maxDistanceMeters     Float?
+  purchasePrice         Float?
+  isPrimary             Boolean         @default(false)
+  isRetired             Boolean         @default(false)
+  retiredAt             DateTime?
+  notes                 String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activities            Activity[]
+  components            GearComponent[]
+
+  @@unique([userId, externalId])
+  @@index([userId, type, isRetired])
+}
+
+model GearComponent {
+  id                      String    @id @default(cuid())
+  gearId                  String
+  name                    String
+  type                    String    @default("OTHER")
+  installedAt             DateTime  @default(now())
+  installedDistanceMeters Float     @default(0)
+  maxDistanceMeters       Float?
+  isRetired               Boolean   @default(false)
+  retiredAt               DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  gear                    Gear      @relation(fields: [gearId], references: [id], onDelete: Cascade)
+
+  @@index([gearId])
+}
+
+model CalendarStatusTag {
+  id                 String   @id @default(cuid())
+  userId             String
+  startDate          DateTime
+  endDate            DateTime
+  status             String
+  affectedSports     String[] @default([])
+  volumeReductionPct Int      @default(100)
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startDate, endDate])
+}
+
+model SyncConnection {
+  id                    String    @id @default(cuid())
+  userId                String
+  provider              String
+  externalAthleteId     String?
+  encryptedApiKey       String?
+  encryptedAccessToken  String?
+  encryptedRefreshToken String?
+  expiresAt             DateTime?
+  autoPushWorkouts      Boolean   @default(true)
+  autoPullActivities    Boolean   @default(true)
+  lastSyncAt            DateTime?
+  lastSyncStatus        String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([userId])
 }

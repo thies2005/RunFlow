@@ -4,7 +4,7 @@ import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { addMonths, endOfDay, endOfWeek, format, startOfMonth, startOfWeek, subMonths, addDays, subDays } from 'date-fns';
-import { PencilRuler } from 'lucide-react';
+import { PencilRuler, CalendarRange } from 'lucide-react';
 import { toast } from 'sonner';
 import * as TrainingStatusCardModule from '@/components/dashboard/TrainingStatusCard';
 import { EVENT_DASHBOARD_LAYOUT_CHANGE } from '@/components/dashboard/TrainingStatusCard';
@@ -35,7 +35,8 @@ import {
 } from '@dnd-kit/core';
 import { CalendarToolbar, type CalendarViewMode } from '@/components/Calendar/CalendarToolbar';
 import { MonthlyView } from '@/components/Calendar/MonthlyView';
-import { WeeklyView } from '@/components/Calendar/WeeklyView';
+import { WeeklyView, type CalendarStatusTagItem } from '@/components/Calendar/WeeklyView';
+import { CalendarStatusRebalanceModal } from '@/components/Calendar/CalendarStatusRebalanceModal';
 import { SummaryStats } from '@/components/Calendar/SummaryStats';
 import { buildDays, buildWeeks, buildMonth, fillFitness, type FitnessHistoryPoint } from '@/components/Calendar/metrics';
 import type { MockActivity, MockWorkout, WorkoutType } from '@/components/Calendar/mockData';
@@ -171,6 +172,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const [selection, setSelection] = useState<{ goalId: string; workoutId: string } | null>(null);
     const [selectedActivity, setSelectedActivity] = useState<ActivityListItem | null>(null);
     const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
+    const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
 
     // DnD Sensors
     const sensors = useSensors(
@@ -237,6 +239,17 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         },
     });
 
+    const { data: statusTagsData } = useQuery<{ tags?: CalendarStatusTagItem[] }>({
+        queryKey: ['calendar-status-tags'],
+        staleTime: 30_000,
+        queryFn: async () => {
+            const res = await fetch('/api/calendar/status-tags');
+            if (!res.ok) return { tags: [] };
+            return res.json();
+        },
+    });
+    const statusTags = statusTagsData?.tags ?? [];
+
     const { data: fitnessHistoryData } = useQuery<{ fitnessTrend?: FitnessHistoryPoint[] }>({
         queryKey: ['calendar-fitness-history'],
         staleTime: 60_000,
@@ -273,6 +286,20 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
             averageWatts: (a as unknown as { averageWatts?: number }).averageWatts ?? null,
             npWatts: (a as unknown as { npWatts?: number }).npWatts ?? null,
             bikeTss: (a as unknown as { bikeTss?: number }).bikeTss ?? null,
+            hrZone1Time: (a as unknown as { hrZone1Time?: number | null }).hrZone1Time ?? null,
+            hrZone2Time: (a as unknown as { hrZone2Time?: number | null }).hrZone2Time ?? null,
+            hrZone3Time: (a as unknown as { hrZone3Time?: number | null }).hrZone3Time ?? null,
+            hrZone4Time: (a as unknown as { hrZone4Time?: number | null }).hrZone4Time ?? null,
+            hrZone5Time: (a as unknown as { hrZone5Time?: number | null }).hrZone5Time ?? null,
+            hrZone6Time: (a as unknown as { hrZone6Time?: number | null }).hrZone6Time ?? null,
+            hrZone7Time: (a as unknown as { hrZone7Time?: number | null }).hrZone7Time ?? null,
+            powerZone1Time: (a as unknown as { powerZone1Time?: number | null }).powerZone1Time ?? null,
+            powerZone2Time: (a as unknown as { powerZone2Time?: number | null }).powerZone2Time ?? null,
+            powerZone3Time: (a as unknown as { powerZone3Time?: number | null }).powerZone3Time ?? null,
+            powerZone4Time: (a as unknown as { powerZone4Time?: number | null }).powerZone4Time ?? null,
+            powerZone5Time: (a as unknown as { powerZone5Time?: number | null }).powerZone5Time ?? null,
+            powerZone6Time: (a as unknown as { powerZone6Time?: number | null }).powerZone6Time ?? null,
+            powerZone7Time: (a as unknown as { powerZone7Time?: number | null }).powerZone7Time ?? null,
         }));
     }, [activitiesData]);
 
@@ -490,21 +517,34 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     onPrev={() => setCursor((c) => (is4Weeks ? subDays(c, 28) : subMonths(c, 1)))}
                     onNext={() => setCursor((c) => (is4Weeks ? addDays(c, 28) : addMonths(c, 1)))}
                     onToday={() => setCursor(is4Weeks ? startOfWeek(new Date(), { weekStartsOn: 1 }) : startOfMonth(new Date()))}
-                    actions={activeGoal ? (
+                    actions={(
                         <>
-                            <Link href={`/plan-advanced/${activeGoal.id}?import=csv`} className="px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors">
-                                Import plan
-                            </Link>
-                            <Link
-                                href={`/plan-advanced/${activeGoal.id}`}
-                                className="flex items-center gap-1.5 ml-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors"
-                                title="Open this plan in the advanced editor"
+                            <button
+                                type="button"
+                                onClick={() => setIsStatusModalOpen(true)}
+                                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors"
+                                title="Log sick, injured, or travel blocks and rebalance plan"
                             >
-                                <PencilRuler className="w-3.5 h-3.5" />
-                                Advanced Editor
-                            </Link>
+                                <CalendarRange className="w-3.5 h-3.5" />
+                                Status &amp; Rebalance
+                            </button>
+                            {activeGoal && (
+                                <>
+                                    <Link href={`/plan-advanced/${activeGoal.id}?import=csv`} className="px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors">
+                                        Import plan
+                                    </Link>
+                                    <Link
+                                        href={`/plan-advanced/${activeGoal.id}`}
+                                        className="flex items-center gap-1.5 ml-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors"
+                                        title="Open this plan in the advanced editor"
+                                    >
+                                        <PencilRuler className="w-3.5 h-3.5" />
+                                        Advanced Editor
+                                    </Link>
+                                </>
+                            )}
                         </>
-                    ) : undefined}
+                    )}
                 />
                 <SummaryStats period={period} fitness={fitness} />
                 {!selectedWorkout && moveNotice}
@@ -533,6 +573,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     ) : (
                         <WeeklyView
                             weeks={visibleWeeks}
+                            statusTags={statusTags}
                             onWorkoutClick={handleWorkoutClick}
                             onActivityClick={handleActivityClick}
                         />
@@ -572,6 +613,23 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                     }}
                 />
                 )}
+
+                <CalendarStatusRebalanceModal
+                    isOpen={isStatusModalOpen}
+                    onClose={() => setIsStatusModalOpen(false)}
+                    goalId={activeGoal?.id ?? null}
+                    statusTags={statusTags}
+                    onChanged={() => {
+                        void queryClient.invalidateQueries({ queryKey: ['calendar-status-tags'] });
+                        if (activeGoal?.id) {
+                            void queryClient.invalidateQueries({ queryKey: calendarPlanQuery(activeGoal.id).queryKey });
+                        }
+                        void queryClient.invalidateQueries({ queryKey: ['plan'] });
+                        void queryClient.invalidateQueries({ queryKey: ['plans'] });
+                        void queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
+                        void queryClient.invalidateQueries({ queryKey: ['goals'] });
+                    }}
+                />
 
                 {/* Activity Details Modal */}
                 {isActivityModalOpen && selectedActivity && (

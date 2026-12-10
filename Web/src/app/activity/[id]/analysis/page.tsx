@@ -24,5 +24,10 @@ export default async function AnalysisPage({ params }: { params: Promise<{ id: s
         return <div className="p-8 text-center text-negative">Unauthorized</div>;
     }
 
-    return <ClientAnalysis activity={activity as unknown as Activity} />;
+    const serialized = {
+        ...activity,
+        stravaId: activity.stravaId != null ? activity.stravaId.toString() : null,
+    };
+
+    return <ClientAnalysis activity={serialized as unknown as Activity} />;
 }

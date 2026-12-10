@@ -50,7 +50,7 @@ export async function GET(
         // Serialize
         const serialized = {
             ...activity,
-            stravaId: activity.stravaId.toString(),
+            stravaId: (activity.stravaId?.toString() ?? null),
             startDate: activity.startDate.toISOString(),
             createdAt: activity.createdAt.toISOString(),
             updatedAt: activity.updatedAt.toISOString(),
@@ -165,7 +165,7 @@ export async function PUT(
 
         const serialized = {
             ...activity,
-            stravaId: activity.stravaId.toString(),
+            stravaId: (activity.stravaId?.toString() ?? null),
             startDate: activity.startDate.toISOString(),
             createdAt: activity.createdAt.toISOString(),
             updatedAt: activity.updatedAt.toISOString(),

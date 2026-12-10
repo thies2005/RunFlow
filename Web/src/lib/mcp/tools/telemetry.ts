@@ -16,6 +16,13 @@ import { prisma } from '@/lib/db';
 const STRAVA_COMPLIANCE_NOTICE =
     'Activity title, description, and raw GPS/sensor streams are omitted for Strava-synced activities per Strava API terms. To inspect raw Strava activity details or streams, please use the official Strava MCP server.';
 
+function requireUserId(context?: { userId?: string }): string {
+    if (!context?.userId) {
+        throw new McpUserError('Authentication required');
+    }
+    return context.userId;
+}
+
 export const getAthleteProfileTool: McpTool = {
     name: 'get_athlete_profile',
     description:
@@ -23,7 +30,7 @@ export const getAthleteProfileTool: McpTool = {
     annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
     inputSchema: { type: 'object', properties: {} },
     handler: async (_params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const user = await prisma.user.findUnique({
             where: { id: userId },
             select: {
@@ -180,7 +187,7 @@ export const getFitnessMetricsTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const days = Math.min(Math.max(params.days || 42, 7), 180);
         const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -283,7 +290,7 @@ export const getCyclingAnalyticsTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const days = params.days;
         const range =
             typeof days === 'number'
@@ -315,7 +322,7 @@ export const getRecentActivitiesTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const days = Math.min(Math.max(params.days || 30, 1), 180);
         const limit = Math.min(Math.max(params.limit || 50, 1), 100);
         const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -337,7 +344,7 @@ export const getRecentActivitiesTool: McpTool = {
         });
 
         const formattedActivities = activities.map(a => {
-            const isStrava = a.stravaId !== null && a.stravaId !== undefined;
+            const isStrava = (a as { source?: string }).source === 'STRAVA' || (a.stravaId !== null && a.stravaId !== undefined && a.stravaId > 0n);
             const isRide = a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE';
             let intensityFactor = a.intensityFactor;
             let bikeTss = a.bikeTss;
@@ -428,7 +435,7 @@ export const getReadinessAndHealthTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const days = Math.min(Math.max(params.days || 7, 1), 30);
         const compact = params.compact !== undefined ? Boolean(params.compact) : true;
         const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -554,7 +561,7 @@ export const logDailyHealthTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const dateStr = params.date || new Date().toISOString().split('T')[0];
         const parsedDate = new Date(`${dateStr}T00:00:00.000Z`);
         if (isNaN(parsedDate.getTime())) {
@@ -701,7 +708,7 @@ export const getRunningAnalyticsTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const days = Math.min(Math.max(params.days || 42, 7), 365);
         const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -744,7 +751,7 @@ export const getRunningAnalyticsTool: McpTool = {
         ];
 
         const runsSeries = runs.map(r => {
-            const isStrava = r.stravaId !== null && r.stravaId !== undefined;
+            const isStrava = (r as { source?: string }).source === 'STRAVA' || (r.stravaId !== null && r.stravaId !== undefined && r.stravaId > 0n);
             const paceSecPerKm = r.distance > 0 ? Math.round((r.movingTime / r.distance) * 1000) : null;
             return {
                 id: r.id,
@@ -794,7 +801,7 @@ export const getSwimmingAnalyticsTool: McpTool = {
         },
     },
     handler: async (params: any, context?: any) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         const days = Math.min(Math.max(params.days || 42, 7), 365);
         const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -824,7 +831,7 @@ export const getSwimmingAnalyticsTool: McpTool = {
             totalDistanceM > 0 ? Math.round((totalMovingTimeSec / totalDistanceM) * 100) : null;
 
         const swimsSeries = swims.map(a => {
-            const isStrava = a.stravaId !== null && a.stravaId !== undefined;
+            const isStrava = (a as { source?: string }).source === 'STRAVA' || (a.stravaId !== null && a.stravaId !== undefined && a.stravaId > 0n);
             const paceSecPer100m = a.distance > 0 ? Math.round((a.movingTime / a.distance) * 100) : null;
             return {
                 id: a.id,
@@ -864,7 +871,7 @@ export const getPlanComplianceTool: McpTool = {
         },
     },
     handler: async (params: { goalId?: string; days?: number }, context?: { userId?: string }) => {
-        const userId = context?.userId;
+        const userId = requireUserId(context);
         if (!userId) throw new McpUserError('Authentication required');
         if (params.goalId !== undefined && (typeof params.goalId !== 'string' || !params.goalId.trim())) {
             throw new McpUserError('goalId must be a non-empty string');

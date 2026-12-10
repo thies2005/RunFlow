@@ -71,6 +71,19 @@ export interface StravaActivity {
     kilojoules?: number;
     start_latlng?: number[] | null;
     map?: { summary_polyline?: string | null } | null;
+    gear_id?: string | null;
+    gear?: { id: string; name?: string | null; distance?: number | null } | null;
+    laps?: Array<{
+        lap_index: number;
+        start_date?: string;
+        elapsed_time: number;
+        moving_time: number;
+        distance: number;
+        average_speed?: number;
+        average_heartrate?: number;
+        average_watts?: number;
+        total_elevation_gain?: number;
+    }>;
 }
 
 /** Keep GPS imports available for supported outdoor sports and other located activities. */

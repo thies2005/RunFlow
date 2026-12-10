@@ -194,8 +194,8 @@ export async function getCyclingAnalytics(
 
     const weightKg = user?.weight && user.weight > 0 ? user.weight : null;
 
-    // 2. Fetch all rides for all-time curves and eFTP (capped at 3 years / 1000 rides for memory safety)
-    const allRides = await prisma.activity.findMany({
+    // 2. Fetch newest rides up to 3 years / 1000 rides for memory safety, then order chronologically
+    const allRidesDesc = await prisma.activity.findMany({
         where: {
             userId,
             type: { in: ['RIDE', 'VIRTUAL_RIDE'] },
@@ -205,6 +205,7 @@ export async function getCyclingAnalytics(
         select: {
             id: true,
             stravaId: true,
+            source: true,
             startDate: true,
             name: true,
             distance: true,
@@ -239,8 +240,9 @@ export async function getCyclingAnalytics(
             hrZone6Time: true,
             hrZone7Time: true,
         },
-        orderBy: { startDate: 'asc' },
+        orderBy: { startDate: 'desc' },
     });
+    const allRides = allRidesDesc.reverse();
 
     // Compute all-time peak power curve & all-time eFTP
     const allTimePeakWatts = STANDARD_POWER_DURATIONS.map(() => 0);
@@ -359,7 +361,8 @@ export async function getCyclingAnalytics(
                 bikeTss = calculateBikeTss(r.movingTime, npWatts, intensityFactor, resolvedFtp);
             }
             if (efficiencyFactor == null && npWatts != null) {
-                const avgHr = r.averageHr ?? (hrStream && hrStream.length > 0 ? (hrStream.reduce((a, b) => a + b, 0) / hrStream.length) : null);
+                const validHr = hrStream ? hrStream.filter((h) => h > 30) : [];
+                const avgHr = r.averageHr ?? (validHr.length > 0 ? (validHr.reduce((a, b) => a + b, 0) / validHr.length) : null);
                 if (avgHr) {
                     efficiencyFactor = calculateEfficiencyFactor(npWatts, avgHr);
                 }
@@ -367,7 +370,7 @@ export async function getCyclingAnalytics(
             if (aerobicDecoupling == null && hrStream && hrStream.length > 0) {
                 aerobicDecoupling = calculateAerobicDecoupling(wattsStream, hrStream, timeStream);
             }
-            if (powerZone1Time == null && resolvedFtp > 0) {
+            if ((powerZone1Time == null || hasStaleIf) && resolvedFtp > 0) {
                 const zTimes = calculatePowerZoneTimes(wattsStream, timeStream, resolvedFtp);
                 powerZone1Time = zTimes[0];
                 powerZone2Time = zTimes[1];
@@ -513,7 +516,7 @@ export async function getCyclingAnalytics(
 
     // Chronological rides series (scrub Strava titles when requested by MCP)
     const ridesSeries = enrichedRides.map(r => {
-        const isStrava = (r as any).stravaId !== null && (r as any).stravaId !== undefined;
+        const isStrava = (r as any).source === 'STRAVA' || ((r as any).stravaId !== null && (r as any).stravaId !== undefined && (r as any).stravaId > 0n);
         const shouldScrub = Boolean(options?.scrubStrava && isStrava);
         return {
             id: r.id,

@@ -17,6 +17,21 @@ interface ActivityStatsAndZonesSectionProps {
     formatPace: (speedMs: number | null | undefined) => string;
 }
 
+function formatActivitySource(source?: string | null, stravaId?: string | number | bigint | null): string {
+    const s = (source || '').toUpperCase();
+    if (s === 'FIT_UPLOAD') return 'FIT File Upload';
+    if (s === 'GPX_UPLOAD') return 'GPX File Upload';
+    if (s === 'TCX_UPLOAD') return 'TCX File Upload';
+    if (s === 'FILE_UPLOAD') return 'File Upload';
+    if (s === 'INTERVALS_ICU') return 'Intervals.icu';
+    if (s === 'HEALTH_CONNECT') return 'Health Connect';
+    if (s === 'MANUAL') return 'Manual Entry';
+    if (stravaId != null && String(stravaId).startsWith('-')) return 'Manual Entry';
+    if (s === 'STRAVA') return 'Strava Sync';
+    if (stravaId != null && String(stravaId) !== '') return 'Strava Sync';
+    return 'RunFlow';
+}
+
 export default function ActivityStatsAndZonesSection({
     activity,
     isRide,
@@ -221,7 +236,7 @@ export default function ActivityStatsAndZonesSection({
                     </div>
                     <div className="flex justify-between items-center">
                         <span className="text-foreground-muted">Device</span>
-                        <span className="text-foreground font-medium text-xs truncate max-w-[120px]">Strava Sync</span>
+                        <span className="text-foreground font-medium text-xs truncate max-w-[140px]">{formatActivitySource(activity.source, activity.stravaId)}</span>
                     </div>
                     <div className="flex justify-between items-center">
                         <span className="text-foreground-muted">ID</span>

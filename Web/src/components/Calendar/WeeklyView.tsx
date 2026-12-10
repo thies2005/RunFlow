@@ -13,15 +13,25 @@ import { COMPLIANCE_BORDER_CLASS, fmtDuration, fmtKm, fmtPace, getComplianceBand
 import { colorsFor } from './workoutColors';
 import type { MockActivity, MockWorkout } from './mockData';
 
+export interface CalendarStatusTagItem {
+    id: string;
+    startDate: string;
+    endDate?: string | null;
+    status: string;
+    type?: string;
+    notes?: string | null;
+}
+
 interface WeeklyViewProps {
     weeks: WeekEntry[];
+    statusTags?: CalendarStatusTagItem[];
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export function WeeklyView({ weeks, onWorkoutClick, onActivityClick }: WeeklyViewProps) {
+export function WeeklyView({ weeks, statusTags = [], onWorkoutClick, onActivityClick }: WeeklyViewProps) {
     if (weeks.length === 0) {
         return (
             <div className="flex items-center justify-center h-full text-foreground-muted text-sm">
@@ -40,6 +50,7 @@ export function WeeklyView({ weeks, onWorkoutClick, onActivityClick }: WeeklyVie
                         key={week.weekStart.toISOString()}
                         week={week}
                         highlight={isCurrentWeek}
+                        statusTags={statusTags}
                         onWorkoutClick={onWorkoutClick}
                         onActivityClick={onActivityClick}
                     />
@@ -52,11 +63,13 @@ export function WeeklyView({ weeks, onWorkoutClick, onActivityClick }: WeeklyVie
 function WeekCard({
     week,
     highlight,
+    statusTags,
     onWorkoutClick,
     onActivityClick,
 }: {
     week: WeekEntry;
     highlight: boolean;
+    statusTags: CalendarStatusTagItem[];
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }) {
@@ -75,12 +88,18 @@ function WeekCard({
                 {days.map((day, i) => {
                     const key = format(day, 'yyyy-MM-dd');
                     const dayEntry = week.days.find((d) => d.date === key);
+                    const dayTags = statusTags.filter((t) => {
+                        const start = (t.startDate || '').slice(0, 10);
+                        const end = (t.endDate || t.startDate || '').slice(0, 10);
+                        return Boolean(start) && key >= start && key <= end;
+                    });
                     return (
                         <DayRow
                             key={key}
                             day={day}
                             dayName={DAY_NAMES[i]}
                             entry={dayEntry}
+                            dayTags={dayTags}
                             onWorkoutClick={onWorkoutClick}
                             onActivityClick={onActivityClick}
                         />
@@ -105,6 +124,22 @@ function WeekSummary({ week }: { week: WeekEntry }) {
         .map((w) => w.phase)
         .find((p): p is NonNullable<typeof p> => Boolean(p && PHASE_PILL_LABELS[p]));
     const weekPhaseLabel = weekPhaseRaw ? PHASE_PILL_LABELS[weekPhaseRaw] : null;
+    const totalZoneSec = (week.zoneLowSec ?? 0) + (week.zoneModSec ?? 0) + (week.zoneHighSec ?? 0);
+    const [lowPct, modPct, highPct] = (() => {
+        if (totalZoneSec <= 0) return [0, 0, 0];
+        const raw = [
+            ((week.zoneLowSec ?? 0) / totalZoneSec) * 100,
+            ((week.zoneModSec ?? 0) / totalZoneSec) * 100,
+            ((week.zoneHighSec ?? 0) / totalZoneSec) * 100,
+        ];
+        const floored = raw.map((v) => Math.floor(v));
+        let rem = 100 - (floored[0] + floored[1] + floored[2]);
+        const order = [0, 1, 2].sort((a, b) => (raw[b] - floored[b]) - (raw[a] - floored[a]));
+        for (let k = 0; k < rem; k++) {
+            floored[order[k]] += 1;
+        }
+        return floored;
+    })();
     return (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 border-b border-line bg-background-secondary">
             <div className="flex items-center gap-3">
@@ -138,6 +173,23 @@ function WeekSummary({ week }: { week: WeekEntry }) {
                     value={`${week.tss.toFixed(0)} / ${week.plannedTss.toFixed(0)}`}
                     className="text-workout-tempo"
                 />
+                {totalZoneSec > 0 && (
+                    <span
+                        className="inline-flex items-center gap-1.5 shrink-0"
+                        role="img"
+                        aria-label={`Intensity distribution: Low ${lowPct} percent, Moderate ${modPct} percent, High ${highPct} percent`}
+                        title={`Intensity distribution — Low (Z1–Z2): ${lowPct}%, Moderate (Z3): ${modPct}%, High (Z4+): ${highPct}%`}
+                    >
+                        <span className="flex h-2 w-16 shrink-0 overflow-hidden rounded-full bg-background-tertiary border border-line/60">
+                            <span style={{ width: `${lowPct}%` }} className="bg-emerald-500" />
+                            <span style={{ width: `${modPct}%` }} className="bg-amber-500 dark:bg-amber-400" />
+                            <span style={{ width: `${highPct}%` }} className="bg-rose-500" />
+                        </span>
+                        <span className="text-[10px] font-mono text-foreground-muted tabular-nums">
+                            {lowPct}/{modPct}/{highPct}%
+                        </span>
+                    </span>
+                )}
             </div>
         </div>
     );
@@ -156,12 +208,14 @@ function DayRow({
     day,
     dayName: _dayName,
     entry,
+    dayTags = [],
     onWorkoutClick,
     onActivityClick,
 }: {
     day: Date;
     dayName: string;
     entry?: import('./metrics').DayEntry;
+    dayTags?: CalendarStatusTagItem[];
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }) {
@@ -200,7 +254,25 @@ function DayRow({
 
             {/* cards */}
             <div className="flex-1 flex flex-wrap items-center gap-1.5 py-2 px-3">
-                {activities.length === 0 && unfulfilled.length === 0 && (
+                {dayTags.map((tag) => {
+                    const label = tag.status || tag.type || 'REST';
+                    return (
+                        <span
+                            key={tag.id}
+                            title={tag.notes || label}
+                            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border ${
+                                label === 'INJURED' || label === 'SICK'
+                                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                    : label === 'TRAVEL'
+                                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                        : 'border-accent-blue/40 bg-accent-blue/10 text-accent-blue'
+                            }`}
+                        >
+                            {label}
+                        </span>
+                    );
+                })}
+                {activities.length === 0 && unfulfilled.length === 0 && dayTags.length === 0 && (
                     <span className="text-xs text-foreground-muted italic self-center">Rest</span>
                 )}
 

@@ -1,0 +1,470 @@
+import { prisma } from '@/lib/db';
+import { Prisma } from '@/generated/prisma/client';
+import { safeFetch } from '@/lib/ai/safeFetch';
+import { decryptToken, encryptToken } from '@/lib/crypto';
+import { findDuplicateActivity, lockActivityImportUser } from '@/lib/activities/dedupe';
+import { autoPairActivitiesToWorkouts, type PairableActivity } from '@/lib/plans/autoPair';
+import { resolveWorkoutSport } from '@/lib/plans/structured';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { lockHealthDataUser, withReadinessWrite, nextReadinessTimestamp, readinessInputObject } from '@/lib/readiness/write';
+import { parseDateOnly, isValidIsoDate, deriveReadinessState } from '@/lib/readiness/serialization';
+import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
+import { invalidateUserDashboardCache } from '@/lib/redis';
+import {
+    ATHLETE_ID_RE,
+    validateIntervalsAthleteId,
+    mapIntervalsSport,
+    formatWorkoutForIntervals,
+} from '@/lib/integrations/intervalsFormat';
+
+export { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals };
+
+const INTERVALS_BASE = 'https://intervals.icu';
+const INTERVALS_ALLOWED_URLS = [INTERVALS_BASE];
+
+function buildAuthHeader(apiKey: string): string {
+    const token = Buffer.from(`API_KEY:${apiKey}`, 'utf8').toString('base64');
+    return `Basic ${token}`;
+}
+
+export async function verifyIntervalsCredentials(athleteId: string, apiKey: string): Promise<{ id: string; name?: string }> {
+    const validId = validateIntervalsAthleteId(athleteId);
+    const url = `${INTERVALS_BASE}/api/v1/athlete/${validId}`;
+    const res = await safeFetch(url, {
+        method: 'GET',
+        headers: {
+            Authorization: buildAuthHeader(apiKey),
+            Accept: 'application/json',
+        },
+        allowedUrls: INTERVALS_ALLOWED_URLS,
+    });
+    if (!res.ok) {
+        throw new Error(`Intervals.icu authentication failed (HTTP ${res.status}).`);
+    }
+    const data = await res.json();
+    return {
+        id: typeof data.id === 'string' && ATHLETE_ID_RE.test(data.id) ? data.id : validId,
+        name: typeof data.name === 'string' ? data.name : undefined,
+    };
+}
+
+export async function saveIntervalsConnection(userId: string, athleteId: string, apiKey: string) {
+    const trimmedKey = apiKey.trim();
+    const verified = await verifyIntervalsCredentials(athleteId, trimmedKey);
+    const encryptedApiKey = encryptToken(trimmedKey);
+    return prisma.syncConnection.upsert({
+        where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
+        create: {
+            userId,
+            provider: 'INTERVALS_ICU',
+            externalAthleteId: verified.id,
+            encryptedApiKey,
+            autoPullActivities: true,
+            autoPushWorkouts: true,
+            lastSyncStatus: 'CONNECTED',
+        },
+        update: {
+            externalAthleteId: verified.id,
+            encryptedApiKey,
+            autoPullActivities: true,
+            lastSyncStatus: 'CONNECTED',
+        },
+        select: {
+            id: true,
+            provider: true,
+            externalAthleteId: true,
+            autoPullActivities: true,
+            autoPushWorkouts: true,
+            lastSyncAt: true,
+            lastSyncStatus: true,
+        },
+    });
+}
+
+export async function syncIntervalsForUser(userId: string, daysBack = 14): Promise<{
+    activitiesImported: number;
+    activitiesDeduplicated: number;
+    wellnessSynced: number;
+    pairedWorkouts: number;
+}> {
+    const conn = await prisma.syncConnection.findUnique({
+        where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
+    });
+    if (!conn || !conn.autoPullActivities || !conn.encryptedApiKey || !conn.externalAthleteId) {
+        throw new Error('Intervals.icu connection is not configured.');
+    }
+
+    const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
+
+    const boundedDays = Math.min(90, Math.max(1, Math.round(daysBack)));
+    const newest = new Date().toISOString().slice(0, 10);
+    const oldest = new Date(Date.now() - boundedDays * 86_400_000).toISOString().slice(0, 10);
+
+    let activitiesImported = 0;
+    let activitiesDeduplicated = 0;
+    let wellnessSynced = 0;
+    const pairable: PairableActivity[] = [];
+
+    if (await healthDataConsentWithdrawn(userId)) {
+        throw new Error('Health data consent is required for Intervals.icu sync.');
+    }
+
+    try {
+        const apiKey = decryptToken(conn.encryptedApiKey);
+        const authHeader = buildAuthHeader(apiKey);
+        // 1. Pull activities
+        const actUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&newest=${newest}`;
+        const actRes = await safeFetch(actUrl, {
+            method: 'GET',
+            headers: { Authorization: authHeader, Accept: 'application/json' },
+            allowedUrls: INTERVALS_ALLOWED_URLS,
+        });
+        if (!actRes.ok) {
+            throw new Error(`Intervals.icu activities fetch failed (HTTP ${actRes.status}).`);
+        }
+        const actList = await actRes.json();
+        if (Array.isArray(actList)) {
+            for (const raw of actList) {
+                if (!raw || typeof raw !== 'object' || !raw.id || (!raw.start_date && !raw.start_date_utc && !raw.start_date_local)) continue;
+                // Skip Strava-restricted stub placeholders returned by Intervals.icu without telemetry
+                if (raw._note || (raw.source === 'STRAVA' && !raw.type && !raw.moving_time && !raw.distance)) {
+                    continue;
+                }
+                const externalId = String(raw.id);
+                // Prefer UTC start_date (Intervals.icu standard field) before falling back to local wall-clock
+                const startDate = new Date(raw.start_date || raw.start_date_utc || raw.start_date_local);
+                if (Number.isNaN(startDate.getTime())) continue;
+
+                const { type, sportType } = mapIntervalsSport(raw.type);
+                const distance = typeof raw.distance === 'number' && Number.isFinite(raw.distance) && raw.distance >= 0
+                    ? raw.distance
+                    : 0;
+                const movingTime = typeof raw.moving_time === 'number' && Number.isFinite(raw.moving_time) && raw.moving_time >= 0
+                    ? Math.round(raw.moving_time)
+                    : 0;
+                const elapsedTime = typeof raw.elapsed_time === 'number' && Number.isFinite(raw.elapsed_time) && raw.elapsed_time >= 0
+                    ? Math.round(raw.elapsed_time)
+                    : movingTime;
+                if (movingTime <= 0 && distance <= 0) continue;
+
+                const avgHr = typeof raw.average_heartrate === 'number' && Number.isFinite(raw.average_heartrate) && raw.average_heartrate > 0
+                    ? raw.average_heartrate
+                    : null;
+                const maxHr = typeof raw.max_heartrate === 'number' && Number.isFinite(raw.max_heartrate) && raw.max_heartrate > 0
+                    ? Math.round(raw.max_heartrate)
+                    : null;
+                const rawCadence = typeof raw.average_cadence === 'number' && Number.isFinite(raw.average_cadence) && raw.average_cadence > 0
+                    ? raw.average_cadence
+                    : null;
+                const averageCadence = rawCadence !== null
+                    ? ((type === 'RUN' || type === 'WALK' || type === 'HIKE') && rawCadence < 130 ? rawCadence * 2 : rawCadence)
+                    : null;
+                const trainingType =
+                    type === 'RIDE' || type === 'VIRTUAL_RIDE' ? 'RIDE'
+                        : type === 'SWIM' ? 'SWIM'
+                            : type === 'WORKOUT' ? 'STRENGTH'
+                                : type === 'RUN' ? 'EASY'
+                                    : 'OTHER';
+
+                try {
+                    const txResult = await prisma.$transaction(async (tx) => {
+                        await lockHealthDataUser(tx, userId);
+                        await lockActivityImportUser(tx, userId);
+                        if (await healthDataConsentWithdrawn(userId, tx)) {
+                            return { kind: 'consent_withdrawn' as const };
+                        }
+
+                        const existingByExternal = await tx.activity.findUnique({
+                            where: {
+                                userId_source_externalId: {
+                                    userId,
+                                    source: 'INTERVALS_ICU',
+                                    externalId,
+                                },
+                            },
+                            select: { id: true },
+                        });
+                        if (existingByExternal) {
+                            return { kind: 'deduplicated' as const };
+                        }
+
+                        const dup = await findDuplicateActivity(tx, {
+                            userId,
+                            type,
+                            startDate,
+                            movingTime,
+                            distance,
+                        });
+                        if (dup) {
+                            return { kind: 'deduplicated' as const };
+                        }
+
+                        const created = await tx.activity.create({
+                            data: {
+                                userId,
+                                stravaId: null,
+                                source: 'INTERVALS_ICU',
+                                externalId,
+                                name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 160) : `${sportType} (Intervals.icu)`,
+                                type,
+                                sportType,
+                                startDate,
+                                distance,
+                                movingTime,
+                                elapsedTime,
+                                averageSpeed: movingTime > 0 ? distance / movingTime : 0,
+                                averageHr: avgHr,
+                                maxHr,
+                                hasHeartrate: avgHr !== null,
+                                averageCadence,
+                                totalElevation: typeof raw.total_elevation_gain === 'number' && Number.isFinite(raw.total_elevation_gain) && raw.total_elevation_gain >= 0
+                                    ? raw.total_elevation_gain
+                                    : 0,
+                                calories: typeof raw.calories === 'number' && Number.isFinite(raw.calories) && raw.calories >= 0
+                                    ? Math.round(raw.calories)
+                                    : null,
+                                trimp: typeof raw.trimp === 'number' && Number.isFinite(raw.trimp) && raw.trimp >= 0
+                                    ? raw.trimp
+                                    : null,
+                                averageWatts: typeof raw.icu_average_watts === 'number' && Number.isFinite(raw.icu_average_watts) && raw.icu_average_watts >= 0
+                                    ? raw.icu_average_watts
+                                    : null,
+                                npWatts: typeof raw.icu_weighted_avg_watts === 'number' && Number.isFinite(raw.icu_weighted_avg_watts) && raw.icu_weighted_avg_watts >= 0
+                                    ? raw.icu_weighted_avg_watts
+                                    : null,
+                                bikeTss: (type === 'RIDE' || type === 'VIRTUAL_RIDE') && typeof raw.icu_training_load === 'number' && Number.isFinite(raw.icu_training_load) && raw.icu_training_load >= 0
+                                    ? raw.icu_training_load
+                                    : null,
+                                runningTss: type === 'RUN' && typeof raw.icu_training_load === 'number' && Number.isFinite(raw.icu_training_load) && raw.icu_training_load >= 0
+                                    ? raw.icu_training_load
+                                    : null,
+                                actualRpe: typeof raw.icu_rpe === 'number' && Number.isFinite(raw.icu_rpe) && raw.icu_rpe >= 1 && raw.icu_rpe <= 10
+                                    ? Math.round(raw.icu_rpe)
+                                    : null,
+                                trainingType,
+                            },
+                        });
+                        return { kind: 'created' as const, created };
+                    });
+
+                    if (txResult.kind === 'consent_withdrawn') {
+                        break;
+                    }
+                    if (txResult.kind === 'deduplicated') {
+                        activitiesDeduplicated++;
+                        continue;
+                    }
+                    pairable.push({
+                        id: txResult.created.id,
+                        type: txResult.created.type,
+                        startDate: txResult.created.startDate,
+                        distance: txResult.created.distance,
+                        movingTime: txResult.created.movingTime,
+                    });
+                    activitiesImported++;
+                } catch (createErr) {
+                    if (createErr instanceof Prisma.PrismaClientKnownRequestError && createErr.code === 'P2002') {
+                        activitiesDeduplicated++;
+                        continue;
+                    }
+                    throw createErr;
+                }
+            }
+        }
+
+        // 2. Pull wellness (only if health data consent is not withdrawn)
+        if (!(await healthDataConsentWithdrawn(userId))) {
+            const wellUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/wellness?oldest=${oldest}&newest=${newest}`;
+            const wellRes = await safeFetch(wellUrl, {
+                method: 'GET',
+                headers: { Authorization: authHeader, Accept: 'application/json' },
+                allowedUrls: INTERVALS_ALLOWED_URLS,
+            });
+            if (wellRes.ok) {
+                const wellList = await wellRes.json();
+                if (Array.isArray(wellList)) {
+                    for (const row of wellList) {
+                        if (!row || !isValidIsoDate(row.id)) continue;
+                        const readiness = typeof row.readiness === 'number' && Number.isFinite(row.readiness) ? row.readiness : null;
+                        const restingHr = typeof row.restingHR === 'number' && Number.isFinite(row.restingHR) && row.restingHR >= 30 && row.restingHR <= 140
+                            ? Math.round(row.restingHR)
+                            : null;
+                        const hrv = typeof row.hrv === 'number' && Number.isFinite(row.hrv) && row.hrv >= 5 && row.hrv <= 300
+                            ? Math.round(row.hrv * 10) / 10
+                            : null;
+                        const sleepSecs = typeof row.sleepSecs === 'number' && Number.isFinite(row.sleepSecs) && row.sleepSecs > 0 && row.sleepSecs <= 86400
+                            ? row.sleepSecs
+                            : null;
+                        if (readiness === null && restingHr === null && hrv === null && sleepSecs === null) continue;
+
+                        const date = parseDateOnly(row.id);
+                        const score = readiness !== null
+                            ? Math.min(100, Math.max(0, Math.round(readiness)))
+                            : null;
+                        const state = score !== null ? deriveReadinessState(score) : null;
+
+                        const didWrite = await withReadinessWrite(userId, date, async (tx) => {
+                            if (await healthDataConsentWithdrawn(userId, tx)) return false;
+                            const existing = await tx.dailyReadinessRecord.findUnique({
+                                where: { userId_date: { userId, date } },
+                            });
+
+                            // Never fabricate a composite readiness score when Intervals.icu didn't send one
+                            if (score === null && !existing) {
+                                return false;
+                            }
+
+                            const updatedAt = nextReadinessTimestamp(existing);
+                            const mergedScores = {
+                                ...readinessInputObject(existing?.componentScores),
+                                ...(score !== null ? { intervalsReadiness: score, wearableBase: score } : {}),
+                            };
+                            const mergedSleep = sleepSecs !== null
+                                ? { ...readinessInputObject(existing?.sleepJson ?? undefined), durationMinutes: Math.round(sleepSecs / 60), source: 'INTERVALS_ICU' }
+                                : existing?.sleepJson ?? undefined;
+                            const mergedHrv = hrv !== null
+                                ? { ...readinessInputObject(existing?.hrvJson ?? undefined), rmssdMs: hrv, source: 'INTERVALS_ICU' }
+                                : existing?.hrvJson ?? undefined;
+                            const mergedRhr = restingHr !== null
+                                ? { ...readinessInputObject(existing?.rhrJson ?? undefined), restingHrBpm: restingHr, source: 'INTERVALS_ICU' }
+                                : existing?.rhrJson ?? undefined;
+
+                            if (existing) {
+                                await tx.dailyReadinessRecord.update({
+                                    where: { userId_date: { userId, date } },
+                                    data: {
+                                        ...(score !== null && state !== null ? { compositeScore: score, state, componentScores: mergedScores } : {}),
+                                        ...(mergedSleep !== undefined ? { sleepJson: mergedSleep } : {}),
+                                        ...(mergedHrv !== undefined ? { hrvJson: mergedHrv } : {}),
+                                        ...(mergedRhr !== undefined ? { rhrJson: mergedRhr } : {}),
+                                        ...(restingHr !== null ? { restingHr } : {}),
+                                        syncedAt: updatedAt,
+                                        updatedAt,
+                                    },
+                                });
+                            } else if (score !== null && state !== null) {
+                                await tx.dailyReadinessRecord.create({
+                                    data: {
+                                        userId,
+                                        date,
+                                        compositeScore: score,
+                                        state,
+                                        confidence: 'HIGH',
+                                        componentScores: mergedScores,
+                                        reasons: [`Synced from Intervals.icu wellness (${score}/100)`],
+                                        ...(mergedSleep !== undefined ? { sleepJson: mergedSleep } : {}),
+                                        ...(mergedHrv !== undefined ? { hrvJson: mergedHrv } : {}),
+                                        ...(mergedRhr !== undefined ? { rhrJson: mergedRhr } : {}),
+                                        ...(restingHr !== null ? { restingHr } : {}),
+                                        computedAt: updatedAt,
+                                        syncedAt: updatedAt,
+                                        updatedAt,
+                                    },
+                                });
+                            }
+                            return true;
+                        });
+                        if (didWrite) wellnessSynced++;
+                    }
+                }
+            }
+        }
+
+        const pairRes = pairable.length > 0
+            ? await autoPairActivitiesToWorkouts(userId, pairable).catch(() => ({ pairedCount: 0, pairs: [] }))
+            : { pairedCount: 0, pairs: [] };
+
+        if (pairable.length > 0) {
+            await updateFitnessCache(userId, pairable.map((a) => ({ startDate: a.startDate }))).catch(() => {});
+        }
+        if (pairable.length > 0 || wellnessSynced > 0) {
+            await invalidateUserDashboardCache(userId).catch(() => {});
+        }
+
+        await prisma.syncConnection.update({
+            where: { id: conn.id },
+            data: { lastSyncAt: new Date(), lastSyncStatus: 'OK' },
+        });
+
+        return {
+            activitiesImported,
+            activitiesDeduplicated,
+            wellnessSynced,
+            pairedWorkouts: pairRes.pairedCount,
+        };
+    } catch (err) {
+        const safeMsg = err instanceof Error && err.message.startsWith('Intervals.icu')
+            ? err.message.slice(0, 160)
+            : 'Sync failed';
+        await prisma.syncConnection.update({
+            where: { id: conn.id },
+            data: { lastSyncStatus: `ERROR: ${safeMsg}` },
+        }).catch(() => {});
+        throw err;
+    }
+}
+
+export async function pushWorkoutToIntervals(userId: string, workoutId: string): Promise<{ externalEventId: string | null }> {
+    const conn = await prisma.syncConnection.findUnique({
+        where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
+    });
+    if (!conn || !conn.autoPushWorkouts || !conn.encryptedApiKey || !conn.externalAthleteId) {
+        throw new Error('Intervals.icu connection is not configured.');
+    }
+
+    const workout = await prisma.workout.findFirst({
+        where: { id: workoutId, goal: { userId, deletedAt: null } },
+        select: {
+            id: true,
+            description: true,
+            workoutType: true,
+            sport: true,
+            scheduledDate: true,
+            scheduledDateLocal: true,
+            targetDuration: true,
+            structuredSteps: true,
+        },
+    });
+    if (!workout) {
+        throw new Error('Workout not found.');
+    }
+
+    const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
+    const apiKey = decryptToken(conn.encryptedApiKey);
+    const dateIso = workout.scheduledDateLocal
+        ? workout.scheduledDateLocal.toISOString().slice(0, 10)
+        : workout.scheduledDate.toISOString().slice(0, 10);
+    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    const type = resolvedSport === 'BIKE'
+        ? 'Ride'
+        : resolvedSport === 'SWIM'
+            ? 'Swim'
+            : resolvedSport === 'STRENGTH'
+                ? 'WeightTraining'
+                : 'Run';
+
+    const payload = {
+        category: 'WORKOUT',
+        start_date_local: `${dateIso}T07:00:00`,
+        type,
+        name: workout.description.slice(0, 120),
+        description: formatWorkoutForIntervals(workout),
+        external_id: `runflow-${workout.id}`,
+    };
+
+    const res = await safeFetch(`${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events?upsert=true`, {
+        method: 'POST',
+        headers: {
+            Authorization: buildAuthHeader(apiKey),
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+        allowedUrls: INTERVALS_ALLOWED_URLS,
+    });
+    if (!res.ok) {
+        throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
+    }
+    const created = await res.json().catch(() => ({}));
+    return { externalEventId: created?.id ? String(created.id) : null };
+}

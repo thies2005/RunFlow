@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
-import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp, CalendarClock, Check, Undo2, AlertTriangle } from 'lucide-react';
 
 export interface CoachVisualCardData {
-    type: 'workout_comparison' | 'decoupling_trends';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal';
     data: Record<string, unknown>;
 }
 
@@ -189,15 +190,15 @@ function WorkoutComparisonCard({ data }: { data: ComparisonPayload }) {
                             <td className="py-1 pr-2 text-foreground-muted font-sans">Avg Pace</td>
                             <td className="py-1 px-2">{activityA.avgPaceFormatted}</td>
                             <td className="py-1 px-2">{activityB.avgPaceFormatted}</td>
-                            <td className={`py-1 pl-2 text-right ${deltas.paceSecPerKm !== null && deltas.paceSecPerKm < 0 ? 'text-emerald-400' : ''}`}>
+                            <td className={`py-1 pl-2 text-right ${deltas.paceSecPerKm !== null && deltas.paceSecPerKm < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                                 {paceDeltaLabel}
                             </td>
                         </tr>
                         <tr>
                             <td className="py-1 pr-2 text-foreground-muted font-sans">Avg HR</td>
-                            <td className="py-1 px-2">{activityA.avgHr ?? '—'} bpm</td>
-                            <td className="py-1 px-2">{activityB.avgHr ?? '—'} bpm</td>
-                            <td className={`py-1 pl-2 text-right ${deltas.avgHrBpm !== null && deltas.avgHrBpm < 0 ? 'text-emerald-400' : ''}`}>
+                            <td className="py-1 px-2">{activityA.avgHr != null ? `${activityA.avgHr} bpm` : '—'}</td>
+                            <td className="py-1 px-2">{activityB.avgHr != null ? `${activityB.avgHr} bpm` : '—'}</td>
+                            <td className={`py-1 pl-2 text-right ${deltas.avgHrBpm !== null && deltas.avgHrBpm < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                                 {hrDeltaLabel}
                             </td>
                         </tr>
@@ -205,7 +206,7 @@ function WorkoutComparisonCard({ data }: { data: ComparisonPayload }) {
                             <td className="py-1 pr-2 text-foreground-muted font-sans">Decoupling</td>
                             <td className="py-1 px-2">{activityA.aerobicDecoupling !== null ? `${activityA.aerobicDecoupling}%` : '—'}</td>
                             <td className="py-1 px-2">{activityB.aerobicDecoupling !== null ? `${activityB.aerobicDecoupling}%` : '—'}</td>
-                            <td className={`py-1 pl-2 text-right ${deltas.decouplingPct !== null && deltas.decouplingPct < 0 ? 'text-emerald-400' : ''}`}>
+                            <td className={`py-1 pl-2 text-right ${deltas.decouplingPct !== null && deltas.decouplingPct < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                                 {decDeltaLabel}
                             </td>
                         </tr>
@@ -247,7 +248,7 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
                 </span>
                 <span
                     className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-mono text-[11px] ${
-                        improving ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                        improving ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                     }`}
                 >
                     {improving ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
@@ -258,7 +259,7 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
             <div className="grid grid-cols-2 gap-2 mb-2.5 font-mono tabular-nums">
                 <div className="rounded bg-background-secondary/80 border border-line/70 px-2.5 py-1.5">
                     <div className="text-[10px] text-foreground-muted font-sans">Avg Decoupling</div>
-                    <div className={`text-sm font-semibold ${safeAvgDecoupling <= 5 ? 'text-emerald-400' : safeAvgDecoupling <= 8 ? 'text-amber-400' : 'text-negative'}`}>
+                    <div className={`text-sm font-semibold ${safeAvgDecoupling <= 5 ? 'text-emerald-600 dark:text-emerald-400' : safeAvgDecoupling <= 8 ? 'text-amber-600 dark:text-amber-400' : 'text-negative'}`}>
                         {safeAvgDecoupling}%
                     </div>
                 </div>
@@ -303,6 +304,203 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
     );
 }
 
+interface PlanChangeEntry {
+    workoutId: string;
+    before: { scheduledDate: string; targetDuration: number | null };
+    after: { scheduledDate: string; targetDuration: number | null };
+}
+
+interface PlanChangeProposalPayload {
+    goalId: string;
+    reason?: string;
+    operations: Array<
+        | { type: 'MOVE'; workoutId: string; scheduledDate: string }
+        | { type: 'REDUCE'; workoutId: string; targetDurationSeconds: number }
+    >;
+    basePlanRevision: number;
+    proposalHash: string;
+    changes: PlanChangeEntry[];
+    safetyAdvisories?: Array<{ code?: string; message?: string; severity?: string }>;
+}
+
+function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
+    const queryClient = useQueryClient();
+    const inFlightRef = useRef(false);
+    const [status, setStatus] = useState<'idle' | 'applying' | 'applied' | 'undoing' | 'undone' | 'error'>('idle');
+    const [receiptId, setReceiptId] = useState<string | null>(null);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+    if (!data?.goalId || !Array.isArray(data.operations) || !data.proposalHash) return null;
+
+    async function invalidatePlanCaches() {
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['plans'] }),
+            queryClient.invalidateQueries({ queryKey: ['plan'] }),
+            queryClient.invalidateQueries({ queryKey: ['goals'] }),
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+            queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
+            queryClient.invalidateQueries({ queryKey: ['plan-advanced', data.goalId] }),
+        ]);
+    }
+
+    async function handleApply() {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
+        setStatus('applying');
+        setErrorMsg(null);
+        try {
+            const res = await fetch(`/api/plan-advanced/${data.goalId}/plan-change/apply`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    operations: data.operations,
+                    expectedPlanRevision: data.basePlanRevision,
+                    proposalHash: data.proposalHash,
+                    idempotencyKey: `chat-${data.proposalHash.slice(0, 48)}`,
+                }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (res.status === 409) {
+                setStatus('error');
+                setErrorMsg('Your training plan changed since this proposal was created. Ask the coach to re-propose.');
+                return;
+            }
+            if (!res.ok) {
+                setStatus('error');
+                setErrorMsg(body.error || 'Failed to apply plan change.');
+                return;
+            }
+            setReceiptId(body.receiptId ?? body.receipt?.id ?? null);
+            setStatus('applied');
+            await invalidatePlanCaches();
+        } catch {
+            setStatus('error');
+            setErrorMsg('Network error applying plan change.');
+        } finally {
+            inFlightRef.current = false;
+        }
+    }
+
+    async function handleUndo() {
+        if (!receiptId || inFlightRef.current) return;
+        inFlightRef.current = true;
+        setStatus('undoing');
+        setErrorMsg(null);
+        try {
+            const res = await fetch(`/api/plan-advanced/${data.goalId}/plan-change/undo`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ receiptId }),
+            });
+            if (res.status === 409) {
+                setStatus('applied');
+                setErrorMsg('This plan changed after the adjustment was applied and can no longer be automatically undone.');
+                return;
+            }
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                setStatus('applied');
+                setErrorMsg(body.error || 'Could not undo plan change.');
+                return;
+            }
+            setStatus('undone');
+            await invalidatePlanCaches();
+        } catch {
+            setStatus('applied');
+            setErrorMsg('Network error undoing plan change.');
+        } finally {
+            inFlightRef.current = false;
+        }
+    }
+
+    return (
+        <div className="rounded-lg border border-accent-blue/30 bg-background-tertiary/90 p-3.5 text-xs shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                    <CalendarClock className="w-3.5 h-3.5 text-accent-blue" />
+                    Proposed Plan Adjustment
+                </span>
+                <span className="text-[11px] font-mono text-foreground-muted">
+                    {data.changes?.length ?? data.operations.length} change{(data.changes?.length ?? data.operations.length) === 1 ? '' : 's'}
+                </span>
+            </div>
+
+            {data.reason && <p className="text-foreground-muted leading-relaxed">{data.reason}</p>}
+
+            {Array.isArray(data.changes) && data.changes.length > 0 && (
+                <div className="space-y-1 rounded bg-background-secondary/80 border border-line/70 p-2 font-mono text-[11px]">
+                    {data.changes.map((c, idx) => {
+                        if (!c?.before || !c?.after) return null;
+                        const dateChanged = c.before.scheduledDate !== c.after.scheduledDate;
+                        const durChanged = c.before.targetDuration !== c.after.targetDuration;
+                        const parts: string[] = [];
+                        if (dateChanged) parts.push(`Move: ${c.before.scheduledDate} → ${c.after.scheduledDate}`);
+                        if (durChanged) parts.push(`Reduce: ${Math.round((c.before.targetDuration ?? 0) / 60)}m → ${Math.round((c.after.targetDuration ?? 0) / 60)}m`);
+                        return (
+                            <div key={`${c.workoutId}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-foreground">
+                                    {parts.length > 0 ? parts.join(' · ') : `Update on ${c.after.scheduledDate}`}
+                                </span>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {Array.isArray(data.safetyAdvisories) && data.safetyAdvisories.length > 0 && (
+                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <div>
+                        {data.safetyAdvisories.map((a, i) => (
+                            <div key={i}>{a.message || a.code}</div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {errorMsg && (
+                <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-700 dark:text-rose-300">
+                    {errorMsg}
+                </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+                {status === 'applied' || status === 'undoing' ? (
+                    <>
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                            <Check className="w-3.5 h-3.5" />
+                            Applied to plan
+                        </span>
+                        {receiptId && (
+                            <button
+                                type="button"
+                                disabled={status === 'undoing'}
+                                onClick={handleUndo}
+                                className="ml-auto inline-flex items-center gap-1 rounded border border-line px-2.5 py-1 text-[11px] text-foreground-muted hover:text-foreground hover:bg-surface-hover disabled:opacity-50"
+                            >
+                                <Undo2 className="w-3 h-3" />
+                                {status === 'undoing' ? 'Undoing...' : 'Undo'}
+                            </button>
+                        )}
+                    </>
+                ) : status === 'undone' ? (
+                    <span className="text-foreground-muted">Change undone — original plan restored.</span>
+                ) : (
+                    <button
+                        type="button"
+                        disabled={status === 'applying'}
+                        onClick={handleApply}
+                        className="inline-flex items-center gap-1.5 rounded bg-accent-blue px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                        <Check className="w-3.5 h-3.5" />
+                        {status === 'applying' ? 'Applying...' : 'Approve & Apply to Plan'}
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData[] }) {
     if (!cards || cards.length === 0) return null;
 
@@ -314,6 +512,10 @@ export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData
                 }
                 if (card.type === 'decoupling_trends') {
                     return <DecouplingTrendCard key={`dec-${idx}`} data={card.data as unknown as DecouplingPayload} />;
+                }
+                if (card.type === 'plan_change_proposal') {
+                    const proposal = card.data as unknown as PlanChangeProposalPayload;
+                    return <PlanChangeProposalCard key={`plan-${proposal?.proposalHash ?? idx}`} data={proposal} />;
                 }
                 return null;
             })}

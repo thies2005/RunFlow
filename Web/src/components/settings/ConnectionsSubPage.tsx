@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { IntervalsConnectionCard } from './IntervalsConnectionCard';
 import { signIn } from 'next-auth/react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
@@ -106,6 +107,8 @@ export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) 
                 </button>
                 <p className="text-[10px] text-foreground-muted">Re-authenticate if sync is failing</p>
             </div>
+
+            <IntervalsConnectionCard />
 
             {/* MCP Server Documentation & Connected AI Clients Organization */}
             <div className="space-y-3 pt-3 border-t border-line">

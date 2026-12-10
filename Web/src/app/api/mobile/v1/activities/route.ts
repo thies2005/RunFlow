@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({
                 activity: {
                     ...existingActivity,
-                    stravaId: existingActivity.stravaId.toString(),
+                    stravaId: (existingActivity.stravaId?.toString() ?? null),
                     startDate: existingActivity.startDate.toISOString(),
                 },
                 duplicate: true,
@@ -226,7 +226,7 @@ export async function POST(request: NextRequest) {
             hrZone7Time: data.hrZone7Time ?? null,
         };
 
-        const activity = await prisma.activity.create({ data: createData });
+        const activity = await prisma.activity.create({ data: { ...createData, source: 'HEALTH_CONNECT' } });
 
         try {
             const dbUser = await prisma.user.findUnique({
@@ -314,8 +314,8 @@ export async function POST(request: NextRequest) {
         await invalidateUserDashboardCache(user.id);
 
         const serialized = enriched
-            ? { ...enriched, stravaId: enriched.stravaId.toString(), startDate: enriched.startDate.toISOString() }
-            : { ...activity, stravaId: activity.stravaId.toString(), startDate: activity.startDate.toISOString() };
+            ? { ...enriched, stravaId: (enriched.stravaId?.toString() ?? null), startDate: enriched.startDate.toISOString() }
+            : { ...activity, stravaId: (activity.stravaId?.toString() ?? null), startDate: activity.startDate.toISOString() };
 
         return NextResponse.json({ activity: serialized }, { status: 201 });
 

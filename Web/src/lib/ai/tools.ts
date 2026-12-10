@@ -7,6 +7,7 @@
  */
 
 import pLimit from 'p-limit';
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 import { prisma } from '@/lib/db';
 import { DAY_MS } from '@/lib/constants';
 import { fenceUntrusted } from '@/lib/ai/prompts';
@@ -27,9 +28,12 @@ import {
 import { calculateAerobicDecoupling, calculateEfficiencyFactor, calculateNormalizedPower } from '@/lib/metrics/power';
 import type { UserAiSettings } from '@/generated/prisma/client';
 import { ActivityType } from '@/generated/prisma/client';
+import { previewPlanChange } from '@/lib/plans/plan-change';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export interface CoachVisualCard {
-    type: 'workout_comparison' | 'decoupling_trends';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal';
     data: Record<string, unknown>;
 }
 
@@ -57,13 +61,6 @@ function clampString(val: string | null | undefined, maxLen = 200): string | nul
 }
 
 const VALID_MEAL_TYPES = new Set(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']);
-
-function isValidIsoDate(val: string): boolean {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
-    const [y, m, d] = val.split('-').map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d));
-    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
 
 function getEffectiveDateString(dateArg?: unknown, clientLocalDate?: string): string {
     if (typeof dateArg === 'string' && isValidIsoDate(dateArg)) {
@@ -115,6 +112,8 @@ export function getToolProgressLabel(name: string, args?: Record<string, unknown
             return 'Analyzing CTL/ATL & readiness trends…';
         case 'get_training_plan':
             return 'Checking training plan & race goals…';
+        case 'propose_plan_change':
+            return 'Drafting a safe training plan adjustment…';
         case 'log_meal':
             return 'Logging meal to nutrition diary…';
         case 'log_water':
@@ -258,6 +257,36 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
                 },
             }
         );
+    }
+
+    if (settings.accessGoals && settings.accessTrainingPlan) {
+        tools.push({
+            name: 'propose_plan_change',
+            description:
+                'Propose a safe, reviewable adjustment to the athlete\'s active training plan (MOVE a workout to another YYYY-MM-DD date, or REDUCE a time-based workout\'s targetDurationSeconds). Does NOT modify the plan immediately—returns an interactive Approve/Undo card for the user. Call get_training_plan first to obtain exact goalId and workoutId values.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    goalId: { type: 'string', description: 'Active goal ID from get_training_plan' },
+                    reason: { type: 'string', description: 'Brief athlete-facing explanation for this adjustment' },
+                    operations: {
+                        type: 'array',
+                        description: 'List of MOVE or REDUCE operations',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                type: { type: 'string', enum: ['MOVE', 'REDUCE'] },
+                                workoutId: { type: 'string' },
+                                scheduledDate: { type: 'string', description: 'Target YYYY-MM-DD date (for MOVE)' },
+                                targetDurationSeconds: { type: 'number', description: 'Reduced target duration in seconds (for REDUCE)' },
+                            },
+                            required: ['type', 'workoutId'],
+                        },
+                    },
+                },
+                required: ['goalId', 'operations'],
+            },
+        });
     }
 
     return tools;
@@ -843,16 +872,31 @@ export async function executeCoachTool(
                           }
                         : null,
                     readiness: readinessRows.length > 0
-                        ? {
-                              sampleCount: readinessRows.length,
-                              avgScore: Math.round(readinessRows.reduce((s, r) => s + r.compositeScore, 0) / readinessRows.length),
-                              latest: {
-                                  date: readinessRows[readinessRows.length - 1].date.toISOString().slice(0, 10),
-                                  score: Math.round(readinessRows[readinessRows.length - 1].compositeScore),
-                                  state: readinessRows[readinessRows.length - 1].state,
-                                  restingHr: readinessRows[readinessRows.length - 1].restingHr,
-                              },
-                          }
+                        ? (() => {
+                              const latest = readinessRows[readinessRows.length - 1];
+                              const hrvObj = latest.hrvJson as Record<string, unknown> | null;
+                              const sleepObj = latest.sleepJson as Record<string, unknown> | null;
+                              const hrvMs = typeof hrvObj?.todayHrv === 'number'
+                                  ? hrvObj.todayHrv
+                                  : typeof hrvObj?.rmssdMs === 'number'
+                                      ? hrvObj.rmssdMs
+                                      : null;
+                              const sleepHours = typeof sleepObj?.durationMinutes === 'number' && sleepObj.durationMinutes > 0
+                                  ? Math.round((sleepObj.durationMinutes / 60) * 10) / 10
+                                  : null;
+                              return {
+                                  sampleCount: readinessRows.length,
+                                  avgScore: Math.round(readinessRows.reduce((s, r) => s + r.compositeScore, 0) / readinessRows.length),
+                                  latest: {
+                                      date: latest.date.toISOString().slice(0, 10),
+                                      score: Math.round(latest.compositeScore),
+                                      state: latest.state,
+                                      restingHr: latest.restingHr,
+                                      hrvMs,
+                                      sleepHours,
+                                  },
+                              };
+                          })()
                         : null,
                 },
             };
@@ -868,12 +912,12 @@ export async function executeCoachTool(
 
             const [goals, workouts] = await Promise.all([
                 settings.accessGoals
-                    ? prisma.goal.findMany({ where: { userId, isActive: true } })
+                    ? prisma.goal.findMany({ where: { userId, isActive: true, deletedAt: null } })
                     : Promise.resolve([]),
                 settings.accessTrainingPlan
                     ? prisma.workout.findMany({
                           where: {
-                              goal: { userId },
+                              goal: { userId, isActive: true, deletedAt: null },
                               scheduledDate: {
                                   gte: new Date(now.getTime() - daysBack * DAY_MS),
                                   lte: new Date(now.getTime() + daysAhead * DAY_MS),
@@ -888,6 +932,7 @@ export async function executeCoachTool(
             return {
                 result: {
                     goals: goals.map((g) => ({
+                        id: g.id,
                         name: fenceUntrusted(clampString(g.name, 80) || 'Goal'),
                         raceType: g.raceType,
                         raceDate: g.raceDate?.toISOString().slice(0, 10) ?? null,
@@ -895,6 +940,8 @@ export async function executeCoachTool(
                         currentVdot: g.currentVdot,
                     })),
                     workouts: workouts.map((w) => ({
+                        id: w.id,
+                        goalId: w.goalId,
                         date: w.scheduledDate.toISOString().slice(0, 10),
                         type: w.workoutType,
                         description: fenceUntrusted(clampString(w.description, 150) || ''),
@@ -906,9 +953,78 @@ export async function executeCoachTool(
             };
         }
 
+        case 'propose_plan_change': {
+            if (!settings.accessGoals || !settings.accessTrainingPlan) {
+                return { result: { error: 'Training plan access is disabled in AI Settings.' } };
+            }
+            const goalId = typeof args.goalId === 'string' ? args.goalId.trim() : '';
+            const reason = clampString(typeof args.reason === 'string' ? args.reason : 'Coach suggested plan adjustment', 240) || 'Coach suggested plan adjustment';
+            const rawOps = Array.isArray(args.operations) ? args.operations : [];
+            if (!goalId || rawOps.length === 0) {
+                return { result: { error: 'goalId and at least one operation are required.' } };
+            }
+
+            const operations = rawOps
+                .map((op: unknown) => {
+                    if (!op || typeof op !== 'object') return null;
+                    const o = op as Record<string, unknown>;
+                    if (o.type === 'MOVE' && typeof o.workoutId === 'string' && typeof o.scheduledDate === 'string') {
+                        return { type: 'MOVE' as const, workoutId: o.workoutId, scheduledDate: o.scheduledDate };
+                    }
+                    if (o.type === 'REDUCE' && typeof o.workoutId === 'string' && typeof o.targetDurationSeconds === 'number') {
+                        return { type: 'REDUCE' as const, workoutId: o.workoutId, targetDurationSeconds: Math.round(o.targetDurationSeconds) };
+                    }
+                    return null;
+                })
+                .filter((x): x is NonNullable<typeof x> => x !== null);
+
+            if (operations.length > 14) {
+                return { result: { error: 'AI proposals are limited to at most 14 operations at once.' } };
+            }
+            if (operations.length === 0) {
+                return { result: { error: 'No valid MOVE or REDUCE operations provided.' } };
+            }
+
+            const preview = await previewPlanChange({ userId, goalId, operations });
+            if ('error' in preview) {
+                return { result: { error: preview.error, status: preview.status } };
+            }
+
+            const cardData: Record<string, unknown> = {
+                goalId,
+                reason,
+                operations,
+                basePlanRevision: preview.basePlanRevision,
+                proposalHash: preview.proposalHash,
+                changes: preview.changes,
+                safetyAdvisories: preview.safetyAdvisories ?? [],
+            };
+
+            if (!preview.changes || preview.changes.length === 0) {
+                return { result: { proposed: false, note: 'No changes needed; workouts already match the requested schedule.' } };
+            }
+            return {
+                result: {
+                    proposed: true,
+                    goalId,
+                    basePlanRevision: preview.basePlanRevision,
+                    changeCount: preview.changes.length,
+                    safetyAdvisories: preview.safetyAdvisories ?? [],
+                    note: 'Proposal card shown to the athlete for explicit Approve or Undo.',
+                },
+                card: {
+                    type: 'plan_change_proposal',
+                    data: cardData,
+                },
+            };
+        }
+
         case 'log_meal': {
             if (!settings.accessNutritionLogs) {
                 return { result: { error: 'Nutrition logging access is disabled in AI Settings.' } };
+            }
+            if (await healthDataConsentWithdrawn(userId)) {
+                return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
             const mealName = clampString(typeof args.name === 'string' ? args.name : 'Logged Meal', 120) || 'Logged Meal';
             const calories = finiteNonNegative(args.calories, 10000);
@@ -919,30 +1035,41 @@ export async function executeCoachTool(
             const mealType = VALID_MEAL_TYPES.has(rawMealType) ? rawMealType : 'SNACK';
             const dateStr = getEffectiveDateString(args.date, clientLocalDate);
 
-            const foodItem = await prisma.foodItem.create({
-                data: {
-                    userId,
-                    name: mealName,
-                    calories,
-                    protein,
-                    carbs,
-                    fats,
-                    servingSize: '1 serving',
-                },
+            const savedMeal = await prisma.$transaction(async (tx) => {
+                await lockHealthDataUser(tx, userId);
+                if (await healthDataConsentWithdrawn(userId, tx)) {
+                    return null;
+                }
+                const foodItem = await tx.foodItem.create({
+                    data: {
+                        userId,
+                        name: mealName,
+                        calories,
+                        protein,
+                        carbs,
+                        fats,
+                        servingSize: '1 serving',
+                    },
+                });
+                await tx.nutritionLog.create({
+                    data: {
+                        userId,
+                        date: dateStr,
+                        mealType,
+                        foodItemId: foodItem.id,
+                        quantity: 1,
+                        calories,
+                        protein,
+                        carbs,
+                        fats,
+                    },
+                });
+                return true;
             });
-            await prisma.nutritionLog.create({
-                data: {
-                    userId,
-                    date: dateStr,
-                    mealType,
-                    foodItemId: foodItem.id,
-                    quantity: 1,
-                    calories,
-                    protein,
-                    carbs,
-                    fats,
-                },
-            });
+
+            if (!savedMeal) {
+                return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
+            }
 
             const widgetPayload = { name: mealName, calories, protein, carbs, fats };
             return {
@@ -955,6 +1082,9 @@ export async function executeCoachTool(
             if (!settings.accessNutritionLogs) {
                 return { result: { error: 'Nutrition logging access is disabled in AI Settings.' } };
             }
+            if (await healthDataConsentWithdrawn(userId)) {
+                return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
+            }
             const rawAmount = Number(args.amountMl);
             if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
                 return { result: { error: 'amountMl must be a positive number.' } };
@@ -963,14 +1093,30 @@ export async function executeCoachTool(
             const dateStr = getEffectiveDateString(args.date, clientLocalDate);
             const dateObj = new Date(`${dateStr}T00:00:00.000Z`);
 
-            const updated = await prisma.dailyHealthLog.upsert({
-                where: { userId_date: { userId, date: dateObj } },
-                create: { userId, date: dateObj, waterIntake: amountMl },
-                update: { waterIntake: { increment: amountMl } },
+            const newTotal = await prisma.$transaction(async (tx) => {
+                await lockHealthDataUser(tx, userId);
+                if (await healthDataConsentWithdrawn(userId, tx)) {
+                    return null;
+                }
+                const existing = await tx.dailyHealthLog.findUnique({
+                    where: { userId_date: { userId, date: dateObj } },
+                    select: { waterIntake: true },
+                });
+                const nextWater = (existing?.waterIntake ?? 0) + amountMl;
+                const updated = await tx.dailyHealthLog.upsert({
+                    where: { userId_date: { userId, date: dateObj } },
+                    create: { userId, date: dateObj, waterIntake: amountMl },
+                    update: { waterIntake: nextWater },
+                });
+                return updated?.waterIntake ?? nextWater;
             });
-            const newTotal = updated?.waterIntake ?? amountMl;
 
-            const widgetPayload = { amount: amountMl, total: newTotal };
+            if (newTotal === null) {
+                return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
+            }
+
+            // WaterLoggedWidget expects `amount` in liters
+            const widgetPayload = { amount: Math.round((amountMl / 1000) * 1000) / 1000, total: newTotal };
             return {
                 result: { logged: true, date: dateStr, amountMl, totalMl: newTotal },
                 widgetMarker: `<!-- WATER_LOGGED_WIDGET: ${safeWidgetJson(widgetPayload)} -->`,

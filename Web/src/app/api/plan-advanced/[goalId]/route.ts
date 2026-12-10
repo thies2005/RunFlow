@@ -74,7 +74,7 @@ export async function GET(req: Request, ctx: RouteContext) {
                 const { userId: _omitUserId, ...activityFields } = w.linkedActivity;
                 safeLinkedActivity = {
                     ...activityFields,
-                    stravaId: activityFields.stravaId.toString(),
+                    stravaId: (activityFields.stravaId?.toString() ?? null),
                 };
             }
             return {

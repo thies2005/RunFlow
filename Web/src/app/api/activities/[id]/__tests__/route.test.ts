@@ -23,6 +23,7 @@ jest.mock('@/lib/rateLimit', () => ({
     getClientIdentifier: jest.fn(),
     RATE_LIMITS: {
         general: { limit: 100, windowSeconds: 60 },
+        activities: { limit: 100, windowSeconds: 60 },
     },
     rateLimitHeaders: jest.fn(() => ({})),
 }));
@@ -39,6 +40,8 @@ import { handleError } from '@/lib/errors/handler';
 describe('GET /api/activities/[id]', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        (getClientIdentifier as jest.Mock).mockReturnValue('127.0.0.1');
+        (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (auth as jest.Mock).mockResolvedValue({
             user: { id: 'user-1' },
         });

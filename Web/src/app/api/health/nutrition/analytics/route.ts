@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { auth } from '@/auth';
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 
 interface DailyNutrition {
   date: string;
@@ -33,7 +35,54 @@ interface TopContributors {
 // Helper to safely convert nullable number to number, defaulting to 0
 const safeNumber = (value: number | null): number => value ?? 0;
 
+function resolveTzMidnightUtc(isoDate: string, tz: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const targetWallMs = Date.UTC(y, m - 1, d, 0, 0, 0);
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const wallMsAt = (utcMs: number): number => {
+    const parts = fmt.formatToParts(new Date(utcMs));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  };
+  // Two-pass offset resolution accurately handles DST spring-forward and fall-back transitions
+  let utcMs = targetWallMs;
+  for (let pass = 0; pass < 2; pass++) {
+    const offsetMs = wallMsAt(utcMs) - utcMs;
+    utcMs = targetWallMs - offsetMs;
+  }
+  return new Date(utcMs);
+}
+
+function getTzDayUtcBounds(isoDate: string, tz: string): { startUtc: Date; endUtc: Date } {
+  const approxStart = new Date(`${isoDate}T00:00:00.000Z`);
+  const nextDay = new Date(approxStart);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const nextIsoDate = nextDay.toISOString().slice(0, 10);
+  try {
+    return {
+      startUtc: resolveTzMidnightUtc(isoDate, tz),
+      endUtc: resolveTzMidnightUtc(nextIsoDate, tz),
+    };
+  } catch {
+    return { startUtc: approxStart, endUtc: nextDay };
+  }
+}
+
 export async function GET(request: Request) {
+  const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+  if (!rateLimitResult.allowed) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+  }
+
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -47,11 +96,31 @@ export async function GET(request: Request) {
   if (!startDate || !endDate) {
     return NextResponse.json({ error: 'startDate and endDate are required' }, { status: 400 });
   }
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate < startDate) {
+    return NextResponse.json({ error: 'startDate and endDate must be valid YYYY-MM-DD dates with endDate >= startDate' }, { status: 400 });
+  }
 
   try {
     // Fetch user's nutrition target or use defaults
     const userTarget = await prisma.userNutritionTarget.findUnique({
-      where: { userId: session.user.id }
+      where: { userId: session.user.id },
+      select: {
+        id: true,
+        userId: true,
+        dailyCalories: true,
+        proteinPercent: true,
+        carbsPercent: true,
+        fatsPercent: true,
+        exerciseCalorieFactor: true,
+        exerciseCalorieSource: true,
+        waterGoalMl: true,
+        waterTrackingEnabled: true,
+        fastingEnabled: true,
+        fastingGoalHours: true,
+        aiInsightProvider: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
 
     const target = userTarget || {
@@ -67,9 +136,25 @@ export async function GET(request: Request) {
     const targetCarbs = Math.round((target.dailyCalories * target.carbsPercent / 100) / 4);
     const targetFats = Math.round((target.dailyCalories * target.fatsPercent / 100) / 9);
 
-    // Fetch today's activity calories
-    const nowDate = new Date();
-    const todayStart = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()));
+    // Resolve today in the user's trainingTimezone (falling back to UTC)
+    const userPrefs = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { trainingTimezone: true, weight: true },
+    });
+    const userTz = userPrefs?.trainingTimezone || 'UTC';
+    const userWeightKg = typeof userPrefs?.weight === 'number' && userPrefs.weight > 30 ? userPrefs.weight : 70;
+    let todayLocalIso: string;
+    try {
+      todayLocalIso = new Intl.DateTimeFormat('en-CA', {
+        timeZone: userTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    } catch {
+      todayLocalIso = new Date().toISOString().slice(0, 10);
+    }
+    const todayStart = new Date(`${todayLocalIso}T00:00:00.000Z`);
     const todayEnd = new Date(todayStart);
     todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
 
@@ -90,12 +175,13 @@ export async function GET(request: Request) {
       });
       exerciseCalories = dailyHealth?.activeCalories || 0;
     } else {
+      const { startUtc: actStartUtc, endUtc: actEndUtc } = getTzDayUtcBounds(todayLocalIso, userTz);
       const todayActivities = await prisma.activity.findMany({
         where: {
           userId: session.user.id,
           startDate: {
-            gte: todayStart,
-            lt: todayEnd
+            gte: actStartUtc,
+            lt: actEndUtc
           }
         },
         select: { calories: true, movingTime: true }
@@ -111,6 +197,56 @@ export async function GET(request: Request) {
     
     const exerciseCalorieFactor = userTarget?.exerciseCalorieFactor ?? 0.5;
     const exerciseBudget = Math.round(exerciseCalories * exerciseCalorieFactor);
+
+    // Proactive planned-day fueling: query today's incomplete planned workouts from active goals
+    const plannedTodayWorkouts = await prisma.workout.findMany({
+      where: {
+        goal: { userId: session.user.id, isActive: true, deletedAt: null },
+        isCompleted: false,
+        workoutType: { not: 'REST' },
+        OR: [
+          { scheduledDateLocal: todayStart },
+          {
+            scheduledDateLocal: null,
+            scheduledDate: { gte: todayStart, lt: todayEnd },
+          },
+        ],
+      },
+      select: { targetDuration: true, targetDistance: true, plannedTss: true, sport: true, workoutType: true },
+    });
+
+    const plannedExerciseCalories = plannedTodayWorkouts.reduce((sum, w) => {
+      const weightScale = userWeightKg / 70;
+      if (w.targetDuration && w.targetDuration > 0) {
+        const kcalPerMin =
+          w.sport === 'STRENGTH' || w.workoutType === 'STRENGTH'
+            ? 5
+            : w.workoutType === 'RECOVERY'
+              ? 6
+              : w.sport === 'BIKE'
+                ? 9
+                : w.sport === 'SWIM'
+                  ? 8
+                  : 10;
+        return sum + Math.round((w.targetDuration / 60) * kcalPerMin * weightScale);
+      }
+      if (w.targetDistance && w.targetDistance > 0) {
+        const km = w.targetDistance / 1000;
+        const kcalPerKm =
+          w.sport === 'BIKE'
+            ? 25
+            : w.sport === 'SWIM'
+              ? 250
+              : Math.round(userWeightKg * 1.0);
+        return sum + Math.round(km * kcalPerKm);
+      }
+      if (w.plannedTss && w.plannedTss > 0) {
+        return sum + Math.round(w.plannedTss * 7.5);
+      }
+      return sum;
+    }, 0);
+    const plannedExerciseBudget = Math.round(plannedExerciseCalories * exerciseCalorieFactor);
+    const effectiveExerciseBudget = Math.max(exerciseBudget, plannedExerciseBudget);
 
     // OPTIMIZATION: Use Prisma's groupBy for database-level aggregation
     // This performs the summation at the database level instead of in-memory
@@ -256,7 +392,7 @@ export async function GET(request: Request) {
     };
 
     // Get today's data for the daily goal ring
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayLocalIso;
     const todayData = dailyData.find(d => d.date === today) || {
       date: today,
       calories: 0,
@@ -288,7 +424,10 @@ export async function GET(request: Request) {
       topContributors,
       daysWithLogs,
       exerciseCalories,
-      exerciseBudget
+      exerciseBudget,
+      plannedExerciseCalories,
+      plannedExerciseBudget,
+      effectiveExerciseBudget
     });
 
   } catch (error) {

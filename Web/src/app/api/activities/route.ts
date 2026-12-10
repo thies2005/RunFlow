@@ -13,6 +13,7 @@ import { recordMetric } from '@/lib/monitoring/metrics';
 import { MINUTE_MS } from '@/lib/constants';
 import { calculateAge, calculateCalories } from '@/lib/metrics/calories';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 // Type for Prisma where clause with optional filters
@@ -22,6 +23,8 @@ type ActivityWhereClause = {
     distance?: { gte: number };
     startDate?: { gte: Date };
     stravaId?: { gt?: bigint; lt?: bigint };
+    source?: string | { in: string[] };
+    OR?: Array<Record<string, unknown>>;
 };
 
 export async function GET(request: NextRequest) {
@@ -46,15 +49,20 @@ export async function GET(request: NextRequest) {
         }
 
         const { searchParams } = new URL(request.url);
-        const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '20'), 1), 1000);
-        const offset = Math.max(parseInt(searchParams.get('offset') || '0'), 0);
+        const rawLimit = parseInt(searchParams.get('limit') || '20', 10);
+        const rawOffset = parseInt(searchParams.get('offset') || '0', 10);
+        const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 20, 1), 1000);
+        const offset = Math.max(Number.isFinite(rawOffset) ? rawOffset : 0, 0);
         const type = searchParams.get('type');
         const raceEligible = searchParams.get('raceEligible') === 'true';
         const source = searchParams.get('source');
 
         const where: ActivityWhereClause = { userId: session.user.id };
         if (source === 'strava') where.stravaId = { gt: BigInt(0) };
-        if (source === 'runflow') where.stravaId = { lt: BigInt(0) };
+        if (source === 'runflow') where.OR = [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }];
+        if (source === 'file_upload') where.source = { in: ['FILE_UPLOAD', 'FIT_UPLOAD', 'GPX_UPLOAD', 'TCX_UPLOAD'] };
+        if (source === 'intervals_icu') where.source = 'INTERVALS_ICU';
+        if (source === 'manual') where.source = 'MANUAL';
         if (type) {
             // Validate type against allowed values to prevent Prisma errors
             const validTypes: ActivityType[] = ['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -82,6 +90,7 @@ export async function GET(request: NextRequest) {
                 select: {
                     id: true,
                     stravaId: true,
+                    source: true,
                     type: true,
                     sportType: true,
                     name: true,
@@ -114,6 +123,16 @@ export async function GET(request: NextRequest) {
                     hrZone5Time: true,
                     hrZone6Time: true,
                     hrZone7Time: true,
+                    powerZone1Time: true,
+                    powerZone2Time: true,
+                    powerZone3Time: true,
+                    powerZone4Time: true,
+                    powerZone5Time: true,
+                    powerZone6Time: true,
+                    powerZone7Time: true,
+                    gearId: true,
+                    actualRpe: true,
+                    feel: true,
                     _count: {
                         select: {
                             laps: true,
@@ -137,7 +156,7 @@ export async function GET(request: NextRequest) {
         // Convert BigInt to string and add isLinked flag
         const serialized = activities.map(a => ({
             ...a,
-            stravaId: a.stravaId.toString(),
+            stravaId: a.stravaId?.toString() ?? null,
             isLinked: linkedActivityIds.has(a.id)
         }));
 
@@ -215,7 +234,7 @@ export async function POST(request: NextRequest) {
             // Return the existing activity instead of creating a duplicate
             return NextResponse.json({
                 ...existingActivity,
-                stravaId: existingActivity.stravaId.toString(),
+                stravaId: existingActivity.stravaId?.toString() ?? null,
                 duplicate: true,
                 message: 'Activity already exists'
             });
@@ -257,14 +276,15 @@ export async function POST(request: NextRequest) {
             data: {
                 userId: session.user.id,
                 stravaId,
+                source: 'MANUAL',
                 name: name.trim().substring(0, 200), // Sanitize
                 type: activityType as ActivityType,
                 startDate: parsedDate,
                 distance: parsedDistance * 1000, // km -> meters
                 movingTime: parsedDuration * 60,   // min -> seconds
                 elapsedTime: parsedDuration * 60,
-                averageHr: parsedHr,
-                hasHeartrate: parsedHr !== null,
+                averageHr: parsedHr ?? null,
+                hasHeartrate: parsedHr != null,
                 calories,
 
                 // HR Zones
@@ -283,11 +303,12 @@ export async function POST(request: NextRequest) {
 
         // Refresh the DailyFitness cache so CTL/ATL/TSB reflect this activity
         await updateFitnessCache(session.user.id, [{ startDate: activity.startDate }]);
+        await invalidateUserDashboardCache(session.user.id).catch(() => {});
 
         // Convert BigInt for response
         return NextResponse.json({
             ...activity,
-            stravaId: activity.stravaId.toString(),
+            stravaId: activity.stravaId?.toString() ?? null,
         });
 
     } catch (error) {
@@ -335,6 +356,7 @@ export async function DELETE(request: NextRequest) {
         });
         if (!deleted) return NextResponse.json({ error: 'One or more activities were not found.' }, { status: 404 });
         await updateFitnessCache(userId, deleted);
+        await invalidateUserDashboardCache(userId).catch(() => {});
         return NextResponse.json({ success: true, deleted: deleted.length });
     } catch (error) {
         if (error instanceof Error && error.message === 'ACTIVITY_DELETE_CONFLICT') {

@@ -16,6 +16,7 @@ interface DailyReadiness {
     reasons: string[] | null;
     hrvJson?: {
         todayHrv?: number;
+        rmssdMs?: number;
         baselineHrv?: number;
         hrvDelta?: number;
         trendDirection?: string;
@@ -284,10 +285,10 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         return null;
     };
     const hrrScore = componentValue(['hrr', 'HRR']);
-    const sleepScore = componentValue(['sleep', 'SLEEP']);
+    const sleepScore = componentValue(['sleep', 'SLEEP', 'sleepQuality']);
     const loadScore = componentValue(['load', 'LOAD']);
     const feelScore = componentValue(['subjective', 'SUBJECTIVE']);
-    const todayHrv = daily.hrvJson?.todayHrv ?? null;
+    const todayHrv = daily.hrvJson?.todayHrv ?? daily.hrvJson?.rmssdMs ?? null;
 
     const chartData = history.map((r) => ({
         date: r.date.slice(5),

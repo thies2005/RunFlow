@@ -82,7 +82,7 @@ export async function GET(req: Request, ctx: RouteContext) {
             linkedActivity: w.linkedActivity && w.linkedActivity.userId === user.id
                 ? {
                     id: w.linkedActivity.id,
-                    stravaId: w.linkedActivity.stravaId.toString(),
+                    stravaId: (w.linkedActivity.stravaId?.toString() ?? null),
                     type: w.linkedActivity.type,
                     name: w.linkedActivity.name,
                     startDate: w.linkedActivity.startDate,

@@ -29,6 +29,8 @@ import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
 import { NutritionSummary } from './health/NutritionSummary';
 import { BodyMetricsCard } from './health/BodyMetricsCard';
 import ReadinessCard from './health/ReadinessCard';
+import { MorningCheckInCard } from '@/components/health/MorningCheckInCard';
+import { RaceFuelingCalculator } from '@/components/health/RaceFuelingCalculator';
 import { QuickActions } from './health/QuickActions';
 import { MealSection } from './health/MealSection';
 import { SupplementsSection } from './health/SupplementsSection';
@@ -540,6 +542,8 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                                 onQuickAddMeal={(mealType) => setFoodSheetState({ isOpen: true, tab: 'search', mealType })}
                                             />
                                         )}
+
+                                        <RaceFuelingCalculator defaultWeightKg={typeof dailyHealth?.weight === 'number' && dailyHealth.weight > 0 ? dailyHealth.weight : 70} />
                                     </div>
                                     <div className="space-y-6 min-w-0">
                                         <div className="health-metrics flex min-w-0 flex-col gap-4">
@@ -571,6 +575,8 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                                 }
                                             />
                                         </div>
+
+                                        <MorningCheckInCard />
 
                                         {isSupplementsError || isStacksError ? (
                                             <SectionErrorCard
@@ -683,6 +689,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         }}
                         onLogSuccess={() => {
                             queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                            queryClient.invalidateQueries({ queryKey: ['nutrition-analytics'] });
                         }}
                         onScanResult={(result) => setScanResult(result)}
                     />
@@ -734,6 +741,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                             onClose={() => setScanResult(null)}
                             onLogSuccess={() => {
                                 queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                                queryClient.invalidateQueries({ queryKey: ['nutrition-analytics'] });
                             }}
                         />
                     )}

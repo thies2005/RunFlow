@@ -3,7 +3,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { X, CheckCircle2, Circle, ArrowUpRight, Flame, Target as TargetIcon, Clock, MapPin, Download } from 'lucide-react';
+import { X, CheckCircle2, Circle, ArrowUpRight, Flame, Target as TargetIcon, Clock, MapPin, Download, UploadCloud, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { colorsFor } from './workoutColors';
 import { parseStructuredWorkout, summarizeStructuredWorkout, type StructuredWorkoutV2, type StepNode, type StructuredStep } from '@/lib/plans/structured';
 import { generateMyWhooshZwoXml } from '@/lib/plans/zwoExporter';
@@ -91,8 +92,11 @@ export function CalendarWorkoutDetailDrawer({
     const reduceButton = useRef<HTMLButtonElement>(null);
     const restoreReduceFocus = useRef(false);
     const [reduction, setReduction] = useState<{ goalId: string; workoutId: string; targetDurationSeconds: number } | null>(null);
+    const [pushingIntervals, setPushingIntervals] = useState(false);
+
     useEffect(() => {
         setReduction(null);
+        setPushingIntervals(false);
     }, [showDrawer, goalId, workout?.id]);
 
     useEffect(() => {
@@ -101,6 +105,65 @@ export function CalendarWorkoutDetailDrawer({
             restoreReduceFocus.current = false;
         }
     }, [reduction]);
+
+    const [intervalCompliance, setIntervalCompliance] = useState<{
+        adherencePct: number;
+        grade: string;
+        matchedCount: number;
+        scoredCount: number;
+        inTargetCount: number;
+        totalPlannedWorkSteps: number;
+    } | null>(null);
+    const [fetchedLinkedActivity, setFetchedLinkedActivity] = useState<ComplianceActivity | null>(null);
+
+    useEffect(() => {
+        if (!showDrawer || !workout?.linkedActivityId) {
+            setIntervalCompliance(null);
+            setFetchedLinkedActivity(null);
+            return;
+        }
+        let cancelled = false;
+        fetch(`/api/activities/${workout.linkedActivityId}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (cancelled) return;
+                if (data && typeof data === 'object' && typeof data.type === 'string') {
+                    setFetchedLinkedActivity({
+                        type: data.type,
+                        movingTime: typeof data.movingTime === 'number' ? data.movingTime : 0,
+                        distance: typeof data.distance === 'number' ? data.distance : 0,
+                        runningTss: typeof data.runningTss === 'number' ? data.runningTss : null,
+                        bikeTss: typeof data.bikeTss === 'number' ? data.bikeTss : null,
+                    });
+                } else {
+                    setFetchedLinkedActivity(null);
+                }
+                const ic = data?.intervalCompliance;
+                if (ic && typeof ic.adherencePct === 'number') {
+                    const pct = ic.adherencePct;
+                    const scored = typeof ic.scoredCount === 'number'
+                        ? ic.scoredCount
+                        : (typeof ic.matchedCount === 'number' ? ic.matchedCount : 0);
+                    setIntervalCompliance({
+                        adherencePct: pct,
+                        grade: pct >= 85 ? 'EXCELLENT' : pct >= 70 ? 'GOOD' : 'FAIR',
+                        matchedCount: typeof ic.matchedCount === 'number' ? ic.matchedCount : 0,
+                        scoredCount: scored,
+                        inTargetCount: typeof ic.inTargetCount === 'number' ? ic.inTargetCount : 0,
+                        totalPlannedWorkSteps: typeof ic.totalPlannedWorkSteps === 'number' ? ic.totalPlannedWorkSteps : 0,
+                    });
+                } else {
+                    setIntervalCompliance(null);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setIntervalCompliance(null);
+                    setFetchedLinkedActivity(null);
+                }
+            });
+        return () => { cancelled = true; };
+    }, [showDrawer, workout?.linkedActivityId]);
 
     const [returnTo, setReturnTo] = useState('');
     useEffect(() => {
@@ -114,19 +177,45 @@ export function CalendarWorkoutDetailDrawer({
 
     if (!showDrawer || !workout) return null;
 
+    const handlePushIntervals = async () => {
+        if (pushingIntervals) return;
+        setPushingIntervals(true);
+        try {
+            const res = await fetch('/api/integrations/intervals/push', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ workoutId: workout.id }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || 'Could not push workout to Intervals.icu');
+            }
+            toast.success('Workout pushed to Intervals.icu');
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Could not push workout to Intervals.icu');
+        } finally {
+            setPushingIntervals(false);
+        }
+    };
+
     const review = reduction?.goalId === goalId && reduction?.workoutId === workout.id ? reduction : null;
     const targetDuration = workout.targetDuration ?? 0;
     const colors = colorsFor(workout.type);
+    const effectiveLinkedActivity = linkedActivity ?? fetchedLinkedActivity ?? null;
+    const localScheduledIso = workout.scheduledDate
+        ? format(calendarDate(workout.scheduledDate), 'yyyy-MM-dd')
+        : null;
     const compliance = evaluateWorkoutCompliance({
         scheduledDate: workout.scheduledDate,
+        scheduledDateLocal: localScheduledIso,
         sport: workout.sport ?? null,
         workoutType: workout.type,
         isCompleted: workout.completed,
-        linkedActivityId: linkedActivity ? 'linked' : null,
+        linkedActivityId: effectiveLinkedActivity ? (workout.linkedActivityId ?? 'linked') : null,
         targetDuration: workout.targetDuration ?? null,
         targetDistance: workout.targetDistance ?? null,
         plannedTss: workout.plannedTss ?? null,
-    }, linkedActivity ?? null, { asOf: new Date() });
+    }, effectiveLinkedActivity, { asOf: format(new Date(), 'yyyy-MM-dd') });
     const showCompliance = compliance.status !== 'UPCOMING' && compliance.status !== 'INCOMPLETE_DATA';
     const complianceBadge = COMPLIANCE_STYLE[compliance.status];
     const dateFormatted = workout.scheduledDate
@@ -233,6 +322,16 @@ export function CalendarWorkoutDetailDrawer({
                                     {compliance.durationPct !== null && <span>Duration {Math.round(compliance.durationPct)}%</span>}
                                     {compliance.distancePct !== null && <span>Distance {Math.round(compliance.distancePct)}%</span>}
                                     {compliance.tssPct !== null && <span>Load {Math.round(compliance.tssPct)}%</span>}
+                                </div>
+                            )}
+                            {intervalCompliance && (
+                                <div className="pt-1.5 mt-1.5 border-t border-line/60 flex items-center justify-between text-xs">
+                                    <span className="text-foreground-muted">
+                                        Interval execution ({intervalCompliance.inTargetCount}/{intervalCompliance.scoredCount || intervalCompliance.totalPlannedWorkSteps} in target)
+                                    </span>
+                                    <span className="font-mono font-semibold text-accent-blue tabular-nums">
+                                        {Math.round(intervalCompliance.adherencePct)}% · {intervalCompliance.grade}
+                                    </span>
                                 </div>
                             )}
                         </div>
@@ -376,6 +475,17 @@ export function CalendarWorkoutDetailDrawer({
                             </Link>
                         );
                     })()}
+                    {workout.type !== 'REST' && (
+                        <button
+                            type="button"
+                            onClick={handlePushIntervals}
+                            disabled={pushingIntervals}
+                            className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-md border border-accent-blue/40 bg-accent-blue/10 text-accent-blue font-semibold text-xs hover:bg-accent-blue/20 transition-colors disabled:opacity-50"
+                        >
+                            {pushingIntervals ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
+                            {pushingIntervals ? 'Pushing to Intervals.icu...' : 'Push to Intervals.icu'}
+                        </button>
+                    )}
                     {isBike && (
                         <button
                             type="button"

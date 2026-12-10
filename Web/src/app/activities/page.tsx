@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { RefreshCw, ArrowLeft, Plus } from 'lucide-react';
+import { RefreshCw, ArrowLeft, Plus, Upload } from 'lucide-react';
 import { ActivityList } from '@/components/ActivityList';
 import { Footer } from '@/components/Footer';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -15,6 +15,7 @@ import { AnalyticsStats, ActivitiesResponse } from '@/lib/types';
 
 // Lazy load the modal component - only loads when opened
 const ManualActivityModal = lazy(() => import('@/components/ManualActivityModal'));
+import { ActivityFileUploadModal } from '@/components/activities/ActivityFileUploadModal';
 
 export default function ActivitiesPage() {
     const { status } = useSession();
@@ -26,6 +27,7 @@ export default function ActivitiesPage() {
     const [deleteError, setDeleteError] = useState('');
     const [filter, setFilter] = useState('RUN'); // Default to RUN
     const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+    const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
     const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
     const { data: statsData } = useQuery<AnalyticsStats>({
@@ -156,6 +158,15 @@ export default function ActivitiesPage() {
                                 </div>
 
                                 <button
+                                    type="button"
+                                    onClick={() => setIsUploadModalOpen(true)}
+                                    className="btn-secondary flex items-center gap-2 py-2 px-3 text-sm"
+                                >
+                                    <Upload className="w-4 h-4" />
+                                    <span className="hidden sm:inline">Import File</span>
+                                </button>
+
+                                <button
                                     onClick={() => setIsManualModalOpen(true)}
                                     className="btn-primary flex items-center gap-2 py-2 px-4"
                                 >
@@ -251,6 +262,11 @@ export default function ActivitiesPage() {
                 <Footer />
                 </div>
             </div>
-        </ErrorBoundary>
+                        <ActivityFileUploadModal
+                    isOpen={isUploadModalOpen}
+                    onClose={() => setIsUploadModalOpen(false)}
+                    onUploaded={() => { void refetch(); }}
+                />
+            </ErrorBoundary>
     );
 }

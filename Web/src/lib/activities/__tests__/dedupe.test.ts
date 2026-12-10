@@ -1,4 +1,4 @@
-import { isSameActivityFingerprint, getSourcePriority, shouldEnrichExisting } from '../dedupe';
+import { isSameActivityFingerprint, findDuplicateActivity, getSourcePriority, shouldEnrichExisting } from '../dedupe';
 
 describe('cross-source activity deduplication', () => {
     it('detects same activity within 5 minutes and duration/distance tolerance', () => {
@@ -53,5 +53,19 @@ describe('cross-source activity deduplication', () => {
         expect(getSourcePriority('FIT_UPLOAD')).toBeGreaterThan(getSourcePriority('STRAVA'));
         expect(getSourcePriority('STRAVA')).toBeGreaterThan(getSourcePriority('MANUAL'));
         expect(shouldEnrichExisting('MANUAL', 'FIT_UPLOAD')).toBe(true);
+    });
+
+    it('returns null without querying when startDate is invalid', async () => {
+        const findMany = jest.fn();
+        const mockTx = { activity: { findMany } } as unknown as Parameters<typeof findDuplicateActivity>[0];
+        const res = await findDuplicateActivity(mockTx, {
+            userId: 'u1',
+            type: 'RUN',
+            startDate: new Date('invalid-date'),
+            movingTime: 1800,
+            distance: 5000,
+        });
+        expect(res).toBeNull();
+        expect(findMany).not.toHaveBeenCalled();
     });
 });

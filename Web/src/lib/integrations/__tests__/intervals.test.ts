@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals } from '../intervals';
+import { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals } from '../intervalsFormat';
 
 describe('Intervals.icu integration helpers', () => {
     it('validates athleteId strictly against path traversal and injection', () => {
@@ -13,9 +13,11 @@ describe('Intervals.icu integration helpers', () => {
 
     it('maps Intervals.icu sport types accurately', () => {
         expect(mapIntervalsSport('VirtualRide').type).toBe('VIRTUAL_RIDE');
+        expect(mapIntervalsSport('Virtual Ride').type).toBe('VIRTUAL_RIDE');
         expect(mapIntervalsSport('Ride').type).toBe('RIDE');
         expect(mapIntervalsSport('Run').type).toBe('RUN');
         expect(mapIntervalsSport('Swim').type).toBe('SWIM');
+        expect(mapIntervalsSport('Hiking').type).toBe('HIKE');
     });
 
     it('formats StructuredWorkoutV2 into Intervals.icu workout builder syntax', () => {

@@ -8,6 +8,7 @@ import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 jest.mock('@/lib/db', () => ({
     prisma: {
         $transaction: jest.fn(),
+        $executeRaw: jest.fn(),
         stravaWebhookJob: { updateMany: jest.fn() },
         user: {
             update: jest.fn(),
@@ -76,6 +77,8 @@ global.fetch = jest.fn();
 describe('syncUserActivities Performance', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        (prisma.$transaction as jest.Mock).mockImplementation(work => work(prisma));
+        (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
     });
 
     it('batches existence checks and stops after a partial upstream page', async () => {
@@ -207,6 +210,7 @@ describe('single-activity webhook import', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         (prisma.$transaction as jest.Mock).mockImplementation(work => work(prisma));
+        (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
         (prisma.stravaWebhookJob.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: userId, hrMax: 190, sex: 'MALE' });
         (prisma.activity.findUnique as jest.Mock).mockResolvedValue({

@@ -165,7 +165,7 @@ function DayCell({
                             <span
                                 key={t.id}
                                 title={t.notes || label}
-                                className={`px-1 py-0.2 rounded border text-[8px] font-semibold uppercase tracking-wide leading-tight ${STATUS_TAG_PILL_STYLE[label] ?? STATUS_TAG_PILL_STYLE.REST}`}
+                                className={`px-1 py-px rounded border text-[8px] font-semibold uppercase tracking-wide leading-tight ${STATUS_TAG_PILL_STYLE[label] ?? STATUS_TAG_PILL_STYLE.REST}`}
                             >
                                 {label}
                             </span>

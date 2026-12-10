@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Loader2, Brain } from 'lucide-react';
 import { toast } from 'sonner';
 import { PlanScoreGauge } from '../AI/PlanScoreGauge';
+import { EditorMarkdown } from '../AI/EditorMarkdown';
 import { useIsPremium } from '../../hooks/useIsPremium';
 
 interface RiskFlag {
@@ -82,7 +83,7 @@ export function AiSummaryBar({ goalId, isNoRace }: AiSummaryBarProps) {
 
     return (
         <div className="border border-glass-border bg-background-secondary rounded-md p-4">
-            <div className="flex items-center gap-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
                 {analysis?.overallScore != null ? (
                     <div className="shrink-0">
                         <PlanScoreGauge score={analysis.overallScore} />
@@ -100,7 +101,7 @@ export function AiSummaryBar({ goalId, isNoRace }: AiSummaryBarProps) {
 
                 <div className="flex-1 min-w-0">
                     {analysis?.overallSummary && (
-                        <p className="text-sm text-foreground-secondary leading-relaxed">{analysis.overallSummary}</p>
+                        <EditorMarkdown className="text-sm">{analysis.overallSummary}</EditorMarkdown>
                     )}
                     {riskFlags.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-2">

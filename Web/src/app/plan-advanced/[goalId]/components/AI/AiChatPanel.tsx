@@ -2,41 +2,25 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import {
     X, Send, Loader2, MessageSquare, Plus,
     Trash2, Check, ImagePlus, CheckCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { z } from 'zod';
+import {
+    MAX_AI_WORKOUT_ACTIONS,
+    splitWorkoutActions,
+    WORKOUT_CARD_TOKEN,
+    type AiWorkoutAction as WorkoutAction,
+} from '@/lib/plans/ai-workout-action';
 import { WORKOUT_COLORS } from '../Shared/WorkoutTypeColors';
+import { EditorMarkdown } from './EditorMarkdown';
 
 interface ChatMessage {
     role: 'user' | 'assistant';
     content: string;
     imagePreviewName?: string;
 }
-
-const aiWorkoutActionSchema = z.object({
-    action: z.enum(['add', 'modify', 'delete']).default('add'),
-    workoutId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
-    scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}/).optional(),
-    workoutType: z.enum([
-        'EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'FARTLEK', 'REPETITIONS',
-        'RECOVERY', 'RACE', 'REST', 'CROSS_TRAIN', 'RIDE', 'LONG_RIDE',
-        'RIDE_INTERVALS', 'SWIM', 'STRENGTH', 'BRICK', 'OTHER',
-    ]).optional().default('RIDE'),
-    customName: z.string().max(160).nullable().optional(),
-    description: z.string().max(1000).nullable().optional(),
-    targetDistance: z.number().finite().min(0).max(300000).nullable().optional(),
-    targetDuration: z.number().finite().min(0).max(86400).nullable().optional(),
-    targetFtpPercent: z.number().finite().min(20).max(250).nullable().optional(),
-    phase: z.enum(['BASE', 'BUILD', 'PEAK', 'TAPER', 'RACE_WEEK', 'RECOVERY', 'MAINTAIN', 'OFF']).optional(),
-    notes: z.string().max(1000).nullable().optional(),
-});
-
-type WorkoutAction = z.infer<typeof aiWorkoutActionSchema>;
 
 interface AiChatPanelProps {
     goalId: string;
@@ -45,99 +29,35 @@ interface AiChatPanelProps {
     workouts?: any[];
 }
 
-/** Parse and validate ```workout JSON blocks from AI text (SEC-01) */
-function parseWorkoutBlocks(text: string): { cleanText: string; workouts: WorkoutAction[] } {
-    const workouts: WorkoutAction[] = [];
-    const cleanText = text.replace(/```workout\s*\n([\s\S]*?)```/g, (_, json) => {
-        try {
-            const raw = JSON.parse(json.trim());
-            const validated = aiWorkoutActionSchema.safeParse(raw);
-            if (!validated.success) {
-                return `\`\`\`\n${json}\`\`\``;
-            }
-            workouts.push(validated.data);
-            return `%%WORKOUT_CARD_${workouts.length - 1}%%`;
-        } catch {
-            return `\`\`\`\n${json}\`\`\``;
-        }
-    });
-    return { cleanText, workouts };
+interface BatchApplyResult {
+    added?: number;
+    modified?: number;
+    deleted?: number;
+    error?: string;
+}
+
+/** `crypto.randomUUID` is unavailable on plain-HTTP origins; fall back to getRandomValues. */
+function newRequestKey(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 /** Workout card widget rendered inline in chat */
-function WorkoutCard({ workout, goalId, onApplied }: { workout: WorkoutAction; goalId: string; onApplied: () => void }) {
-    const [applying, setApplying] = useState(false);
-    const [applied, setApplied] = useState(false);
-
-    const colors = WORKOUT_COLORS[workout.workoutType || 'OTHER'] || WORKOUT_COLORS.OTHER;
+function WorkoutCard({ workout, applied, applying, busy, onApply }: {
+    workout: WorkoutAction;
+    applied: boolean;
+    applying: boolean;
+    busy: boolean;
+    onApply: () => void;
+}) {
+    const fallback = workout.action === 'add' ? 'RIDE' : 'OTHER';
+    const colors = WORKOUT_COLORS[workout.workoutType ?? fallback] || WORKOUT_COLORS.OTHER;
     const actionLabel = workout.action === 'add' ? 'Add' : workout.action === 'modify' ? 'Apply' : 'Delete';
     const ActionIcon = workout.action === 'delete' ? Trash2 : workout.action === 'modify' ? Check : Plus;
-
-    const handleApply = async () => {
-        setApplying(true);
-        try {
-            const safeGoalId = encodeURIComponent(goalId);
-            if (workout.action === 'add') {
-                const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        scheduledDate: workout.scheduledDate,
-                        workoutType: workout.workoutType || 'RIDE',
-                        customName: workout.customName || null,
-                        description: workout.description || 'AI-imported workout',
-                        phase: workout.phase === 'OFF' ? 'RECOVERY' : (workout.phase || 'BASE'),
-                        targetDistance: workout.targetDistance ?? null,
-                        targetDuration: workout.targetDuration ?? null,
-                        targetFtpPercent: workout.targetFtpPercent ?? null,
-                        notes: workout.notes || null,
-                    }),
-                });
-                if (!res.ok) {
-                    const errData = await res.json().catch(() => ({}));
-                    throw new Error(errData.error || 'Failed to add workout');
-                }
-            } else if (workout.action === 'modify' && workout.workoutId) {
-                const safeWorkoutId = encodeURIComponent(workout.workoutId);
-                const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts/${safeWorkoutId}`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        ...(workout.scheduledDate && { scheduledDate: workout.scheduledDate }),
-                        ...(workout.workoutType && { workoutType: workout.workoutType }),
-                        ...(workout.customName !== undefined && { customName: workout.customName }),
-                        ...(workout.description && { description: workout.description }),
-                        ...(workout.phase && { phase: workout.phase === 'OFF' ? 'RECOVERY' : workout.phase }),
-                        ...(workout.targetDistance !== undefined && { targetDistance: workout.targetDistance }),
-                        ...(workout.targetDuration !== undefined && { targetDuration: workout.targetDuration }),
-                        ...(workout.targetFtpPercent !== undefined && { targetFtpPercent: workout.targetFtpPercent }),
-                        ...(workout.notes !== undefined && { notes: workout.notes }),
-                    }),
-                });
-                if (!res.ok) {
-                    const errData = await res.json().catch(() => ({}));
-                    throw new Error(errData.error || 'Failed to modify workout');
-                }
-            } else if (workout.action === 'delete' && workout.workoutId) {
-                const safeWorkoutId = encodeURIComponent(workout.workoutId);
-                const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts/${safeWorkoutId}`, {
-                    method: 'DELETE',
-                });
-                if (!res.ok) {
-                    const errData = await res.json().catch(() => ({}));
-                    throw new Error(errData.error || 'Failed to delete workout');
-                }
-            }
-
-            setApplied(true);
-            toast.success(`Workout ${workout.action === 'add' ? 'added' : workout.action === 'modify' ? 'updated' : 'deleted'}`);
-            onApplied();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Failed to apply workout');
-        } finally {
-            setApplying(false);
-        }
-    };
 
     const distKm = workout.targetDistance ? (workout.targetDistance / 1000).toFixed(1) : null;
     const durMin = workout.targetDuration ? Math.round(workout.targetDuration / 60) : null;
@@ -190,13 +110,13 @@ function WorkoutCard({ workout, goalId, onApplied }: { workout: WorkoutAction; g
             <div className="px-3 pb-2">
                 <button
                     type="button"
-                    onClick={handleApply}
-                    disabled={applying || applied}
+                    onClick={onApply}
+                    disabled={busy || applied}
                     className={`w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium transition-all ${
                         applied
                             ? 'bg-positive/15 text-positive cursor-default'
                             : workout.action === 'delete'
-                                ? 'bg-negative/20 text-negative hover:bg-negative/20'
+                                ? 'bg-negative/15 text-negative hover:bg-negative/25'
                                 : 'bg-accent-orange/15 text-accent-orange hover:bg-accent-orange/25'
                     } disabled:opacity-50`}
                 >
@@ -214,96 +134,95 @@ function WorkoutCard({ workout, goalId, onApplied }: { workout: WorkoutAction; g
     );
 }
 
+function describe(summary: BatchApplyResult): string {
+    const parts = [
+        summary.added && `${summary.added} added`,
+        summary.modified && `${summary.modified} updated`,
+        summary.deleted && `${summary.deleted} removed`,
+    ].filter(Boolean);
+    return parts.length ? parts.join(', ') : 'no changes';
+}
+
 /** Render a message with Markdown + inline workout cards + 1-click atomic Batch Apply */
 function MessageContent({ content, goalId, onWorkoutApplied }: { content: string; goalId: string; onWorkoutApplied: () => void }) {
-    const { cleanText, workouts } = parseWorkoutBlocks(content);
-    const [batchApplying, setBatchApplying] = useState(false);
-    const [batchApplied, setBatchApplied] = useState(false);
+    const { cleanText, workouts } = splitWorkoutActions(content);
+    const [pending, setPending] = useState<number[]>([]);
+    const [applied, setApplied] = useState<number[]>([]);
+    const applyInFlight = useRef(false);
+    // A retry of a failed request reuses its key so the server replays it instead of applying twice.
+    const requestKeys = useRef(new Map<string, string>());
+    const remaining = workouts.flatMap((_, index) => applied.includes(index) ? [] : [index]);
 
-    const applicableWorkouts = workouts.filter(
-        (w) =>
-            (w.action === 'add' && Boolean(w.scheduledDate)) ||
-            ((w.action === 'modify' || w.action === 'delete') && Boolean(w.workoutId))
-    );
-
-    const handleBatchApplyAll = async () => {
-        if (applicableWorkouts.length === 0 || batchApplying || batchApplied) return;
-        setBatchApplying(true);
+    const apply = async (indexes: number[]) => {
+        if (indexes.length === 0 || applyInFlight.current) return;
+        applyInFlight.current = true;
+        setPending(indexes);
+        const summary = { added: 0, modified: 0, deleted: 0 };
+        let anyApplied = false;
         try {
-            const safeGoalId = encodeURIComponent(goalId);
-            const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts/bulk`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    actions: applicableWorkouts.map((workout) => ({
-                        action: workout.action,
-                        workoutId: workout.workoutId,
-                        scheduledDate: workout.scheduledDate,
-                        workoutType: workout.workoutType || 'RIDE',
-                        customName: workout.customName ?? null,
-                        description: workout.description ?? (workout.action === 'add' ? 'AI-planned workout' : null),
-                        phase: workout.phase === 'OFF' ? 'RECOVERY' : workout.phase,
-                        targetDistance: workout.targetDistance ?? null,
-                        targetDuration: workout.targetDuration ?? null,
-                        targetFtpPercent: workout.targetFtpPercent ?? null,
-                        notes: workout.notes ?? null,
-                    })),
-                }),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                throw new Error(data.error || 'Failed to apply plan changes');
+            // One atomic request per server-sized chunk.
+            for (let start = 0; start < indexes.length; start += MAX_AI_WORKOUT_ACTIONS) {
+                const chunk = indexes.slice(start, start + MAX_AI_WORKOUT_ACTIONS);
+                const request = JSON.stringify({ actions: chunk.map(index => workouts[index]) });
+                const cacheKey = `${chunk.join(',')}:${request}`;
+                const requestKey = requestKeys.current.get(cacheKey) ?? newRequestKey();
+                requestKeys.current.set(cacheKey, requestKey);
+                const res = await fetch(`/api/plan-advanced/${encodeURIComponent(goalId)}/workouts/bulk`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey },
+                    body: request,
+                });
+                const data: BatchApplyResult | null = await res.json().catch(() => null);
+                if (res.status === 409) {
+                    requestKeys.current.delete(cacheKey);
+                }
+                if (res.status === 428) {
+                    throw new Error('This plan requires revision-checked edits, which the AI chat cannot apply. Move workouts from the calendar instead.');
+                }
+                if (!res.ok) throw new Error(data?.error || `Failed to apply plan changes (HTTP ${res.status}).`);
+                requestKeys.current.delete(cacheKey);
+                anyApplied = true;
+                setApplied(previous => [...previous, ...chunk]);
+                summary.added += data?.added ?? 0;
+                summary.modified += data?.modified ?? 0;
+                summary.deleted += data?.deleted ?? 0;
             }
-            setBatchApplied(true);
-            const summaryParts: string[] = [];
-            if (data.added > 0) summaryParts.push(`${data.added} added`);
-            if (data.modified > 0) summaryParts.push(`${data.modified} updated`);
-            if (data.deleted > 0) summaryParts.push(`${data.deleted} removed`);
-            toast.success(
-                summaryParts.length > 0
-                    ? `Plan updated (${summaryParts.join(', ')})`
-                    : `Applied all ${applicableWorkouts.length} plan changes!`
-            );
-            onWorkoutApplied();
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Batch apply failed');
+            toast.success(`Plan updated (${describe(summary)})`);
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Failed to apply plan changes';
+            toast.error(anyApplied ? `Partially updated (${describe(summary)}), then failed: ${msg}` : msg);
         } finally {
-            setBatchApplying(false);
+            if (anyApplied) onWorkoutApplied();
+            applyInFlight.current = false;
+            setPending([]);
         }
     };
 
-    const parts = cleanText.split(/%%WORKOUT_CARD_(\d+)%%/);
+    // Even indices are markdown text, odd indices are workout card indices.
+    const parts = cleanText.split(new RegExp(`${WORKOUT_CARD_TOKEN}(\\d+)%%`));
     return (
         <div className="text-[12px] text-foreground-secondary leading-relaxed space-y-1.5">
-            {applicableWorkouts.length > 1 && (
+            {workouts.length > 1 && (
                 <div className="mb-2 p-2 rounded-md bg-positive/10 border border-positive/30 flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-positive">
-                        {applicableWorkouts.length} Workouts Extracted
+                        {workouts.length} Workouts Extracted
                     </span>
                     <button
                         type="button"
-                        onClick={handleBatchApplyAll}
-                        disabled={batchApplying || batchApplied}
+                        onClick={() => apply(remaining)}
+                        disabled={pending.length > 0 || remaining.length === 0}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-positive text-background font-semibold text-[10px] hover:opacity-90 disabled:opacity-50"
                     >
-                        {batchApplying ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCheck className="w-3 h-3" />}
-                        {batchApplied ? 'All Applied' : `Apply All (${applicableWorkouts.length})`}
+                        {pending.length > 0 ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCheck className="w-3 h-3" />}
+                        {remaining.length === 0 ? 'All Applied' : `Apply All (${remaining.length})`}
                     </button>
                 </div>
             )}
             {parts.map((part, i) => {
-                // Even indices are markdown text, odd indices are workout card indices
                 if (i % 2 === 0) {
                     const trimmed = part.trim();
                     if (!trimmed) return null;
-                    return (
-                        <div
-                            key={i}
-                            className="prose prose-xs dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:text-foreground prose-headings:font-semibold prose-headings:my-2 prose-h3:text-[13px] prose-h4:text-[12px] prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-strong:text-foreground prose-code:text-[11px] prose-code:bg-background-tertiary prose-code:px-1 prose-code:rounded prose-a:text-accent-blue"
-                        >
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{trimmed}</ReactMarkdown>
-                        </div>
-                    );
+                    return <EditorMarkdown key={i}>{trimmed}</EditorMarkdown>;
                 }
                 const idx = parseInt(part, 10);
                 const workout = workouts[idx];
@@ -312,8 +231,10 @@ function MessageContent({ content, goalId, onWorkoutApplied }: { content: string
                     <WorkoutCard
                         key={`workout-${i}`}
                         workout={workout}
-                        goalId={goalId}
-                        onApplied={onWorkoutApplied}
+                        applied={applied.includes(idx)}
+                        applying={pending.includes(idx)}
+                        busy={pending.length > 0}
+                        onApply={() => apply([idx])}
                     />
                 );
             })}
@@ -433,6 +354,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
         setStreamingContent('');
 
         abortRef.current = new AbortController();
+        let fullResponse = '';
 
         try {
             const res = await fetch(`/api/plan-advanced/${encodeURIComponent(goalId)}/ai-chat`, {
@@ -455,7 +377,6 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
             if (!reader) throw new Error('No response body');
 
             const decoder = new TextDecoder();
-            let fullResponse = '';
             let lineBuffer = '';
 
             while (true) {
@@ -491,7 +412,12 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
             const assistantMsg: ChatMessage = { role: 'assistant', content: fullResponse };
             setMessages(prev => [...prev, assistantMsg]);
         } catch (err) {
-            if ((err as Error).name === 'AbortError') return;
+            if ((err as Error).name === 'AbortError') {
+                if (fullResponse.trim()) {
+                    setMessages(prev => [...prev, { role: 'assistant', content: fullResponse }]);
+                }
+                return;
+            }
             toast.error(err instanceof Error ? err.message : 'Chat failed');
             // Remove the user message on error
             setMessages(messages);
@@ -545,7 +471,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
             if (!res.ok) throw new Error('Failed to delete plan');
             toast.success('Plan deleted');
             window.location.href = '/plan-advanced';
-        } catch (e) {
+        } catch {
             toast.error('Failed to delete plan');
         }
     };
@@ -556,7 +482,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
             toast.success('Workouts cleared. You can now start fresh.');
             // In a real app, we'd hit a batch delete endpoint here.
             queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
-        } catch (e) {
+        } catch {
             toast.error('Failed to clear workouts');
         }
     };
@@ -566,6 +492,10 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
     }, []);
 
     if (!isOpen) return null;
+
+    const visibleMessages: Array<ChatMessage & { streaming?: boolean }> = streaming && streamingContent
+        ? [...messages, { role: 'assistant', content: streamingContent, streaming: true }]
+        : messages;
 
     return (
         <div className="w-80 border-l border-glass-border bg-background flex flex-col overflow-hidden shrink-0">
@@ -579,8 +509,10 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                     {messages.length > 0 && (
                         <button
                             type="button"
+                            disabled={streaming}
                             onClick={() => setMessages([])}
-                            className="p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors"
+                            aria-label="Clear chat"
+                            className="p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors disabled:opacity-40"
                             title="Clear chat"
                         >
                             <Trash2 className="w-3 h-3" />
@@ -589,6 +521,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                     <button
                         type="button"
                         onClick={onClose}
+                        aria-label="Close AI Plan Chat"
                         className="p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors"
                     >
                         <X className="w-3.5 h-3.5" />
@@ -610,9 +543,9 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center justify-center gap-1.5 w-full mt-2 border-b border-glass-border pb-3">
-                            <button onClick={handleStartNewPlan} className="px-2 py-1 bg-background-tertiary hover:bg-foreground/15 text-foreground-secondary rounded text-[10px]">Start New Plan</button>
-                            <button onClick={handleDeletePlan} className="px-2 py-1 bg-negative/10 hover:bg-negative/15 text-negative rounded text-[10px]">Delete Plan</button>
-                            <button onClick={handleSavePlan} className="px-2 py-1 bg-positive/10 hover:bg-positive/15 text-positive rounded text-[10px]">Save Plan</button>
+                            <button type="button" onClick={handleStartNewPlan} className="px-2 py-1 bg-background-tertiary hover:bg-foreground/15 text-foreground-secondary rounded text-[10px]">Start New Plan</button>
+                            <button type="button" onClick={handleDeletePlan} className="px-2 py-1 bg-negative/10 hover:bg-negative/15 text-negative rounded text-[10px]">Delete Plan</button>
+                            <button type="button" onClick={handleSavePlan} className="px-2 py-1 bg-positive/10 hover:bg-positive/15 text-positive rounded text-[10px]">Save Plan</button>
                         </div>
                         <div className="space-y-1.5 w-full mt-1">
                             {[
@@ -636,37 +569,32 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                     </div>
                 )}
 
-                {messages.map((msg, i) => (
+                {/* The streaming reply occupies the next list slot, so a card applied
+                    while the reply is still arriving keeps its "Applied" state when the
+                    finished message takes over that same slot. */}
+                {visibleMessages.map((msg, i) => (
                     <div
                         key={i}
-                        className={`${msg.role === 'user' ? 'flex justify-end' : ''}`}
+                        className={msg.role === 'user' ? 'flex justify-end' : 'max-w-full'}
                     >
                         {msg.role === 'user' ? (
                             <div className="max-w-[85%] px-3 py-1.5 rounded-md bg-background-tertiary border border-line text-foreground text-[12px] leading-relaxed">
                                 {msg.content}
                             </div>
                         ) : (
-                            <div className="max-w-full">
+                            <>
                                 <MessageContent
                                     content={msg.content}
                                     goalId={goalId}
                                     onWorkoutApplied={handleWorkoutApplied}
                                 />
-                            </div>
+                                {msg.streaming && (
+                                    <span className="inline-block w-1.5 h-3.5 bg-accent-orange rounded-sm ml-0.5" />
+                                )}
+                            </>
                         )}
                     </div>
                 ))}
-
-                {streaming && streamingContent && (
-                    <div className="max-w-full">
-                        <MessageContent
-                            content={streamingContent}
-                            goalId={goalId}
-                            onWorkoutApplied={handleWorkoutApplied}
-                        />
-                        <span className="inline-block w-1.5 h-3.5 bg-accent-orange rounded-sm ml-0.5" />
-                    </div>
-                )}
 
                 {streaming && !streamingContent && (
                     <div className="flex items-center gap-2 px-1 py-2">
@@ -683,6 +611,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         {filteredMentions.map((opt, i) => (
                             <button
                                 key={opt}
+                                type="button"
                                 className={`w-full text-left px-3 py-1.5 text-xs transition-colors ${i === mentionIndex ? 'bg-accent-orange/15 text-accent-orange' : 'text-foreground-secondary hover:bg-foreground/15'}`}
                                 onClick={() => insertMention(opt)}
                             >
@@ -697,6 +626,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         <button
                             type="button"
                             onClick={() => setAttachedImage(null)}
+                            aria-label="Remove attached image"
                             className="ml-2 text-foreground-muted hover:text-foreground"
                         >
                             <X className="w-3 h-3" />
@@ -715,6 +645,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         type="button"
                         onClick={() => imageInputRef.current?.click()}
                         disabled={streaming}
+                        aria-label="Upload calendar screenshot"
                         className="p-1.5 rounded-md bg-background-secondary border border-foreground/20 text-positive hover:bg-positive/10 transition-colors shrink-0"
                         title="Upload Calendar Screenshot / Plan Image"
                     >
@@ -739,6 +670,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                         <button
                             type="button"
                             onClick={handleStop}
+                            aria-label="Stop generating"
                             className="p-1.5 rounded-md bg-negative/15 text-negative hover:bg-negative/20 transition-colors shrink-0"
                             title="Stop generating"
                         >
@@ -749,6 +681,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                             type="button"
                             onClick={sendMessage}
                             disabled={!input.trim() && !attachedImage}
+                            aria-label="Send message"
                             className="p-1.5 rounded-md bg-accent-orange/15 text-accent-orange hover:bg-accent-orange/25 disabled:opacity-30 disabled:cursor-not-allowed transition-colors shrink-0"
                         >
                             <Send className="w-3.5 h-3.5" />

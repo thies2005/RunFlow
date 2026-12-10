@@ -177,6 +177,10 @@ export const RATE_LIMITS = {
     activities: { limit: 30, windowSeconds: 60, prefix: 'activities' },
     activityChanges: { limit: 60, windowSeconds: 60, prefix: 'activity-changes' },
     settings: { limit: 10, windowSeconds: 60, prefix: 'settings' },
+    // Interactive plan-editor writes (workout create/update/delete and the AI batch
+    // apply). Editors drag and re-add workouts far faster than the 10/min settings
+    // budget, which also has to cover the AI chat that proposes those workouts.
+    planEdits: { limit: 60, windowSeconds: 60, prefix: 'plan-edits' },
     webhooks: { limit: 100, windowSeconds: 60, prefix: 'webhooks' },
     general: { limit: 60, windowSeconds: 60, prefix: 'general' },
 } as const;
@@ -266,11 +270,15 @@ export function getClientIdentifier(request: Request): string {
 }
 
 export function rateLimitHeaders(result: RateLimitResult): Record<string, string> {
-    return {
+    const headers: Record<string, string> = {
         'X-RateLimit-Limit': result.limit.toString(),
         'X-RateLimit-Remaining': result.remaining.toString(),
         'X-RateLimit-Reset': result.resetAt.toString(),
     };
+    if (result.retryAfter !== undefined) {
+        headers['Retry-After'] = result.retryAfter.toString();
+    }
+    return headers;
 }
 
 export function withRateLimit(

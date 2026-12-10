@@ -3,19 +3,21 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 
 const VALID_STATUSES = new Set(['SICK', 'INJURED', 'TRAVEL', 'REST']);
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_SPORTS = new Set(['RUN', 'BIKE', 'SWIM', 'STRENGTH', 'OTHER']);
-
-function isValidCalendarIso(value: unknown): value is string {
-    if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) return false;
-    const dt = new Date(`${value}T00:00:00.000Z`);
-    return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === value;
-}
 
 export async function GET(request: NextRequest) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -31,10 +33,10 @@ export async function GET(request: NextRequest) {
             startDate?: { lte: Date };
         } = { userId: session.user.id };
 
-        if (from && isValidCalendarIso(from)) {
+        if (from && isValidIsoDate(from)) {
             where.endDate = { gte: new Date(`${from}T00:00:00.000Z`) };
         }
-        if (to && isValidCalendarIso(to)) {
+        if (to && isValidIsoDate(to)) {
             where.startDate = { lte: new Date(`${to}T23:59:59.999Z`) };
         }
 
@@ -100,7 +102,7 @@ export async function POST(request: NextRequest) {
                 { status: 400 }
             );
         }
-        if (!isValidCalendarIso(startDateStr) || !isValidCalendarIso(endDateStr)) {
+        if (!isValidIsoDate(startDateStr) || !isValidIsoDate(endDateStr)) {
             return NextResponse.json(
                 { error: 'startDate and endDate must be YYYY-MM-DD.' },
                 { status: 400 }

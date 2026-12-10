@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { Prisma } from '@/generated/prisma/client';
-import { parseActivityFile, MAX_ACTIVITY_FILE_BYTES } from '@/lib/activities/fileParser';
-import { findDuplicateActivity, shouldEnrichExisting, type ActivitySource } from '@/lib/activities/dedupe';
+import { parseActivityFile, MAX_ACTIVITY_FILE_BYTES, type ParsedLap } from '@/lib/activities/fileParser';
+import { findDuplicateActivity, lockActivityImportUser, shouldEnrichExisting, type ActivitySource } from '@/lib/activities/dedupe';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
 import { calculateZoneTimes } from '@/lib/strava/transform';
 import { calculateTrimp, type Sex } from '@/lib/metrics/trimp';
@@ -13,11 +13,27 @@ import { calculateNormalizedPower, calculateIntensityFactor, calculateBikeTss, c
 import { calculateCalories, calculateAge } from '@/lib/metrics/calories';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
-import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 
 const MULTIPART_OVERHEAD_BYTES = 1024 * 1024; // 1 MB form framing allowance
+
+function mapParsedLapsForCreate(activityId: string, laps: ParsedLap[]) {
+    return laps.map((lap) => ({
+        activityId,
+        index: lap.index,
+        startDate: lap.startDate,
+        endDate: new Date(lap.startDate.getTime() + Math.max(1, lap.elapsedTime || lap.movingTime) * 1000),
+        movingTime: lap.movingTime,
+        distance: lap.distance,
+        totalElevationGain: lap.totalElevationGain,
+        averageHr: lap.averageHr,
+        averageWatts: lap.averageWatts,
+        averageSpeed: lap.averageSpeed,
+    }));
+}
 
 export async function POST(request: NextRequest) {
     try {
@@ -167,6 +183,7 @@ export async function POST(request: NextRequest) {
             : Prisma.JsonNull;
 
         type TxOutcome =
+            | { kind: 'consent_withdrawn' }
             | { kind: 'deduplicated'; existingId: string; existingSource: string }
             | { kind: 'enriched'; activity: { id: string; type: typeof parsed.type; startDate: Date; distance: number; movingTime: number; [key: string]: unknown } }
             | { kind: 'created'; activity: { id: string; type: typeof parsed.type; startDate: Date; distance: number; movingTime: number; [key: string]: unknown } };
@@ -174,8 +191,12 @@ export async function POST(request: NextRequest) {
         let outcome: TxOutcome;
         try {
             outcome = await prisma.$transaction(async (tx): Promise<TxOutcome> => {
-                // Serialize cross-source imports per user to prevent concurrent duplicate inserts
-                await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+                // Acquire health-data consent lock first, then activity import lock, and re-check consent atomically
+                await lockHealthDataUser(tx, userId);
+                await lockActivityImportUser(tx, userId);
+                if (await healthDataConsentWithdrawn(userId, tx)) {
+                    return { kind: 'consent_withdrawn' };
+                }
                 // Exact file-hash match first
                 const exactMatch = await tx.activity.findUnique({
                     where: {
@@ -253,18 +274,7 @@ export async function POST(request: NextRequest) {
                         if (parsed.laps.length > 0) {
                             await tx.lap.deleteMany({ where: { activityId: updated.id } });
                             await tx.lap.createMany({
-                                data: parsed.laps.map((lap) => ({
-                                    activityId: updated.id,
-                                    index: lap.index,
-                                    startDate: lap.startDate,
-                                    endDate: new Date(lap.startDate.getTime() + Math.max(1, lap.elapsedTime || lap.movingTime) * 1000),
-                                    movingTime: lap.movingTime,
-                                    distance: lap.distance,
-                                    totalElevationGain: lap.totalElevationGain,
-                                    averageHr: lap.averageHr,
-                                    averageWatts: lap.averageWatts,
-                                    averageSpeed: lap.averageSpeed,
-                                })),
+                                data: mapParsedLapsForCreate(updated.id, parsed.laps),
                             });
                         }
 
@@ -324,18 +334,7 @@ export async function POST(request: NextRequest) {
 
                 if (parsed.laps.length > 0) {
                     await tx.lap.createMany({
-                        data: parsed.laps.map((lap) => ({
-                            activityId: created.id,
-                            index: lap.index,
-                            startDate: lap.startDate,
-                            endDate: new Date(lap.startDate.getTime() + Math.max(1, lap.elapsedTime || lap.movingTime) * 1000),
-                            movingTime: lap.movingTime,
-                            distance: lap.distance,
-                            totalElevationGain: lap.totalElevationGain,
-                            averageHr: lap.averageHr,
-                            averageWatts: lap.averageWatts,
-                            averageSpeed: lap.averageSpeed,
-                        })),
+                        data: mapParsedLapsForCreate(created.id, parsed.laps),
                     });
                 }
 
@@ -349,6 +348,10 @@ export async function POST(request: NextRequest) {
                 }, { status: 200 });
             }
             throw txErr;
+        }
+
+        if (outcome.kind === 'consent_withdrawn') {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         if (outcome.kind === 'deduplicated') {

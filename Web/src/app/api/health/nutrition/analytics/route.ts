@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { auth } from '@/auth';
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 
 interface DailyNutrition {
   date: string;
@@ -34,28 +35,45 @@ interface TopContributors {
 // Helper to safely convert nullable number to number, defaulting to 0
 const safeNumber = (value: number | null): number => value ?? 0;
 
-function isValidIsoDateStr(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const d = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+function resolveTzMidnightUtc(isoDate: string, tz: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const targetWallMs = Date.UTC(y, m - 1, d, 0, 0, 0);
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const wallMsAt = (utcMs: number): number => {
+    const parts = fmt.formatToParts(new Date(utcMs));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  };
+  // Two-pass offset resolution accurately handles DST spring-forward and fall-back transitions
+  let utcMs = targetWallMs;
+  for (let pass = 0; pass < 2; pass++) {
+    const offsetMs = wallMsAt(utcMs) - utcMs;
+    utcMs = targetWallMs - offsetMs;
+  }
+  return new Date(utcMs);
 }
 
 function getTzDayUtcBounds(isoDate: string, tz: string): { startUtc: Date; endUtc: Date } {
   const approxStart = new Date(`${isoDate}T00:00:00.000Z`);
+  const nextDay = new Date(approxStart);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const nextIsoDate = nextDay.toISOString().slice(0, 10);
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    }).formatToParts(approxStart);
-    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
-    const tzWallAtUtcMidnight = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
-    const offsetMs = tzWallAtUtcMidnight - approxStart.getTime();
-    const startUtc = new Date(approxStart.getTime() - offsetMs);
-    const endUtc = new Date(startUtc.getTime() + 24 * 60 * 60 * 1000);
-    return { startUtc, endUtc };
+    return {
+      startUtc: resolveTzMidnightUtc(isoDate, tz),
+      endUtc: resolveTzMidnightUtc(nextIsoDate, tz),
+    };
   } catch {
-    return { startUtc: approxStart, endUtc: new Date(approxStart.getTime() + 24 * 60 * 60 * 1000) };
+    return { startUtc: approxStart, endUtc: nextDay };
   }
 }
 
@@ -78,7 +96,7 @@ export async function GET(request: Request) {
   if (!startDate || !endDate) {
     return NextResponse.json({ error: 'startDate and endDate are required' }, { status: 400 });
   }
-  if (!isValidIsoDateStr(startDate) || !isValidIsoDateStr(endDate) || endDate < startDate) {
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate < startDate) {
     return NextResponse.json({ error: 'startDate and endDate must be valid YYYY-MM-DD dates with endDate >= startDate' }, { status: 400 });
   }
 

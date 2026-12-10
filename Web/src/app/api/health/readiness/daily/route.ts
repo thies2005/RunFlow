@@ -2,30 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
-import { serializeDailyRecord, parseDateOnly } from '@/lib/readiness/serialization';
+import { serializeDailyRecord, parseDateOnly, isValidIsoDate, deriveReadinessState } from '@/lib/readiness/serialization';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 import { withReadinessWrite, nextReadinessTimestamp, readinessInputObject } from '@/lib/readiness/write';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function isValidIsoDate(val: unknown): val is string {
-    if (typeof val !== 'string' || !ISO_DATE_RE.test(val)) return false;
-    const dt = new Date(`${val}T00:00:00.000Z`);
-    return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === val;
-}
-
 function clampRating(val: unknown): number | null {
     if (typeof val !== 'number' || !Number.isFinite(val)) return null;
     return Math.min(5, Math.max(1, Math.round(val)));
-}
-
-function deriveReadinessState(score: number): 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'REDUCED' | 'REST' {
-    if (score >= 85) return 'EXCELLENT';
-    if (score >= 70) return 'GOOD';
-    if (score >= 55) return 'MODERATE';
-    if (score >= 40) return 'REDUCED';
-    return 'REST';
 }
 
 export async function GET(request: NextRequest) {
@@ -244,6 +228,7 @@ export async function POST(request: NextRequest) {
                 update: {
                     compositeScore: finalScore,
                     state,
+                    ...(subjectiveScore !== null && existing?.confidence === 'LOW' ? { confidence: 'MEDIUM' } : {}),
                     componentScores: mergedComponentScores,
                     reasons,
                     subjectiveJson: mergedSubjective,

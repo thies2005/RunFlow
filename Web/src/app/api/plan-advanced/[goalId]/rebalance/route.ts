@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { previewPlanChange } from '@/lib/plans/plan-change';
 import { buildRebalanceOperations } from '@/lib/plans/rebalance';
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 import { handleError } from '@/lib/errors/handler';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
@@ -23,12 +24,7 @@ export async function POST(
         const { goalId } = await params;
         const body = await request.json().catch(() => ({}));
         const rawToday = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>).todayIso : undefined;
-        const parsedToday = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
-            ? new Date(`${rawToday}T00:00:00.000Z`)
-            : null;
-        const todayIso = parsedToday && Number.isFinite(parsedToday.getTime()) && parsedToday.toISOString().slice(0, 10) === rawToday
-            ? rawToday
-            : new Date().toISOString().slice(0, 10);
+        const todayIso = isValidIsoDate(rawToday) ? rawToday : new Date().toISOString().slice(0, 10);
 
         const goal = await prisma.goal.findFirst({
             where: { id: goalId, userId: session.user.id, deletedAt: null },

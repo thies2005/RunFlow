@@ -543,7 +543,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                                             />
                                         )}
 
-                                        <RaceFuelingCalculator />
+                                        <RaceFuelingCalculator defaultWeightKg={typeof dailyHealth?.weight === 'number' && dailyHealth.weight > 0 ? dailyHealth.weight : 70} />
                                     </div>
                                     <div className="space-y-6 min-w-0">
                                         <div className="health-metrics flex min-w-0 flex-col gap-4">

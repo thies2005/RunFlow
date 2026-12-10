@@ -33,6 +33,22 @@ describe('cross-source activity deduplication', () => {
         expect(same).toBe(false);
     });
 
+    it('rejects zero-duration false positives and mismatched distances', () => {
+        expect(
+            isSameActivityFingerprint(
+                { startDate: new Date('2026-12-10T07:00:00Z'), movingTime: 0, distance: 0 },
+                { startDate: new Date('2026-12-10T07:01:00Z'), movingTime: 0, distance: 0 }
+            )
+        ).toBe(false);
+
+        expect(
+            isSameActivityFingerprint(
+                { startDate: new Date('2026-12-10T07:00:00Z'), movingTime: 1800, distance: 5000 },
+                { startDate: new Date('2026-12-10T07:01:00Z'), movingTime: 1850, distance: 9500 }
+            )
+        ).toBe(false);
+    });
+
     it('ranks FIT_UPLOAD above STRAVA and MANUAL', () => {
         expect(getSourcePriority('FIT_UPLOAD')).toBeGreaterThan(getSourcePriority('STRAVA'));
         expect(getSourcePriority('STRAVA')).toBeGreaterThan(getSourcePriority('MANUAL'));

@@ -77,6 +77,37 @@ describe('zero-dependency activity file parser', () => {
         expect(parsed.laps[0].averageHr).toBe(160);
     });
 
+    it('parses summary-only TCX files with laps and no trackpoints (including XML namespaces)', () => {
+        const tcx = `<?xml version="1.0" encoding="UTF-8"?>
+<tcx:TrainingCenterDatabase>
+  <tcx:Activities>
+    <tcx:Activity Sport="Running">
+      <tcx:Notes>Treadmill 5K</tcx:Notes>
+      <tcx:Lap StartTime="2026-12-10T09:00:00Z">
+        <tcx:TotalTimeSeconds>1500</tcx:TotalTimeSeconds>
+        <tcx:DistanceMeters>5000</tcx:DistanceMeters>
+        <tcx:AverageHeartRateBpm><tcx:Value>152</tcx:Value></tcx:AverageHeartRateBpm>
+      </tcx:Lap>
+    </tcx:Activity>
+  </tcx:Activities>
+</tcx:TrainingCenterDatabase>`;
+
+        const parsed = parseTcxContent(tcx);
+        expect(parsed.format).toBe('TCX');
+        expect(parsed.type).toBe('RUN');
+        expect(parsed.distance).toBe(5000);
+        expect(parsed.elapsedTime).toBe(1500);
+        expect(parsed.averageHr).toBe(152);
+        expect(parsed.laps).toHaveLength(1);
+    });
+
+    it('handles malformed unclosed XML in linear time without ReDoS', () => {
+        const malformed = '<gpx>' + '<trkpt lat="46.7" lon="23.5">'.repeat(4000) + '</gpx>';
+        const t0 = Date.now();
+        expect(() => parseGpxContent(malformed)).toThrow(/no trackpoints/i);
+        expect(Date.now() - t0).toBeLessThan(200);
+    });
+
     it('rejects unsupported file extensions and malformed FIT buffers', () => {
         expect(() => parseActivityFile('notes.txt', new Uint8Array([1, 2, 3]))).toThrow(/unsupported/i);
         expect(() => parseActivityFile('bad.fit', new Uint8Array(20))).toThrow(/FIT/i);

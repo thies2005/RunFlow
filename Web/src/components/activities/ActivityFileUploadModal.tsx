@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useId, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Upload, X, FileCheck2, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
+
+const MAX_BYTES = 20 * 1024 * 1024;
+const ALLOWED_EXT_RE = /\.(fit|gpx|tcx)$/i;
 
 interface ActivityFileUploadModalProps {
     isOpen: boolean;
@@ -11,13 +15,56 @@ interface ActivityFileUploadModalProps {
 }
 
 export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: ActivityFileUploadModalProps) {
+    const queryClient = useQueryClient();
+    const titleId = useId();
+    const nameInputId = useId();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [file, setFile] = useState<File | null>(null);
     const [customName, setCustomName] = useState('');
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [isDragging, setIsDragging] = useState(false);
+
+    const handleClose = useCallback(() => {
+        if (uploading) return;
+        setFile(null);
+        setCustomName('');
+        setError(null);
+        setIsDragging(false);
+        onClose();
+    }, [uploading, onClose]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') handleClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, handleClose]);
 
     if (!isOpen) return null;
+
+    function selectFile(candidate: File | null) {
+        if (!candidate) return;
+        if (!ALLOWED_EXT_RE.test(candidate.name)) {
+            setError('Unsupported file format. Please choose a .FIT, .GPX, or .TCX file.');
+            setFile(null);
+            return;
+        }
+        if (candidate.size === 0) {
+            setError('Selected file is empty.');
+            setFile(null);
+            return;
+        }
+        if (candidate.size > MAX_BYTES) {
+            setError('File exceeds the 20 MB maximum size limit.');
+            setFile(null);
+            return;
+        }
+        setFile(candidate);
+        setError(null);
+    }
 
     async function handleUpload(e: React.FormEvent) {
         e.preventDefault();
@@ -37,13 +84,26 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
             if (!res.ok) {
                 throw new Error(data.error || 'Failed to upload activity file.');
             }
-            if (data.deduplicated) {
+            if (data.enriched) {
+                toast.success(`Enriched existing activity with ${file.name}`);
+            } else if (data.deduplicated) {
                 toast.info(data.message || 'Activity already exists (deduplicated).');
             } else {
                 const pairNote = data.pairedWorkouts > 0 ? ' and paired with your planned workout' : '';
                 toast.success(`Imported "${data.activity?.name || file.name}"${pairNote}`);
             }
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['activities'] }),
+                queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+                queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
+                queryClient.invalidateQueries({ queryKey: ['analytics-stats'] }),
+                queryClient.invalidateQueries({ queryKey: ['plan'] }),
+                queryClient.invalidateQueries({ queryKey: ['plans'] }),
+                queryClient.invalidateQueries({ queryKey: ['plan-advanced'] }),
+                queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+            ]);
             setFile(null);
+            if (fileInputRef.current) fileInputRef.current.value = '';
             setCustomName('');
             onUploaded?.();
             onClose();
@@ -55,14 +115,20 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+        >
             <div className="w-full max-w-md rounded-xl border border-line bg-background-secondary p-5 shadow-xl space-y-4">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-foreground">Import Activity File</h2>
+                    <h2 id={titleId} className="text-base font-semibold text-foreground">Import Activity File</h2>
                     <button
                         type="button"
-                        onClick={onClose}
-                        className="rounded p-1 text-foreground-muted hover:text-foreground"
+                        onClick={handleClose}
+                        disabled={uploading}
+                        className="rounded p-1 text-foreground-muted hover:text-foreground disabled:opacity-50"
                         aria-label="Close modal"
                     >
                         <X className="w-4 h-4" />
@@ -76,40 +142,64 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
 
                 <form onSubmit={handleUpload} className="space-y-3">
                     <div
+                        role="button"
+                        tabIndex={0}
                         onClick={() => fileInputRef.current?.click()}
-                        className="cursor-pointer rounded-lg border-2 border-dashed border-line bg-background p-6 text-center hover:border-accent-blue/60 transition-colors"
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                fileInputRef.current?.click();
+                            }
+                        }}
+                        onDragOver={(e) => {
+                            e.preventDefault();
+                            setIsDragging(true);
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            setIsDragging(false);
+                            const dropped = e.dataTransfer.files?.[0] ?? null;
+                            selectFile(dropped);
+                        }}
+                        className={`cursor-pointer rounded-lg border-2 border-dashed bg-background p-6 text-center transition-colors ${
+                            isDragging
+                                ? 'border-accent-blue bg-accent-blue/10'
+                                : 'border-line hover:border-accent-blue/60'
+                        }`}
                     >
                         <input
                             ref={fileInputRef}
                             type="file"
                             accept=".fit,.gpx,.tcx"
                             className="hidden"
-                            onChange={(e) => {
-                                const selected = e.target.files?.[0] ?? null;
-                                setFile(selected);
-                                setError(null);
-                            }}
+                            onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
                         />
                         {file ? (
                             <div className="flex flex-col items-center gap-1.5">
-                                <FileCheck2 className="w-7 h-7 text-emerald-400" />
+                                <FileCheck2 className="w-7 h-7 text-emerald-500 dark:text-emerald-400" />
                                 <span className="text-sm font-medium text-foreground">{file.name}</span>
                                 <span className="text-[11px] text-foreground-muted">
-                                    {(file.size / 1024).toFixed(1)} KB · Click to change
+                                    {(file.size / 1024).toFixed(1)} KB · Click or drop to replace
                                 </span>
                             </div>
                         ) : (
                             <div className="flex flex-col items-center gap-1.5">
                                 <Upload className="w-7 h-7 text-foreground-muted" />
-                                <span className="text-sm font-medium text-foreground">Choose .FIT, .GPX, or .TCX file</span>
+                                <span className="text-sm font-medium text-foreground">
+                                    {isDragging ? 'Drop your file here' : 'Drag & drop or choose .FIT, .GPX, or .TCX'}
+                                </span>
                                 <span className="text-[11px] text-foreground-muted">Automatic deduplication &amp; workout pairing</span>
                             </div>
                         )}
                     </div>
 
                     <div>
-                        <label className="block text-xs text-foreground-muted mb-1">Custom Title (optional)</label>
+                        <label htmlFor={nameInputId} className="block text-xs text-foreground-muted mb-1">
+                            Custom Title (optional)
+                        </label>
                         <input
+                            id={nameInputId}
                             type="text"
                             value={customName}
                             onChange={(e) => setCustomName(e.target.value)}
@@ -119,7 +209,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                     </div>
 
                     {error && (
-                        <div className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                        <div className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600 dark:text-rose-300">
                             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                             <span>{error}</span>
                         </div>
@@ -128,8 +218,9 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                     <div className="flex justify-end gap-2 pt-1">
                         <button
                             type="button"
-                            onClick={onClose}
-                            className="rounded-md border border-line px-3 py-1.5 text-xs text-foreground-muted hover:text-foreground"
+                            onClick={handleClose}
+                            disabled={uploading}
+                            className="rounded-md border border-line px-3 py-1.5 text-xs text-foreground-muted hover:text-foreground disabled:opacity-50"
                         >
                             Cancel
                         </button>

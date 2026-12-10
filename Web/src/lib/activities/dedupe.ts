@@ -59,26 +59,37 @@ export function isSameActivityFingerprint(
     b: Pick<DedupeFingerprint, 'startDate' | 'movingTime' | 'distance'>
 ): boolean {
     const timeDiff = Math.abs(a.startDate.getTime() - b.startDate.getTime());
-    if (timeDiff > FIVE_MINUTES_MS) return false;
+    if (!Number.isFinite(timeDiff) || timeDiff > FIVE_MINUTES_MS) return false;
 
     const maxDur = Math.max(a.movingTime, b.movingTime);
-    const durDiffPct = maxDur > 0 ? Math.abs(a.movingTime - b.movingTime) / maxDur : 0;
+    const durMatch = maxDur > 0 && Math.abs(a.movingTime - b.movingTime) / maxDur <= 0.2;
 
+    const bothHaveDistance = a.distance >= 100 && b.distance >= 100;
     const maxDist = Math.max(a.distance, b.distance);
-    const distDiffPct = maxDist > 0 ? Math.abs(a.distance - b.distance) / maxDist : 0;
+    const distDiffPct = maxDist > 0 ? Math.abs(a.distance - b.distance) / maxDist : 1;
 
-    // Match if duration within 20% OR distance within 15% (handles indoor vs GPS or auto-pause variance)
-    return durDiffPct <= 0.2 || (maxDist >= 100 && distDiffPct <= 0.15);
+    if (bothHaveDistance) {
+        // When both records have meaningful distance, require distance agreement (<=15%, or <=25% if duration also matches)
+        return distDiffPct <= 0.15 || (durMatch && distDiffPct <= 0.25);
+    }
+
+    // Indoor / trainer / zero-GPS activities: rely on positive duration agreement
+    return durMatch;
 }
 
 export async function findDuplicateActivity(
     tx: Prisma.TransactionClient,
     fp: DedupeFingerprint
 ): Promise<DuplicateMatch | null> {
+    const typeFilter: ActivityType | { in: ActivityType[] } =
+        fp.type === 'RIDE' || fp.type === 'VIRTUAL_RIDE'
+            ? { in: ['RIDE', 'VIRTUAL_RIDE'] }
+            : fp.type;
+
     const candidates = await tx.activity.findMany({
         where: {
             userId: fp.userId,
-            type: fp.type,
+            type: typeFilter,
             startDate: {
                 gte: new Date(fp.startDate.getTime() - FIVE_MINUTES_MS),
                 lte: new Date(fp.startDate.getTime() + FIVE_MINUTES_MS),

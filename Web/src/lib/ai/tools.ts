@@ -263,7 +263,7 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
         );
     }
 
-    if (settings.accessGoals) {
+    if (settings.accessGoals && settings.accessTrainingPlan) {
         tools.push({
             name: 'propose_plan_change',
             description:
@@ -942,7 +942,7 @@ export async function executeCoachTool(
         }
 
         case 'propose_plan_change': {
-            if (!settings.accessGoals) {
+            if (!settings.accessGoals || !settings.accessTrainingPlan) {
                 return { result: { error: 'Training plan access is disabled in AI Settings.' } };
             }
             const goalId = typeof args.goalId === 'string' ? args.goalId.trim() : '';
@@ -966,6 +966,9 @@ export async function executeCoachTool(
                 })
                 .filter((x): x is NonNullable<typeof x> => x !== null);
 
+            if (operations.length > 14) {
+                return { result: { error: 'AI proposals are limited to at most 14 operations at once.' } };
+            }
             if (operations.length === 0) {
                 return { result: { error: 'No valid MOVE or REDUCE operations provided.' } };
             }
@@ -985,6 +988,9 @@ export async function executeCoachTool(
                 safetyAdvisories: preview.safetyAdvisories ?? [],
             };
 
+            if (!preview.changes || preview.changes.length === 0) {
+                return { result: { proposed: false, note: 'No changes needed; workouts already match the requested schedule.' } };
+            }
             return {
                 result: {
                     proposed: true,

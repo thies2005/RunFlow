@@ -567,6 +567,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                             month={cursor}
                             days={days}
                             weeksCount={is4Weeks ? 4 : undefined}
+                            statusTags={statusTags}
                             onWorkoutClick={handleWorkoutClick}
                             onActivityClick={handleActivityClick}
                         />

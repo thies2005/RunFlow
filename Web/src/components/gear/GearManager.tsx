@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useCallback, useId } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, CheckCircle2, Wrench, RotateCcw, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -38,8 +39,7 @@ interface GearItem {
 
 export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
     const fieldId = useId();
-    const [gearList, setGearList] = useState<GearItem[]>([]);
-    const [loading, setLoading] = useState(true);
+    const queryClient = useQueryClient();
     const [showRetired, setShowRetired] = useState(false);
     const [showAddForm, setShowAddForm] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -62,26 +62,23 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
     const [compType, setCompType] = useState<'CHAIN' | 'TIRES' | 'CASSETTE' | 'BRAKE_PADS' | 'INSOLES' | 'OTHER'>('CHAIN');
     const [compMaxKm, setCompMaxKm] = useState('4000');
 
-    const loadGear = useCallback(async () => {
-        setLoading(true);
-        try {
+    const { data: gearList = [], isLoading: loading } = useQuery<GearItem[]>({
+        queryKey: ['gear'],
+        queryFn: async () => {
             const res = await fetch('/api/gear');
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
                 throw new Error(err.error || 'Failed to load gear');
             }
             const data = await res.json();
-            setGearList(data.gear ?? []);
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Failed to load gear');
-        } finally {
-            setLoading(false);
-        }
-    }, []);
+            return data.gear ?? [];
+        },
+        staleTime: 30_000,
+    });
 
-    useEffect(() => {
-        loadGear();
-    }, [loadGear]);
+    const loadGear = useCallback(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['gear'] });
+    }, [queryClient]);
 
     async function handleCreateGear(e: React.FormEvent) {
         e.preventDefault();
@@ -159,7 +156,10 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
             }
             setConfirmDeleteId(null);
             toast.success('Gear removed');
-            await loadGear();
+            await Promise.all([
+                loadGear(),
+                queryClient.invalidateQueries({ queryKey: ['activities'] }),
+            ]);
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Failed to delete gear');
         } finally {

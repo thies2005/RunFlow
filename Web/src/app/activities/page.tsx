@@ -131,7 +131,7 @@ export default function ActivitiesPage() {
                                 <h1 className="text-2xl font-bold text-foreground">Activities</h1>
                             </div>
 
-                            <div className="flex items-center gap-4">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-4">
                                 {/* Type Filter */}
                                 <div className="flex bg-surface p-1 rounded-md border border-line">
                                     <button
@@ -159,6 +159,7 @@ export default function ActivitiesPage() {
 
                                 <button
                                     type="button"
+                                    aria-label="Import activity file"
                                     onClick={() => setIsUploadModalOpen(true)}
                                     className="btn-secondary flex items-center gap-2 py-2 px-3 text-sm"
                                 >
@@ -167,6 +168,8 @@ export default function ActivitiesPage() {
                                 </button>
 
                                 <button
+                                    type="button"
+                                    aria-label="Add manual activity entry"
                                     onClick={() => setIsManualModalOpen(true)}
                                     className="btn-primary flex items-center gap-2 py-2 px-4"
                                 >
@@ -175,6 +178,8 @@ export default function ActivitiesPage() {
                                 </button>
 
                                 <button
+                                    type="button"
+                                    aria-label="Refresh activities"
                                     onClick={() => refetch()}
                                     className="p-2 bg-surface hover:bg-surface-hover text-foreground transition-colors border border-line rounded-md"
                                     disabled={isRefetching}
@@ -193,7 +198,10 @@ export default function ActivitiesPage() {
                                 <select id="activity-source" disabled={deleting} value={source} onChange={event => { setSource(event.target.value); setSelectedIds(new Set()); }} className="bg-surface text-foreground border border-line rounded-md p-2">
                                     <option value="all">All sources</option>
                                     <option value="strava">Strava</option>
-                                    <option value="runflow">RunFlow entries and uploads</option>
+                                    <option value="file_upload">File Uploads (.FIT / .GPX / .TCX)</option>
+                                    <option value="intervals_icu">Intervals.icu</option>
+                                    <option value="manual">Manual entries</option>
+                                    <option value="runflow">All non-Strava</option>
                                 </select>
                                 <label className="flex items-center gap-2 text-sm text-foreground">
                                     <input type="checkbox" checked={allActivities.length > 0 && allActivities.every(a => selectedIds.has(a.id))}

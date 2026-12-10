@@ -2,9 +2,11 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
-    X, Send, Loader2, MessageSquare, Plus, ChevronDown,
-    Dumbbell, Trash2, Check, AlertTriangle, ImagePlus, CheckCheck,
+    X, Send, Loader2, MessageSquare, Plus,
+    Trash2, Check, ImagePlus, CheckCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -91,7 +93,10 @@ function WorkoutCard({ workout, goalId, onApplied }: { workout: WorkoutAction; g
                         notes: workout.notes || null,
                     }),
                 });
-                if (!res.ok) throw new Error('Failed to add workout');
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.error || 'Failed to add workout');
+                }
             } else if (workout.action === 'modify' && workout.workoutId) {
                 const safeWorkoutId = encodeURIComponent(workout.workoutId);
                 const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts/${safeWorkoutId}`, {
@@ -109,13 +114,19 @@ function WorkoutCard({ workout, goalId, onApplied }: { workout: WorkoutAction; g
                         ...(workout.notes !== undefined && { notes: workout.notes }),
                     }),
                 });
-                if (!res.ok) throw new Error('Failed to modify workout');
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.error || 'Failed to modify workout');
+                }
             } else if (workout.action === 'delete' && workout.workoutId) {
                 const safeWorkoutId = encodeURIComponent(workout.workoutId);
                 const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts/${safeWorkoutId}`, {
                     method: 'DELETE',
                 });
-                if (!res.ok) throw new Error('Failed to delete workout');
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.error || 'Failed to delete workout');
+                }
             }
 
             setApplied(true);
@@ -203,42 +214,59 @@ function WorkoutCard({ workout, goalId, onApplied }: { workout: WorkoutAction; g
     );
 }
 
-/** Render a message with workout cards inline + 1-click Batch Apply button when multiple workouts are extracted */
+/** Render a message with Markdown + inline workout cards + 1-click atomic Batch Apply */
 function MessageContent({ content, goalId, onWorkoutApplied }: { content: string; goalId: string; onWorkoutApplied: () => void }) {
     const { cleanText, workouts } = parseWorkoutBlocks(content);
     const [batchApplying, setBatchApplying] = useState(false);
     const [batchApplied, setBatchApplied] = useState(false);
 
-    const addableWorkouts = workouts.filter((w) => w.action === 'add' && w.scheduledDate);
+    const applicableWorkouts = workouts.filter(
+        (w) =>
+            (w.action === 'add' && Boolean(w.scheduledDate)) ||
+            ((w.action === 'modify' || w.action === 'delete') && Boolean(w.workoutId))
+    );
 
     const handleBatchApplyAll = async () => {
-        if (addableWorkouts.length === 0 || batchApplying || batchApplied) return;
+        if (applicableWorkouts.length === 0 || batchApplying || batchApplied) return;
         setBatchApplying(true);
         try {
             const safeGoalId = encodeURIComponent(goalId);
-            for (const workout of addableWorkouts) {
-                const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
+            const res = await fetch(`/api/plan-advanced/${safeGoalId}/workouts/bulk`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    actions: applicableWorkouts.map((workout) => ({
+                        action: workout.action,
+                        workoutId: workout.workoutId,
                         scheduledDate: workout.scheduledDate,
                         workoutType: workout.workoutType || 'RIDE',
-                        customName: workout.customName || null,
-                        description: workout.description || 'Imported from calendar screenshot',
-                        phase: workout.phase === 'OFF' ? 'RECOVERY' : (workout.phase || 'BASE'),
+                        customName: workout.customName ?? null,
+                        description: workout.description ?? (workout.action === 'add' ? 'AI-planned workout' : null),
+                        phase: workout.phase === 'OFF' ? 'RECOVERY' : workout.phase,
                         targetDistance: workout.targetDistance ?? null,
                         targetDuration: workout.targetDuration ?? null,
                         targetFtpPercent: workout.targetFtpPercent ?? null,
-                        notes: workout.notes || null,
-                    }),
-                });
-                if (!res.ok) throw new Error('Failed to import one or more workouts');
+                        notes: workout.notes ?? null,
+                    })),
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || 'Failed to apply plan changes');
             }
             setBatchApplied(true);
-            toast.success(`Imported all ${addableWorkouts.length} workouts to your plan!`);
+            const summaryParts: string[] = [];
+            if (data.added > 0) summaryParts.push(`${data.added} added`);
+            if (data.modified > 0) summaryParts.push(`${data.modified} updated`);
+            if (data.deleted > 0) summaryParts.push(`${data.deleted} removed`);
+            toast.success(
+                summaryParts.length > 0
+                    ? `Plan updated (${summaryParts.join(', ')})`
+                    : `Applied all ${applicableWorkouts.length} plan changes!`
+            );
             onWorkoutApplied();
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Batch import failed');
+            toast.error(err instanceof Error ? err.message : 'Batch apply failed');
         } finally {
             setBatchApplying(false);
         }
@@ -246,11 +274,11 @@ function MessageContent({ content, goalId, onWorkoutApplied }: { content: string
 
     const parts = cleanText.split(/%%WORKOUT_CARD_(\d+)%%/);
     return (
-        <div className="text-[12px] text-foreground-secondary leading-relaxed whitespace-pre-wrap">
-            {addableWorkouts.length > 1 && (
-                <div className="mb-2.5 p-2 rounded-md bg-positive/10 border border-positive/30 flex items-center justify-between gap-2">
+        <div className="text-[12px] text-foreground-secondary leading-relaxed space-y-1.5">
+            {applicableWorkouts.length > 1 && (
+                <div className="mb-2 p-2 rounded-md bg-positive/10 border border-positive/30 flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-positive">
-                        {addableWorkouts.length} Workouts Extracted
+                        {applicableWorkouts.length} Workouts Extracted
                     </span>
                     <button
                         type="button"
@@ -259,14 +287,23 @@ function MessageContent({ content, goalId, onWorkoutApplied }: { content: string
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-positive text-background font-semibold text-[10px] hover:opacity-90 disabled:opacity-50"
                     >
                         {batchApplying ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCheck className="w-3 h-3" />}
-                        {batchApplied ? 'All Imported' : `Apply All (${addableWorkouts.length})`}
+                        {batchApplied ? 'All Applied' : `Apply All (${applicableWorkouts.length})`}
                     </button>
                 </div>
             )}
             {parts.map((part, i) => {
-                // Even indices are text, odd indices are workout card indices
+                // Even indices are markdown text, odd indices are workout card indices
                 if (i % 2 === 0) {
-                    return <span key={i}>{part}</span>;
+                    const trimmed = part.trim();
+                    if (!trimmed) return null;
+                    return (
+                        <div
+                            key={i}
+                            className="prose prose-xs dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:text-foreground prose-headings:font-semibold prose-headings:my-2 prose-h3:text-[13px] prose-h4:text-[12px] prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-strong:text-foreground prose-code:text-[11px] prose-code:bg-background-tertiary prose-code:px-1 prose-code:rounded prose-a:text-accent-blue"
+                        >
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{trimmed}</ReactMarkdown>
+                        </div>
+                    );
                 }
                 const idx = parseInt(part, 10);
                 const workout = workouts[idx];
@@ -323,7 +360,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
         }
     };
 
-    const insertMention = (option: string) => {
+    const insertMention = useCallback((option: string) => {
         if (!inputRef.current) return;
         const cursor = inputRef.current.selectionStart;
         const textBefore = input.slice(0, cursor);
@@ -339,7 +376,7 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
                 inputRef.current?.setSelectionRange(newBefore.length, newBefore.length);
             }, 0);
         }
-    };
+    }, [input]);
 
     // Auto-scroll on new content
     useEffect(() => {
@@ -357,6 +394,8 @@ export function AiChatPanel({ goalId, isOpen, onClose }: AiChatPanelProps) {
 
     const handleWorkoutApplied = useCallback(() => {
         queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
+        queryClient.invalidateQueries({ queryKey: ['plan'] });
+        queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
     }, [goalId, queryClient]);
 
     const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {

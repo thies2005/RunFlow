@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp, CalendarClock, Check, Undo2, AlertTriangle } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp, CalendarClock, Check, Undo2, AlertTriangle, ExternalLink } from 'lucide-react';
 
 export interface CoachVisualCardData {
-    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal' | 'advanced_plan_editor';
     data: Record<string, unknown>;
 }
 
@@ -420,9 +421,18 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                     <CalendarClock className="w-3.5 h-3.5 text-accent-blue" />
                     Proposed Plan Adjustment
                 </span>
-                <span className="text-[11px] font-mono text-foreground-muted">
-                    {data.changes?.length ?? data.operations.length} change{(data.changes?.length ?? data.operations.length) === 1 ? '' : 's'}
-                </span>
+                <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono text-foreground-muted">
+                        {data.changes?.length ?? data.operations.length} change{(data.changes?.length ?? data.operations.length) === 1 ? '' : 's'}
+                    </span>
+                    <Link
+                        href={`/plan-advanced/${encodeURIComponent(data.goalId)}`}
+                        className="inline-flex items-center gap-1 text-[11px] text-accent-blue hover:underline"
+                    >
+                        Advanced Editor
+                        <ExternalLink className="w-3 h-3" />
+                    </Link>
+                </div>
             </div>
 
             {data.reason && <p className="text-foreground-muted leading-relaxed">{data.reason}</p>}
@@ -501,6 +511,41 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
     );
 }
 
+interface AdvancedEditorPayload {
+    goalId?: string;
+    url?: string;
+    title?: string;
+    reason?: string;
+}
+
+function AdvancedPlanEditorCard({ data }: { data: AdvancedEditorPayload }) {
+    const href =
+        typeof data?.url === 'string' && data.url.startsWith('/plan-advanced')
+            ? data.url
+            : data?.goalId
+                ? `/plan-advanced/${encodeURIComponent(data.goalId)}`
+                : '/plan-advanced';
+
+    return (
+        <div className="rounded-lg border border-accent-orange/35 bg-accent-orange/10 p-3.5 text-xs shadow-sm space-y-2">
+            <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                <CalendarClock className="w-3.5 h-3.5 text-accent-orange" />
+                {data?.title || 'Open Advanced Plan Editor'}
+            </div>
+            {data?.reason && <p className="text-foreground-muted leading-relaxed">{data.reason}</p>}
+            <div className="pt-0.5">
+                <Link
+                    href={href}
+                    className="inline-flex items-center gap-1.5 rounded bg-accent-orange px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90 transition-opacity"
+                >
+                    Open Advanced Plan Editor
+                    <ExternalLink className="w-3 h-3" />
+                </Link>
+            </div>
+        </div>
+    );
+}
+
 export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData[] }) {
     if (!cards || cards.length === 0) return null;
 
@@ -516,6 +561,9 @@ export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData
                 if (card.type === 'plan_change_proposal') {
                     const proposal = card.data as unknown as PlanChangeProposalPayload;
                     return <PlanChangeProposalCard key={`plan-${proposal?.proposalHash ?? idx}`} data={proposal} />;
+                }
+                if (card.type === 'advanced_plan_editor') {
+                    return <AdvancedPlanEditorCard key={`adv-${idx}`} data={card.data as unknown as AdvancedEditorPayload} />;
                 }
                 return null;
             })}

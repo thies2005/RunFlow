@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 import { isValidIsoDate } from '@/lib/readiness/serialization';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 const VALID_STATUSES = new Set(['SICK', 'INJURED', 'TRAVEL', 'REST']);
 const ALLOWED_SPORTS = new Set(['RUN', 'BIKE', 'SWIM', 'STRENGTH', 'OTHER']);
@@ -115,17 +117,34 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const tag = await prisma.calendarStatusTag.create({
-            data: {
-                userId: session.user.id,
-                status,
-                startDate: new Date(`${startDateStr}T00:00:00.000Z`),
-                endDate: new Date(`${endDateStr}T23:59:59.999Z`),
-                affectedSports,
-                volumeReductionPct,
-                notes,
-            },
+        const isHealthTag = status === 'SICK' || status === 'INJURED';
+        if (isHealthTag && await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
+        const tag = await prisma.$transaction(async (tx) => {
+            if (isHealthTag) {
+                await lockHealthDataUser(tx, session.user.id);
+                if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                    return null;
+                }
+            }
+            return tx.calendarStatusTag.create({
+                data: {
+                    userId: session.user.id,
+                    status,
+                    startDate: new Date(`${startDateStr}T00:00:00.000Z`),
+                    endDate: new Date(`${endDateStr}T23:59:59.999Z`),
+                    affectedSports,
+                    volumeReductionPct,
+                    notes,
+                },
+            });
         });
+
+        if (!tag) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
 
         return NextResponse.json({
             tag: {

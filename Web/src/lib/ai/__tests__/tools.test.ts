@@ -243,4 +243,22 @@ describe('AI Coach tool registry (tools.ts)', () => {
         );
         expect(out.widgetMarker).toContain('"amount":0.5');
     });
+
+    it('propose_plan_change returns an advanced_plan_editor link card when >14 operations are requested', async () => {
+        const ops = Array.from({ length: 15 }, (_, i) => ({
+            type: 'MOVE',
+            workoutId: `w-${i}`,
+            scheduledDate: '2026-12-20',
+        }));
+
+        const out = await executeCoachTool(
+            'propose_plan_change',
+            { goalId: 'goal-abc', reason: 'Restructure entire month', operations: ops },
+            { userId: 'user-1', settings: makeSettings() }
+        );
+
+        expect(out.result.editorUrl).toBe('/plan-advanced/goal-abc');
+        expect(out.card?.type).toBe('advanced_plan_editor');
+        expect(out.card?.data?.url).toBe('/plan-advanced/goal-abc');
+    });
 });

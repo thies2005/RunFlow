@@ -52,18 +52,26 @@ export function ActivityPostWorkoutBar({
 
     useEffect(() => {
         let cancelled = false;
-        fetch('/api/gear')
-            .then((r) => (r.ok ? r.json() : null))
-            .then((gearData) => {
-                if (!cancelled && Array.isArray(gearData?.gear)) {
-                    setGearOptions(gearData.gear);
+        const fetchGear = async (): Promise<GearOption[]> => {
+            const r = await fetch('/api/gear');
+            if (!r.ok) return [];
+            const gearData = await r.json();
+            return Array.isArray(gearData?.gear) ? gearData.gear : [];
+        };
+        const promise = queryClient
+            ? queryClient.fetchQuery({ queryKey: ['gear'], queryFn: fetchGear, staleTime: 30_000 })
+            : fetchGear();
+        promise
+            .then((items) => {
+                if (!cancelled && Array.isArray(items)) {
+                    setGearOptions(items);
                 }
             })
             .catch(() => {});
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [queryClient]);
 
     useEffect(() => {
         if (hasInitialActivity) {

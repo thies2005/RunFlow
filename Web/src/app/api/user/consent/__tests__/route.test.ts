@@ -30,6 +30,7 @@ const EXPECTED_HEALTH_TABLES = [
     'foodFavorite',
     'userNutritionTarget',
     'foodItem',
+    'calendarStatusTag',
 ];
 
 jest.mock('@/lib/db', () => {
@@ -99,6 +100,7 @@ jest.mock('@/lib/db', () => {
         foodFavorite: recorder('foodFavorite'),
         userNutritionTarget: recorder('userNutritionTarget'),
         foodItem: recorder('foodItem'),
+        calendarStatusTag: recorder('calendarStatusTag'),
         // Like Prisma's batch transaction, operations run in array order.
         $transaction: jest.fn(async (operations: Array<Promise<unknown>>) => {
             const results: unknown[] = [];

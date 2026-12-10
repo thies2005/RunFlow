@@ -33,7 +33,7 @@ import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib
 import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export interface CoachVisualCard {
-    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal' | 'advanced_plan_editor';
     data: Record<string, unknown>;
 }
 
@@ -263,7 +263,7 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
         tools.push({
             name: 'propose_plan_change',
             description:
-                'Propose a safe, reviewable adjustment to the athlete\'s active training plan (MOVE a workout to another YYYY-MM-DD date, or REDUCE a time-based workout\'s targetDurationSeconds). Does NOT modify the plan immediately—returns an interactive Approve/Undo card for the user. Call get_training_plan first to obtain exact goalId and workoutId values.',
+                'Propose a safe, reviewable adjustment to the athlete\'s active training plan (MOVE a workout to another YYYY-MM-DD date, or REDUCE a time-based workout\'s targetDurationSeconds, up to 14 operations). Does NOT modify the plan immediately—returns an interactive Approve/Undo card for the user. Call get_training_plan first to obtain exact goalId and workoutId values. For bigger plan changes (adding/deleting workouts, restructuring weeks, >14 operations), direct the athlete to the Advanced Plan Editor using the goal\'s editorUrl link.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -938,6 +938,7 @@ export async function executeCoachTool(
                         raceDate: g.raceDate?.toISOString().slice(0, 10) ?? null,
                         targetTimeSec: g.targetTime,
                         currentVdot: g.currentVdot,
+                        editorUrl: `/plan-advanced/${g.id}`,
                     })),
                     workouts: workouts.map((w) => ({
                         id: w.id,
@@ -978,16 +979,47 @@ export async function executeCoachTool(
                 })
                 .filter((x): x is NonNullable<typeof x> => x !== null);
 
+            const editorUrl = `/plan-advanced/${encodeURIComponent(goalId)}`;
             if (operations.length > 14) {
-                return { result: { error: 'AI proposals are limited to at most 14 operations at once.' } };
+                return {
+                    result: {
+                        error: 'This adjustment exceeds 14 operations. Direct the athlete to the Advanced Plan Editor.',
+                        editorUrl,
+                    },
+                    card: {
+                        type: 'advanced_plan_editor',
+                        data: {
+                            goalId,
+                            url: editorUrl,
+                            title: 'Bigger Plan Changes — Open Advanced Plan Editor',
+                            reason: reason || 'Use the Advanced Plan Editor AI Chat to add, remove, or restructure multiple weeks of workouts at once.',
+                        },
+                    },
+                };
             }
             if (operations.length === 0) {
-                return { result: { error: 'No valid MOVE or REDUCE operations provided.' } };
+                return { result: { error: 'No valid MOVE or REDUCE operations provided.', editorUrl } };
             }
 
             const preview = await previewPlanChange({ userId, goalId, operations });
             if ('error' in preview) {
-                return { result: { error: preview.error, status: preview.status } };
+                const isComplexEdit = preview.status === 422;
+                return {
+                    result: { error: preview.error, status: preview.status, editorUrl },
+                    ...(isComplexEdit
+                        ? {
+                              card: {
+                                  type: 'advanced_plan_editor' as const,
+                                  data: {
+                                      goalId,
+                                      url: editorUrl,
+                                      title: 'Edit in Advanced Plan Editor',
+                                      reason: 'Some requested workouts require full editing (e.g., distance-based intervals or structural changes). Open the Advanced Plan Editor to apply them.',
+                                  },
+                              },
+                          }
+                        : {}),
+                };
             }
 
             const cardData: Record<string, unknown> = {

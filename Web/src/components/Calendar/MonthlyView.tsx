@@ -7,18 +7,27 @@ import type { DayEntry } from './metrics';
 import { COMPLIANCE_BORDER_CLASS, fmtKm, getComplianceBand, resolveActivityTss } from './metrics';
 import { colorsFor } from './workoutColors';
 import type { MockActivity, MockWorkout } from './mockData';
+import type { CalendarStatusTagItem } from './WeeklyView';
+
+const STATUS_TAG_PILL_STYLE: Record<string, string> = {
+    SICK: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30',
+    INJURED: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+    TRAVEL: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30',
+    REST: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+};
 
 interface MonthlyViewProps {
     month: Date;
     days: Map<string, DayEntry>;
     weeksCount?: number;
-    onWorkoutClick?: (workout: MockWorkout) => void;
-    onActivityClick?: (activity: MockActivity) => void;
+    statusTags?: CalendarStatusTagItem[];
+    onWorkoutClick?: (_workout: MockWorkout) => void;
+    onActivityClick?: (_activity: MockActivity) => void;
 }
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export function MonthlyView({ month, days, weeksCount, onWorkoutClick, onActivityClick }: MonthlyViewProps) {
+export function MonthlyView({ month, days, weeksCount, statusTags = [], onWorkoutClick, onActivityClick }: MonthlyViewProps) {
     const weeks = useMemo(() => {
         if (weeksCount === 4) {
             const gridStart = startOfWeek(month, { weekStartsOn: 1 });
@@ -73,6 +82,7 @@ export function MonthlyView({ month, days, weeksCount, onWorkoutClick, onActivit
                                 day={day}
                                 month={month}
                                 days={days}
+                                statusTags={statusTags}
                                 onWorkoutClick={onWorkoutClick}
                                 onActivityClick={onActivityClick}
                             />
@@ -88,16 +98,23 @@ function DayCell({
     day,
     month,
     days,
+    statusTags,
     onWorkoutClick,
     onActivityClick,
 }: {
     day: Date;
     month: Date;
     days: Map<string, DayEntry>;
-    onWorkoutClick?: (workout: MockWorkout) => void;
-    onActivityClick?: (activity: MockActivity) => void;
+    statusTags: CalendarStatusTagItem[];
+    onWorkoutClick?: (_workout: MockWorkout) => void;
+    onActivityClick?: (_activity: MockActivity) => void;
 }) {
     const key = format(day, 'yyyy-MM-dd');
+    const dayStatusTags = statusTags.filter((t) => {
+        const s = (t.startDate || '').slice(0, 10);
+        const e = (t.endDate || t.startDate || '').slice(0, 10);
+        return s !== '' && key >= s && key <= e;
+    });
     const { isOver, setNodeRef } = useDroppable({
         id: `day-${key}`,
         data: { date: key },
@@ -139,6 +156,23 @@ function DayCell({
                     <span className="text-[9px] text-foreground-muted font-medium font-mono">{trimp.toFixed(0)}</span>
                 )}
             </div>
+
+            {dayStatusTags.length > 0 && (
+                <div className="flex flex-wrap gap-0.5 mt-0.5">
+                    {dayStatusTags.slice(0, 2).map((t) => {
+                        const label = (t.status || t.type || 'REST').toUpperCase();
+                        return (
+                            <span
+                                key={t.id}
+                                title={t.notes || label}
+                                className={`px-1 py-0.2 rounded border text-[8px] font-semibold uppercase tracking-wide leading-tight ${STATUS_TAG_PILL_STYLE[label] ?? STATUS_TAG_PILL_STYLE.REST}`}
+                            >
+                                {label}
+                            </span>
+                        );
+                    })}
+                </div>
+            )}
 
             {/* workout dots / planned dots */}
             {entry && (

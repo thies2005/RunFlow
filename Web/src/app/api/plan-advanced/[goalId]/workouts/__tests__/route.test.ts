@@ -30,7 +30,10 @@ jest.mock('@/lib/db', () => ({
 jest.mock('@/lib/rateLimit', () => ({
     checkRateLimitAsync: jest.fn(),
     getClientIdentifier: jest.fn(),
-    RATE_LIMITS: { settings: { limit: 10, windowSeconds: 60, prefix: 'settings' } },
+    RATE_LIMITS: {
+        settings: { limit: 10, windowSeconds: 60, prefix: 'settings' },
+        planEdits: { limit: 60, windowSeconds: 60, prefix: 'plan-edits' },
+    },
     rateLimitHeaders: jest.fn(() => ({})),
 }));
 
@@ -40,7 +43,7 @@ jest.mock('@/lib/plans/snapshot', () => ({
 
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
-import { checkRateLimitAsync } from '@/lib/rateLimit';
+import { RATE_LIMITS, checkRateLimitAsync } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
 
 function buildRequest(goalId = 'goal-1'): Request {
@@ -178,5 +181,12 @@ describe('POST /api/plan-advanced/[goalId]/workouts', () => {
         expect(first.status).toBe(201);
         expect(second.status).toBe(201);
         expect((await first.json()).workout.id).not.toBe((await second.json()).workout.id);
+    });
+
+    it('budgets a create as a plan edit, so an editing session is not cut off after ten', async () => {
+        const response = await POST(createRequest('goal-1'), routeContext('goal-1'));
+
+        expect(response.status).toBe(201);
+        expect((checkRateLimitAsync as jest.Mock).mock.calls[0][1]).toEqual(RATE_LIMITS.planEdits);
     });
 });

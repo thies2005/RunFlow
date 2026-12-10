@@ -111,7 +111,7 @@ export async function POST(req: Request, ctx: RouteContext) {
         }
 
         const clientId = getClientIdentifier(req);
-        const rateLimitResult = await checkRateLimitAsync(clientId, RATE_LIMITS.settings);
+        const rateLimitResult = await checkRateLimitAsync(clientId, RATE_LIMITS.planEdits);
         if (!rateLimitResult.allowed) {
             return NextResponse.json(
                 { error: 'Too many requests. Please try again later.' },

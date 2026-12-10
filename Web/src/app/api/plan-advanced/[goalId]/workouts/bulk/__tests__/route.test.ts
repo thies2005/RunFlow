@@ -7,7 +7,7 @@
  * under the Goal row lock inside the write transaction.
  */
 
-import { PATCH } from '../route';
+import { PATCH, POST } from '../route';
 
 jest.mock('@/lib/mobile/auth', () => ({
     getAuthenticatedUser: jest.fn(),
@@ -16,7 +16,10 @@ jest.mock('@/lib/mobile/auth', () => ({
 jest.mock('@/lib/rateLimit', () => ({
     checkRateLimitAsync: jest.fn(),
     getClientIdentifier: jest.fn(),
-    RATE_LIMITS: { settings: { limit: 10, windowSeconds: 60, prefix: 'settings' } },
+    RATE_LIMITS: {
+        settings: { limit: 10, windowSeconds: 60, prefix: 'settings' },
+        planEdits: { limit: 60, windowSeconds: 60, prefix: 'plan-edits' },
+    },
     rateLimitHeaders: jest.fn(() => ({})),
 }));
 
@@ -24,10 +27,16 @@ jest.mock('@/lib/plans/snapshot', () => ({
     createSnapshot: jest.fn(),
 }));
 
+jest.mock('@/lib/redis', () => ({
+    invalidateUserDashboardCache: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('@/lib/db', () => ({
     prisma: {
         goal: { findFirst: jest.fn() },
+        planSnapshot: { findUnique: jest.fn(), update: jest.fn() },
         workout: {
+            create: jest.fn(),
             findMany: jest.fn(),
             deleteMany: jest.fn(),
             updateMany: jest.fn(),
@@ -40,8 +49,9 @@ jest.mock('@/lib/db', () => ({
 
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
-import { checkRateLimitAsync } from '@/lib/rateLimit';
+import { RATE_LIMITS, checkRateLimitAsync } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 
 const goal = { id: 'goal-1', userId: 'user-1', requireWorkoutRevisions: false };
 
@@ -55,9 +65,10 @@ const operations = [
     { operation: 'CHANGE_INTENSITY', params: { paceAdjustment: 5 } },
 ];
 
-function request(body: unknown) {
+function request(body: unknown, method = 'PATCH', key?: string) {
     return new Request('http://localhost/api/plan-advanced/goal-1/workouts/bulk', {
-        method: 'PATCH',
+        method,
+        headers: key ? { 'Idempotency-Key': key } : undefined,
         body: JSON.stringify(body),
     });
 }
@@ -66,6 +77,7 @@ const ctx = { params: Promise.resolve({ goalId: 'goal-1' }) };
 
 function expectNothingWritten() {
     expect(createSnapshot).not.toHaveBeenCalled();
+    expect(prisma.workout.create).not.toHaveBeenCalled();
     expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
     expect(prisma.workout.updateMany).not.toHaveBeenCalled();
     expect(prisma.workout.update).not.toHaveBeenCalled();
@@ -148,5 +160,119 @@ describe('PATCH /api/plan-advanced/[goalId]/workouts/bulk on a legacy plan', () 
         expect(snapshot).toBeLessThan(mutation);
         expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before bulk DELETE', 'bulk_delete', prisma);
         expect(prisma.workout.deleteMany).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('POST /api/plan-advanced/[goalId]/workouts/bulk', () => {
+    const modify = { action: 'modify', workoutId: 'w-1', notes: 'Keep it easy' };
+
+    it('only writes fields supplied for a modification', async () => {
+        const response = await POST(request({ actions: [modify] }, 'POST'), ctx);
+
+        expect(response.status).toBe(201);
+        expect(await response.json()).toEqual({ success: true, added: 0, modified: 1, deleted: 0 });
+        expect(prisma.workout.updateMany).toHaveBeenCalledWith(
+            expect.objectContaining({ data: { notes: 'Keep it easy' } }),
+        );
+    });
+
+    it('rejects a stale workout ID instead of reporting batch success', async () => {
+        (prisma.workout.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+        const response = await POST(request({
+            actions: [modify, { scheduledDate: '2026-12-11', workoutType: 'EASY' }],
+        }, 'POST'), ctx);
+
+        expect(response.status).toBe(400);
+        expect(prisma.workout.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid calendar date before snapshotting', async () => {
+        const response = await POST(request({ actions: [{ scheduledDate: '2026-02-30' }] }, 'POST'), ctx);
+
+        expect(response.status).toBe(400);
+        expectNothingWritten();
+    });
+
+    it('refuses an enrolled plan under the Goal lock', async () => {
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ requireWorkoutRevisions: true }]);
+        const response = await POST(request({ actions: [modify] }, 'POST'), ctx);
+
+        expect(response.status).toBe(428);
+        expect(await response.json()).toEqual({ error: 'REVISION_REQUIRED', resolution: 'UPDATE_CLIENT_AND_REVIEW' });
+        expectNothingWritten();
+    });
+
+    it('replays a saved result without applying the edits twice', async () => {
+        (createSnapshot as jest.Mock).mockResolvedValue({ id: 'snapshot-1' });
+        const body = { actions: [modify] };
+        const key = 'ai-edit-1';
+        const first = await POST(request(body, 'POST', key), ctx);
+        const saved = (prisma.planSnapshot.update as jest.Mock).mock.calls[0][0].data;
+        (prisma.planSnapshot.findUnique as jest.Mock).mockResolvedValueOnce(saved);
+
+        const retry = await POST(request(body, 'POST', key), ctx);
+
+        expect(first.status).toBe(201);
+        expect(retry.status).toBe(200);
+        expect(await retry.json()).toEqual(await first.json());
+        expect(prisma.workout.updateMany).toHaveBeenCalledTimes(1);
+        expect(createSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('creates workouts only after the Goal lock and the undo snapshot', async () => {
+        const response = await POST(request({
+            actions: [{ scheduledDate: '2026-12-15T00:00:00Z', workoutType: 'Tempo', targetDuration: 3660.6 }],
+        }, 'POST'), ctx);
+
+        expect(response.status).toBe(201);
+        expect(await response.json()).toEqual({ success: true, added: 1, modified: 0, deleted: 0 });
+        // Card clicks and manual edits share the plan-edit budget, not the 10/min one of the AI chat.
+        expect((checkRateLimitAsync as jest.Mock).mock.calls[0][1]).toEqual(RATE_LIMITS.planEdits);
+        const order = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
+        expect(order(prisma.$queryRaw as jest.Mock)).toBeLessThan(order(createSnapshot as jest.Mock));
+        expect(order(createSnapshot as jest.Mock)).toBeLessThan(order(prisma.workout.create as jest.Mock));
+        expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before AI batch apply (1 changes)', 'ai_batch_apply', prisma);
+        expect(prisma.workout.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+            goalId: 'goal-1',
+            scheduledDate: new Date('2026-12-15'),
+            workoutType: 'TEMPO',
+            phase: 'BASE',
+            targetDuration: 3661,
+        }) });
+    });
+
+    it('rejects more actions than one request may carry', async () => {
+        const actions = Array.from({ length: 101 }, () => ({ scheduledDate: '2026-12-15', workoutType: 'EASY' }));
+
+        expect((await POST(request({ actions }, 'POST'), ctx)).status).toBe(400);
+        expectNothingWritten();
+    });
+
+    it('rejects an oversized body before parsing it', async () => {
+        const actions = [{ scheduledDate: '2026-12-15', notes: 'x'.repeat(600 * 1024) }];
+
+        expect((await POST(request({ actions }, 'POST'), ctx)).status).toBe(413);
+        expectNothingWritten();
+    });
+
+    it('answers 409 when an idempotency key is reused for a different edit', async () => {
+        (prisma.planSnapshot.findUnique as jest.Mock).mockResolvedValue({ requestHash: 'another-edit', result: null });
+
+        const response = await POST(request({ actions: [modify] }, 'POST', 'ai-edit-1'), ctx);
+
+        expect(response.status).toBe(409);
+        expectNothingWritten();
+    });
+
+    it('abandons the whole batch when a later action targets a workout that is gone', async () => {
+        (prisma.workout.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+        const add = { scheduledDate: '2026-12-15', workoutType: 'EASY' };
+
+        const response = await POST(request({ actions: [add, modify] }, 'POST'), ctx);
+
+        // The rejection leaves the transaction callback, so Prisma discards the earlier create.
+        expect(response.status).toBe(400);
+        expect(prisma.workout.create).toHaveBeenCalledTimes(1);
+        expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
     });
 });

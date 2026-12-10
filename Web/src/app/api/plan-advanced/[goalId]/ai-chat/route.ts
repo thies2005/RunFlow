@@ -95,6 +95,8 @@ If the user attaches a screenshot/photo of a training calendar (e.g. MyWhoosh ca
 Always include the workout blocks when suggesting concrete changes. Multiple blocks can be included in a single response.
 Always wrap each workout block in the \`\`\`workout fence.
 Always use valid JSON inside workout blocks.
+For modify actions, include the existing workoutId and only the fields you intend to change.
+For delete actions, include only the action and workoutId. For add actions, include scheduledDate and workoutType.
 Distance is in meters, duration in seconds.
 
 ## Response Guidelines

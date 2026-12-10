@@ -33,7 +33,16 @@ export async function resolveStravaGear(
     const stravaGearId = activity.gear_id || activity.gear?.id || null;
     if (!stravaGearId) return null;
     try {
-        const isBike = activity.type === 'Ride' || activity.type === 'VirtualRide' || activity.type === 'GravelRide' || activity.type === 'MountainBikeRide';
+        const isBike =
+            stravaGearId.startsWith('b') ||
+            activity.type === 'Ride' ||
+            activity.type === 'VirtualRide' ||
+            activity.type === 'GravelRide' ||
+            activity.type === 'MountainBikeRide' ||
+            activity.type === 'EBikeRide' ||
+            activity.type === 'EMountainBikeRide' ||
+            activity.type === 'Handcycle' ||
+            activity.type === 'Velomobile';
         const gearName = (activity.gear?.name && activity.gear.name.trim()) || stravaGearId;
         const gear = await prisma.gear.upsert({
             where: { userId_externalId: { userId, externalId: stravaGearId } },
@@ -42,12 +51,15 @@ export async function resolveStravaGear(
                 externalId: stravaGearId,
                 name: gearName,
                 type: isBike ? 'BIKE' : 'SHOE',
-                maxDistanceMeters: isBike ? 15_000_000 : 700_000,
+                maxDistanceMeters: isBike ? 20_000_000 : 700_000,
                 isPrimary: false,
             },
-            update: activity.gear?.name ? { name: gearName } : {},
-            select: { id: true },
+            update: {},
+            select: { id: true, name: true },
         });
+        if (activity.gear?.name && gear.name === stravaGearId && gearName !== stravaGearId) {
+            await prisma.gear.update({ where: { id: gear.id }, data: { name: gearName } }).catch(() => {});
+        }
         return gear.id;
     } catch (err) {
         logger.warn('Failed to resolve Strava gear', {
@@ -81,7 +93,8 @@ export async function persistActivityLaps(
             prisma.lap.deleteMany({ where: { activityId: activityDbId } }),
             prisma.lap.createMany({
                 data: laps.map((lap, idx) => {
-                    const startDate = lap.start_date ? new Date(lap.start_date) : fallbackStartDate;
+                    const rawStart = lap.start_date ? new Date(lap.start_date) : null;
+                    const startDate = rawStart && Number.isFinite(rawStart.getTime()) ? rawStart : fallbackStartDate;
                     const durSec = Math.max(0, Math.round(lap.elapsed_time ?? lap.moving_time ?? 0));
                     return {
                     activityId: activityDbId,
@@ -137,7 +150,7 @@ export async function saveActivitiesToDatabase(
         const duplicateCandidates = newActivities.length > 0 ? await tx.activity.findMany({
             where: {
                 userId,
-                OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }],
+                OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null, source: { in: ['MANUAL', 'HEALTH_CONNECT', 'GPX_UPLOAD', 'TCX_UPLOAD'] } }],
                 startDate: {
                     gte: new Date(Math.min(...newActivities.map(a => a.data.startDate.getTime())) - fiveMinutes),
                     lte: new Date(Math.max(...newActivities.map(a => a.data.startDate.getTime())) + fiveMinutes),
@@ -159,6 +172,8 @@ export async function saveActivitiesToDatabase(
                         where: { id: duplicate.id },
                         data: {
                             stravaId: safeBigInt(activityId),
+                            source: 'STRAVA',
+                            externalId: String(activityId),
                             ...data,
                             type: validateActivityType(data.type),
                             updatedAt: new Date()
@@ -170,6 +185,8 @@ export async function saveActivitiesToDatabase(
                         data: {
                             userId,
                             stravaId: safeBigInt(activityId),
+                            source: 'STRAVA',
+                            externalId: String(activityId),
                             ...data,
                             type: validateActivityType(data.type),
                         },
@@ -223,24 +240,41 @@ export type WebhookActivityJob = Pick<StravaWebhookJob, 'userId' | 'activityId' 
 
 export async function upsertWebhookActivity(
     job: WebhookActivityJob,
-    data: ActivityData
-): Promise<{ created: boolean; id: string; startDate: Date } | null> {
+    data: ActivityData,
+    gearId?: string | null
+): Promise<{ created: boolean; id: string; startDate: Date; skipped?: boolean } | null> {
     const { userId, activityId, version, fitnessFrom } = job;
     const type = validateActivityType(data.type);
     return prisma.$transaction(async tx => {
         const existing = await tx.activity.findUnique({
             where: { stravaId: activityId },
-            select: { id: true, userId: true, startDate: true },
+            select: { id: true, userId: true, startDate: true, source: true },
         });
         if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
 
-        // Deduplicate against manual/Health Connect activities (stravaId < 0)
+        // Deduplicate against lower-priority activities while protecting FIT_UPLOAD / INTERVALS_ICU
         const fiveMinutes = 5 * 60 * 1000;
         const activityTimestamp = data.startDate.getTime();
-        const previous = existing ?? await tx.activity.findFirst({
+        const higherPriorityDup = existing ? null : await tx.activity.findFirst({
             where: {
                 userId,
-                OR: [{ stravaId: { lt: 0n } }, { stravaId: null }],
+                source: { in: ['FIT_UPLOAD', 'INTERVALS_ICU'] },
+                type,
+                startDate: {
+                    gte: new Date(activityTimestamp - fiveMinutes),
+                    lte: new Date(activityTimestamp + fiveMinutes),
+                },
+            },
+            select: { id: true, startDate: true },
+        });
+
+        const previous = existing ?? (higherPriorityDup ? null : await tx.activity.findFirst({
+            where: {
+                userId,
+                OR: [
+                    { stravaId: { lt: 0n } },
+                    { stravaId: null, source: { in: ['MANUAL', 'HEALTH_CONNECT', 'GPX_UPLOAD', 'TCX_UPLOAD'] } },
+                ],
                 type,
                 startDate: {
                     gte: new Date(activityTimestamp - fiveMinutes),
@@ -248,8 +282,8 @@ export async function upsertWebhookActivity(
                 }
             },
             select: { id: true, startDate: true },
-        });
-        const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? data.startDate),
+        }));
+        const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? higherPriorityDup?.startDate ?? data.startDate),
             +(fitnessFrom ?? data.startDate)));
         // Keep the original day even if the worker crashes after the activity moves.
         const marked = await tx.stravaWebhookJob.updateMany({
@@ -257,15 +291,35 @@ export async function upsertWebhookActivity(
         });
         if (marked.count === 0) return null;
 
+        if (higherPriorityDup) {
+            return { created: false, id: higherPriorityDup.id, startDate, skipped: true };
+        }
+
         if (previous) {
             await tx.activity.update({
                 where: { id: previous.id },
-                data: { ...data, stravaId: activityId, type, updatedAt: new Date() },
+                data: {
+                    ...data,
+                    stravaId: activityId,
+                    source: 'STRAVA',
+                    externalId: String(activityId),
+                    ...(gearId ? { gearId } : {}),
+                    type,
+                    updatedAt: new Date(),
+                },
             });
             return { created: false, id: previous.id, startDate };
         }
         const activity = await tx.activity.create({
-            data: { ...data, userId, stravaId: activityId, type },
+            data: {
+                ...data,
+                userId,
+                stravaId: activityId,
+                source: 'STRAVA',
+                externalId: String(activityId),
+                ...(gearId ? { gearId } : {}),
+                type,
+            },
         });
         return { created: true, id: activity.id, startDate };
     });
@@ -336,7 +390,7 @@ export async function fetchExistingActivities(stravaIds: bigint[], userId: strin
 
     const existingMap = new Map();
     for (const a of existingActivities) {
-        existingMap.set((a.stravaId?.toString() ?? null), a);
+        if (a.stravaId !== null) existingMap.set(a.stravaId.toString(), a);
     }
     return existingMap;
 }

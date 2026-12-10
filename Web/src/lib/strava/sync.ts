@@ -22,6 +22,7 @@ import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
 import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate, resolveStravaGear, persistActivityLaps, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
+import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -308,18 +309,45 @@ export async function syncUserActivities(
                     const gearId = await resolveStravaGear(userId, activity);
                     let savedActivityId: string | null = null;
                     if (isNew) {
-                        const createdActivity = await prisma.activity.create({
-                            data: {
-                                userId,
-                                stravaId: BigInt(activity.id),
-                                source: 'STRAVA',
-                                externalId: String(activity.id),
-                                gearId,
-                                ...activityData
-                            },
+                        const dup = await findDuplicateActivity(prisma, {
+                            userId,
+                            type: activityData.type,
+                            startDate: activityData.startDate,
+                            movingTime: activityData.movingTime,
+                            distance: activityData.distance,
                         });
-                        savedActivityId = createdActivity.id;
-                        syncedActivityIds.push(createdActivity.id);
+                        if (dup) {
+                            if (shouldEnrichExisting(dup.source, 'STRAVA')) {
+                                const enriched = await prisma.activity.update({
+                                    where: { id: dup.id },
+                                    data: {
+                                        ...activityData,
+                                        stravaId: BigInt(activity.id),
+                                        source: 'STRAVA',
+                                        externalId: String(activity.id),
+                                        ...(gearId ? { gearId } : {}),
+                                        updatedAt: new Date(),
+                                    },
+                                });
+                                savedActivityId = enriched.id;
+                                syncedActivityIds.push(enriched.id);
+                            } else {
+                                return { status: 'skipped' as const };
+                            }
+                        } else {
+                            const createdActivity = await prisma.activity.create({
+                                data: {
+                                    userId,
+                                    stravaId: BigInt(activity.id),
+                                    source: 'STRAVA',
+                                    externalId: String(activity.id),
+                                    gearId,
+                                    ...activityData
+                                },
+                            });
+                            savedActivityId = createdActivity.id;
+                            syncedActivityIds.push(createdActivity.id);
+                        }
                     } else if (needsUpdate) {
                         const updatedActivity = await prisma.activity.update({
                             where: { id: existing.id },
@@ -571,16 +599,10 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: () 
 
     assertLease();
     const gearId = await resolveStravaGear(userId, activity);
-    const result = await upsertWebhookActivity(job, activityData);
+    const result = await upsertWebhookActivity(job, activityData, gearId);
     if (!result) return null;
-    const { created, id, startDate } = result;
-    if (gearId) {
-        await prisma.activity.update({
-            where: { id },
-            data: { gearId, source: 'STRAVA', externalId: String(activity.id) },
-        }).catch(() => {});
-    }
-    if (Array.isArray(activity.laps) && activity.laps.length > 0) {
+    const { created, id, startDate, skipped } = result;
+    if (!skipped && Array.isArray(activity.laps) && activity.laps.length > 0) {
         await persistActivityLaps(id, activity.laps, activityData.startDate);
     }
     try {

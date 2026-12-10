@@ -105,3 +105,7 @@ ALTER TABLE "Gear" ADD CONSTRAINT "Gear_userId_fkey" FOREIGN KEY ("userId") REFE
 ALTER TABLE "GearComponent" ADD CONSTRAINT "GearComponent_gearId_fkey" FOREIGN KEY ("gearId") REFERENCES "Gear"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "CalendarStatusTag" ADD CONSTRAINT "CalendarStatusTag_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "SyncConnection" ADD CONSTRAINT "SyncConnection_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Backfill legacy Activity source and externalId values
+UPDATE "Activity" SET "externalId" = "stravaId"::text WHERE "stravaId" IS NOT NULL AND "stravaId" > 0 AND "externalId" IS NULL;
+UPDATE "Activity" SET "source" = 'MANUAL' WHERE "stravaId" IS NOT NULL AND "stravaId" < 0 AND "source" = 'STRAVA';

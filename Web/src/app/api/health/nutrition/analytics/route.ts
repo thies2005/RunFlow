@@ -103,7 +103,24 @@ export async function GET(request: Request) {
   try {
     // Fetch user's nutrition target or use defaults
     const userTarget = await prisma.userNutritionTarget.findUnique({
-      where: { userId: session.user.id }
+      where: { userId: session.user.id },
+      select: {
+        id: true,
+        userId: true,
+        dailyCalories: true,
+        proteinPercent: true,
+        carbsPercent: true,
+        fatsPercent: true,
+        exerciseCalorieFactor: true,
+        exerciseCalorieSource: true,
+        waterGoalMl: true,
+        waterTrackingEnabled: true,
+        fastingEnabled: true,
+        fastingGoalHours: true,
+        aiInsightProvider: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
 
     const target = userTarget || {

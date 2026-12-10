@@ -14,7 +14,7 @@ import { safeBigInt } from '@/lib/utils/bigint';
 import type { ActivityData } from './transform';
 import { logger } from '@/lib/logging/logger';
 import { ActivityType } from '@/generated/prisma/browser';
-import type { StravaWebhookJob } from '@/generated/prisma/client';
+import { Prisma, type StravaWebhookJob } from '@/generated/prisma/client';
 import { findDuplicateActivity, lockActivityImportUser, shouldEnrichExisting } from '@/lib/activities/dedupe';
 
 export function validateActivityType(type: string): ActivityType {
@@ -45,19 +45,32 @@ export async function resolveStravaGear(
             activity.type === 'Handcycle' ||
             activity.type === 'Velomobile';
         const gearName = (activity.gear?.name && activity.gear.name.trim()) || stravaGearId;
-        const gear = await prisma.gear.upsert({
-            where: { userId_externalId: { userId, externalId: stravaGearId } },
-            create: {
-                userId,
-                externalId: stravaGearId,
-                name: gearName,
-                type: isBike ? 'BIKE' : 'SHOE',
-                maxDistanceMeters: isBike ? 20_000_000 : 700_000,
-                isPrimary: false,
-            },
-            update: {},
-            select: { id: true, name: true },
-        });
+        let gear: { id: string; name: string } | null = null;
+        try {
+            gear = await prisma.gear.upsert({
+                where: { userId_externalId: { userId, externalId: stravaGearId } },
+                create: {
+                    userId,
+                    externalId: stravaGearId,
+                    name: gearName,
+                    type: isBike ? 'BIKE' : 'SHOE',
+                    maxDistanceMeters: isBike ? 20_000_000 : 700_000,
+                    isPrimary: false,
+                },
+                update: {},
+                select: { id: true, name: true },
+            });
+        } catch (upsertErr) {
+            if (upsertErr instanceof Prisma.PrismaClientKnownRequestError && upsertErr.code === 'P2002') {
+                gear = await prisma.gear.findUnique({
+                    where: { userId_externalId: { userId, externalId: stravaGearId } },
+                    select: { id: true, name: true },
+                });
+            } else {
+                throw upsertErr;
+            }
+        }
+        if (!gear) return null;
         if (activity.gear?.name && gear.name === stravaGearId && gearName !== stravaGearId) {
             await prisma.gear.update({ where: { id: gear.id }, data: { name: gearName } }).catch(() => {});
         }
@@ -247,13 +260,13 @@ export async function upsertWebhookActivity(
     const { userId, activityId, version, fitnessFrom } = job;
     const type = validateActivityType(data.type);
     return prisma.$transaction(async tx => {
+        await lockActivityImportUser(tx, userId);
+
         const existing = await tx.activity.findUnique({
             where: { stravaId: activityId },
-            select: { id: true, userId: true, startDate: true, source: true },
+            select: { id: true, userId: true, startDate: true, source: true, gearId: true },
         });
         if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
-
-        await lockActivityImportUser(tx, userId);
 
         const activityTimestamp = data.startDate.getTime();
         const dup = existing
@@ -282,12 +295,22 @@ export async function upsertWebhookActivity(
 
         if (previous) {
             const keepHigherPrioritySource = !shouldEnrichExisting(previous.source, 'STRAVA');
+            if (keepHigherPrioritySource) {
+                if (gearId && (!existing || !existing.gearId)) {
+                    await tx.activity.update({
+                        where: { id: previous.id },
+                        data: { gearId, updatedAt: new Date() },
+                    });
+                }
+                return { created: false, id: previous.id, startDate, skipped: true };
+            }
             await tx.activity.update({
                 where: { id: previous.id },
                 data: {
                     ...data,
                     stravaId: activityId,
-                    ...(keepHigherPrioritySource ? {} : { source: 'STRAVA', externalId: String(activityId) }),
+                    source: 'STRAVA',
+                    externalId: String(activityId),
                     ...(gearId ? { gearId } : {}),
                     type,
                     updatedAt: new Date(),

@@ -139,7 +139,7 @@ export function IntervalsConnectionCard() {
                     {connected && (
                         <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Connected ({conn?.externalAthleteId})
+                            {conn?.externalAthleteId ? `Connected (${conn.externalAthleteId})` : 'Connected'}
                         </span>
                     )}
                 </div>
@@ -207,6 +207,7 @@ export function IntervalsConnectionCard() {
                     <form onSubmit={handleConnect} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <input
                             type="text"
+                            required
                             value={athleteId}
                             onChange={(e) => setAthleteId(e.target.value)}
                             placeholder="Athlete ID (e.g. i12345 or 0)"
@@ -215,6 +216,7 @@ export function IntervalsConnectionCard() {
                         />
                         <input
                             type="password"
+                            required
                             value={apiKey}
                             onChange={(e) => setApiKey(e.target.value)}
                             placeholder="Intervals.icu API Key"
@@ -223,7 +225,7 @@ export function IntervalsConnectionCard() {
                         />
                         <button
                             type="submit"
-                            disabled={saving || !apiKey.trim()}
+                            disabled={saving || !athleteId.trim() || !apiKey.trim()}
                             className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent-blue px-3 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                         >
                             <Link2 className="w-3.5 h-3.5" />

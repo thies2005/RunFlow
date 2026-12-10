@@ -190,15 +190,15 @@ function WorkoutComparisonCard({ data }: { data: ComparisonPayload }) {
                             <td className="py-1 pr-2 text-foreground-muted font-sans">Avg Pace</td>
                             <td className="py-1 px-2">{activityA.avgPaceFormatted}</td>
                             <td className="py-1 px-2">{activityB.avgPaceFormatted}</td>
-                            <td className={`py-1 pl-2 text-right ${deltas.paceSecPerKm !== null && deltas.paceSecPerKm < 0 ? 'text-emerald-400' : ''}`}>
+                            <td className={`py-1 pl-2 text-right ${deltas.paceSecPerKm !== null && deltas.paceSecPerKm < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                                 {paceDeltaLabel}
                             </td>
                         </tr>
                         <tr>
                             <td className="py-1 pr-2 text-foreground-muted font-sans">Avg HR</td>
-                            <td className="py-1 px-2">{activityA.avgHr ?? '—'} bpm</td>
-                            <td className="py-1 px-2">{activityB.avgHr ?? '—'} bpm</td>
-                            <td className={`py-1 pl-2 text-right ${deltas.avgHrBpm !== null && deltas.avgHrBpm < 0 ? 'text-emerald-400' : ''}`}>
+                            <td className="py-1 px-2">{activityA.avgHr != null ? `${activityA.avgHr} bpm` : '—'}</td>
+                            <td className="py-1 px-2">{activityB.avgHr != null ? `${activityB.avgHr} bpm` : '—'}</td>
+                            <td className={`py-1 pl-2 text-right ${deltas.avgHrBpm !== null && deltas.avgHrBpm < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                                 {hrDeltaLabel}
                             </td>
                         </tr>
@@ -206,7 +206,7 @@ function WorkoutComparisonCard({ data }: { data: ComparisonPayload }) {
                             <td className="py-1 pr-2 text-foreground-muted font-sans">Decoupling</td>
                             <td className="py-1 px-2">{activityA.aerobicDecoupling !== null ? `${activityA.aerobicDecoupling}%` : '—'}</td>
                             <td className="py-1 px-2">{activityB.aerobicDecoupling !== null ? `${activityB.aerobicDecoupling}%` : '—'}</td>
-                            <td className={`py-1 pl-2 text-right ${deltas.decouplingPct !== null && deltas.decouplingPct < 0 ? 'text-emerald-400' : ''}`}>
+                            <td className={`py-1 pl-2 text-right ${deltas.decouplingPct !== null && deltas.decouplingPct < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                                 {decDeltaLabel}
                             </td>
                         </tr>
@@ -248,7 +248,7 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
                 </span>
                 <span
                     className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-mono text-[11px] ${
-                        improving ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                        improving ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                     }`}
                 >
                     {improving ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
@@ -259,7 +259,7 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
             <div className="grid grid-cols-2 gap-2 mb-2.5 font-mono tabular-nums">
                 <div className="rounded bg-background-secondary/80 border border-line/70 px-2.5 py-1.5">
                     <div className="text-[10px] text-foreground-muted font-sans">Avg Decoupling</div>
-                    <div className={`text-sm font-semibold ${safeAvgDecoupling <= 5 ? 'text-emerald-400' : safeAvgDecoupling <= 8 ? 'text-amber-400' : 'text-negative'}`}>
+                    <div className={`text-sm font-semibold ${safeAvgDecoupling <= 5 ? 'text-emerald-600 dark:text-emerald-400' : safeAvgDecoupling <= 8 ? 'text-amber-600 dark:text-amber-400' : 'text-negative'}`}>
                         {safeAvgDecoupling}%
                     </div>
                 </div>
@@ -356,7 +356,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                     operations: data.operations,
                     expectedPlanRevision: data.basePlanRevision,
                     proposalHash: data.proposalHash,
-                    idempotencyKey: `chat-${data.proposalHash.slice(0, 16)}-${Date.now()}`,
+                    idempotencyKey: `chat-${data.proposalHash.slice(0, 48)}`,
                 }),
             });
             const body = await res.json().catch(() => ({}));
@@ -392,6 +392,11 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ receiptId }),
             });
+            if (res.status === 409) {
+                setStatus('applied');
+                setErrorMsg('This plan changed after the adjustment was applied and can no longer be automatically undone.');
+                return;
+            }
             if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
                 setStatus('applied');
@@ -425,6 +430,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             {Array.isArray(data.changes) && data.changes.length > 0 && (
                 <div className="space-y-1 rounded bg-background-secondary/80 border border-line/70 p-2 font-mono text-[11px]">
                     {data.changes.map((c, idx) => {
+                        if (!c?.before || !c?.after) return null;
                         const dateChanged = c.before.scheduledDate !== c.after.scheduledDate;
                         const durChanged = c.before.targetDuration !== c.after.targetDuration;
                         const parts: string[] = [];
@@ -508,7 +514,8 @@ export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData
                     return <DecouplingTrendCard key={`dec-${idx}`} data={card.data as unknown as DecouplingPayload} />;
                 }
                 if (card.type === 'plan_change_proposal') {
-                    return <PlanChangeProposalCard key={`plan-${idx}`} data={card.data as unknown as PlanChangeProposalPayload} />;
+                    const proposal = card.data as unknown as PlanChangeProposalPayload;
+                    return <PlanChangeProposalCard key={`plan-${proposal?.proposalHash ?? idx}`} data={proposal} />;
                 }
                 return null;
             })}

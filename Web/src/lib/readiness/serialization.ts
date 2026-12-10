@@ -11,7 +11,7 @@ export function toDateOnlyKey(date: Date): string {
 const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isValidIsoDate(val: unknown): val is string {
-  if (typeof val !== 'string' || !ISO_DATE_ONLY_RE.test(val)) return false;
+  if (typeof val !== 'string' || !ISO_DATE_ONLY_RE.test(val) || val.startsWith('0000-')) return false;
   const dt = new Date(`${val}T00:00:00.000Z`);
   return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === val;
 }

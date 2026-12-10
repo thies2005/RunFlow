@@ -16,6 +16,8 @@ describe('Intervals.icu integration helpers', () => {
         expect(mapIntervalsSport('Virtual Ride').type).toBe('VIRTUAL_RIDE');
         expect(mapIntervalsSport('Ride').type).toBe('RIDE');
         expect(mapIntervalsSport('Run').type).toBe('RUN');
+        expect(mapIntervalsSport('Run Workout').type).toBe('RUN');
+        expect(mapIntervalsSport('EBikeRide').type).toBe('OTHER');
         expect(mapIntervalsSport('Swim').type).toBe('SWIM');
         expect(mapIntervalsSport('Hiking').type).toBe('HIKE');
     });

@@ -66,7 +66,9 @@ export function calculateRaceFuelingPlan(input: RaceFuelingInput): RaceFuelingPl
     const weightKg = Math.max(35, Math.min(160, rawWeight));
     const gelCarbs = Math.max(15, Math.min(60, rawGelCarbs));
     const heat: HeatCondition =
-        input.heat in HEAT_FLUID_MULTIPLIER ? input.heat : 'MODERATE';
+        typeof input.heat === 'string' && Object.hasOwn(HEAT_FLUID_MULTIPLIER, input.heat)
+            ? input.heat
+            : 'MODERATE';
 
     // 1. Evidence-based carbohydrate intake (g/hr)
     let carbsPerHour: number;

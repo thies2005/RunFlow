@@ -30,4 +30,16 @@ describe('calculateRaceFuelingPlan', () => {
         expect(plan.carbsPerHourGrams).toBe(0);
         expect(plan.gelsTotal).toBe(0);
     });
+
+    it('falls back to MODERATE when heat is a prototype key like toString', () => {
+        const plan = calculateRaceFuelingPlan({
+            preset: 'HALF_MARATHON',
+            durationMinutes: 100,
+            bodyWeightKg: 70,
+            heat: 'toString' as unknown as 'MODERATE',
+        });
+
+        expect(Number.isFinite(plan.fluidPerHourMl)).toBe(true);
+        expect(Number.isFinite(plan.sodiumPerHourMg)).toBe(true);
+    });
 });

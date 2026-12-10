@@ -67,7 +67,8 @@ export function isConfidentWorkoutMatch(
         if (workout.targetDuration && workout.targetDuration >= 1200 && activity.movingTime < 300) {
             return false;
         }
-        if (workout.targetDistance && workout.targetDistance >= 3000 && activity.distance < 1000) {
+        // Only apply the short-distance guard when GPS/distance data is actually recorded
+        if (workout.targetDistance && workout.targetDistance >= 3000 && activity.distance > 0 && activity.distance < 1000) {
             return false;
         }
         return true;
@@ -92,9 +93,18 @@ export async function autoPairActivitiesToWorkouts(
     if (!activities.length) return { pairedCount: 0, pairs: [] };
 
     try {
-        const timestamps = activities.map((a) => a.startDate.getTime());
-        const minDate = new Date(Math.min(...timestamps) - 48 * 60 * 60 * 1000);
-        const maxDate = new Date(Math.max(...timestamps) + 48 * 60 * 60 * 1000);
+        const validActivities = activities.filter((a) => Number.isFinite(a.startDate.getTime()));
+        if (!validActivities.length) return { pairedCount: 0, pairs: [] };
+
+        let minTs = Infinity;
+        let maxTs = -Infinity;
+        for (const a of validActivities) {
+            const ts = a.startDate.getTime();
+            if (ts < minTs) minTs = ts;
+            if (ts > maxTs) maxTs = ts;
+        }
+        const minDate = new Date(minTs - 48 * 60 * 60 * 1000);
+        const maxDate = new Date(maxTs + 48 * 60 * 60 * 1000);
 
         const [userRow, existingLinks, candidateWorkouts] = await Promise.all([
             prisma.user.findUnique({
@@ -103,7 +113,7 @@ export async function autoPairActivitiesToWorkouts(
             }).catch(() => null),
             prisma.workout.findMany({
                 where: {
-                    linkedActivityId: { in: activities.map((a) => a.id) },
+                    linkedActivityId: { in: validActivities.map((a) => a.id) },
                     goal: { userId },
                 },
                 select: { linkedActivityId: true },
@@ -152,7 +162,7 @@ export async function autoPairActivitiesToWorkouts(
         }
 
         // Sort activities longest-first so key sessions claim before short warmups
-        const sortedActivities = [...activities].sort((a, b) => b.movingTime - a.movingTime);
+        const sortedActivities = [...validActivities].sort((a, b) => b.movingTime - a.movingTime);
 
         for (const activity of sortedActivities) {
             if (claimedActivityIds.has(activity.id)) continue;

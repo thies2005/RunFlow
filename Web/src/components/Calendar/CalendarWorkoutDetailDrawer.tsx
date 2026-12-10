@@ -110,13 +110,16 @@ export function CalendarWorkoutDetailDrawer({
         adherencePct: number;
         grade: string;
         matchedCount: number;
+        scoredCount: number;
         inTargetCount: number;
         totalPlannedWorkSteps: number;
     } | null>(null);
+    const [fetchedLinkedActivity, setFetchedLinkedActivity] = useState<ComplianceActivity | null>(null);
 
     useEffect(() => {
         if (!showDrawer || !workout?.linkedActivityId) {
             setIntervalCompliance(null);
+            setFetchedLinkedActivity(null);
             return;
         }
         let cancelled = false;
@@ -124,13 +127,28 @@ export function CalendarWorkoutDetailDrawer({
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 if (cancelled) return;
+                if (data && typeof data === 'object' && typeof data.type === 'string') {
+                    setFetchedLinkedActivity({
+                        type: data.type,
+                        movingTime: typeof data.movingTime === 'number' ? data.movingTime : 0,
+                        distance: typeof data.distance === 'number' ? data.distance : 0,
+                        runningTss: typeof data.runningTss === 'number' ? data.runningTss : null,
+                        bikeTss: typeof data.bikeTss === 'number' ? data.bikeTss : null,
+                    });
+                } else {
+                    setFetchedLinkedActivity(null);
+                }
                 const ic = data?.intervalCompliance;
                 if (ic && typeof ic.adherencePct === 'number') {
                     const pct = ic.adherencePct;
+                    const scored = typeof ic.scoredCount === 'number'
+                        ? ic.scoredCount
+                        : (typeof ic.matchedCount === 'number' ? ic.matchedCount : 0);
                     setIntervalCompliance({
                         adherencePct: pct,
                         grade: pct >= 85 ? 'EXCELLENT' : pct >= 70 ? 'GOOD' : 'FAIR',
                         matchedCount: typeof ic.matchedCount === 'number' ? ic.matchedCount : 0,
+                        scoredCount: scored,
                         inTargetCount: typeof ic.inTargetCount === 'number' ? ic.inTargetCount : 0,
                         totalPlannedWorkSteps: typeof ic.totalPlannedWorkSteps === 'number' ? ic.totalPlannedWorkSteps : 0,
                     });
@@ -139,7 +157,10 @@ export function CalendarWorkoutDetailDrawer({
                 }
             })
             .catch(() => {
-                if (!cancelled) setIntervalCompliance(null);
+                if (!cancelled) {
+                    setIntervalCompliance(null);
+                    setFetchedLinkedActivity(null);
+                }
             });
         return () => { cancelled = true; };
     }, [showDrawer, workout?.linkedActivityId]);
@@ -180,16 +201,21 @@ export function CalendarWorkoutDetailDrawer({
     const review = reduction?.goalId === goalId && reduction?.workoutId === workout.id ? reduction : null;
     const targetDuration = workout.targetDuration ?? 0;
     const colors = colorsFor(workout.type);
+    const effectiveLinkedActivity = linkedActivity ?? fetchedLinkedActivity ?? null;
+    const localScheduledIso = workout.scheduledDate
+        ? format(calendarDate(workout.scheduledDate), 'yyyy-MM-dd')
+        : null;
     const compliance = evaluateWorkoutCompliance({
         scheduledDate: workout.scheduledDate,
+        scheduledDateLocal: localScheduledIso,
         sport: workout.sport ?? null,
         workoutType: workout.type,
         isCompleted: workout.completed,
-        linkedActivityId: linkedActivity ? 'linked' : null,
+        linkedActivityId: effectiveLinkedActivity ? (workout.linkedActivityId ?? 'linked') : null,
         targetDuration: workout.targetDuration ?? null,
         targetDistance: workout.targetDistance ?? null,
         plannedTss: workout.plannedTss ?? null,
-    }, linkedActivity ?? null, { asOf: new Date() });
+    }, effectiveLinkedActivity, { asOf: format(new Date(), 'yyyy-MM-dd') });
     const showCompliance = compliance.status !== 'UPCOMING' && compliance.status !== 'INCOMPLETE_DATA';
     const complianceBadge = COMPLIANCE_STYLE[compliance.status];
     const dateFormatted = workout.scheduledDate
@@ -301,7 +327,7 @@ export function CalendarWorkoutDetailDrawer({
                             {intervalCompliance && (
                                 <div className="pt-1.5 mt-1.5 border-t border-line/60 flex items-center justify-between text-xs">
                                     <span className="text-foreground-muted">
-                                        Interval execution ({intervalCompliance.inTargetCount}/{intervalCompliance.totalPlannedWorkSteps} in target)
+                                        Interval execution ({intervalCompliance.inTargetCount}/{intervalCompliance.scoredCount || intervalCompliance.totalPlannedWorkSteps} in target)
                                     </span>
                                     <span className="font-mono font-semibold text-accent-blue tabular-nums">
                                         {Math.round(intervalCompliance.adherencePct)}% · {intervalCompliance.grade}

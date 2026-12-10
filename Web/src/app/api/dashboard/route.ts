@@ -366,7 +366,7 @@ export async function GET(req: NextRequest) {
                 const tss = ca.bikeTss ?? (np && ca.movingTime > 0 && resolvedFtp
                     ? calculateBikeTss(ca.movingTime, np, calculateIntensityFactor(np, resolvedFtp) || 0, resolvedFtp)
                     : null);
-                if (rideDate >= weekStart) {
+                if (rideDate >= weekStart && rideDate <= weekEnd) {
                     weeklyBikeMeters += ca.distance || 0;
                     weeklyBikeTss += tss || 0;
                     if (tss == null) weeklyBikeTssMissing++;

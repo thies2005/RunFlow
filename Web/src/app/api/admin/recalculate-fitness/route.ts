@@ -25,7 +25,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
     const isBearer = request.headers.get('authorization')?.startsWith('Bearer ');
     const isCookieAuth = Boolean(request.cookies.get('runflow_admin_token')?.value);
-    if ((isCookieAuth || request.headers.get('x-csrf-token')) && !validateCsrfToken(request)) {
+    if (!isBearer && (isCookieAuth || request.headers.get('x-csrf-token')) && !validateCsrfToken(request)) {
         return csrfValidationErrorResponse();
     }
 
@@ -44,8 +44,8 @@ export async function POST(request: NextRequest) {
         let targetUserId: string | null = null;
         try {
             const body = await request.json();
-            if (body && body.userId) {
-                targetUserId = body.userId;
+            if (body && typeof body.userId === 'string' && body.userId.trim()) {
+                targetUserId = body.userId.trim();
             }
         } catch {
             // Ignore JSON parse error, assume no body -> all users

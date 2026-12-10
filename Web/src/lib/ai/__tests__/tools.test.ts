@@ -5,8 +5,8 @@
 import { getAllowedToolsForUser, executeCoachTool } from '../tools';
 import type { UserAiSettings } from '@/generated/prisma/client';
 
-jest.mock('@/lib/db', () => ({
-    prisma: {
+jest.mock('@/lib/db', () => {
+    const prismaObj: Record<string, unknown> = {
         activity: {
             findMany: jest.fn(),
             findFirst: jest.fn(),
@@ -19,8 +19,12 @@ jest.mock('@/lib/db', () => ({
         foodItem: { create: jest.fn() },
         nutritionLog: { create: jest.fn() },
         dailyHealthLog: { findUnique: jest.fn(), upsert: jest.fn() },
-    },
-}));
+        userConsent: { findFirst: jest.fn().mockResolvedValue(null) },
+        $executeRaw: jest.fn().mockResolvedValue(1),
+    };
+    prismaObj.$transaction = jest.fn((fn: (tx: unknown) => Promise<unknown>) => fn(prismaObj));
+    return { prisma: prismaObj };
+});
 
 const mockPrisma = jest.requireMock('@/lib/db').prisma;
 
@@ -219,5 +223,24 @@ describe('AI Coach tool registry (tools.ts)', () => {
         );
         expect(out.result.error).toMatch(/disabled/i);
         expect(mockPrisma.nutritionLog.create).not.toHaveBeenCalled();
+    });
+
+    it('log_water safely adds to NULL existing waterIntake and emits liters in WATER_LOGGED_WIDGET', async () => {
+        mockPrisma.dailyHealthLog.findUnique.mockResolvedValue({ waterIntake: null });
+        mockPrisma.dailyHealthLog.upsert.mockResolvedValue({ waterIntake: 500 });
+
+        const out = await executeCoachTool(
+            'log_water',
+            { amountMl: 500, date: '2026-12-10' },
+            { userId: 'user-1', settings: makeSettings() }
+        );
+
+        expect(out.result).toEqual({ logged: true, date: '2026-12-10', amountMl: 500, totalMl: 500 });
+        expect(mockPrisma.dailyHealthLog.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                update: { waterIntake: 500 },
+            })
+        );
+        expect(out.widgetMarker).toContain('"amount":0.5');
     });
 });

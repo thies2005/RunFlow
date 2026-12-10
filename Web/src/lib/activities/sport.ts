@@ -11,6 +11,14 @@ export function normalizeActivitySport(
     const t = (raw ?? '').trim().toLowerCase();
     if (!t) return fallback;
     if (
+        t.includes('ebike') ||
+        t.includes('e-bike') ||
+        t.includes('e_bike') ||
+        t.includes('emountain')
+    ) {
+        return { type: 'OTHER', sportType: raw?.trim() || 'EBikeRide' };
+    }
+    if (
         t.includes('virtualride') ||
         t.includes('virtual_ride') ||
         (t.includes('virtual') && (t.includes('ride') || t.includes('cycl') || t.includes('bik'))) ||
@@ -30,11 +38,11 @@ export function normalizeActivitySport(
     if (t.includes('hik')) {
         return { type: 'HIKE', sportType: 'Hike' };
     }
-    if (t.includes('strength') || t.includes('weight') || t.includes('gym') || t.includes('workout') || t.includes('training')) {
-        return { type: 'WORKOUT', sportType: 'Workout' };
-    }
     if (t.includes('run') || t.includes('jog') || t.includes('trail') || t.includes('treadmill')) {
         return { type: 'RUN', sportType: 'Run' };
+    }
+    if (t.includes('strength') || t.includes('weight') || t.includes('gym') || t.includes('workout') || t.includes('training')) {
+        return { type: 'WORKOUT', sportType: 'Workout' };
     }
     return fallback;
 }

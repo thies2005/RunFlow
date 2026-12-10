@@ -361,11 +361,21 @@ export async function syncUserActivities(
                         }
                     } else if (needsUpdate) {
                         const keepHigherPrioritySource = !shouldEnrichExisting(existing.source, 'STRAVA');
+                        if (keepHigherPrioritySource) {
+                            if (gearId) {
+                                await prisma.activity.update({
+                                    where: { id: existing.id },
+                                    data: { gearId, updatedAt: new Date() },
+                                });
+                            }
+                            return { status: 'skipped' as const };
+                        }
                         const updatedActivity = await prisma.activity.update({
                             where: { id: existing.id },
                             data: {
                                 ...activityData,
-                                ...(keepHigherPrioritySource ? {} : { source: 'STRAVA', externalId: String(activity.id) }),
+                                source: 'STRAVA',
+                                externalId: String(activity.id),
                                 ...(gearId ? { gearId } : {}),
                                 updatedAt: new Date()
                             }

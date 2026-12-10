@@ -26,8 +26,9 @@ function formatActivitySource(source?: string | null, stravaId?: string | number
     if (s === 'INTERVALS_ICU') return 'Intervals.icu';
     if (s === 'HEALTH_CONNECT') return 'Health Connect';
     if (s === 'MANUAL') return 'Manual Entry';
+    if (stravaId != null && String(stravaId).startsWith('-')) return 'Manual Entry';
     if (s === 'STRAVA') return 'Strava Sync';
-    if (stravaId != null && String(stravaId) !== '' && !String(stravaId).startsWith('-')) return 'Strava Sync';
+    if (stravaId != null && String(stravaId) !== '') return 'Strava Sync';
     return 'RunFlow';
 }
 

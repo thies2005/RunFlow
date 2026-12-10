@@ -16,7 +16,7 @@ function RatingRow({
     label: string;
     hint: string;
     value: number;
-    onChange: (n: number) => void;
+    onChange: (_n: number) => void;
 }) {
     return (
         <div className="flex items-center justify-between gap-2" role="group" aria-label={label}>
@@ -155,7 +155,15 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                     </div>
                 </div>
                 {todayScore && (
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span
+                        className={`rounded-full border px-2.5 py-0.5 text-xs font-mono font-semibold ${
+                            todayScore.score >= 70
+                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                : todayScore.score >= 45
+                                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                                    : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                        }`}
+                    >
                         {todayScore.score}/100 · {todayScore.state}
                     </span>
                 )}
@@ -174,7 +182,7 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                     <input
                         id={sleepId}
                         type="number"
-                        step="0.5"
+                        step="0.1"
                         min="0"
                         max="16"
                         value={sleepHours}
@@ -200,6 +208,7 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                     <input
                         id={hrvId}
                         type="number"
+                        step="0.1"
                         min="10"
                         max="250"
                         placeholder="ms"

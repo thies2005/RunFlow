@@ -189,7 +189,7 @@ export async function POST(request: NextRequest) {
                 : (existing && existing.compositeScore > 0 ? existing.compositeScore : 0);
 
             const hasScore = subjectiveScore !== null || storedWearableBase !== null || (existing != null && existing.compositeScore > 0);
-            const state = hasScore ? deriveReadinessState(finalScore) : (existing?.state ?? 'unavailable');
+            const state = hasScore ? deriveReadinessState(finalScore) : (existing?.state ?? 'UNAVAILABLE');
 
             const mergedComponentScores = {
                 ...existingScores,
@@ -228,7 +228,7 @@ export async function POST(request: NextRequest) {
                 update: {
                     compositeScore: finalScore,
                     state,
-                    ...(subjectiveScore !== null && existing?.confidence === 'LOW' ? { confidence: 'MEDIUM' } : {}),
+                    ...(subjectiveScore !== null && (existing?.confidence === 'LOW' || existing?.confidence === 'unavailable' || existing?.confidence === 'UNAVAILABLE') ? { confidence: 'MEDIUM' } : {}),
                     componentScores: mergedComponentScores,
                     reasons,
                     subjectiveJson: mergedSubjective,

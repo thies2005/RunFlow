@@ -112,4 +112,51 @@ describe('zero-dependency activity file parser', () => {
         expect(() => parseActivityFile('notes.txt', new Uint8Array([1, 2, 3]))).toThrow(/unsupported/i);
         expect(() => parseActivityFile('bad.fit', new Uint8Array(20))).toThrow(/FIT/i);
     });
+
+    it('extracts TCX lap AvgWatts from Extensions placed after </Track> and prefers GPX <trk> name/type over <metadata>', () => {
+        const tcxWithExt = `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase>
+  <Activities>
+    <Activity Sport="Biking">
+      <Lap StartTime="2026-12-10T08:00:00Z">
+        <TotalTimeSeconds>120</TotalTimeSeconds>
+        <DistanceMeters>1000</DistanceMeters>
+        <Track>
+          <Trackpoint>
+            <Time>2026-12-10T08:00:00Z</Time>
+            <DistanceMeters>0</DistanceMeters>
+          </Trackpoint>
+          <Trackpoint>
+            <Time>2026-12-10T08:02:00Z</Time>
+            <DistanceMeters>1000</DistanceMeters>
+          </Trackpoint>
+        </Track>
+        <Extensions><LX><AvgWatts>265</AvgWatts></LX></Extensions>
+      </Lap>
+    </Activity>
+  </Activities>
+</TrainingCenterDatabase>`;
+        const parsedTcx = parseTcxContent(tcxWithExt);
+        expect(parsedTcx.laps).toHaveLength(1);
+        expect(parsedTcx.laps[0].averageWatts).toBe(265);
+
+        const gpxWithMeta = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1">
+  <metadata>
+    <name>Garmin Connect</name>
+    <link href="https://example.com"><type>text/html</type></link>
+  </metadata>
+  <trk>
+    <name>Evening Ride</name>
+    <type>cycling</type>
+    <trkseg>
+      <trkpt lat="46.7700" lon="23.5900"><time>2026-12-10T17:00:00Z</time></trkpt>
+      <trkpt lat="46.7750" lon="23.5900"><time>2026-12-10T17:02:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>`;
+        const parsedGpx = parseGpxContent(gpxWithMeta);
+        expect(parsedGpx.name).toBe('Evening Ride');
+        expect(parsedGpx.type).toBe('RIDE');
+    });
 });

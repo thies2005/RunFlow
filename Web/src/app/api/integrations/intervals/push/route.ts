@@ -39,7 +39,10 @@ export async function POST(request: NextRequest) {
         const result = await pushWorkoutToIntervals(session.user.id, workoutId);
         return NextResponse.json(result);
     } catch (error) {
-        if (error instanceof Error && (error.message.includes('not configured') || error.message.includes('Workout not found'))) {
+        if (error instanceof Error && error.message.includes('Workout not found')) {
+            return NextResponse.json({ error: error.message }, { status: 404 });
+        }
+        if (error instanceof Error && error.message.includes('not configured')) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
         return handleError(error);

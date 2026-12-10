@@ -90,6 +90,7 @@ export async function POST(
                 operations: [],
                 summary: proposal.summary,
                 affectedCount: 0,
+                skippedUnsupportedReductions: proposal.skippedUnsupportedReductions,
                 preview: null,
             });
         }

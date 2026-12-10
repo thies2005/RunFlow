@@ -287,7 +287,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                 id={`${fieldId}-max-life`}
                                 type="number"
                                 min="1"
-                                step="10"
+                                step="1"
                                 value={maxDistanceKm}
                                 onChange={(e) => setMaxDistanceKm(e.target.value)}
                                 className="w-full rounded-md border border-line bg-background-secondary px-3 py-1.5 text-sm text-foreground"

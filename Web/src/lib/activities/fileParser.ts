@@ -73,7 +73,11 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
 }
 
 function normalizeSportType(raw: string | null | undefined): { type: ActivityType; sportType: string } {
-    return normalizeActivitySport(raw, { type: 'RUN', sportType: 'Run' });
+    const trimmed = raw?.trim();
+    if (trimmed) {
+        return normalizeActivitySport(trimmed, { type: 'OTHER', sportType: trimmed.slice(0, 40) });
+    }
+    return { type: 'RUN', sportType: 'Run' };
 }
 
 function assertSafeXml(xml: string): void {
@@ -238,7 +242,8 @@ function buildSummaryFromLaps(params: {
         if (lap.averageHr != null && lap.averageHr > 20 && lap.averageHr < 240) {
             hrWeightedSum += lap.averageHr * weight;
             hrWeightTotal += weight;
-            if (maxHr === null || lap.averageHr > maxHr) maxHr = lap.averageHr;
+            const roundedHr = Math.round(lap.averageHr);
+            if (maxHr === null || roundedHr > maxHr) maxHr = roundedHr;
         }
         if (lap.averageWatts != null && lap.averageWatts >= 0 && lap.averageWatts < 3000) {
             wattsWeightedSum += lap.averageWatts * weight;
@@ -371,7 +376,8 @@ function buildSummaryFromPoints(params: {
             hrArr.push(p.hr);
             hrSum += p.hr;
             hrCount++;
-            if (maxHr === null || p.hr > maxHr) maxHr = p.hr;
+            const roundedHr = Math.round(p.hr);
+            if (maxHr === null || roundedHr > maxHr) maxHr = roundedHr;
         } else {
             hrArr.push(0);
         }
@@ -445,8 +451,12 @@ function buildSummaryFromPoints(params: {
 
 export function parseGpxContent(xml: string, fallbackName = 'GPX Activity'): ParsedActivityFile {
     assertSafeXml(xml);
-    const trackName = extractTagText(xml, 'name') || fallbackName;
-    const sportHint = extractTagText(xml, 'type');
+    let trkBody: string | null = null;
+    for (const { body } of iterateXmlElements(xml, 'trk', 1)) {
+        trkBody = body;
+    }
+    const trackName = (trkBody ? extractTagText(trkBody, 'name') : null) || extractTagText(xml, 'name') || fallbackName;
+    const sportHint = trkBody ? extractTagText(trkBody, 'type') : extractTagText(xml, 'type');
 
     const points: Array<{
         timeMs: number;
@@ -524,12 +534,13 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
     for (const { attrs, body: lapBody } of iterateXmlElements(xml, 'Lap', MAX_ACTIVITY_LAPS)) {
         const startStr = extractAttr(attrs, 'StartTime');
         const startDate = startStr ? new Date(startStr) : new Date(NaN);
-        const trackStart = lapBody.toLowerCase().indexOf('<track');
-        const lapHeader = trackStart >= 0 ? lapBody.slice(0, trackStart) : lapBody;
-        const totalTime = parseNumberTag(lapHeader, 'TotalTimeSeconds') ?? 0;
-        const dist = parseNumberTag(lapHeader, 'DistanceMeters') ?? 0;
-        const avgHr = extractNestedTagNumber(lapHeader, 'AverageHeartRateBpm', 'Value');
-        const avgWatts = parseNumberTag(lapHeader, 'AvgWatts');
+        // Strip <Track>...</Track> (including optional namespace prefixes) so we read
+        // lap-level DistanceMeters from the header AND lap-level Extensions/AvgWatts after </Track>.
+        const lapWithoutTracks = lapBody.replace(/<(?:[a-z0-9_-]+:)?track\b[^>]*>[\s\S]*?<\/(?:[a-z0-9_-]+:)?track\s*>/gi, '');
+        const totalTime = parseNumberTag(lapWithoutTracks, 'TotalTimeSeconds') ?? 0;
+        const dist = parseNumberTag(lapWithoutTracks, 'DistanceMeters') ?? 0;
+        const avgHr = extractNestedTagNumber(lapWithoutTracks, 'AverageHeartRateBpm', 'Value');
+        const avgWatts = parseNumberTag(lapWithoutTracks, 'AvgWatts');
         if (Number.isNaN(startDate.getTime()) && totalTime <= 0 && dist <= 0) continue;
 
         laps.push({
@@ -658,7 +669,7 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
     let lastTimestamp = 0;
 
     let hasSession = false;
-    let sessionSport = 1;
+    let sessionSport: number | null = null;
     let sessionSubSport: number | null = null;
     let sessionStartMs: number | null = null;
     let sessionElapsed: number | null = null;
@@ -755,6 +766,11 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             if (!def) break;
             if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) break;
 
+            if (def.globalMesgNum === 20 && records.length >= MAX_ACTIVITY_RECORDS) {
+                offset += def.totalFieldBytes + def.devFieldBytes;
+                continue;
+            }
+
             const fieldMap = new Map<number, number>();
             for (const f of def.fields) {
                 const val = readFitScalar(view, offset, f.size, f.baseType, def.littleEndian);
@@ -813,6 +829,11 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             if (!def) break;
             if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) break;
 
+            if (def.globalMesgNum === 20 && records.length >= MAX_ACTIVITY_RECORDS) {
+                offset += def.totalFieldBytes + def.devFieldBytes;
+                continue;
+            }
+
             const fieldMap = new Map<number, number>();
             for (const f of def.fields) {
                 const val = readFitScalar(view, offset, f.size, f.baseType, def.littleEndian);
@@ -831,9 +852,11 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
     }
 
     const sportInfo =
-        sessionSport === 2 && sessionSubSport === 58
+        sessionSport === 2 && (sessionSubSport === 58 || sessionSubSport === 6)
             ? { type: 'VIRTUAL_RIDE' as ActivityType, sportType: 'VirtualRide' }
-            : (FIT_SPORT_MAP[sessionSport] ?? { type: 'RUN' as ActivityType, sportType: 'Run' });
+            : sessionSport !== null
+                ? (FIT_SPORT_MAP[sessionSport] ?? { type: 'OTHER' as ActivityType, sportType: 'Other' })
+                : { type: 'RUN' as ActivityType, sportType: 'Run' };
 
     const startMs =
         sessionStartMs ??

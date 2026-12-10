@@ -689,6 +689,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                         }}
                         onLogSuccess={() => {
                             queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                            queryClient.invalidateQueries({ queryKey: ['nutrition-analytics'] });
                         }}
                         onScanResult={(result) => setScanResult(result)}
                     />
@@ -740,6 +741,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
                             onClose={() => setScanResult(null)}
                             onLogSuccess={() => {
                                 queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                                queryClient.invalidateQueries({ queryKey: ['nutrition-analytics'] });
                             }}
                         />
                     )}

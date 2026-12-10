@@ -2,6 +2,7 @@ import { buildRebalanceOperations, supportsDurationReduction } from '../rebalanc
 
 const STRUCTURED_EASY_60M = {
     version: 2,
+    source: 'engine',
     steps: [
         {
             kind: 'work',
@@ -209,5 +210,26 @@ describe('buildRebalanceOperations', () => {
         });
 
         expect(proposal.operations).toEqual([]);
+    });
+
+    it('skips REDUCE when structuredSteps omits required source metadata (matches plan-change validation)', () => {
+        const missingSourceWorkout = {
+            id: 'w-no-source',
+            scheduledDateLocal: '2026-12-14',
+            workoutType: 'EASY',
+            isCompleted: false,
+            targetDuration: 3600,
+            structuredSteps: {
+                version: 2,
+                steps: [
+                    {
+                        kind: 'work',
+                        duration: { type: 'time', seconds: 3600 },
+                        target: { type: 'free' },
+                    },
+                ],
+            },
+        };
+        expect(supportsDurationReduction(missingSourceWorkout)).toBe(false);
     });
 });

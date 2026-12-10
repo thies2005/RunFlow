@@ -18,6 +18,7 @@ const PRESET_DEFAULTS: Record<RaceFuelingPreset, { label: string; minutes: numbe
 };
 
 function parseClamped(raw: string, fallback: number, min: number, max: number): number {
+    if (raw.trim() === '') return fallback;
     const n = Number(raw);
     if (!Number.isFinite(n)) return fallback;
     return Math.min(max, Math.max(min, n));
@@ -106,7 +107,7 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
                             setPreset('CUSTOM');
                             setDurationDraft(e.target.value);
                         }}
-                        onBlur={() => setDurationDraft(String(parseClamped(durationDraft, 60, 20, 1200)))}
+                        onBlur={() => setDurationDraft(String(parseClamped(durationDraft, PRESET_DEFAULTS.HALF_MARATHON.minutes, 20, 1200)))}
                         className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
                     />
                 </div>
@@ -186,7 +187,7 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
                         Gel Schedule
                     </div>
                     <div className="text-lg font-bold text-foreground mt-0.5">
-                        {plan.gelsTotal > 0 ? `${plan.gelsTotal} gels` : 'Optional'}
+                        {plan.gelsTotal > 0 ? `${plan.gelsTotal} ${plan.gelsTotal === 1 ? 'gel' : 'gels'}` : 'Optional'}
                     </div>
                     <div className="text-[11px] text-foreground-muted">
                         {plan.gelIntervalMinutes > 0

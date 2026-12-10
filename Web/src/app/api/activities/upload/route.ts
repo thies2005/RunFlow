@@ -96,6 +96,20 @@ export async function POST(request: NextRequest) {
             parsed.name = customName.trim().slice(0, 140);
         }
 
+        const startMs = parsed.startDate.getTime();
+        const nowMs = Date.now();
+        const minAllowedMs = nowMs - 20 * 365 * 24 * 60 * 60 * 1000;
+        const maxAllowedMs = nowMs + 24 * 60 * 60 * 1000;
+        if (!Number.isFinite(startMs) || startMs < minAllowedMs || startMs > maxAllowedMs) {
+            return NextResponse.json(
+                { error: 'Activity start date is out of supported range.' },
+                { status: 400 }
+            );
+        }
+        const MAX_DURATION_SECONDS = 7 * 24 * 3600;
+        parsed.movingTime = Math.min(MAX_DURATION_SECONDS, Math.max(1, Math.round(parsed.movingTime)));
+        parsed.elapsedTime = Math.min(MAX_DURATION_SECONDS, Math.max(parsed.movingTime, Math.round(parsed.elapsedTime)));
+
         const uploadSource: ActivitySource = `${parsed.format}_UPLOAD` as ActivitySource;
 
         const user = await prisma.user.findUnique({
@@ -364,11 +378,6 @@ export async function POST(request: NextRequest) {
 
         const savedActivity = outcome.activity;
 
-        await Promise.all([
-            updateFitnessCache(userId, [{ startDate: savedActivity.startDate }]).catch(() => {}),
-            invalidateUserDashboardCache(userId).catch(() => {}),
-        ]);
-
         const pairResult = await autoPairActivitiesToWorkouts(userId, [{
             id: savedActivity.id,
             type: savedActivity.type,
@@ -376,6 +385,11 @@ export async function POST(request: NextRequest) {
             distance: savedActivity.distance,
             movingTime: savedActivity.movingTime,
         }]).catch(() => ({ pairedCount: 0, pairs: [] }));
+
+        await Promise.all([
+            updateFitnessCache(userId, [{ startDate: savedActivity.startDate }]).catch(() => {}),
+            invalidateUserDashboardCache(userId).catch(() => {}),
+        ]);
 
         // Strip large streams array from response payload
         const { streams: _omittedStreams, ...activitySummary } = savedActivity;

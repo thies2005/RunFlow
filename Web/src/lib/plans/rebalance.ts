@@ -55,13 +55,13 @@ function addDaysIso(isoDate: string, days: number): string {
 }
 
 function analyzeTimeBasedTree(nodes: unknown[], depth = 0): { ok: boolean; totalSeconds: number; minStepSeconds: number } {
-    if (depth >= MAX_REPEAT_DEPTH) return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
     let totalSeconds = 0;
     let minStepSeconds = Infinity;
     for (const node of nodes) {
         if (!node || typeof node !== 'object') return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
         const n = node as Record<string, unknown>;
         if (n.kind === 'repeat') {
+            if (depth >= MAX_REPEAT_DEPTH) return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
             const times = typeof n.times === 'number' ? n.times : 0;
             if (times < 1 || !Array.isArray(n.steps) || n.steps.length === 0) {
                 return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
@@ -93,10 +93,8 @@ function analyzeTimeBasedTree(nodes: unknown[], depth = 0): { ok: boolean; total
 
 function getStructuredTimeInfo(workout: RebalanceWorkoutInput): { totalSeconds: number; minStepSeconds: number } | null {
     if (!workout.targetDuration || workout.targetDuration < 1200) return null;
-    if (!workout.structuredSteps || typeof workout.structuredSteps !== 'object') return null;
-    const raw = workout.structuredSteps as Record<string, unknown>;
-    const candidate = raw.source ? raw : { ...raw, source: 'engine' };
-    const parsed = structuredWorkoutV2Schema.safeParse(candidate);
+    if (!workout.structuredSteps || typeof workout.structuredSteps !== 'object' || Array.isArray(workout.structuredSteps)) return null;
+    const parsed = structuredWorkoutV2Schema.safeParse(workout.structuredSteps);
     if (!parsed.success || parsed.data.steps.length === 0) return null;
     const analysis = analyzeTimeBasedTree(parsed.data.steps, 0);
     if (!analysis.ok) return null;
@@ -113,8 +111,7 @@ function computeSafeReducedSeconds(workout: RebalanceWorkoutInput, keepRatio: nu
     const baseSeconds = Math.min(workout.targetDuration, info.totalSeconds);
     const reduced = Math.max(600, Math.round((baseSeconds * keepRatio) / 60) * 60);
     if (reduced >= baseSeconds) return null;
-    const scale = reduced / info.totalSeconds;
-    if (Math.round(info.minStepSeconds * scale) < 1) return null;
+    if (Math.floor((info.minStepSeconds * reduced) / info.totalSeconds) < 1) return null;
     return reduced;
 }
 

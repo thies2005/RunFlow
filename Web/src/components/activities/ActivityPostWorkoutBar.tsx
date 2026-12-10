@@ -71,6 +71,7 @@ export function ActivityPostWorkoutBar({
             return;
         }
         let cancelled = false;
+        setLoaded(false);
         fetch(`/api/activities/${activityId}`)
             .then((r) => (r.ok ? r.json() : null))
             .then((actData) => {

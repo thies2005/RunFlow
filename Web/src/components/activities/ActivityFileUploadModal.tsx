@@ -160,7 +160,11 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                             e.preventDefault();
                             setIsDragging(true);
                         }}
-                        onDragLeave={() => setIsDragging(false)}
+                        onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                setIsDragging(false);
+                            }
+                        }}
                         onDrop={(e) => {
                             e.preventDefault();
                             setIsDragging(false);
@@ -178,7 +182,10 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                             type="file"
                             accept=".fit,.gpx,.tcx"
                             className="hidden"
-                            onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
+                            onChange={(e) => {
+                                selectFile(e.target.files?.[0] ?? null);
+                                e.target.value = '';
+                            }}
                         />
                         {file ? (
                             <div className="flex flex-col items-center gap-1.5">

@@ -2,7 +2,7 @@
 
 import { useState, useId, useEffect, useCallback } from 'react';
 import { format } from 'date-fns';
-import { X, CalendarRange, Trash2, RefreshCw, Check, Loader2 } from 'lucide-react';
+import { X, CalendarRange, Trash2, RefreshCw, Check, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CalendarStatusTagItem } from './WeeklyView';
 
@@ -26,6 +26,7 @@ interface RebalancePreview {
             before: { scheduledDate: string; targetDuration: number | null };
             after: { scheduledDate: string; targetDuration: number | null };
         }>;
+        safetyAdvisories?: Array<{ code: string; message: string }>;
     } | null;
 }
 
@@ -66,13 +67,20 @@ export function CalendarStatusRebalanceModal({
     }, [savingTag, applying, deletingId, onClose]);
 
     useEffect(() => {
-        if (!isOpen) return;
+        if (!isOpen) {
+            setPreview(null);
+            return;
+        }
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') handleClose();
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isOpen, handleClose]);
+
+    useEffect(() => {
+        setPreview(null);
+    }, [goalId]);
 
     if (!isOpen) return null;
 
@@ -153,10 +161,14 @@ export function CalendarStatusRebalanceModal({
                     operations: preview.preview.operations,
                     expectedPlanRevision: preview.preview.basePlanRevision,
                     proposalHash: preview.preview.proposalHash,
-                    idempotencyKey: `rebal-${preview.preview.proposalHash.slice(0, 16)}-${Date.now()}`,
+                    idempotencyKey: `rebal-${preview.preview.proposalHash.slice(0, 48)}`,
                 }),
             });
             const data = await res.json().catch(() => ({}));
+            if (res.status === 409) {
+                setPreview(null);
+                throw new Error('Your plan changed since this preview was created. Click Preview Rebalance again.');
+            }
             if (!res.ok) throw new Error(data.error || 'Failed to apply rebalanced plan');
             toast.success('Training plan rebalanced');
             setPreview(null);
@@ -273,12 +285,12 @@ export function CalendarStatusRebalanceModal({
                                     const label = t.status || t.type || 'REST';
                                     return (
                                         <div key={t.id} className="flex items-center justify-between gap-2 rounded border border-line bg-background-secondary px-2.5 py-1.5">
-                                            <div className="min-w-0">
-                                                <span className="font-semibold text-foreground">{label}</span>
-                                                <span className="ml-2 font-mono text-foreground-muted">
+                                            <div className="min-w-0 flex items-center gap-2 overflow-hidden">
+                                                <span className="font-semibold text-foreground shrink-0">{label}</span>
+                                                <span className="font-mono text-foreground-muted shrink-0">
                                                     {s === e ? s : `${s} → ${e}`}
                                                 </span>
-                                                {t.notes && <span className="ml-2 text-foreground-muted truncate">· {t.notes}</span>}
+                                                {t.notes && <span className="text-foreground-muted truncate">· {t.notes}</span>}
                                             </div>
                                             <button
                                                 type="button"
@@ -333,6 +345,16 @@ export function CalendarStatusRebalanceModal({
                                                     return <div key={`${c.workoutId}-${idx}`}>• {parts.join(' & ') || `Update ${c.after.scheduledDate}`}</div>;
                                                 })}
                                             </div>
+                                            {Array.isArray(preview.preview.safetyAdvisories) && preview.preview.safetyAdvisories.length > 0 && (
+                                                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
+                                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                                    <div>
+                                                        {preview.preview.safetyAdvisories.map((a, i) => (
+                                                            <div key={i}>{a.message || a.code}</div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
                                             <div className="flex justify-end pt-1">
                                                 <button
                                                     type="button"

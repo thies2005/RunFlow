@@ -38,6 +38,14 @@ function renderStepsToIntervalsText(steps: StepNode[]): string[] {
         if (node.kind === 'repeat') {
             lines.push(`\n${node.times}x`);
             lines.push(...renderStepsToIntervalsText(node.steps));
+            if (node.setRest) {
+                const restDur = node.setRest.type === 'time'
+                    ? formatDurationForIntervals(node.setRest.seconds)
+                    : node.setRest.type === 'distance'
+                        ? `${(node.setRest.meters / 1000).toFixed(2)}km`
+                        : '2m';
+                lines.push(`- Recovery ${restDur}`);
+            }
             lines.push('');
         } else {
             let dur = '10m';
@@ -48,25 +56,25 @@ function renderStepsToIntervalsText(steps: StepNode[]): string[] {
             }
             let target = '';
             if (node.target?.type === 'power') {
-                if (node.target.ftpPercent) {
+                if (node.target.ftpPercent != null) {
                     target = ` ${node.target.ftpPercent}%`;
-                } else if (node.target.minWatts && node.target.maxWatts) {
+                } else if (node.target.minWatts != null && node.target.maxWatts != null) {
                     target = ` ${node.target.minWatts}-${node.target.maxWatts}w`;
                 }
             } else if (node.target?.type === 'hr') {
-                if (node.target.zone) {
+                if (node.target.zone != null) {
                     target = ` Z${node.target.zone} HR`;
-                } else if (node.target.minBpm && node.target.maxBpm) {
+                } else if (node.target.minBpm != null && node.target.maxBpm != null) {
                     target = ` ${node.target.minBpm}-${node.target.maxBpm}bpm HR`;
                 }
             } else if (node.target?.type === 'pace') {
-                if (node.target.min && node.target.max) {
+                if (node.target.min != null && node.target.max != null) {
                     const unitSuffix = node.target.unit === 'sec_per_100m' ? '/100m' : '/km';
                     target = ` ${formatPacePerKm(node.target.min)}-${formatPacePerKm(node.target.max)}${unitSuffix} Pace`;
                 } else if (node.target.zoneLabel) {
                     target = ` ${node.target.zoneLabel} Pace`;
                 }
-            } else if (node.target?.type === 'rpe' && node.target.value) {
+            } else if (node.target?.type === 'rpe' && node.target.value != null) {
                 target = ` RPE ${node.target.value}`;
             }
             lines.push(`- ${node.label || node.kind} ${dur}${target}`);

@@ -627,7 +627,7 @@ export async function executeAiChatPipeline({
         const editorLink = 'a clickable Markdown link such as [Open Advanced Plan Editor](/plan-advanced/<goalId>) (or [Open Advanced Plan Editor](/plan-advanced) if no active goal exists)';
         const toolGuidance = useNativeTools
             ? `\n\nTOOL CALLING GUIDELINES: You have live tools to query activities, inspect stream-derived per-km splits, compare two workouts 1-to-1, calculate running/cycling aerobic decoupling trends, check fitness/readiness trends, review the training plan, propose simple plan adjustments, and log meals/water. Always use tools for historical lookups, decoupling trends, location ("where did I run"), or 1-to-1 workout comparisons instead of guessing. When logging meals or water, call log_meal or log_water directly instead of writing HTML widget comments. For simple workout date moves or time-based duration reductions (up to 14 operations), call get_training_plan followed by propose_plan_change. ${biggerChanges}, call get_training_plan to get the goal's editorUrl and redirect the athlete to the Advanced Plan Editor with ${editorLink}.`
-            : `\n\nPLAN CHANGES: You cannot edit the training plan from this chat. ${biggerChanges}, redirect the athlete to the Advanced Plan Editor with ${editorLink}.`;
+            : `\n\nPLAN CHANGES: You cannot edit the training plan from this chat. ${biggerChanges}, redirect the athlete to the Advanced Plan Editor with a clickable Markdown link: [Open Advanced Plan Editor](/plan-advanced).`;
         const systemPrompt = `${baseSystemPrompt}${toolGuidance}`;
 
         const aiMessages: ChatMessage[] = [

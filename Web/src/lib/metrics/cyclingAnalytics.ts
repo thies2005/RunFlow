@@ -205,6 +205,7 @@ export async function getCyclingAnalytics(
         select: {
             id: true,
             stravaId: true,
+            source: true,
             startDate: true,
             name: true,
             distance: true,

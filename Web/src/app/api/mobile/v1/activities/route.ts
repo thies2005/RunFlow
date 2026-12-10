@@ -226,7 +226,7 @@ export async function POST(request: NextRequest) {
             hrZone7Time: data.hrZone7Time ?? null,
         };
 
-        const activity = await prisma.activity.create({ data: createData });
+        const activity = await prisma.activity.create({ data: { ...createData, source: 'HEALTH_CONNECT' } });
 
         try {
             const dbUser = await prisma.user.findUnique({

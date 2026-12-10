@@ -63,6 +63,9 @@ export interface Activity {
     stravaId: string | bigint | null;
     userId: string;
     type: ActivityType;
+    actualRpe?: number | null;
+    feel?: string | null;
+    gearId?: string | null;
     sportType: string | null;
     name: string;
     description: string | null;

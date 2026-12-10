@@ -1,4 +1,5 @@
 import type { ActivityType } from '@/generated/prisma/browser';
+import { normalizeActivitySport } from '@/lib/activities/sport';
 
 export const MAX_ACTIVITY_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_ACTIVITY_RECORDS = 100_000;
@@ -72,29 +73,7 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
 }
 
 function normalizeSportType(raw: string | null | undefined): { type: ActivityType; sportType: string } {
-    const s = (raw || '').trim().toLowerCase();
-    if (s.includes('virtual') && (s.includes('ride') || s.includes('cycl') || s.includes('bik'))) {
-        return { type: 'VIRTUAL_RIDE', sportType: 'VirtualRide' };
-    }
-    if (s.includes('cycl') || s.includes('bik') || s.includes('ride')) {
-        return { type: 'RIDE', sportType: 'Ride' };
-    }
-    if (s.includes('swim')) {
-        return { type: 'SWIM', sportType: 'Swim' };
-    }
-    if (s.includes('walk')) {
-        return { type: 'WALK', sportType: 'Walk' };
-    }
-    if (s.includes('hik')) {
-        return { type: 'HIKE', sportType: 'Hike' };
-    }
-    if (s.includes('run') || s.includes('jog') || s.includes('treadmill')) {
-        return { type: 'RUN', sportType: 'Run' };
-    }
-    if (s.includes('strength') || s.includes('weight') || s.includes('workout') || s.includes('training')) {
-        return { type: 'WORKOUT', sportType: 'Workout' };
-    }
-    return { type: 'RUN', sportType: 'Run' };
+    return normalizeActivitySport(raw, { type: 'RUN', sportType: 'Run' });
 }
 
 function assertSafeXml(xml: string): void {
@@ -135,7 +114,19 @@ function* iterateXmlElements(
         const lt = lowerXml.indexOf('<', pos);
         if (lt === -1) break;
 
-        // Skip closing tags, comments, processing instructions
+        // Skip comments cleanly so tags inside comments are never parsed
+        if (lowerXml.startsWith('<!--', lt)) {
+            const commentEnd = lowerXml.indexOf('-->', lt + 4);
+            pos = commentEnd === -1 ? len : commentEnd + 3;
+            continue;
+        }
+        // Skip CDATA blocks cleanly
+        if (lowerXml.startsWith('<![cdata[', lt)) {
+            const cdataEnd = lowerXml.indexOf(']]>', lt + 9);
+            pos = cdataEnd === -1 ? len : cdataEnd + 3;
+            continue;
+        }
+        // Skip closing tags, declarations, processing instructions
         const nextCh = lowerXml[lt + 1];
         if (!nextCh || nextCh === '/' || nextCh === '!' || nextCh === '?') {
             pos = lt + 1;
@@ -192,7 +183,7 @@ function* iterateXmlElements(
 
 function extractTagText(block: string, tagName: string): string | null {
     for (const el of iterateXmlElements(block, tagName, 1)) {
-        const text = el.body.trim();
+        const text = el.body.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
         return text.length > 0 ? text : null;
     }
     return null;
@@ -864,12 +855,62 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
     let hasLatLng = false;
     let maxSpeed = 0;
 
+    let hrSum = 0;
+    let hrCount = 0;
+    let recMaxHr: number | null = null;
+    let wattsSum = 0;
+    let wattsCount = 0;
+    let recMaxWatts: number | null = null;
+    let cadSum = 0;
+    let cadCount = 0;
+    let recAscent = 0;
+    let prevAlt: number | null = null;
+
     for (const r of records) {
         timeArr.push(Math.max(0, r.ts - startTs));
-        if (r.hr != null) { hasHr = true; hrArr.push(r.hr); } else hrArr.push(0);
-        if (r.watts != null) { hasWatts = true; wattsArr.push(r.watts); } else wattsArr.push(0);
-        if (r.alt != null) { hasAlt = true; altArr.push(Math.round(r.alt * 10) / 10); } else altArr.push(0);
-        if (r.cad != null) { hasCad = true; cadArr.push(r.cad); } else cadArr.push(0);
+        if (r.hr != null) {
+            hasHr = true;
+            hrArr.push(r.hr);
+            if (r.hr > 20 && r.hr < 240) {
+                hrSum += r.hr;
+                hrCount++;
+                if (recMaxHr === null || r.hr > recMaxHr) recMaxHr = r.hr;
+            }
+        } else {
+            hrArr.push(0);
+        }
+        if (r.watts != null) {
+            hasWatts = true;
+            wattsArr.push(r.watts);
+            if (r.watts >= 0 && r.watts < 3000) {
+                wattsSum += r.watts;
+                wattsCount++;
+                if (recMaxWatts === null || r.watts > recMaxWatts) recMaxWatts = r.watts;
+            }
+        } else {
+            wattsArr.push(0);
+        }
+        if (r.alt != null) {
+            hasAlt = true;
+            altArr.push(Math.round(r.alt * 10) / 10);
+            if (prevAlt !== null) {
+                const gain = r.alt - prevAlt;
+                if (gain > 0.3 && gain < 50) recAscent += gain;
+            }
+            prevAlt = r.alt;
+        } else {
+            altArr.push(0);
+        }
+        if (r.cad != null) {
+            hasCad = true;
+            cadArr.push(r.cad);
+            if (r.cad > 0) {
+                cadSum += r.cad;
+                cadCount++;
+            }
+        } else {
+            cadArr.push(0);
+        }
         const sp = r.speed ?? 0;
         velArr.push(Math.round(sp * 100) / 100);
         if (sp > maxSpeed && sp < 35) maxSpeed = sp;
@@ -882,6 +923,11 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
     const lastDist = records.length > 0 ? (records[records.length - 1].dist ?? 0) : 0;
     const distance = Math.round((sessionDistance ?? lastDist) * 10) / 10;
 
+    const fallbackAvgHr = hrCount > 0 ? Math.round((hrSum / hrCount) * 10) / 10 : null;
+    const fallbackAvgWatts = wattsCount > 0 ? Math.round((wattsSum / wattsCount) * 10) / 10 : null;
+    const fallbackAvgCad = cadCount > 0 ? Math.round((cadSum / cadCount) * 10) / 10 : null;
+    const rawAvgCadence = sessionAvgCadence ?? fallbackAvgCad;
+
     return {
         format: 'FIT',
         name: clampName(fallbackName, `${sportInfo.sportType} Upload`),
@@ -893,14 +939,14 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
         elapsedTime,
         averageSpeed: movingTime > 0 ? distance / movingTime : 0,
         maxSpeed,
-        averageHr: sessionAvgHr,
-        maxHr: sessionMaxHr,
-        averageCadence: sessionAvgCadence != null
-            ? (sportInfo.type === 'RUN' ? sessionAvgCadence * 2 : sessionAvgCadence)
+        averageHr: sessionAvgHr ?? fallbackAvgHr,
+        maxHr: sessionMaxHr ?? recMaxHr,
+        averageCadence: rawAvgCadence != null
+            ? (sportInfo.type === 'RUN' ? rawAvgCadence * 2 : rawAvgCadence)
             : null,
-        averageWatts: sessionAvgWatts,
-        maxWatts: sessionMaxWatts,
-        totalElevation: sessionAscent ?? 0,
+        averageWatts: sessionAvgWatts ?? fallbackAvgWatts,
+        maxWatts: sessionMaxWatts ?? recMaxWatts,
+        totalElevation: sessionAscent ?? Math.round(recAscent * 10) / 10,
         calories: sessionCalories,
         streams: {
             time: timeArr,

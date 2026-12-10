@@ -35,6 +35,15 @@ export function shouldEnrichExisting(existingSource: string | null | undefined, 
     return getSourcePriority(incomingSource) >= getSourcePriority(existingSource);
 }
 
+/**
+ * Unified 64-bit per-user transaction advisory lock shared across all activity
+ * import paths (FIT/GPX/TCX upload, Intervals.icu sync, Strava sync & webhooks)
+ * to prevent concurrent cross-source duplicate inserts.
+ */
+export function lockActivityImportUser(db: Prisma.TransactionClient, userId: string) {
+    return db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['activity-import', userId])}, 0))`;
+}
+
 export interface DedupeFingerprint {
     userId: string;
     type: ActivityType;
@@ -81,6 +90,11 @@ export async function findDuplicateActivity(
     tx: Prisma.TransactionClient,
     fp: DedupeFingerprint
 ): Promise<DuplicateMatch | null> {
+    const startMs = fp.startDate.getTime();
+    if (!Number.isFinite(startMs)) {
+        return null;
+    }
+
     const typeFilter: ActivityType | { in: ActivityType[] } =
         fp.type === 'RIDE' || fp.type === 'VIRTUAL_RIDE'
             ? { in: ['RIDE', 'VIRTUAL_RIDE'] }
@@ -91,8 +105,8 @@ export async function findDuplicateActivity(
             userId: fp.userId,
             type: typeFilter,
             startDate: {
-                gte: new Date(fp.startDate.getTime() - FIVE_MINUTES_MS),
-                lte: new Date(fp.startDate.getTime() + FIVE_MINUTES_MS),
+                gte: new Date(startMs - FIVE_MINUTES_MS),
+                lte: new Date(startMs + FIVE_MINUTES_MS),
             },
         },
         select: {

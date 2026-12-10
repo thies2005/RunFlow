@@ -8,6 +8,24 @@ export function toDateOnlyKey(date: Date): string {
   return toUtcDayKey(date);
 }
 
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDate(val: unknown): val is string {
+  if (typeof val !== 'string' || !ISO_DATE_ONLY_RE.test(val)) return false;
+  const dt = new Date(`${val}T00:00:00.000Z`);
+  return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === val;
+}
+
+export type ReadinessState = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'REDUCED' | 'REST';
+
+export function deriveReadinessState(score: number): ReadinessState {
+  if (score >= 85) return 'EXCELLENT';
+  if (score >= 70) return 'GOOD';
+  if (score >= 55) return 'MODERATE';
+  if (score >= 40) return 'REDUCED';
+  return 'REST';
+}
+
 export const READINESS_WRITE_CONTRACT_HEADER = 'Readiness-Conditional-Writes';
 
 export function readinessEtag(record: { id: string; updatedAt: Date }): string {

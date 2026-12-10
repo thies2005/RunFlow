@@ -15,6 +15,7 @@ import type { ActivityData } from './transform';
 import { logger } from '@/lib/logging/logger';
 import { ActivityType } from '@/generated/prisma/browser';
 import type { StravaWebhookJob } from '@/generated/prisma/client';
+import { findDuplicateActivity, lockActivityImportUser, shouldEnrichExisting } from '@/lib/activities/dedupe';
 
 export function validateActivityType(type: string): ActivityType {
     const valid: ActivityType[] = ['RUN', 'RIDE', 'VIRTUAL_RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -252,38 +253,22 @@ export async function upsertWebhookActivity(
         });
         if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
 
-        // Deduplicate against lower-priority activities while protecting FIT_UPLOAD / INTERVALS_ICU
-        const fiveMinutes = 5 * 60 * 1000;
-        const activityTimestamp = data.startDate.getTime();
-        const higherPriorityDup = existing ? null : await tx.activity.findFirst({
-            where: {
-                userId,
-                source: { in: ['FIT_UPLOAD', 'INTERVALS_ICU'] },
-                type,
-                startDate: {
-                    gte: new Date(activityTimestamp - fiveMinutes),
-                    lte: new Date(activityTimestamp + fiveMinutes),
-                },
-            },
-            select: { id: true, startDate: true },
-        });
+        await lockActivityImportUser(tx, userId);
 
-        const previous = existing ?? (higherPriorityDup ? null : await tx.activity.findFirst({
-            where: {
+        const activityTimestamp = data.startDate.getTime();
+        const dup = existing
+            ? null
+            : await findDuplicateActivity(tx, {
                 userId,
-                OR: [
-                    { stravaId: { lt: 0n } },
-                    { stravaId: null, source: { in: ['MANUAL', 'HEALTH_CONNECT', 'GPX_UPLOAD', 'TCX_UPLOAD'] } },
-                ],
                 type,
-                startDate: {
-                    gte: new Date(activityTimestamp - fiveMinutes),
-                    lte: new Date(activityTimestamp + fiveMinutes),
-                }
-            },
-            select: { id: true, startDate: true },
-        }));
-        const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? higherPriorityDup?.startDate ?? data.startDate),
+                startDate: data.startDate,
+                movingTime: data.movingTime,
+                distance: data.distance,
+            });
+        const skipHigherPriority = dup != null && (dup.source === 'STRAVA' || !shouldEnrichExisting(dup.source, 'STRAVA'));
+        const previous = existing ?? (dup && !skipHigherPriority ? dup : null);
+
+        const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? dup?.startDate ?? data.startDate),
             +(fitnessFrom ?? data.startDate)));
         // Keep the original day even if the worker crashes after the activity moves.
         const marked = await tx.stravaWebhookJob.updateMany({
@@ -291,18 +276,18 @@ export async function upsertWebhookActivity(
         });
         if (marked.count === 0) return null;
 
-        if (higherPriorityDup) {
-            return { created: false, id: higherPriorityDup.id, startDate, skipped: true };
+        if (skipHigherPriority && dup) {
+            return { created: false, id: dup.id, startDate, skipped: true };
         }
 
         if (previous) {
+            const keepHigherPrioritySource = !shouldEnrichExisting(previous.source, 'STRAVA');
             await tx.activity.update({
                 where: { id: previous.id },
                 data: {
                     ...data,
                     stravaId: activityId,
-                    source: 'STRAVA',
-                    externalId: String(activityId),
+                    ...(keepHigherPrioritySource ? {} : { source: 'STRAVA', externalId: String(activityId) }),
                     ...(gearId ? { gearId } : {}),
                     type,
                     updatedAt: new Date(),

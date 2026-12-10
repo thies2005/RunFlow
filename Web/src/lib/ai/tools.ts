@@ -7,6 +7,7 @@
  */
 
 import pLimit from 'p-limit';
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 import { prisma } from '@/lib/db';
 import { DAY_MS } from '@/lib/constants';
 import { fenceUntrusted } from '@/lib/ai/prompts';
@@ -58,13 +59,6 @@ function clampString(val: string | null | undefined, maxLen = 200): string | nul
 }
 
 const VALID_MEAL_TYPES = new Set(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']);
-
-function isValidIsoDate(val: string): boolean {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
-    const [y, m, d] = val.split('-').map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d));
-    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
 
 function getEffectiveDateString(dateArg?: unknown, clientLocalDate?: string): string {
     if (typeof dateArg === 'string' && isValidIsoDate(dateArg)) {

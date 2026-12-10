@@ -22,7 +22,7 @@ import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
 import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate, resolveStravaGear, persistActivityLaps, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
-import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
+import { findDuplicateActivity, lockActivityImportUser, shouldEnrichExisting } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -309,52 +309,63 @@ export async function syncUserActivities(
                     const gearId = await resolveStravaGear(userId, activity);
                     let savedActivityId: string | null = null;
                     if (isNew) {
-                        const dup = await findDuplicateActivity(prisma, {
-                            userId,
-                            type: activityData.type,
-                            startDate: activityData.startDate,
-                            movingTime: activityData.movingTime,
-                            distance: activityData.distance,
-                        });
-                        if (dup) {
-                            if (shouldEnrichExisting(dup.source, 'STRAVA')) {
-                                const enriched = await prisma.activity.update({
-                                    where: { id: dup.id },
+                        try {
+                            const txSavedId = await prisma.$transaction(async (tx) => {
+                                await lockActivityImportUser(tx, userId);
+                                const dup = await findDuplicateActivity(tx, {
+                                    userId,
+                                    type: activityData.type,
+                                    startDate: activityData.startDate,
+                                    movingTime: activityData.movingTime,
+                                    distance: activityData.distance,
+                                });
+                                if (dup) {
+                                    if (dup.source !== 'STRAVA' && shouldEnrichExisting(dup.source, 'STRAVA')) {
+                                        const enriched = await tx.activity.update({
+                                            where: { id: dup.id },
+                                            data: {
+                                                ...activityData,
+                                                stravaId: BigInt(activity.id),
+                                                source: 'STRAVA',
+                                                externalId: String(activity.id),
+                                                ...(gearId ? { gearId } : {}),
+                                                updatedAt: new Date(),
+                                            },
+                                        });
+                                        return enriched.id;
+                                    }
+                                    return null;
+                                }
+                                const createdActivity = await tx.activity.create({
                                     data: {
-                                        ...activityData,
+                                        userId,
                                         stravaId: BigInt(activity.id),
                                         source: 'STRAVA',
                                         externalId: String(activity.id),
-                                        ...(gearId ? { gearId } : {}),
-                                        updatedAt: new Date(),
+                                        gearId,
+                                        ...activityData
                                     },
                                 });
-                                savedActivityId = enriched.id;
-                                syncedActivityIds.push(enriched.id);
-                            } else {
+                                return createdActivity.id;
+                            });
+                            if (!txSavedId) {
                                 return { status: 'skipped' as const };
                             }
-                        } else {
-                            const createdActivity = await prisma.activity.create({
-                                data: {
-                                    userId,
-                                    stravaId: BigInt(activity.id),
-                                    source: 'STRAVA',
-                                    externalId: String(activity.id),
-                                    gearId,
-                                    ...activityData
-                                },
-                            });
-                            savedActivityId = createdActivity.id;
-                            syncedActivityIds.push(createdActivity.id);
+                            savedActivityId = txSavedId;
+                            syncedActivityIds.push(txSavedId);
+                        } catch (createErr) {
+                            if (createErr instanceof Prisma.PrismaClientKnownRequestError && createErr.code === 'P2002') {
+                                return { status: 'skipped' as const };
+                            }
+                            throw createErr;
                         }
                     } else if (needsUpdate) {
+                        const keepHigherPrioritySource = !shouldEnrichExisting(existing.source, 'STRAVA');
                         const updatedActivity = await prisma.activity.update({
                             where: { id: existing.id },
                             data: {
                                 ...activityData,
-                                source: 'STRAVA',
-                                externalId: String(activity.id),
+                                ...(keepHigherPrioritySource ? {} : { source: 'STRAVA', externalId: String(activity.id) }),
                                 ...(gearId ? { gearId } : {}),
                                 updatedAt: new Date()
                             }

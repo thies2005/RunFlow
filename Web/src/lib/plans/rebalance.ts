@@ -201,6 +201,9 @@ export function buildRebalanceOperations(params: {
         if (matchingTag) {
             const type = matchingTag.type.toUpperCase();
             if (type === 'TRAVEL') {
+                if (matchingTag.volumeReductionPct === 0) {
+                    continue;
+                }
                 const rawPct = typeof matchingTag.volumeReductionPct === 'number' && matchingTag.volumeReductionPct > 0
                     ? Math.min(75, matchingTag.volumeReductionPct)
                     : 30;

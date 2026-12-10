@@ -4,12 +4,17 @@ import { prisma } from '@/lib/db';
 import { previewPlanChange } from '@/lib/plans/plan-change';
 import { buildRebalanceOperations } from '@/lib/plans/rebalance';
 import { handleError } from '@/lib/errors/handler';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
 export async function POST(
     request: NextRequest,
     { params }: { params: Promise<{ goalId: string }> }
 ) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.settings);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+        }
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -17,8 +22,12 @@ export async function POST(
 
         const { goalId } = await params;
         const body = await request.json().catch(() => ({}));
-        const todayIso = typeof body.todayIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.todayIso)
-            ? body.todayIso
+        const rawToday = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>).todayIso : undefined;
+        const parsedToday = typeof rawToday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawToday)
+            ? new Date(`${rawToday}T00:00:00.000Z`)
+            : null;
+        const todayIso = parsedToday && Number.isFinite(parsedToday.getTime()) && parsedToday.toISOString().slice(0, 10) === rawToday
+            ? rawToday
             : new Date().toISOString().slice(0, 10);
 
         const goal = await prisma.goal.findFirst({
@@ -27,8 +36,8 @@ export async function POST(
                 id: true,
                 name: true,
                 raceDate: true,
+                raceDateLocal: true,
                 workouts: {
-                    where: { isCompleted: false },
                     select: {
                         id: true,
                         scheduledDate: true,
@@ -72,9 +81,11 @@ export async function POST(
                 type: t.status,
                 startDate: t.startDate.toISOString().slice(0, 10),
                 endDate: t.endDate.toISOString().slice(0, 10),
+                affectedSports: t.affectedSports,
+                volumeReductionPct: t.volumeReductionPct,
             })),
             todayIso,
-            raceDateIso: goal.raceDate ? goal.raceDate.toISOString().slice(0, 10) : null,
+            raceDateIso: (goal.raceDateLocal ?? goal.raceDate) ? (goal.raceDateLocal ?? goal.raceDate)!.toISOString().slice(0, 10) : null,
         });
 
         if (proposal.operations.length === 0) {

@@ -1,8 +1,24 @@
-import { structuredWorkoutV2Schema, type StepNode } from './structured';
+/**
+ * Adaptive Plan Rebalancer
+ *
+ * Translates CalendarStatusTag ranges (SICK, INJURED, TRAVEL, REST) into
+ * PlanChangeOperation[] arrays compatible with previewPlanChange / applyPlanChange.
+ */
 
-export type RebalanceOperation =
+export type PlanChangeOperation =
     | { type: 'MOVE'; workoutId: string; scheduledDate: string }
     | { type: 'REDUCE'; workoutId: string; targetDurationSeconds: number };
+import { MAX_REPEAT_DEPTH, resolveWorkoutSport, structuredWorkoutV2Schema } from '@/lib/plans/structured';
+
+export type StatusTagType = 'SICK' | 'INJURED' | 'TRAVEL' | 'REST';
+
+export interface StatusTagInput {
+    type: StatusTagType | string;
+    startDate: string; // YYYY-MM-DD
+    endDate: string;   // YYYY-MM-DD
+    affectedSports?: string[];
+    volumeReductionPct?: number | null;
+}
 
 export interface RebalanceWorkoutInput {
     id: string;
@@ -10,194 +26,256 @@ export interface RebalanceWorkoutInput {
     workoutType: string;
     sport?: string | null;
     isCompleted: boolean;
-    targetDuration: number | null; // seconds
+    targetDuration?: number | null;
     structuredSteps?: unknown;
 }
 
-export interface StatusTagInput {
-    type: string; // SICK | INJURED | TRAVEL | REST
-    startDate: string; // YYYY-MM-DD
-    endDate: string; // YYYY-MM-DD
-}
-
 export interface RebalanceProposal {
-    operations: RebalanceOperation[];
+    operations: PlanChangeOperation[];
     summary: string;
     affectedCount: number;
     skippedUnsupportedReductions: number;
 }
 
 const KEY_WORKOUT_TYPES = new Set([
-    'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK', 'LONG_RUN', 'LONG_RIDE', 'RIDE_INTERVALS', 'RACE',
+    'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK', 'LONG_RUN', 'RIDE',
 ]);
 
+const TAG_SEVERITY: Record<string, number> = {
+    SICK: 4,
+    INJURED: 4,
+    REST: 3,
+    TRAVEL: 2,
+};
+
 function addDaysIso(isoDate: string, days: number): string {
-    const [y, m, d] = isoDate.split('-').map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d + days));
+    const dt = new Date(`${isoDate}T00:00:00.000Z`);
+    dt.setUTCDate(dt.getUTCDate() + days);
     return dt.toISOString().slice(0, 10);
 }
 
-function isDateInRange(date: string, start: string, end: string): boolean {
-    return date >= start && date <= end;
-}
-
-function isTimeBasedTree(steps: StepNode[]): boolean {
-    for (const node of steps) {
-        if (node.kind === 'repeat') {
-            if (!isTimeBasedTree(node.steps)) return false;
-        } else if (node.duration.type !== 'time') {
-            return false;
+function analyzeTimeBasedTree(nodes: unknown[], depth = 0): { ok: boolean; totalSeconds: number; minStepSeconds: number } {
+    if (depth >= MAX_REPEAT_DEPTH) return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
+    let totalSeconds = 0;
+    let minStepSeconds = Infinity;
+    for (const node of nodes) {
+        if (!node || typeof node !== 'object') return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
+        const n = node as Record<string, unknown>;
+        if (n.kind === 'repeat') {
+            const times = typeof n.times === 'number' ? n.times : 0;
+            if (times < 1 || !Array.isArray(n.steps) || n.steps.length === 0) {
+                return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
+            }
+            const child = analyzeTimeBasedTree(n.steps, depth + 1);
+            if (!child.ok) return child;
+            let restSec = 0;
+            if (n.setRest) {
+                const sr = n.setRest as Record<string, unknown>;
+                if (sr.type !== 'time' || typeof sr.seconds !== 'number' || sr.seconds <= 0) {
+                    return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
+                }
+                restSec = sr.seconds;
+                minStepSeconds = Math.min(minStepSeconds, sr.seconds);
+            }
+            totalSeconds += child.totalSeconds * times + restSec * Math.max(0, times - 1);
+            minStepSeconds = Math.min(minStepSeconds, child.minStepSeconds);
+        } else {
+            const dur = n.duration as Record<string, unknown> | undefined;
+            if (dur?.type !== 'time' || typeof dur.seconds !== 'number' || dur.seconds <= 0) {
+                return { ok: false, totalSeconds: 0, minStepSeconds: 0 };
+            }
+            totalSeconds += dur.seconds;
+            minStepSeconds = Math.min(minStepSeconds, dur.seconds);
         }
     }
-    return true;
+    return { ok: totalSeconds > 0, totalSeconds, minStepSeconds: Number.isFinite(minStepSeconds) ? minStepSeconds : 0 };
 }
 
-/**
- * Guard matching `plan-change.ts` REDUCE capability:
- * Only supports workouts with a positive targetDuration and either no structuredSteps
- * or a valid StructuredWorkoutV2 tree where every leaf step uses `duration.type === 'time'`.
- */
+function getStructuredTimeInfo(workout: RebalanceWorkoutInput): { totalSeconds: number; minStepSeconds: number } | null {
+    if (!workout.targetDuration || workout.targetDuration < 1200) return null;
+    if (!workout.structuredSteps || typeof workout.structuredSteps !== 'object') return null;
+    const raw = workout.structuredSteps as Record<string, unknown>;
+    const candidate = raw.source ? raw : { ...raw, source: 'engine' };
+    const parsed = structuredWorkoutV2Schema.safeParse(candidate);
+    if (!parsed.success || parsed.data.steps.length === 0) return null;
+    const analysis = analyzeTimeBasedTree(parsed.data.steps, 0);
+    if (!analysis.ok) return null;
+    return { totalSeconds: analysis.totalSeconds, minStepSeconds: analysis.minStepSeconds };
+}
+
 export function supportsDurationReduction(workout: RebalanceWorkoutInput): boolean {
-    if (!workout.targetDuration || workout.targetDuration < 600) return false;
-    if (workout.structuredSteps == null) return true;
-    const parsed = structuredWorkoutV2Schema.safeParse(workout.structuredSteps);
-    if (!parsed.success) return false;
-    return isTimeBasedTree(parsed.data.steps);
+    return getStructuredTimeInfo(workout) !== null;
+}
+
+function computeSafeReducedSeconds(workout: RebalanceWorkoutInput, keepRatio: number): number | null {
+    const info = getStructuredTimeInfo(workout);
+    if (!info || !workout.targetDuration) return null;
+    const baseSeconds = Math.min(workout.targetDuration, info.totalSeconds);
+    const reduced = Math.max(600, Math.round((baseSeconds * keepRatio) / 60) * 60);
+    if (reduced >= baseSeconds) return null;
+    const scale = reduced / info.totalSeconds;
+    if (Math.round(info.minStepSeconds * scale) < 1) return null;
+    return reduced;
+}
+
+function tagAppliesToWorkout(tag: StatusTagInput, workout: RebalanceWorkoutInput): boolean {
+    if (!tag.affectedSports || tag.affectedSports.length === 0) return true;
+    const wSport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    return tag.affectedSports.map((s) => s.toUpperCase()).includes(wSport.toUpperCase());
 }
 
 /**
- * Pure planner that computes safe MOVE / REDUCE operations to adapt upcoming
- * workouts around SICK / INJURED / TRAVEL / REST calendar status tags (and
- * optionally apply a return-to-training load reduction for 3 days after
- * SICK or INJURED blocks).
+ * Generates MOVE and REDUCE operations to adapt upcoming workouts around
+ * SICK / INJURED / TRAVEL / REST tags without violating race date or overwriting
+ * completed sessions.
  */
 export function buildRebalanceOperations(params: {
     workouts: RebalanceWorkoutInput[];
     tags: StatusTagInput[];
     todayIso: string;
     raceDateIso?: string | null;
-    returnReductionRatio?: number; // default 0.75 (25% reduction)
 }): RebalanceProposal {
     const { workouts, tags, todayIso, raceDateIso } = params;
-    const reductionRatio = params.returnReductionRatio ?? 0.75;
+    const activeTags = tags
+        .filter((t) => t.endDate >= todayIso)
+        .sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    const activeTags = tags.filter((t) => t.endDate >= todayIso);
     if (activeTags.length === 0) {
         return {
             operations: [],
-            summary: 'No active or upcoming sick, injury, travel, or rest blocks found.',
+            summary: 'No active status tags overlap upcoming workouts.',
             affectedCount: 0,
             skippedUnsupportedReductions: 0,
         };
     }
 
-    const blockedDates = new Set<string>();
-    const recoveryWindowDates = new Set<string>();
+    const isDateBlockedForWorkout = (dateIso: string, workout: RebalanceWorkoutInput): boolean =>
+        activeTags.some((t) => {
+            const tp = t.type.toUpperCase();
+            if (tp !== 'SICK' && tp !== 'INJURED' && tp !== 'REST') return false;
+            return dateIso >= t.startDate && dateIso <= t.endDate && tagAppliesToWorkout(t, workout);
+        });
 
-    for (const tag of activeTags) {
-        let cur = tag.startDate;
-        let safety = 0;
-        while (cur <= tag.endDate && safety < 60) {
-            blockedDates.add(cur);
-            cur = addDaysIso(cur, 1);
-            safety++;
-        }
-        if (tag.type === 'SICK' || tag.type === 'INJURED') {
-            for (let i = 1; i <= 3; i++) {
-                const recDay = addDaysIso(tag.endDate, i);
-                if (!blockedDates.has(recDay)) {
-                    recoveryWindowDates.add(recDay);
-                }
-            }
+    const isRecoveryDateForWorkout = (dateIso: string, workout: RebalanceWorkoutInput): boolean => {
+        if (isDateBlockedForWorkout(dateIso, workout)) return false;
+        return activeTags.some((t) => {
+            const tp = t.type.toUpperCase();
+            if (tp !== 'SICK' && tp !== 'INJURED') return false;
+            if (!tagAppliesToWorkout(t, workout)) return false;
+            const recStart = addDaysIso(t.endDate, 1);
+            const recEnd = addDaysIso(t.endDate, 3);
+            return dateIso >= recStart && dateIso <= recEnd;
+        });
+    };
+
+    // Track workout counts per date (excluding explicit REST placeholders) so double-session days stay occupied
+    const occupiedCounts = new Map<string, number>();
+    for (const w of workouts) {
+        if (w.workoutType !== 'REST') {
+            occupiedCounts.set(w.scheduledDateLocal, (occupiedCounts.get(w.scheduledDateLocal) ?? 0) + 1);
         }
     }
 
-    const occupiedDates = new Set<string>(
-        workouts.filter((w) => !blockedDates.has(w.scheduledDateLocal)).map((w) => w.scheduledDateLocal)
-    );
-
-    const operations: RebalanceOperation[] = [];
-    const seenOps = new Set<string>();
+    const operations: PlanChangeOperation[] = [];
     let skippedUnsupportedReductions = 0;
+    let movedCount = 0;
+    let recoveryReduceCount = 0;
+    let travelReduceCount = 0;
 
+    // Never move or reduce completed workouts, REST placeholders, or RACE workouts
     const upcoming = workouts
-        .filter((w) => !w.isCompleted && w.scheduledDateLocal >= todayIso && w.workoutType !== 'REST')
+        .filter((w) => !w.isCompleted && w.scheduledDateLocal >= todayIso && w.workoutType !== 'REST' && w.workoutType !== 'RACE')
         .sort((a, b) => a.scheduledDateLocal.localeCompare(b.scheduledDateLocal));
 
     for (const workout of upcoming) {
         const date = workout.scheduledDateLocal;
+        const coveringTags = activeTags.filter(
+            (t) => date >= t.startDate && date <= t.endDate && tagAppliesToWorkout(t, workout)
+        );
+        // Pick highest-severity covering tag (SICK/INJURED > REST > TRAVEL), breaking ties by latest endDate
+        const matchingTag = coveringTags.sort((a, b) => {
+            const sevDiff = (TAG_SEVERITY[b.type.toUpperCase()] ?? 0) - (TAG_SEVERITY[a.type.toUpperCase()] ?? 0);
+            return sevDiff !== 0 ? sevDiff : b.endDate.localeCompare(a.endDate);
+        })[0];
 
-        if (blockedDates.has(date)) {
-            const matchingTag = activeTags.find((t) => isDateInRange(date, t.startDate, t.endDate));
-            const isKeySession = KEY_WORKOUT_TYPES.has(workout.workoutType);
-
-            // For TRAVEL: only shift key sessions; reduce easy sessions if compatible.
-            if (matchingTag?.type === 'TRAVEL' && !isKeySession) {
-                if (supportsDurationReduction(workout) && workout.targetDuration) {
-                    const reduced = Math.max(600, Math.round((workout.targetDuration * 0.7) / 60) * 60);
-                    if (reduced < workout.targetDuration) {
-                        const key = `${workout.id}:REDUCE`;
-                        if (!seenOps.has(key)) {
-                            seenOps.add(key);
-                            operations.push({ type: 'REDUCE', workoutId: workout.id, targetDurationSeconds: reduced });
-                        }
-                    }
+        if (matchingTag) {
+            const type = matchingTag.type.toUpperCase();
+            if (type === 'TRAVEL') {
+                const rawPct = typeof matchingTag.volumeReductionPct === 'number' && matchingTag.volumeReductionPct > 0
+                    ? Math.min(75, matchingTag.volumeReductionPct)
+                    : 30;
+                const keepRatio = Math.max(0.25, 1 - rawPct / 100);
+                const reduced = computeSafeReducedSeconds(workout, keepRatio);
+                if (reduced != null) {
+                    operations.push({
+                        type: 'REDUCE',
+                        workoutId: workout.id,
+                        targetDurationSeconds: reduced,
+                    });
+                    travelReduceCount++;
+                } else if (KEY_WORKOUT_TYPES.has(workout.workoutType)) {
+                    skippedUnsupportedReductions++;
                 }
                 continue;
             }
 
-            // Find the earliest open day after the blocked window (up to +10 days, before race date)
-            let candidate = addDaysIso(matchingTag ? matchingTag.endDate : date, 1);
+            // SICK, INJURED, or REST: shift workouts after the blocked range
+            let candidate = addDaysIso(matchingTag.endDate, 1);
             let shifted: string | null = null;
-            for (let offset = 0; offset < 10; offset++) {
-                const d = addDaysIso(candidate, offset);
-                if (raceDateIso && d >= raceDateIso) break;
-                if (!blockedDates.has(d) && !occupiedDates.has(d)) {
-                    shifted = d;
+            for (let attempt = 0; attempt < 21; attempt++) {
+                if (raceDateIso && candidate >= raceDateIso) break;
+                if (!isDateBlockedForWorkout(candidate, workout) && (occupiedCounts.get(candidate) ?? 0) === 0) {
+                    shifted = candidate;
                     break;
                 }
+                candidate = addDaysIso(candidate, 1);
             }
 
             if (shifted) {
-                occupiedDates.add(shifted);
-                const key = `${workout.id}:MOVE`;
-                if (!seenOps.has(key)) {
-                    seenOps.add(key);
-                    operations.push({ type: 'MOVE', workoutId: workout.id, scheduledDate: shifted });
-                }
+                operations.push({
+                    type: 'MOVE',
+                    workoutId: workout.id,
+                    scheduledDate: shifted,
+                });
+                const prevCount = occupiedCounts.get(date) ?? 0;
+                if (prevCount <= 1) occupiedCounts.delete(date);
+                else occupiedCounts.set(date, prevCount - 1);
+                occupiedCounts.set(shifted, (occupiedCounts.get(shifted) ?? 0) + 1);
+                movedCount++;
             }
             continue;
         }
 
-        // Gentle return-to-training reduction during the 3 days following SICK/INJURED
-        if (recoveryWindowDates.has(date) && workout.targetDuration) {
-            if (supportsDurationReduction(workout)) {
-                const reduced = Math.max(900, Math.round((workout.targetDuration * reductionRatio) / 60) * 60);
-                if (reduced < workout.targetDuration) {
-                    const key = `${workout.id}:REDUCE`;
-                    if (!seenOps.has(key)) {
-                        seenOps.add(key);
-                        operations.push({ type: 'REDUCE', workoutId: workout.id, targetDurationSeconds: reduced });
-                    }
-                }
+        // Return-to-training taper-in: reduce duration by 25% on first 3 days post-illness/injury
+        if (isRecoveryDateForWorkout(date, workout)) {
+            const reduced = computeSafeReducedSeconds(workout, 0.75);
+            if (reduced != null) {
+                operations.push({
+                    type: 'REDUCE',
+                    workoutId: workout.id,
+                    targetDurationSeconds: reduced,
+                });
+                recoveryReduceCount++;
             } else {
                 skippedUnsupportedReductions++;
             }
         }
     }
 
-    const moveCount = operations.filter((o) => o.type === 'MOVE').length;
-    const reduceCount = operations.filter((o) => o.type === 'REDUCE').length;
     const parts: string[] = [];
-    if (moveCount > 0) parts.push(`move ${moveCount} workout${moveCount === 1 ? '' : 's'} out of blocked days`);
-    if (reduceCount > 0) parts.push(`reduce duration on ${reduceCount} return-to-training session${reduceCount === 1 ? '' : 's'}`);
+    if (movedCount > 0) parts.push(`move ${movedCount} workout${movedCount > 1 ? 's' : ''} out of blocked days`);
+    if (recoveryReduceCount > 0) parts.push(`reduce duration on ${recoveryReduceCount} return-to-training session${recoveryReduceCount > 1 ? 's' : ''}`);
+    if (travelReduceCount > 0) parts.push(`scale down ${travelReduceCount} travel-week session${travelReduceCount > 1 ? 's' : ''}`);
+    if (skippedUnsupportedReductions > 0) {
+        parts.push(`${skippedUnsupportedReductions} distance/lap-based workout${skippedUnsupportedReductions > 1 ? 's' : ''} kept as-is for manual edit`);
+    }
 
     return {
         operations,
         summary: parts.length > 0
             ? `Proposed rebalance: ${parts.join(' and ')}.`
-            : 'No upcoming workouts conflict with your active status tags.',
-        affectedCount: new Set(operations.map((o) => o.workoutId)).size,
+            : 'No automatic adjustments needed for current status tags.',
+        affectedCount: operations.length,
         skippedUnsupportedReductions,
     };
 }

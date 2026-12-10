@@ -1,7 +1,18 @@
 import { buildRebalanceOperations, supportsDurationReduction } from '../rebalance';
 
+const STRUCTURED_EASY_60M = {
+    version: 2,
+    steps: [
+        {
+            kind: 'work',
+            duration: { type: 'time', seconds: 3600 },
+            target: { type: 'free' },
+        },
+    ],
+};
+
 describe('buildRebalanceOperations', () => {
-    it('moves workouts out of SICK window and reduces return-to-training sessions', () => {
+    it('moves workouts out of SICK window and reduces structured return-to-training sessions', () => {
         const proposal = buildRebalanceOperations({
             todayIso: '2026-12-10',
             raceDateIso: '2027-01-20',
@@ -20,6 +31,7 @@ describe('buildRebalanceOperations', () => {
                     workoutType: 'EASY',
                     isCompleted: false,
                     targetDuration: 3600,
+                    structuredSteps: STRUCTURED_EASY_60M,
                 },
             ],
         });
@@ -30,6 +42,63 @@ describe('buildRebalanceOperations', () => {
                 { type: 'REDUCE', workoutId: 'w-return-1', targetDurationSeconds: 2700 },
             ])
         );
+    });
+
+    it('never moves or reduces RACE workouts and skips REDUCE on unstructured workouts', () => {
+        const proposal = buildRebalanceOperations({
+            todayIso: '2026-12-10',
+            raceDateIso: '2026-12-20',
+            tags: [{ type: 'SICK', startDate: '2026-12-10', endDate: '2026-12-11' }],
+            workouts: [
+                {
+                    id: 'w-race',
+                    scheduledDateLocal: '2026-12-11',
+                    workoutType: 'RACE',
+                    isCompleted: false,
+                    targetDuration: 7200,
+                },
+                {
+                    id: 'w-unstructured',
+                    scheduledDateLocal: '2026-12-13',
+                    workoutType: 'EASY',
+                    isCompleted: false,
+                    targetDuration: 3600,
+                    structuredSteps: null,
+                },
+            ],
+        });
+
+        expect(proposal.operations).toEqual([]);
+    });
+
+    it('respects affectedSports when rebalancing around an injury', () => {
+        const proposal = buildRebalanceOperations({
+            todayIso: '2026-12-10',
+            raceDateIso: '2027-01-20',
+            tags: [{ type: 'INJURED', startDate: '2026-12-10', endDate: '2026-12-11', affectedSports: ['RUN'] }],
+            workouts: [
+                {
+                    id: 'w-bike',
+                    scheduledDateLocal: '2026-12-11',
+                    workoutType: 'RIDE',
+                    sport: 'BIKE',
+                    isCompleted: false,
+                    targetDuration: 3600,
+                },
+                {
+                    id: 'w-run',
+                    scheduledDateLocal: '2026-12-11',
+                    workoutType: 'TEMPO',
+                    sport: 'RUN',
+                    isCompleted: false,
+                    targetDuration: 3600,
+                },
+            ],
+        });
+
+        expect(proposal.operations).toEqual([
+            { type: 'MOVE', workoutId: 'w-run', scheduledDate: '2026-12-12' },
+        ]);
     });
 
     it('guards against reducing distance-based structured workouts', () => {

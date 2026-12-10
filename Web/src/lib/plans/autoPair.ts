@@ -36,6 +36,19 @@ function utcDateKey(date: Date): string {
     return date.toISOString().slice(0, 10);
 }
 
+function localDateKey(date: Date, timeZone: string): string {
+    try {
+        return new Intl.DateTimeFormat('en-CA', {
+            timeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).format(date);
+    } catch {
+        return utcDateKey(date);
+    }
+}
+
 /**
  * Compute whether an activity is a confident match for a planned workout.
  * Returns true if the workout is the sole same-day same-sport workout OR
@@ -50,8 +63,11 @@ export function isConfidentWorkoutMatch(
     isSoleSameSportCandidate: boolean
 ): boolean {
     if (isSoleSameSportCandidate) {
-        // Guard against linking a 3-minute warm-up walk/test to a 90-minute key workout
+        // Guard against linking a 3-minute warm-up walk/test to a key workout
         if (workout.targetDuration && workout.targetDuration >= 1200 && activity.movingTime < 300) {
+            return false;
+        }
+        if (workout.targetDistance && workout.targetDistance >= 3000 && activity.distance < 1000) {
             return false;
         }
         return true;
@@ -77,36 +93,63 @@ export async function autoPairActivitiesToWorkouts(
 
     try {
         const timestamps = activities.map((a) => a.startDate.getTime());
-        const minDate = new Date(Math.min(...timestamps) - 24 * 60 * 60 * 1000);
-        const maxDate = new Date(Math.max(...timestamps) + 24 * 60 * 60 * 1000);
+        const minDate = new Date(Math.min(...timestamps) - 48 * 60 * 60 * 1000);
+        const maxDate = new Date(Math.max(...timestamps) + 48 * 60 * 60 * 1000);
 
-        const candidateWorkouts = await prisma.workout.findMany({
-            where: {
-                goal: { userId, isActive: true, deletedAt: null },
-                isCompleted: false,
-                linkedActivityId: null,
-                workoutType: { not: 'REST' },
-                OR: [
-                    { scheduledDateLocal: { gte: minDate, lte: maxDate } },
-                    { scheduledDate: { gte: minDate, lte: maxDate } },
-                ],
-            },
-            select: {
-                id: true,
-                scheduledDate: true,
-                scheduledDateLocal: true,
-                workoutType: true,
-                sport: true,
-                targetDuration: true,
-                targetDistance: true,
-            },
-        });
+        const [userRow, existingLinks, candidateWorkouts] = await Promise.all([
+            prisma.user.findUnique({
+                where: { id: userId },
+                select: { trainingTimezone: true },
+            }).catch(() => null),
+            prisma.workout.findMany({
+                where: {
+                    linkedActivityId: { in: activities.map((a) => a.id) },
+                    goal: { userId },
+                },
+                select: { linkedActivityId: true },
+            }),
+            prisma.workout.findMany({
+                where: {
+                    goal: { userId, isActive: true, deletedAt: null },
+                    isCompleted: false,
+                    linkedActivityId: null,
+                    workoutType: { not: 'REST' },
+                    OR: [
+                        { scheduledDateLocal: { gte: minDate, lte: maxDate } },
+                        { scheduledDate: { gte: minDate, lte: maxDate } },
+                    ],
+                },
+                select: {
+                    id: true,
+                    scheduledDate: true,
+                    scheduledDateLocal: true,
+                    workoutType: true,
+                    sport: true,
+                    targetDuration: true,
+                    targetDistance: true,
+                },
+            }),
+        ]);
 
         if (!candidateWorkouts.length) return { pairedCount: 0, pairs: [] };
 
+        const timeZone = userRow?.trainingTimezone || 'UTC';
         const claimedWorkoutIds = new Set<string>();
-        const claimedActivityIds = new Set<string>();
+        const claimedActivityIds = new Set<string>(
+            existingLinks.map((l) => l.linkedActivityId).filter((id): id is string => Boolean(id))
+        );
         const pairs: Array<{ workoutId: string; activityId: string }> = [];
+
+        // Precompute total same-day same-sport counts before claiming
+        const daySportCounts = new Map<string, number>();
+        for (const w of candidateWorkouts) {
+            const wDay = w.scheduledDateLocal
+                ? utcDateKey(w.scheduledDateLocal)
+                : localDateKey(w.scheduledDate, timeZone);
+            const wSport = resolveWorkoutSport(w.workoutType, w.sport);
+            const key = `${wDay}:${wSport}`;
+            daySportCounts.set(key, (daySportCounts.get(key) ?? 0) + 1);
+        }
 
         // Sort activities longest-first so key sessions claim before short warmups
         const sortedActivities = [...activities].sort((a, b) => b.movingTime - a.movingTime);
@@ -114,11 +157,13 @@ export async function autoPairActivitiesToWorkouts(
         for (const activity of sortedActivities) {
             if (claimedActivityIds.has(activity.id)) continue;
             const actSport = mapActivityToSport(String(activity.type));
-            const actDay = utcDateKey(activity.startDate);
+            const actDay = localDateKey(activity.startDate, timeZone);
 
             const sameDaySameSport = candidateWorkouts.filter((w) => {
                 if (claimedWorkoutIds.has(w.id)) return false;
-                const wDay = utcDateKey(w.scheduledDateLocal ?? w.scheduledDate);
+                const wDay = w.scheduledDateLocal
+                    ? utcDateKey(w.scheduledDateLocal)
+                    : localDateKey(w.scheduledDate, timeZone);
                 if (wDay !== actDay) return false;
                 const wSport = resolveWorkoutSport(w.workoutType, w.sport);
                 return wSport === actSport;
@@ -126,23 +171,29 @@ export async function autoPairActivitiesToWorkouts(
 
             if (sameDaySameSport.length === 0) continue;
 
-            const isSole = sameDaySameSport.length === 1;
+            const isSole = (daySportCounts.get(`${actDay}:${actSport}`) ?? 0) === 1;
             const matches = sameDaySameSport.filter((w) => isConfidentWorkoutMatch(activity, w, isSole));
 
             // Only auto-link if unambiguous (exactly 1 confident match)
             if (matches.length === 1) {
                 const chosen = matches[0];
-                await prisma.workout.update({
-                    where: { id: chosen.id },
+                const updated = await prisma.workout.updateMany({
+                    where: {
+                        id: chosen.id,
+                        linkedActivityId: null,
+                        isCompleted: false,
+                    },
                     data: {
                         linkedActivityId: activity.id,
                         isCompleted: true,
                         completedAt: activity.startDate,
                     },
                 });
-                claimedWorkoutIds.add(chosen.id);
-                claimedActivityIds.add(activity.id);
-                pairs.push({ workoutId: chosen.id, activityId: activity.id });
+                if (updated.count === 1) {
+                    claimedWorkoutIds.add(chosen.id);
+                    claimedActivityIds.add(activity.id);
+                    pairs.push({ workoutId: chosen.id, activityId: activity.id });
+                }
             }
         }
 

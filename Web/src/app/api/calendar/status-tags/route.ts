@@ -6,6 +6,13 @@ import { handleError } from '@/lib/errors/handler';
 
 const VALID_STATUSES = new Set(['SICK', 'INJURED', 'TRAVEL', 'REST']);
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ALLOWED_SPORTS = new Set(['RUN', 'BIKE', 'SWIM', 'STRENGTH', 'OTHER']);
+
+function isValidCalendarIso(value: unknown): value is string {
+    if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) return false;
+    const dt = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === value;
+}
 
 export async function GET(request: NextRequest) {
     try {
@@ -24,10 +31,10 @@ export async function GET(request: NextRequest) {
             startDate?: { lte: Date };
         } = { userId: session.user.id };
 
-        if (from && ISO_DATE_RE.test(from)) {
+        if (from && isValidCalendarIso(from)) {
             where.endDate = { gte: new Date(`${from}T00:00:00.000Z`) };
         }
-        if (to && ISO_DATE_RE.test(to)) {
+        if (to && isValidCalendarIso(to)) {
             where.startDate = { lte: new Date(`${to}T23:59:59.999Z`) };
         }
 
@@ -65,18 +72,27 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const body = await request.json();
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+        }
         const rawStatus = typeof body.status === 'string' ? body.status : typeof body.type === 'string' ? body.type : '';
         const status = rawStatus.toUpperCase();
         const startDateStr = typeof body.startDate === 'string' ? body.startDate.trim() : '';
         const endDateStr = typeof body.endDate === 'string' ? body.endDate.trim() : startDateStr;
         const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : null;
-        const affectedSports = Array.isArray(body.affectedSports)
-            ? body.affectedSports.filter((s: unknown): s is string => typeof s === 'string').slice(0, 10)
+        const affectedSports: string[] = Array.isArray(body.affectedSports)
+            ? Array.from(new Set(
+                (body.affectedSports as unknown[])
+                    .filter((s): s is string => typeof s === 'string')
+                    .map((s: string) => s.trim().toUpperCase())
+                    .filter((s: string) => ALLOWED_SPORTS.has(s))
+            )).slice(0, 10)
             : [];
+        const defaultReduction = status === 'TRAVEL' ? 30 : 100;
         const volumeReductionPct = typeof body.volumeReductionPct === 'number' && Number.isFinite(body.volumeReductionPct)
             ? Math.min(100, Math.max(0, Math.round(body.volumeReductionPct)))
-            : 100;
+            : defaultReduction;
 
         if (!VALID_STATUSES.has(status)) {
             return NextResponse.json(
@@ -84,7 +100,7 @@ export async function POST(request: NextRequest) {
                 { status: 400 }
             );
         }
-        if (!ISO_DATE_RE.test(startDateStr) || !ISO_DATE_RE.test(endDateStr)) {
+        if (!isValidCalendarIso(startDateStr) || !isValidCalendarIso(endDateStr)) {
             return NextResponse.json(
                 { error: 'startDate and endDate must be YYYY-MM-DD.' },
                 { status: 400 }

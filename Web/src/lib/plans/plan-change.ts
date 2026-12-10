@@ -394,7 +394,7 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
         const workouts = await tx.workout.findMany({
             where: { goalId, id: { in: images.map(image => image.workoutId) } },
             select: {
-                id: true, revision: true, scheduledDate: true, scheduledDateLocal: true,
+                id: true, revision: true, isCompleted: true, scheduledDate: true, scheduledDateLocal: true,
                 targetDuration: true, targetDistance: true, plannedTss: true, structuredSteps: true,
             },
         });
@@ -405,6 +405,9 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             if (!current) return {
                 ...failure(409, 'REVISION_CONFLICT'), workoutId: image.workoutId,
                 expectedWorkoutRevision: image.postRevision, currentWorkoutRevision,
+            };
+            if (current.isCompleted !== false) return {
+                ...failure(409, 'WORKOUT_COMPLETED'), workoutId: image.workoutId,
             };
             if (currentWorkoutRevision !== image.postRevision) {
                 // Allow undo when only unrelated fields (e.g. notes) changed;

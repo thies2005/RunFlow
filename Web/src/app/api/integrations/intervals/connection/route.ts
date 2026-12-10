@@ -56,9 +56,19 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const body = await request.json();
-        const athleteId = typeof body.athleteId === 'string' ? body.athleteId.trim() : '';
-        const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+        let body: unknown;
+        try {
+            body = await request.json();
+        } catch {
+            return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ error: 'Request body must be a JSON object.' }, { status: 400 });
+        }
+
+        const record = body as Record<string, unknown>;
+        const athleteId = typeof record.athleteId === 'string' ? record.athleteId.trim() : '';
+        const apiKey = typeof record.apiKey === 'string' ? record.apiKey.trim() : '';
 
         if (!athleteId || !apiKey) {
             return NextResponse.json({ error: 'athleteId and apiKey are required.' }, { status: 400 });
@@ -74,8 +84,17 @@ export async function POST(request: NextRequest) {
     }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
     try {
+        const clientId = getClientIdentifier(request);
+        const rateLimitResult = await checkRateLimitAsync(clientId, RATE_LIMITS.settings);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

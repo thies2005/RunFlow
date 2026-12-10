@@ -1,17 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { pushWorkoutToIntervals } from '@/lib/integrations/intervals';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 
 export async function POST(request: NextRequest) {
     try {
+        const clientId = getClientIdentifier(request);
+        const rateLimitResult = await checkRateLimitAsync(clientId, RATE_LIMITS.settings);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const body = await request.json();
-        const workoutId = typeof body.workoutId === 'string' ? body.workoutId.trim() : '';
+        let body: unknown;
+        try {
+            body = await request.json();
+        } catch {
+            return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ error: 'Request body must be a JSON object.' }, { status: 400 });
+        }
+
+        const rawWorkoutId = (body as Record<string, unknown>).workoutId;
+        const workoutId = typeof rawWorkoutId === 'string' ? rawWorkoutId.trim() : '';
         if (!workoutId) {
             return NextResponse.json({ error: 'workoutId is required.' }, { status: 400 });
         }

@@ -2,6 +2,8 @@ import type { ActivityType } from '@/generated/prisma/browser';
 
 export const MAX_ACTIVITY_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_ACTIVITY_RECORDS = 100_000;
+export const MAX_ACTIVITY_LAPS = 1_000;
+const MAX_ACTIVITY_NAME_LEN = 140;
 
 export interface ParsedLap {
     index: number;
@@ -43,6 +45,19 @@ export interface ParsedActivityFile {
         latlng?: [number, number][];
     };
     laps: ParsedLap[];
+}
+
+function clampName(raw: string | null | undefined, fallback: string): string {
+    const cleaned = (raw ?? '').replace(/\s+/g, ' ').trim();
+    return (cleaned || fallback).slice(0, MAX_ACTIVITY_NAME_LEN);
+}
+
+function validLat(val: number | null | undefined): number | undefined {
+    return typeof val === 'number' && Number.isFinite(val) && val >= -90 && val <= 90 ? val : undefined;
+}
+
+function validLon(val: number | null | undefined): number | undefined {
+    return typeof val === 'number' && Number.isFinite(val) && val >= -180 && val <= 180 ? val : undefined;
 }
 
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -88,10 +103,99 @@ function assertSafeXml(xml: string): void {
     }
 }
 
+function isTagNameChar(ch: string): boolean {
+    const code = ch.charCodeAt(0);
+    return (
+        (code >= 48 && code <= 57) || // 0-9
+        (code >= 65 && code <= 90) || // A-Z
+        (code >= 97 && code <= 122) || // a-z
+        code === 95 || // _
+        code === 45 || // -
+        code === 58 // :
+    );
+}
+
+/**
+ * Linear-time O(N) XML element scanner supporting optional namespace prefixes
+ * (e.g. <tcx:Trackpoint>, <gpx:trkpt>) without catastrophic regex backtracking.
+ */
+function* iterateXmlElements(
+    xml: string,
+    localTagName: string,
+    maxCount: number
+): Generator<{ attrs: string; body: string }> {
+    const lowerXml = xml.toLowerCase();
+    const targetLower = localTagName.toLowerCase();
+    const len = lowerXml.length;
+    let pos = 0;
+    let yielded = 0;
+    const missingCloseTags = new Set<string>();
+
+    while (pos < len && yielded < maxCount) {
+        const lt = lowerXml.indexOf('<', pos);
+        if (lt === -1) break;
+
+        // Skip closing tags, comments, processing instructions
+        const nextCh = lowerXml[lt + 1];
+        if (!nextCh || nextCh === '/' || nextCh === '!' || nextCh === '?') {
+            pos = lt + 1;
+            continue;
+        }
+
+        // Read opening tag name
+        let nameEnd = lt + 1;
+        while (nameEnd < len && isTagNameChar(lowerXml[nameEnd])) {
+            nameEnd++;
+        }
+        const fullName = lowerXml.slice(lt + 1, nameEnd);
+        const colonIdx = fullName.lastIndexOf(':');
+        const localName = colonIdx >= 0 ? fullName.slice(colonIdx + 1) : fullName;
+
+        // Tag name must be followed by whitespace, '>', or '/'
+        const boundaryCh = lowerXml[nameEnd];
+        if (
+            localName !== targetLower ||
+            (boundaryCh !== '>' && boundaryCh !== '/' && boundaryCh !== ' ' && boundaryCh !== '\t' && boundaryCh !== '\n' && boundaryCh !== '\r')
+        ) {
+            pos = Math.max(nameEnd, lt + 1);
+            continue;
+        }
+
+        const gt = lowerXml.indexOf('>', nameEnd);
+        if (gt === -1) break;
+
+        // Self-closing tag
+        if (lowerXml[gt - 1] === '/') {
+            pos = gt + 1;
+            continue;
+        }
+
+        const attrs = xml.slice(nameEnd, gt);
+        const closeNeedle = `</${fullName}>`;
+        if (missingCloseTags.has(fullName)) {
+            pos = gt + 1;
+            continue;
+        }
+        const closeIdx = lowerXml.indexOf(closeNeedle, gt + 1);
+        if (closeIdx === -1) {
+            missingCloseTags.add(fullName);
+            pos = gt + 1;
+            continue;
+        }
+
+        const body = xml.slice(gt + 1, closeIdx);
+        yielded++;
+        yield { attrs, body };
+        pos = closeIdx + closeNeedle.length;
+    }
+}
+
 function extractTagText(block: string, tagName: string): string | null {
-    const re = new RegExp(`<(?:[a-zA-Z0-9_-]+:)?${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[a-zA-Z0-9_-]+:)?${tagName}>`, 'i');
-    const m = block.match(re);
-    return m ? m[1].trim() : null;
+    for (const el of iterateXmlElements(block, tagName, 1)) {
+        const text = el.body.trim();
+        return text.length > 0 ? text : null;
+    }
+    return null;
 }
 
 function extractNestedTagNumber(block: string, parentTag: string, childTag: string): number | null {
@@ -108,6 +212,74 @@ function parseNumberTag(block: string, tagName: string): number | null {
     if (raw == null) return null;
     const n = Number(raw);
     return Number.isFinite(n) ? n : null;
+}
+
+function extractAttr(attrs: string, attrName: string): string | null {
+    const re = new RegExp(`(?:^|\\s)${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+    const m = attrs.match(re);
+    return m ? (m[1] ?? m[2] ?? null) : null;
+}
+
+function buildSummaryFromLaps(params: {
+    format: 'TCX';
+    name: string;
+    sportHint: string | null;
+    laps: ParsedLap[];
+}): ParsedActivityFile {
+    const { format, name, sportHint, laps } = params;
+    const { type, sportType } = normalizeSportType(sportHint);
+
+    const startDate = laps[0].startDate;
+    const totalElapsed = laps.reduce((s, l) => s + Math.max(0, l.elapsedTime), 0);
+    const totalMoving = laps.reduce((s, l) => s + Math.max(0, l.movingTime), 0);
+    const totalDistance = Math.round(laps.reduce((s, l) => s + Math.max(0, l.distance), 0) * 10) / 10;
+    const totalElevation = Math.round(laps.reduce((s, l) => s + Math.max(0, l.totalElevationGain), 0) * 10) / 10;
+
+    let hrWeightedSum = 0;
+    let hrWeightTotal = 0;
+    let maxHr: number | null = null;
+    let wattsWeightedSum = 0;
+    let wattsWeightTotal = 0;
+    let maxWatts: number | null = null;
+
+    for (const lap of laps) {
+        const weight = Math.max(1, lap.movingTime || lap.elapsedTime);
+        if (lap.averageHr != null && lap.averageHr > 20 && lap.averageHr < 240) {
+            hrWeightedSum += lap.averageHr * weight;
+            hrWeightTotal += weight;
+            if (maxHr === null || lap.averageHr > maxHr) maxHr = lap.averageHr;
+        }
+        if (lap.averageWatts != null && lap.averageWatts >= 0 && lap.averageWatts < 3000) {
+            wattsWeightedSum += lap.averageWatts * weight;
+            wattsWeightTotal += weight;
+            if (maxWatts === null || lap.averageWatts > maxWatts) maxWatts = lap.averageWatts;
+        }
+    }
+
+    const elapsedTime = Math.max(1, Math.round(totalElapsed));
+    const movingTime = Math.max(1, Math.round(totalMoving > 0 ? totalMoving : elapsedTime));
+
+    return {
+        format,
+        name: clampName(name, `${sportType} Upload`),
+        type,
+        sportType,
+        startDate,
+        distance: totalDistance,
+        movingTime,
+        elapsedTime,
+        averageSpeed: movingTime > 0 ? totalDistance / movingTime : 0,
+        maxSpeed: 0,
+        averageHr: hrWeightTotal > 0 ? Math.round((hrWeightedSum / hrWeightTotal) * 10) / 10 : null,
+        maxHr,
+        averageCadence: null,
+        averageWatts: wattsWeightTotal > 0 ? Math.round((wattsWeightedSum / wattsWeightTotal) * 10) / 10 : null,
+        maxWatts,
+        totalElevation,
+        calories: null,
+        streams: { time: [] },
+        laps,
+    };
 }
 
 function buildSummaryFromPoints(params: {
@@ -128,6 +300,9 @@ function buildSummaryFromPoints(params: {
 }): ParsedActivityFile {
     const { format, name, sportHint, points, laps = [] } = params;
     if (points.length === 0) {
+        if (format === 'TCX' && laps.length > 0) {
+            return buildSummaryFromLaps({ format, name, sportHint, laps });
+        }
         throw new Error(`No trackpoints found in ${format} file.`);
     }
 
@@ -248,7 +423,7 @@ function buildSummaryFromPoints(params: {
 
     return {
         format,
-        name: name || `${sportType} Upload`,
+        name: clampName(name, `${sportType} Upload`),
         type,
         sportType,
         startDate: new Date(startMs),
@@ -292,22 +467,17 @@ export function parseGpxContent(xml: string, fallbackName = 'GPX Activity'): Par
         cad?: number;
     }> = [];
 
-    const trkptRe = /<trkpt\s+([^>]+)>([\s\S]*?)<\/trkpt>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = trkptRe.exec(xml)) !== null) {
-        if (points.length >= MAX_ACTIVITY_RECORDS) break;
-        const attrs = match[1];
-        const body = match[2];
-        const latM = attrs.match(/lat=["']([^"']+)["']/i);
-        const lonM = attrs.match(/lon=["']([^"']+)["']/i);
+    for (const { attrs, body } of iterateXmlElements(xml, 'trkpt', MAX_ACTIVITY_RECORDS)) {
+        const latRaw = extractAttr(attrs, 'lat');
+        const lonRaw = extractAttr(attrs, 'lon');
         const timeStr = extractTagText(body, 'time');
         const timeMs = timeStr ? Date.parse(timeStr) : NaN;
         if (!Number.isFinite(timeMs)) continue;
 
         points.push({
             timeMs,
-            lat: latM ? Number(latM[1]) : undefined,
-            lon: lonM ? Number(lonM[1]) : undefined,
+            lat: latRaw !== null ? validLat(Number(latRaw)) : undefined,
+            lon: lonRaw !== null ? validLon(Number(lonRaw)) : undefined,
             ele: parseNumberTag(body, 'ele') ?? undefined,
             hr: parseNumberTag(body, 'hr') ?? undefined,
             watts: parseNumberTag(body, 'power') ?? parseNumberTag(body, 'watts') ?? undefined,
@@ -325,8 +495,10 @@ export function parseGpxContent(xml: string, fallbackName = 'GPX Activity'): Par
 
 export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): ParsedActivityFile {
     assertSafeXml(xml);
-    const sportMatch = xml.match(/<Activity\s+[^>]*Sport=["']([^"']+)["']/i);
-    const sportHint = sportMatch ? sportMatch[1] : null;
+    let sportHint: string | null = null;
+    for (const { attrs } of iterateXmlElements(xml, 'Activity', 1)) {
+        sportHint = extractAttr(attrs, 'Sport');
+    }
     const notesName = extractTagText(xml, 'Notes') || fallbackName;
 
     const points: Array<{
@@ -340,19 +512,15 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
         dist?: number;
     }> = [];
 
-    const tpRe = /<Trackpoint>([\s\S]*?)<\/Trackpoint>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = tpRe.exec(xml)) !== null) {
-        if (points.length >= MAX_ACTIVITY_RECORDS) break;
-        const body = match[1];
+    for (const { body } of iterateXmlElements(xml, 'Trackpoint', MAX_ACTIVITY_RECORDS)) {
         const timeStr = extractTagText(body, 'Time');
         const timeMs = timeStr ? Date.parse(timeStr) : NaN;
         if (!Number.isFinite(timeMs)) continue;
 
         points.push({
             timeMs,
-            lat: parseNumberTag(body, 'LatitudeDegrees') ?? undefined,
-            lon: parseNumberTag(body, 'LongitudeDegrees') ?? undefined,
+            lat: validLat(parseNumberTag(body, 'LatitudeDegrees')),
+            lon: validLon(parseNumberTag(body, 'LongitudeDegrees')),
             ele: parseNumberTag(body, 'AltitudeMeters') ?? undefined,
             dist: parseNumberTag(body, 'DistanceMeters') ?? undefined,
             hr: extractNestedTagNumber(body, 'HeartRateBpm', 'Value') ?? undefined,
@@ -362,19 +530,19 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
     }
 
     const laps: ParsedLap[] = [];
-    const lapRe = /<Lap\s+StartTime=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Lap>/gi;
-    let lapIdx = 0;
-    let lapMatch: RegExpExecArray | null;
-    while ((lapMatch = lapRe.exec(xml)) !== null) {
-        lapIdx++;
-        const startDate = new Date(lapMatch[1]);
-        const lapBody = lapMatch[2];
-        const totalTime = parseNumberTag(lapBody, 'TotalTimeSeconds') ?? 0;
-        const dist = parseNumberTag(lapBody, 'DistanceMeters') ?? 0;
-        const avgHr = extractNestedTagNumber(lapBody, 'AverageHeartRateBpm', 'Value');
-        const avgWatts = parseNumberTag(lapBody, 'AvgWatts');
+    for (const { attrs, body: lapBody } of iterateXmlElements(xml, 'Lap', MAX_ACTIVITY_LAPS)) {
+        const startStr = extractAttr(attrs, 'StartTime');
+        const startDate = startStr ? new Date(startStr) : new Date(NaN);
+        const trackStart = lapBody.toLowerCase().indexOf('<track');
+        const lapHeader = trackStart >= 0 ? lapBody.slice(0, trackStart) : lapBody;
+        const totalTime = parseNumberTag(lapHeader, 'TotalTimeSeconds') ?? 0;
+        const dist = parseNumberTag(lapHeader, 'DistanceMeters') ?? 0;
+        const avgHr = extractNestedTagNumber(lapHeader, 'AverageHeartRateBpm', 'Value');
+        const avgWatts = parseNumberTag(lapHeader, 'AvgWatts');
+        if (Number.isNaN(startDate.getTime()) && totalTime <= 0 && dist <= 0) continue;
+
         laps.push({
-            index: lapIdx,
+            index: laps.length + 1,
             startDate: Number.isNaN(startDate.getTime()) ? new Date() : startDate,
             elapsedTime: Math.round(totalTime),
             movingTime: Math.round(totalTime),
@@ -418,18 +586,24 @@ interface FitMesgDef {
     globalMesgNum: number;
     littleEndian: boolean;
     fields: FitFieldDef[];
+    totalFieldBytes: number;
     devFieldBytes: number;
 }
 
 function readFitScalar(view: DataView, offset: number, size: number, baseType: number, le: boolean): number | null {
     const bt = baseType & 0x1f;
     try {
-        if (bt === 0 || bt === 2 || bt === 10) {
-            // enum / uint8 / uint8z
+        if ((bt === 0 || bt === 2) && size >= 1) {
+            // enum / uint8 (invalid sentinel: 0xff)
             const v = view.getUint8(offset);
             return v === 0xff ? null : v;
         }
-        if (bt === 1) {
+        if (bt === 10 && size >= 1) {
+            // uint8z (invalid sentinel: 0x00)
+            const v = view.getUint8(offset);
+            return v === 0 ? null : v;
+        }
+        if (bt === 1 && size >= 1) {
             const v = view.getInt8(offset);
             return v === 0x7f ? null : v;
         }
@@ -437,17 +611,29 @@ function readFitScalar(view: DataView, offset: number, size: number, baseType: n
             const v = view.getInt16(offset, le);
             return v === 0x7fff ? null : v;
         }
-        if ((bt === 4 || bt === 11) && size >= 2) {
+        if (bt === 4 && size >= 2) {
+            // uint16 (invalid sentinel: 0xffff)
             const v = view.getUint16(offset, le);
             return v === 0xffff ? null : v;
+        }
+        if (bt === 11 && size >= 2) {
+            // uint16z (invalid sentinel: 0x0000)
+            const v = view.getUint16(offset, le);
+            return v === 0 ? null : v;
         }
         if (bt === 5 && size >= 4) {
             const v = view.getInt32(offset, le);
             return v === 0x7fffffff ? null : v;
         }
-        if ((bt === 6 || bt === 12) && size >= 4) {
+        if (bt === 6 && size >= 4) {
+            // uint32 (invalid sentinel: 0xffffffff)
             const v = view.getUint32(offset, le);
             return v === 0xffffffff ? null : v;
+        }
+        if (bt === 12 && size >= 4) {
+            // uint32z (invalid sentinel: 0x00000000)
+            const v = view.getUint32(offset, le);
+            return v === 0 ? null : v;
         }
         if (bt === 8 && size >= 4) {
             const v = view.getFloat32(offset, le);
@@ -480,7 +666,9 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
     let offset = headerSize;
     let lastTimestamp = 0;
 
+    let hasSession = false;
     let sessionSport = 1;
+    let sessionSubSport: number | null = null;
     let sessionStartMs: number | null = null;
     let sessionElapsed: number | null = null;
     let sessionMoving: number | null = null;
@@ -506,6 +694,64 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
         speed?: number;
     }> = [];
 
+    const handleDataMessage = (def: FitMesgDef, fieldMap: Map<number, number>) => {
+        const ts = fieldMap.get(253);
+        if (ts != null) lastTimestamp = ts;
+
+        if (def.globalMesgNum === 18) {
+            // Session
+            hasSession = true;
+            if (fieldMap.has(5)) sessionSport = fieldMap.get(5)!;
+            if (fieldMap.has(6)) sessionSubSport = fieldMap.get(6)!;
+            if (fieldMap.has(2)) sessionStartMs = FIT_EPOCH_MS + fieldMap.get(2)! * 1000;
+            if (fieldMap.has(7)) sessionElapsed = fieldMap.get(7)! / 1000;
+            if (fieldMap.has(8)) sessionMoving = fieldMap.get(8)! / 1000;
+            if (fieldMap.has(9)) sessionDistance = fieldMap.get(9)! / 100;
+            if (fieldMap.has(16)) sessionAvgHr = fieldMap.get(16)!;
+            if (fieldMap.has(17)) sessionMaxHr = fieldMap.get(17)!;
+            if (fieldMap.has(18)) sessionAvgCadence = fieldMap.get(18)!;
+            if (fieldMap.has(20)) sessionAvgWatts = fieldMap.get(20)!;
+            if (fieldMap.has(21)) sessionMaxWatts = fieldMap.get(21)!;
+            if (fieldMap.has(22)) sessionAscent = fieldMap.get(22)!;
+            if (fieldMap.has(11)) sessionCalories = fieldMap.get(11)!;
+        } else if (def.globalMesgNum === 19 && laps.length < MAX_ACTIVITY_LAPS) {
+            // Lap
+            const lapStart = fieldMap.has(2) ? new Date(FIT_EPOCH_MS + fieldMap.get(2)! * 1000) : new Date(FIT_EPOCH_MS + lastTimestamp * 1000);
+            const lapElapsed = (fieldMap.get(7) ?? 0) / 1000;
+            const lapMoving = (fieldMap.get(8) ?? fieldMap.get(7) ?? 0) / 1000;
+            const lapDist = (fieldMap.get(9) ?? 0) / 100;
+            laps.push({
+                index: laps.length + 1,
+                startDate: lapStart,
+                elapsedTime: Math.round(lapElapsed),
+                movingTime: Math.round(lapMoving),
+                distance: lapDist,
+                totalElevationGain: fieldMap.get(21) ?? 0,
+                averageHr: fieldMap.get(15) ?? null,
+                averageWatts: fieldMap.get(19) ?? null,
+                averageSpeed: lapMoving > 0 ? lapDist / lapMoving : null,
+            });
+        } else if (def.globalMesgNum === 20 && records.length < MAX_ACTIVITY_RECORDS) {
+            // Record
+            const recTs = fieldMap.get(253) ?? lastTimestamp;
+            const latRaw = fieldMap.get(0);
+            const lonRaw = fieldMap.get(1);
+            const altRaw = fieldMap.get(78) ?? fieldMap.get(2); // enhanced_altitude or altitude
+            const speedRaw = fieldMap.get(73) ?? fieldMap.get(6); // enhanced_speed or speed
+            records.push({
+                ts: recTs,
+                lat: latRaw != null ? validLat(latRaw * FIT_SEMICIRCLE_TO_DEG) : undefined,
+                lon: lonRaw != null ? validLon(lonRaw * FIT_SEMICIRCLE_TO_DEG) : undefined,
+                alt: altRaw != null ? altRaw / 5 - 500 : undefined,
+                hr: fieldMap.get(3),
+                cad: fieldMap.get(4),
+                dist: fieldMap.has(5) ? fieldMap.get(5)! / 100 : undefined,
+                speed: speedRaw != null ? speedRaw / 1000 : undefined,
+                watts: fieldMap.get(7),
+            });
+        }
+    };
+
     while (offset < endOffset) {
         const recordHeader = buffer[offset++];
         const isCompressedTs = (recordHeader & 0x80) !== 0;
@@ -516,9 +762,21 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             lastTimestamp = (lastTimestamp & ~0x1f) + timeOffset + (timeOffset < (lastTimestamp & 0x1f) ? 0x20 : 0);
             const def = defs.get(localMesgNum);
             if (!def) break;
-            const totalFieldBytes = def.fields.reduce((s, f) => s + f.size, 0) + def.devFieldBytes;
-            if (offset + totalFieldBytes > endOffset) break;
-            offset += totalFieldBytes;
+            if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) break;
+
+            const fieldMap = new Map<number, number>();
+            for (const f of def.fields) {
+                const val = readFitScalar(view, offset, f.size, f.baseType, def.littleEndian);
+                if (val !== null) {
+                    fieldMap.set(f.num, val);
+                }
+                offset += f.size;
+            }
+            offset += def.devFieldBytes;
+            if (!fieldMap.has(253)) {
+                fieldMap.set(253, lastTimestamp);
+            }
+            handleDataMessage(def, fieldMap);
             continue;
         }
 
@@ -534,30 +792,38 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             const globalMesgNum = view.getUint16(offset, littleEndian);
             offset += 2;
             const numFields = buffer[offset++];
+            if (offset + numFields * 3 > endOffset) break;
+
             const fields: FitFieldDef[] = [];
-            for (let i = 0; i < numFields && offset + 3 <= endOffset; i++) {
+            let totalFieldBytes = 0;
+            for (let i = 0; i < numFields; i++) {
+                const size = buffer[offset + 1];
                 fields.push({
                     num: buffer[offset],
-                    size: buffer[offset + 1],
+                    size,
                     baseType: buffer[offset + 2],
                 });
+                totalFieldBytes += size;
                 offset += 3;
             }
             let devFieldBytes = 0;
-            if (hasDevFields && offset < endOffset) {
+            if (hasDevFields) {
+                if (offset >= endOffset) break;
                 const numDevFields = buffer[offset++];
-                for (let i = 0; i < numDevFields && offset + 3 <= endOffset; i++) {
+                if (offset + numDevFields * 3 > endOffset) break;
+                for (let i = 0; i < numDevFields; i++) {
                     devFieldBytes += buffer[offset + 1];
                     offset += 3;
                 }
             }
-            defs.set(localMesgNum, { globalMesgNum, littleEndian, fields, devFieldBytes });
+            defs.set(localMesgNum, { globalMesgNum, littleEndian, fields, totalFieldBytes, devFieldBytes });
         } else {
             const def = defs.get(localMesgNum);
             if (!def) break;
+            if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) break;
+
             const fieldMap = new Map<number, number>();
             for (const f of def.fields) {
-                if (offset + f.size > endOffset) break;
                 const val = readFitScalar(view, offset, f.size, f.baseType, def.littleEndian);
                 if (val !== null) {
                     fieldMap.set(f.num, val);
@@ -565,65 +831,22 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
                 offset += f.size;
             }
             offset += def.devFieldBytes;
-
-            const ts = fieldMap.get(253);
-            if (ts != null) lastTimestamp = ts;
-
-            if (def.globalMesgNum === 18) {
-                // Session
-                if (fieldMap.has(5)) sessionSport = fieldMap.get(5)!;
-                if (fieldMap.has(2)) sessionStartMs = FIT_EPOCH_MS + fieldMap.get(2)! * 1000;
-                if (fieldMap.has(7)) sessionElapsed = fieldMap.get(7)! / 1000;
-                if (fieldMap.has(8)) sessionMoving = fieldMap.get(8)! / 1000;
-                if (fieldMap.has(9)) sessionDistance = fieldMap.get(9)! / 100;
-                if (fieldMap.has(16)) sessionAvgHr = fieldMap.get(16)!;
-                if (fieldMap.has(17)) sessionMaxHr = fieldMap.get(17)!;
-                if (fieldMap.has(18)) sessionAvgCadence = fieldMap.get(18)!;
-                if (fieldMap.has(20)) sessionAvgWatts = fieldMap.get(20)!;
-                if (fieldMap.has(21)) sessionMaxWatts = fieldMap.get(21)!;
-                if (fieldMap.has(22)) sessionAscent = fieldMap.get(22)!;
-                if (fieldMap.has(11)) sessionCalories = fieldMap.get(11)!;
-            } else if (def.globalMesgNum === 19) {
-                // Lap
-                const lapStart = fieldMap.has(2) ? new Date(FIT_EPOCH_MS + fieldMap.get(2)! * 1000) : new Date(FIT_EPOCH_MS + lastTimestamp * 1000);
-                const lapElapsed = (fieldMap.get(7) ?? 0) / 1000;
-                const lapMoving = (fieldMap.get(8) ?? fieldMap.get(7) ?? 0) / 1000;
-                const lapDist = (fieldMap.get(9) ?? 0) / 100;
-                laps.push({
-                    index: laps.length + 1,
-                    startDate: lapStart,
-                    elapsedTime: Math.round(lapElapsed),
-                    movingTime: Math.round(lapMoving),
-                    distance: lapDist,
-                    totalElevationGain: fieldMap.get(21) ?? 0,
-                    averageHr: fieldMap.get(15) ?? null,
-                    averageWatts: fieldMap.get(19) ?? null,
-                    averageSpeed: lapMoving > 0 ? lapDist / lapMoving : null,
-                });
-            } else if (def.globalMesgNum === 20 && records.length < MAX_ACTIVITY_RECORDS) {
-                // Record
-                const recTs = fieldMap.get(253) ?? lastTimestamp;
-                const latRaw = fieldMap.get(0);
-                const lonRaw = fieldMap.get(1);
-                const altRaw = fieldMap.get(78) ?? fieldMap.get(2); // enhanced_altitude or altitude
-                const speedRaw = fieldMap.get(73) ?? fieldMap.get(6); // enhanced_speed or speed
-                records.push({
-                    ts: recTs,
-                    lat: latRaw != null ? latRaw * FIT_SEMICIRCLE_TO_DEG : undefined,
-                    lon: lonRaw != null ? lonRaw * FIT_SEMICIRCLE_TO_DEG : undefined,
-                    alt: altRaw != null ? altRaw / 5 - 500 : undefined,
-                    hr: fieldMap.get(3),
-                    cad: fieldMap.get(4),
-                    dist: fieldMap.has(5) ? fieldMap.get(5)! / 100 : undefined,
-                    speed: speedRaw != null ? speedRaw / 1000 : undefined,
-                    watts: fieldMap.get(7),
-                });
-            }
+            handleDataMessage(def, fieldMap);
         }
     }
 
-    const sportInfo = FIT_SPORT_MAP[sessionSport] ?? { type: 'RUN' as ActivityType, sportType: 'Run' };
-    const startMs = sessionStartMs ?? (records.length > 0 ? FIT_EPOCH_MS + records[0].ts * 1000 : Date.now());
+    if (!hasSession && records.length === 0 && laps.length === 0) {
+        throw new Error('No activity data found in FIT file.');
+    }
+
+    const sportInfo =
+        sessionSport === 2 && sessionSubSport === 58
+            ? { type: 'VIRTUAL_RIDE' as ActivityType, sportType: 'VirtualRide' }
+            : (FIT_SPORT_MAP[sessionSport] ?? { type: 'RUN' as ActivityType, sportType: 'Run' });
+
+    const startMs =
+        sessionStartMs ??
+        (records.length > 0 ? FIT_EPOCH_MS + records[0].ts * 1000 : laps[0]?.startDate.getTime() ?? Date.now());
     const startTs = records.length > 0 ? records[0].ts : Math.floor((startMs - FIT_EPOCH_MS) / 1000);
 
     const timeArr: number[] = [];
@@ -661,7 +884,7 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
 
     return {
         format: 'FIT',
-        name: fallbackName,
+        name: clampName(fallbackName, `${sportInfo.sportType} Upload`),
         type: sportInfo.type,
         sportType: sportInfo.sportType,
         startDate: new Date(startMs),
@@ -701,7 +924,7 @@ export function parseActivityFile(filename: string, bytes: Uint8Array): ParsedAc
     }
 
     const lower = filename.toLowerCase();
-    const baseName = filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Uploaded Activity';
+    const baseName = clampName(filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), 'Uploaded Activity');
 
     if (lower.endsWith('.fit')) {
         return parseFitBuffer(bytes, baseName);

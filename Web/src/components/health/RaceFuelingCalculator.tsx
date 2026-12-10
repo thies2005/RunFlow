@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Flame, Droplets, Zap, Clock } from 'lucide-react';
 import {
     calculateRaceFuelingPlan,
@@ -17,13 +17,35 @@ const PRESET_DEFAULTS: Record<RaceFuelingPreset, { label: string; minutes: numbe
     CUSTOM: { label: 'Custom', minutes: 120 },
 };
 
+function parseClamped(raw: string, fallback: number, min: number, max: number): number {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
 export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightKg?: number }) {
+    const durationId = useId();
+    const weightId = useId();
+    const heatId = useId();
+    const gelId = useId();
+
     const [preset, setPreset] = useState<RaceFuelingPreset>('HALF_MARATHON');
-    const [durationMinutes, setDurationMinutes] = useState<number>(PRESET_DEFAULTS.HALF_MARATHON.minutes);
-    const [bodyWeightKg, setBodyWeightKg] = useState<number>(defaultWeightKg);
+    const [durationDraft, setDurationDraft] = useState<string>(String(PRESET_DEFAULTS.HALF_MARATHON.minutes));
+    const [weightDraft, setWeightDraft] = useState<string>(String(Math.round(defaultWeightKg)));
+    const [weightTouched, setWeightTouched] = useState(false);
     const [heat, setHeat] = useState<HeatCondition>('MODERATE');
-    const [gelCarbsGrams, setGelCarbsGrams] = useState<number>(25);
+    const [gelDraft, setGelDraft] = useState<string>('25');
     const [gutTrained, setGutTrained] = useState<boolean>(false);
+
+    useEffect(() => {
+        if (!weightTouched && Number.isFinite(defaultWeightKg) && defaultWeightKg > 0) {
+            setWeightDraft(String(Math.round(defaultWeightKg)));
+        }
+    }, [defaultWeightKg, weightTouched]);
+
+    const durationMinutes = parseClamped(durationDraft, PRESET_DEFAULTS.HALF_MARATHON.minutes, 20, 1200);
+    const bodyWeightKg = parseClamped(weightDraft, 70, 35, 150);
+    const gelCarbsGrams = parseClamped(gelDraft, 25, 15, 50);
 
     const plan = useMemo(
         () =>
@@ -47,14 +69,15 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
                         Hourly carbs, gel timing, fluids, and sodium tailored to race duration and heat.
                     </p>
                 </div>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Race distance presets">
                     {(Object.keys(PRESET_DEFAULTS) as RaceFuelingPreset[]).map((key) => (
                         <button
                             key={key}
                             type="button"
+                            aria-pressed={preset === key}
                             onClick={() => {
                                 setPreset(key);
-                                if (key !== 'CUSTOM') setDurationMinutes(PRESET_DEFAULTS[key].minutes);
+                                if (key !== 'CUSTOM') setDurationDraft(String(PRESET_DEFAULTS[key].minutes));
                             }}
                             className={`rounded px-2 py-1 text-[11px] font-medium border transition-colors ${
                                 preset === key
@@ -70,33 +93,47 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div>
-                    <label className="block text-[11px] text-foreground-muted mb-1">Est. Finish (min)</label>
+                    <label htmlFor={durationId} className="block text-[11px] text-foreground-muted mb-1">
+                        Est. Finish (min)
+                    </label>
                     <input
+                        id={durationId}
                         type="number"
                         min={20}
                         max={1200}
-                        value={durationMinutes}
+                        value={durationDraft}
                         onChange={(e) => {
                             setPreset('CUSTOM');
-                            setDurationMinutes(Math.max(20, Number(e.target.value) || 60));
+                            setDurationDraft(e.target.value);
                         }}
+                        onBlur={() => setDurationDraft(String(parseClamped(durationDraft, 60, 20, 1200)))}
                         className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
                     />
                 </div>
                 <div>
-                    <label className="block text-[11px] text-foreground-muted mb-1">Body Weight (kg)</label>
+                    <label htmlFor={weightId} className="block text-[11px] text-foreground-muted mb-1">
+                        Body Weight (kg)
+                    </label>
                     <input
+                        id={weightId}
                         type="number"
                         min={35}
                         max={150}
-                        value={bodyWeightKg}
-                        onChange={(e) => setBodyWeightKg(Math.max(35, Number(e.target.value) || 70))}
+                        value={weightDraft}
+                        onChange={(e) => {
+                            setWeightTouched(true);
+                            setWeightDraft(e.target.value);
+                        }}
+                        onBlur={() => setWeightDraft(String(parseClamped(weightDraft, 70, 35, 150)))}
                         className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
                     />
                 </div>
                 <div>
-                    <label className="block text-[11px] text-foreground-muted mb-1">Conditions</label>
+                    <label htmlFor={heatId} className="block text-[11px] text-foreground-muted mb-1">
+                        Conditions
+                    </label>
                     <select
+                        id={heatId}
                         value={heat}
                         onChange={(e) => setHeat(e.target.value as HeatCondition)}
                         className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground"
@@ -108,13 +145,17 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
                     </select>
                 </div>
                 <div>
-                    <label className="block text-[11px] text-foreground-muted mb-1">Gel Size (g carbs)</label>
+                    <label htmlFor={gelId} className="block text-[11px] text-foreground-muted mb-1">
+                        Gel Size (g carbs)
+                    </label>
                     <input
+                        id={gelId}
                         type="number"
                         min={15}
                         max={50}
-                        value={gelCarbsGrams}
-                        onChange={(e) => setGelCarbsGrams(Math.max(15, Number(e.target.value) || 25))}
+                        value={gelDraft}
+                        onChange={(e) => setGelDraft(e.target.value)}
+                        onBlur={() => setGelDraft(String(parseClamped(gelDraft, 25, 15, 50)))}
                         className="w-full rounded border border-line bg-background px-2.5 py-1.5 text-foreground font-mono"
                     />
                 </div>
@@ -133,7 +174,7 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
                 <div className="rounded-lg border border-line bg-background p-3">
                     <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
-                        <Flame className="w-3.5 h-3.5 text-amber-400" />
+                        <Flame className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                         Carbs / hr
                     </div>
                     <div className="text-lg font-bold text-foreground mt-0.5">{plan.carbsPerHourGrams} g</div>
@@ -148,12 +189,14 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
                         {plan.gelsTotal > 0 ? `${plan.gelsTotal} gels` : 'Optional'}
                     </div>
                     <div className="text-[11px] text-foreground-muted">
-                        {plan.gelIntervalMinutes > 0 ? `Every ~${plan.gelIntervalMinutes} min` : 'Mouth rinse'}
+                        {plan.gelIntervalMinutes > 0
+                            ? `Every ~${plan.gelIntervalMinutes} min${plan.drinkMixCarbsPerHourGrams > 0 ? ` + ${plan.drinkMixCarbsPerHourGrams}g/h drink` : ''}`
+                            : 'Mouth rinse'}
                     </div>
                 </div>
                 <div className="rounded-lg border border-line bg-background p-3">
                     <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
-                        <Droplets className="w-3.5 h-3.5 text-sky-400" />
+                        <Droplets className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" />
                         Fluids / hr
                     </div>
                     <div className="text-lg font-bold text-foreground mt-0.5">{plan.fluidPerHourMl} ml</div>
@@ -161,7 +204,7 @@ export function RaceFuelingCalculator({ defaultWeightKg = 70 }: { defaultWeightK
                 </div>
                 <div className="rounded-lg border border-line bg-background p-3">
                     <div className="flex items-center gap-1 text-[11px] text-foreground-muted font-sans">
-                        <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                        <Zap className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         Sodium / hr
                     </div>
                     <div className="text-lg font-bold text-foreground mt-0.5">{plan.sodiumPerHourMg} mg</div>

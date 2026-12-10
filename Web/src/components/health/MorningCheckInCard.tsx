@@ -1,12 +1,60 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Sun, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
 const RATING_LABELS = ['1', '2', '3', '4', '5'];
 
+function RatingRow({
+    label,
+    hint,
+    value,
+    onChange,
+}: {
+    label: string;
+    hint: string;
+    value: number;
+    onChange: (n: number) => void;
+}) {
+    return (
+        <div className="flex items-center justify-between gap-2" role="group" aria-label={label}>
+            <div>
+                <div className="text-xs font-medium text-foreground">{label}</div>
+                <div className="text-[10px] text-foreground-muted">{hint}</div>
+            </div>
+            <div className="flex gap-1">
+                {RATING_LABELS.map((lbl, idx) => {
+                    const n = idx + 1;
+                    return (
+                        <button
+                            key={n}
+                            type="button"
+                            aria-pressed={value === n}
+                            aria-label={`${label}: ${n} out of 5`}
+                            onClick={() => onChange(n)}
+                            className={`h-7 w-7 rounded text-xs font-mono border transition-colors ${
+                                value === n
+                                    ? 'border-accent-blue bg-accent-blue text-white font-semibold'
+                                    : 'border-line bg-background text-foreground-muted hover:text-foreground'
+                            }`}
+                        >
+                            {lbl}
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
 export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
+    const queryClient = useQueryClient();
+    const sleepId = useId();
+    const rhrId = useId();
+    const hrvId = useId();
+
     const today = new Date().toISOString().slice(0, 10);
     const [sleepQuality, setSleepQuality] = useState<number>(4);
     const [energy, setEnergy] = useState<number>(4);
@@ -19,14 +67,42 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
     const [todayScore, setTodayScore] = useState<{ score: number; state: string } | null>(null);
 
     useEffect(() => {
+        let cancelled = false;
         fetch(`/api/health/readiness/daily?date=${today}`)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
-                if (data && typeof data.score === 'number') {
-                    setTodayScore({ score: data.score, state: data.state });
+                if (cancelled || !data) return;
+                const score = typeof data.compositeScore === 'number'
+                    ? data.compositeScore
+                    : typeof data.score === 'number'
+                        ? data.score
+                        : null;
+                if (score !== null && typeof data.state === 'string') {
+                    setTodayScore({ score, state: data.state });
+                }
+                const subj = data.subjectiveJson as Record<string, unknown> | undefined;
+                if (subj) {
+                    if (typeof subj.sleepQuality === 'number') setSleepQuality(subj.sleepQuality);
+                    if (typeof subj.energy === 'number') setEnergy(subj.energy);
+                    if (typeof subj.soreness === 'number') setSoreness(subj.soreness);
+                    if (typeof subj.stress === 'number') setStress(subj.stress);
+                }
+                const sleepJson = data.sleepJson as Record<string, unknown> | undefined;
+                if (typeof sleepJson?.durationMinutes === 'number' && sleepJson.durationMinutes > 0) {
+                    setSleepHours((sleepJson.durationMinutes / 60).toFixed(1));
+                }
+                if (typeof data.restingHr === 'number' && data.restingHr > 0) {
+                    setRestingHr(String(data.restingHr));
+                }
+                const hrvJson = data.hrvJson as Record<string, unknown> | undefined;
+                if (typeof hrvJson?.rmssdMs === 'number' && hrvJson.rmssdMs > 0) {
+                    setHrvMs(String(Math.round(hrvJson.rmssdMs)));
                 }
             })
             .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
     }, [today]);
 
     async function handleSubmit(e: React.FormEvent) {
@@ -51,8 +127,15 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
             if (!res.ok) {
                 throw new Error(data.error || 'Failed to save check-in');
             }
-            setTodayScore({ score: data.score, state: data.state });
-            toast.success(`Morning readiness logged: ${data.score}/100`);
+            const nextScore = typeof data.compositeScore === 'number' ? data.compositeScore : data.score;
+            setTodayScore({ score: nextScore, state: data.state });
+            toast.success(`Morning readiness logged: ${nextScore}/100`);
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['readiness-daily'] }),
+                queryClient.invalidateQueries({ queryKey: ['readiness-history'] }),
+                queryClient.invalidateQueries({ queryKey: ['readiness-adaptation'] }),
+                queryClient.invalidateQueries({ queryKey: ['health-bootstrap'] }),
+            ]);
             onSaved?.();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Failed to save check-in');
@@ -61,56 +144,18 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
         }
     }
 
-    const RatingRow = ({
-        label,
-        hint,
-        value,
-        onChange,
-    }: {
-        label: string;
-        hint: string;
-        value: number;
-        onChange: (n: number) => void;
-    }) => (
-        <div className="flex items-center justify-between gap-2">
-            <div>
-                <div className="text-xs font-medium text-foreground">{label}</div>
-                <div className="text-[10px] text-foreground-muted">{hint}</div>
-            </div>
-            <div className="flex gap-1">
-                {RATING_LABELS.map((lbl, idx) => {
-                    const n = idx + 1;
-                    return (
-                        <button
-                            key={n}
-                            type="button"
-                            onClick={() => onChange(n)}
-                            className={`h-7 w-7 rounded text-xs font-mono border transition-colors ${
-                                value === n
-                                    ? 'border-accent-blue bg-accent-blue text-white font-semibold'
-                                    : 'border-line bg-background text-foreground-muted hover:text-foreground'
-                            }`}
-                        >
-                            {lbl}
-                        </button>
-                    );
-                })}
-            </div>
-        </div>
-    );
-
     return (
         <form onSubmit={handleSubmit} className="rounded-xl border border-line bg-background-secondary p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                    <Sun className="w-4 h-4 text-amber-400" />
+                    <Sun className="w-4 h-4 text-amber-500 dark:text-amber-400" />
                     <div>
                         <h3 className="text-sm font-semibold text-foreground">Morning Readiness Check-In</h3>
                         <p className="text-[11px] text-foreground-muted">15-second daily subjective &amp; biometric log</p>
                     </div>
                 </div>
                 {todayScore && (
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-mono font-semibold text-emerald-400">
+                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                         {todayScore.score}/100 · {todayScore.state}
                     </span>
                 )}
@@ -125,8 +170,9 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
 
             <div className="grid grid-cols-3 gap-2 text-xs pt-1">
                 <div>
-                    <label className="block text-[10px] text-foreground-muted mb-1">Sleep (hrs)</label>
+                    <label htmlFor={sleepId} className="block text-[10px] text-foreground-muted mb-1">Sleep (hrs)</label>
                     <input
+                        id={sleepId}
                         type="number"
                         step="0.5"
                         min="0"
@@ -137,8 +183,9 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                     />
                 </div>
                 <div>
-                    <label className="block text-[10px] text-foreground-muted mb-1">Resting HR (opt)</label>
+                    <label htmlFor={rhrId} className="block text-[10px] text-foreground-muted mb-1">Resting HR (opt)</label>
                     <input
+                        id={rhrId}
                         type="number"
                         min="30"
                         max="120"
@@ -149,8 +196,9 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                     />
                 </div>
                 <div>
-                    <label className="block text-[10px] text-foreground-muted mb-1">HRV rMSSD (opt)</label>
+                    <label htmlFor={hrvId} className="block text-[10px] text-foreground-muted mb-1">HRV rMSSD (opt)</label>
                     <input
+                        id={hrvId}
                         type="number"
                         min="10"
                         max="250"

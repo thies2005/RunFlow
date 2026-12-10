@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { auth } from '@/auth';
 
 interface DailyNutrition {
@@ -33,7 +34,37 @@ interface TopContributors {
 // Helper to safely convert nullable number to number, defaulting to 0
 const safeNumber = (value: number | null): number => value ?? 0;
 
+function isValidIsoDateStr(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+function getTzDayUtcBounds(isoDate: string, tz: string): { startUtc: Date; endUtc: Date } {
+  const approxStart = new Date(`${isoDate}T00:00:00.000Z`);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    }).formatToParts(approxStart);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    const tzWallAtUtcMidnight = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+    const offsetMs = tzWallAtUtcMidnight - approxStart.getTime();
+    const startUtc = new Date(approxStart.getTime() - offsetMs);
+    const endUtc = new Date(startUtc.getTime() + 24 * 60 * 60 * 1000);
+    return { startUtc, endUtc };
+  } catch {
+    return { startUtc: approxStart, endUtc: new Date(approxStart.getTime() + 24 * 60 * 60 * 1000) };
+  }
+}
+
 export async function GET(request: Request) {
+  const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+  if (!rateLimitResult.allowed) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+  }
+
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -46,6 +77,9 @@ export async function GET(request: Request) {
 
   if (!startDate || !endDate) {
     return NextResponse.json({ error: 'startDate and endDate are required' }, { status: 400 });
+  }
+  if (!isValidIsoDateStr(startDate) || !isValidIsoDateStr(endDate) || endDate < startDate) {
+    return NextResponse.json({ error: 'startDate and endDate must be valid YYYY-MM-DD dates with endDate >= startDate' }, { status: 400 });
   }
 
   try {
@@ -67,9 +101,25 @@ export async function GET(request: Request) {
     const targetCarbs = Math.round((target.dailyCalories * target.carbsPercent / 100) / 4);
     const targetFats = Math.round((target.dailyCalories * target.fatsPercent / 100) / 9);
 
-    // Fetch today's activity calories
-    const nowDate = new Date();
-    const todayStart = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()));
+    // Resolve today in the user's trainingTimezone (falling back to UTC)
+    const userPrefs = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { trainingTimezone: true, weight: true },
+    });
+    const userTz = userPrefs?.trainingTimezone || 'UTC';
+    const userWeightKg = typeof userPrefs?.weight === 'number' && userPrefs.weight > 30 ? userPrefs.weight : 70;
+    let todayLocalIso: string;
+    try {
+      todayLocalIso = new Intl.DateTimeFormat('en-CA', {
+        timeZone: userTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    } catch {
+      todayLocalIso = new Date().toISOString().slice(0, 10);
+    }
+    const todayStart = new Date(`${todayLocalIso}T00:00:00.000Z`);
     const todayEnd = new Date(todayStart);
     todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
 
@@ -90,12 +140,13 @@ export async function GET(request: Request) {
       });
       exerciseCalories = dailyHealth?.activeCalories || 0;
     } else {
+      const { startUtc: actStartUtc, endUtc: actEndUtc } = getTzDayUtcBounds(todayLocalIso, userTz);
       const todayActivities = await prisma.activity.findMany({
         where: {
           userId: session.user.id,
           startDate: {
-            gte: todayStart,
-            lt: todayEnd
+            gte: actStartUtc,
+            lt: actEndUtc
           }
         },
         select: { calories: true, movingTime: true }
@@ -126,16 +177,33 @@ export async function GET(request: Request) {
           },
         ],
       },
-      select: { targetDuration: true, targetDistance: true, plannedTss: true, sport: true },
+      select: { targetDuration: true, targetDistance: true, plannedTss: true, sport: true, workoutType: true },
     });
 
     const plannedExerciseCalories = plannedTodayWorkouts.reduce((sum, w) => {
+      const weightScale = userWeightKg / 70;
       if (w.targetDuration && w.targetDuration > 0) {
-        const kcalPerMin = w.sport === 'BIKE' ? 9 : w.sport === 'SWIM' ? 8 : 10;
-        return sum + Math.round((w.targetDuration / 60) * kcalPerMin);
+        const kcalPerMin =
+          w.sport === 'STRENGTH' || w.workoutType === 'STRENGTH'
+            ? 5
+            : w.workoutType === 'RECOVERY'
+              ? 6
+              : w.sport === 'BIKE'
+                ? 9
+                : w.sport === 'SWIM'
+                  ? 8
+                  : 10;
+        return sum + Math.round((w.targetDuration / 60) * kcalPerMin * weightScale);
       }
       if (w.targetDistance && w.targetDistance > 0) {
-        return sum + Math.round((w.targetDistance / 1000) * 65);
+        const km = w.targetDistance / 1000;
+        const kcalPerKm =
+          w.sport === 'BIKE'
+            ? 25
+            : w.sport === 'SWIM'
+              ? 250
+              : Math.round(userWeightKg * 1.0);
+        return sum + Math.round(km * kcalPerKm);
       }
       if (w.plannedTss && w.plannedTss > 0) {
         return sum + Math.round(w.plannedTss * 7.5);
@@ -289,7 +357,7 @@ export async function GET(request: Request) {
     };
 
     // Get today's data for the daily goal ring
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayLocalIso;
     const todayData = dailyData.find(d => d.date === today) || {
       date: today,
       calories: 0,

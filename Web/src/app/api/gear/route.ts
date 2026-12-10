@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
 const createGearSchema = z.object({
     name: z.string().trim().min(1).max(120),
@@ -16,8 +17,12 @@ const createGearSchema = z.object({
     notes: z.string().trim().max(500).optional().nullable(),
 });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+        }
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -54,7 +59,7 @@ export async function GET() {
             const wearPct = g.maxDistanceMeters && g.maxDistanceMeters > 0
                 ? Math.round((totalDistanceMeters / g.maxDistanceMeters) * 100)
                 : null;
-            const costPerKm = g.purchasePrice && totalKm > 0
+            const costPerKm = g.purchasePrice != null && totalKm > 0
                 ? Math.round((g.purchasePrice / totalKm) * 100) / 100
                 : null;
 
@@ -91,19 +96,26 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+        }
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const body = await request.json();
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+        }
         const parsed = createGearSchema.safeParse(body);
         if (!parsed.success) {
             return NextResponse.json({ error: 'Invalid gear payload', details: parsed.error.flatten() }, { status: 400 });
         }
 
         const data = parsed.data;
-        const defaultMax = data.maxDistanceMeters ?? (data.type === 'SHOE' ? 700_000 : data.type === 'BIKE' ? 20_000_000 : null);
+        const defaultMax = data.maxDistanceMeters === undefined ? (data.type === 'SHOE' ? 700_000 : data.type === 'BIKE' ? 20_000_000 : null) : data.maxDistanceMeters;
 
         const created = await prisma.$transaction(async (tx) => {
             if (data.isPrimary) {

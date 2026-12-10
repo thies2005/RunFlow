@@ -154,7 +154,8 @@ async function cleanupDuplicateActivities(userId: string): Promise<number> {
         const negativeActivities = await prisma.activity.findMany({
             where: {
                 userId,
-                OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }]
+                stravaId: { lt: BigInt(0) },
+                source: { in: ['MANUAL', 'HEALTH_CONNECT'] }
             },
             select: {
                 id: true,

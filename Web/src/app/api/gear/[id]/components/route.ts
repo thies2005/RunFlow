@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
 const createComponentSchema = z.object({
     name: z.string().trim().min(1).max(120),
@@ -23,6 +24,10 @@ export async function POST(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+        }
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -36,7 +41,7 @@ export async function POST(
             return NextResponse.json({ error: 'Gear not found' }, { status: 404 });
         }
 
-        const body = await request.json();
+        const body = await request.json().catch(() => null);
         const parsed = createComponentSchema.safeParse(body);
         if (!parsed.success) {
             return NextResponse.json({ error: 'Invalid component payload', details: parsed.error.flatten() }, { status: 400 });
@@ -72,6 +77,10 @@ export async function PATCH(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+        }
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -86,7 +95,7 @@ export async function PATCH(
             return NextResponse.json({ error: 'Gear not found' }, { status: 404 });
         }
 
-        const body = await request.json();
+        const body = await request.json().catch(() => null);
         const parsed = updateComponentSchema.safeParse(body);
         if (!parsed.success) {
             return NextResponse.json({ error: 'Invalid component update' }, { status: 400 });
@@ -95,7 +104,7 @@ export async function PATCH(
         const { componentId, ...updates } = parsed.data;
         const existing = await prisma.gearComponent.findFirst({
             where: { id: componentId, gearId: gear.id },
-            select: { id: true },
+            select: { id: true, retiredAt: true },
         });
         if (!existing) {
             return NextResponse.json({ error: 'Component not found' }, { status: 404 });
@@ -105,7 +114,7 @@ export async function PATCH(
             where: { id: componentId },
             data: {
                 ...updates,
-                ...(updates.isRetired !== undefined ? { retiredAt: updates.isRetired ? new Date() : null } : {}),
+                ...(updates.isRetired !== undefined ? { retiredAt: updates.isRetired ? (existing.retiredAt ?? new Date()) : null } : {}),
             },
         });
 

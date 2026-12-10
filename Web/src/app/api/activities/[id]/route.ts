@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 import { evaluateIntervalCompliance } from '@/lib/metrics/compliance';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 
 const VALID_FEELS = new Set(['GREAT', 'GOOD', 'OK', 'TIRED', 'DRAINED']);
 
@@ -19,9 +20,13 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.activities);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
+        }
         const { id } = await params;
         const session = await auth();
-        if (!session || !session.user) {
+        if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -101,12 +106,15 @@ export async function PATCH(
         }
 
         const session = await auth();
-        if (!session || !session.user) {
+        if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const body = await request.json();
-        const { name, actualRpe, feel, gearId } = body;
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+        }
+        const { name, actualRpe, feel, gearId } = body as Record<string, unknown>;
 
         // Basic validation
         if (name !== undefined && (typeof name !== 'string' || name.trim().length === 0)) {
@@ -147,7 +155,7 @@ export async function PATCH(
                 dataToUpdate.gearId = null;
             } else {
                 const ownedGear = await prisma.gear.findFirst({
-                    where: { id: gearId, userId: session.user.id },
+                    where: { id: (gearId as string).trim(), userId: session.user.id },
                     select: { id: true },
                 });
                 if (!ownedGear) {
@@ -157,10 +165,16 @@ export async function PATCH(
             }
         }
 
+        if (Object.keys(dataToUpdate).length === 0) {
+            return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
+        }
+
         const updatedActivity = await prisma.activity.update({
             where: { id },
             data: dataToUpdate,
         });
+
+        await invalidateUserDashboardCache(session.user.id).catch(() => {});
 
         return NextResponse.json({
             ...updatedActivity,

@@ -22,6 +22,7 @@ type ActivityWhereClause = {
     distance?: { gte: number };
     startDate?: { gte: Date };
     stravaId?: { gt?: bigint; lt?: bigint };
+    source?: string | { in: string[] };
     OR?: Array<Record<string, unknown>>;
 };
 
@@ -56,6 +57,9 @@ export async function GET(request: NextRequest) {
         const where: ActivityWhereClause = { userId: session.user.id };
         if (source === 'strava') where.stravaId = { gt: BigInt(0) };
         if (source === 'runflow') where.OR = [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }];
+        if (source === 'file_upload') where.source = { in: ['FILE_UPLOAD', 'FIT_UPLOAD', 'GPX_UPLOAD', 'TCX_UPLOAD'] };
+        if (source === 'intervals_icu') where.source = 'INTERVALS_ICU';
+        if (source === 'manual') where.source = 'MANUAL';
         if (type) {
             // Validate type against allowed values to prevent Prisma errors
             const validTypes: ActivityType[] = ['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -83,6 +87,7 @@ export async function GET(request: NextRequest) {
                 select: {
                     id: true,
                     stravaId: true,
+                    source: true,
                     type: true,
                     sportType: true,
                     name: true,
@@ -122,7 +127,6 @@ export async function GET(request: NextRequest) {
                     powerZone5Time: true,
                     powerZone6Time: true,
                     powerZone7Time: true,
-                    source: true,
                     gearId: true,
                     actualRpe: true,
                     feel: true,
@@ -269,6 +273,7 @@ export async function POST(request: NextRequest) {
             data: {
                 userId: session.user.id,
                 stravaId,
+                source: 'MANUAL',
                 name: name.trim().substring(0, 200), // Sanitize
                 type: activityType as ActivityType,
                 startDate: parsedDate,

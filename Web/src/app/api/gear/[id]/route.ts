@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
 const updateGearSchema = z.object({
     name: z.string().trim().min(1).max(120).optional(),
@@ -22,69 +23,97 @@ export async function PATCH(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const { id } = await params;
-        const existing = await prisma.gear.findFirst({
-            where: { id, userId: session.user.id },
-        });
-        if (!existing) {
-            return NextResponse.json({ error: 'Gear not found' }, { status: 404 });
-        }
-
-        const body = await request.json();
+        const body = await request.json().catch(() => null);
         const parsed = updateGearSchema.safeParse(body);
         if (!parsed.success) {
             return NextResponse.json({ error: 'Invalid update payload', details: parsed.error.flatten() }, { status: 400 });
         }
 
         const data = parsed.data;
-        const updated = await prisma.$transaction(async (tx) => {
-            if (data.isPrimary) {
+        const txResult = await prisma.$transaction(async (tx) => {
+            const existing = await tx.gear.findFirst({
+                where: { id, userId: session.user.id },
+            });
+            if (!existing) {
+                return { error: 'Gear not found', status: 404 as const };
+            }
+            const effectiveIsRetired = data.isRetired ?? existing.isRetired;
+            if (effectiveIsRetired && data.isPrimary === true) {
+                return { error: 'Retired gear cannot be set as primary', status: 400 as const };
+            }
+            const effectiveIsPrimary = effectiveIsRetired ? false : (data.isPrimary ?? existing.isPrimary);
+            const effectiveType = data.type ?? existing.type;
+
+            if (effectiveIsPrimary) {
                 await tx.gear.updateMany({
-                    where: { userId: session.user.id, type: data.type ?? existing.type, isPrimary: true, id: { not: id } },
+                    where: { userId: session.user.id, type: effectiveType, isPrimary: true, id: { not: id } },
                     data: { isPrimary: false },
                 });
             }
-            return tx.gear.update({
-                where: { id },
+            const gear = await tx.gear.update({
+                where: { id, userId: session.user.id },
                 data: {
                     ...data,
-                    ...(data.isRetired !== undefined ? { retiredAt: data.isRetired ? new Date() : null } : {}),
+                    isPrimary: effectiveIsPrimary,
+                    ...(data.isRetired !== undefined
+                        ? { retiredAt: data.isRetired ? (existing.retiredAt ?? new Date()) : null }
+                        : {}),
                 },
                 include: { components: true },
             });
+            return { gear };
         });
 
-        return NextResponse.json({ gear: updated });
+        if ('error' in txResult) {
+            return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+        }
+
+        return NextResponse.json({ gear: txResult.gear });
     } catch (error) {
         return handleError(error);
     }
 }
 
 export async function DELETE(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const { id } = await params;
-        const existing = await prisma.gear.findFirst({
+        const result = await prisma.gear.deleteMany({
             where: { id, userId: session.user.id },
-            select: { id: true },
         });
-        if (!existing) {
+        if (result.count === 0) {
             return NextResponse.json({ error: 'Gear not found' }, { status: 404 });
         }
 
-        await prisma.gear.delete({ where: { id } });
         return NextResponse.json({ deleted: true });
     } catch (error) {
         return handleError(error);

@@ -94,13 +94,14 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
             }
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['activities'] }),
+                queryClient.invalidateQueries({ queryKey: ['recent-activities'] }),
                 queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
                 queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
                 queryClient.invalidateQueries({ queryKey: ['analytics-stats'] }),
                 queryClient.invalidateQueries({ queryKey: ['plan'] }),
                 queryClient.invalidateQueries({ queryKey: ['plans'] }),
                 queryClient.invalidateQueries({ queryKey: ['plan-advanced'] }),
-                queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+                queryClient.invalidateQueries({ queryKey: ['calendar-fitness-history'] }),
             ]);
             setFile(null);
             if (fileInputRef.current) fileInputRef.current.value = '';
@@ -120,6 +121,9 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
+            onClick={(e) => {
+                if (e.target === e.currentTarget) handleClose();
+            }}
         >
             <div className="w-full max-w-md rounded-xl border border-line bg-background-secondary p-5 shadow-xl space-y-4">
                 <div className="flex items-center justify-between">
@@ -144,6 +148,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                     <div
                         role="button"
                         tabIndex={0}
+                        aria-label="Choose or drop a .FIT, .GPX, or .TCX activity file"
                         onClick={() => fileInputRef.current?.click()}
                         onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useId } from 'react';
+import { useState, useId, useEffect, useCallback } from 'react';
 import { format } from 'date-fns';
 import { X, CalendarRange, Trash2, RefreshCw, Check, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -60,6 +60,20 @@ export function CalendarStatusRebalanceModal({
     const [applying, setApplying] = useState(false);
     const [preview, setPreview] = useState<RebalancePreview | null>(null);
 
+    const handleClose = useCallback(() => {
+        if (savingTag || applying || Boolean(deletingId)) return;
+        onClose();
+    }, [savingTag, applying, deletingId, onClose]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') handleClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, handleClose]);
+
     if (!isOpen) return null;
 
     async function handleAddTag(e: React.FormEvent) {
@@ -90,6 +104,7 @@ export function CalendarStatusRebalanceModal({
     }
 
     async function handleDeleteTag(id: string) {
+        if (deletingId) return;
         setDeletingId(id);
         try {
             const res = await fetch(`/api/calendar/status-tags/${id}`, { method: 'DELETE' });
@@ -160,6 +175,9 @@ export function CalendarStatusRebalanceModal({
             role="dialog"
             aria-modal="true"
             aria-label="Calendar Status Tags and Plan Rebalance"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) handleClose();
+            }}
         >
             <div className="w-full max-w-lg rounded-lg border border-line bg-background shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
                 <div className="flex items-center justify-between border-b border-line bg-background-secondary px-4 py-3">
@@ -169,7 +187,7 @@ export function CalendarStatusRebalanceModal({
                     </div>
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleClose}
                         aria-label="Close modal"
                         className="rounded p-1 text-foreground-muted hover:bg-surface-hover hover:text-foreground"
                     >
@@ -264,10 +282,10 @@ export function CalendarStatusRebalanceModal({
                                             </div>
                                             <button
                                                 type="button"
-                                                disabled={deletingId === t.id}
+                                                disabled={Boolean(deletingId)}
                                                 onClick={() => handleDeleteTag(t.id)}
                                                 aria-label={`Remove ${label} tag`}
-                                                className="rounded p-1 text-foreground-muted hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
+                                                className="rounded p-1 shrink-0 text-foreground-muted hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
                                             >
                                                 <Trash2 className="w-3.5 h-3.5" />
                                             </button>
@@ -280,8 +298,8 @@ export function CalendarStatusRebalanceModal({
 
                     {goalId && (
                         <div className="space-y-2.5 border-t border-line pt-3">
-                            <div className="flex items-center justify-between gap-2">
-                                <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
                                     <h3 className="font-semibold text-foreground">Rebalance Plan Around Tags</h3>
                                     <p className="text-[11px] text-foreground-muted">
                                         Preview safe moves and return-to-training reductions before applying.
@@ -291,7 +309,7 @@ export function CalendarStatusRebalanceModal({
                                     type="button"
                                     disabled={previewing}
                                     onClick={handlePreviewRebalance}
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-accent-blue/40 bg-accent-blue/10 px-3 py-1.5 font-semibold text-accent-blue hover:bg-accent-blue/20 disabled:opacity-50"
+                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-accent-blue/40 bg-accent-blue/10 px-3 py-1.5 font-semibold text-accent-blue hover:bg-accent-blue/20 disabled:opacity-50"
                                 >
                                     {previewing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                                     {previewing ? 'Calculating...' : 'Preview Rebalance'}

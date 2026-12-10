@@ -625,6 +625,8 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                             void queryClient.invalidateQueries({ queryKey: calendarPlanQuery(activeGoal.id).queryKey });
                         }
                         void queryClient.invalidateQueries({ queryKey: ['plan'] });
+                        void queryClient.invalidateQueries({ queryKey: ['plans'] });
+                        void queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
                         void queryClient.invalidateQueries({ queryKey: ['goals'] });
                     }}
                 />

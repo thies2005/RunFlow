@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { Plus, Trash2, CheckCircle2, Wrench, RotateCcw, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -37,6 +37,7 @@ interface GearItem {
 }
 
 export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
+    const fieldId = useId();
     const [gearList, setGearList] = useState<GearItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [showRetired, setShowRetired] = useState(false);
@@ -84,7 +85,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
 
     async function handleCreateGear(e: React.FormEvent) {
         e.preventDefault();
-        if (!name.trim()) return;
+        if (submitting || !name.trim()) return;
         setSubmitting(true);
         try {
             const parsedMaxKm = maxDistanceKm.trim() ? parseFloat(maxDistanceKm) : null;
@@ -170,7 +171,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
         if (!compName.trim() || busyId) return;
         setBusyId(gearId);
         try {
-            const parsedMaxKm = parseFloat(compMaxKm);
+            const parsedMaxKm = compMaxKm.trim() ? parseFloat(compMaxKm) : null;
             const res = await fetch(`/api/gear/${gearId}/components`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -178,7 +179,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                     name: compName.trim(),
                     type: compType,
                     installedDistanceMeters: currentTotalMeters,
-                    maxDistanceMeters: Number.isFinite(parsedMaxKm) && parsedMaxKm >= 1 ? Math.round(parsedMaxKm * 1000) : 4_000_000,
+                    maxDistanceMeters: parsedMaxKm != null && Number.isFinite(parsedMaxKm) && parsedMaxKm >= 1 ? Math.round(parsedMaxKm * 1000) : null,
                 }),
             });
             if (!res.ok) {
@@ -230,8 +231,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                 <form onSubmit={handleCreateGear} className="rounded-md border border-line bg-background p-4 space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Name *</label>
+                            <label htmlFor={`${fieldId}-name`} className="block text-xs text-foreground-muted mb-1">Name *</label>
                             <input
+                                id={`${fieldId}-name`}
                                 type="text"
                                 required
                                 value={name}
@@ -241,8 +243,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Type</label>
+                            <label htmlFor={`${fieldId}-type`} className="block text-xs text-foreground-muted mb-1">Type</label>
                             <select
+                                id={`${fieldId}-type`}
                                 value={type}
                                 onChange={(e) => {
                                     const next = e.target.value as 'SHOE' | 'BIKE' | 'OTHER';
@@ -257,8 +260,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Brand</label>
+                            <label htmlFor={`${fieldId}-brand`} className="block text-xs text-foreground-muted mb-1">Brand</label>
                             <input
+                                id={`${fieldId}-brand`}
                                 type="text"
                                 value={brand}
                                 onChange={(e) => setBrand(e.target.value)}
@@ -267,8 +271,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Model</label>
+                            <label htmlFor={`${fieldId}-model`} className="block text-xs text-foreground-muted mb-1">Model</label>
                             <input
+                                id={`${fieldId}-model`}
                                 type="text"
                                 value={model}
                                 onChange={(e) => setModel(e.target.value)}
@@ -277,8 +282,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Max Life (km)</label>
+                            <label htmlFor={`${fieldId}-max-life`} className="block text-xs text-foreground-muted mb-1">Max Life (km)</label>
                             <input
+                                id={`${fieldId}-max-life`}
                                 type="number"
                                 min="1"
                                 step="10"
@@ -288,8 +294,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Initial Distance (km)</label>
+                            <label htmlFor={`${fieldId}-initial-dist`} className="block text-xs text-foreground-muted mb-1">Initial Distance (km)</label>
                             <input
+                                id={`${fieldId}-initial-dist`}
                                 type="number"
                                 min="0"
                                 step="1"
@@ -299,8 +306,9 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             />
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Purchase Cost (optional)</label>
+                            <label htmlFor={`${fieldId}-cost`} className="block text-xs text-foreground-muted mb-1">Purchase Cost (optional)</label>
                             <input
+                                id={`${fieldId}-cost`}
                                 type="number"
                                 min="0"
                                 step="0.01"
@@ -507,12 +515,14 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                             type="text"
                                             value={compName}
                                             onChange={(e) => setCompName(e.target.value)}
+                                            aria-label="Component name"
                                             placeholder={item.type === 'SHOE' ? 'Component name (e.g. Superfeet Insoles)' : 'Component name (e.g. Ultegra Chain)'}
                                             className="flex-1 min-w-[160px] rounded border border-line bg-background-secondary px-2 py-1 text-xs text-foreground"
                                         />
                                         <select
                                             value={compType}
                                             onChange={(e) => setCompType(e.target.value as typeof compType)}
+                                            aria-label="Component type"
                                             className="rounded border border-line bg-background-secondary px-2 py-1 text-xs text-foreground"
                                         >
                                             <option value="CHAIN">Chain</option>
@@ -526,6 +536,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                             type="number"
                                             value={compMaxKm}
                                             onChange={(e) => setCompMaxKm(e.target.value)}
+                                            aria-label="Component max distance in km"
                                             className="w-24 rounded border border-line bg-background-secondary px-2 py-1 text-xs text-foreground"
                                             placeholder="Max km"
                                         />

@@ -110,7 +110,8 @@ export function ActivityPostWorkoutBar({
                 await Promise.all([
                     queryClient.invalidateQueries({ queryKey: ['activities'] }),
                     queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-                    queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+                    queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
+                    queryClient.invalidateQueries({ queryKey: ['calendar-fitness-history'] }),
                     queryClient.invalidateQueries({ queryKey: ['gear'] }),
                 ]);
             }

@@ -52,7 +52,7 @@ export function IntervalsConnectionCard() {
 
     async function handleConnect(e: React.FormEvent) {
         e.preventDefault();
-        if (!athleteId.trim() || !apiKey.trim()) return;
+        if (saving || !athleteId.trim() || !apiKey.trim()) return;
         setSaving(true);
         try {
             const res = await fetch('/api/integrations/intervals/connection', {
@@ -73,6 +73,7 @@ export function IntervalsConnectionCard() {
     }
 
     async function handleSync() {
+        if (syncing || disconnecting) return;
         setSyncing(true);
         try {
             const res = await fetch('/api/integrations/intervals/sync', {
@@ -88,13 +89,18 @@ export function IntervalsConnectionCard() {
             );
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['activities'] }),
+                queryClient.invalidateQueries({ queryKey: ['recent-activities'] }),
                 queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
                 queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
+                queryClient.invalidateQueries({ queryKey: ['analytics-stats'] }),
                 queryClient.invalidateQueries({ queryKey: ['readiness-daily'] }),
                 queryClient.invalidateQueries({ queryKey: ['readiness-history'] }),
+                queryClient.invalidateQueries({ queryKey: ['readiness-adaptation'] }),
+                queryClient.invalidateQueries({ queryKey: ['health-bootstrap'] }),
                 queryClient.invalidateQueries({ queryKey: ['plan'] }),
                 queryClient.invalidateQueries({ queryKey: ['plans'] }),
-                queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+                queryClient.invalidateQueries({ queryKey: ['plan-advanced'] }),
+                queryClient.invalidateQueries({ queryKey: ['calendar-fitness-history'] }),
             ]);
             await loadStatus();
         } catch (err) {
@@ -105,6 +111,7 @@ export function IntervalsConnectionCard() {
     }
 
     async function handleDisconnect() {
+        if (disconnecting || syncing) return;
         setDisconnecting(true);
         try {
             const res = await fetch('/api/integrations/intervals/connection', { method: 'DELETE' });

@@ -530,13 +530,15 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                     </div>
 
                     {/* AI Coach Feedback Section */}
-                    <ActivityPostWorkoutBar
-                        activityId={activity.id}
-                        initialRpe={(detailedActivity as any)?.actualRpe ?? null}
-                        initialFeel={(detailedActivity as any)?.feel ?? null}
-                        initialGearId={(detailedActivity as any)?.gearId ?? null}
-                        hasInitialActivity={!isLoadingDetails && detailedActivity?.id === activity.id}
-                    />
+                    {!isLoadingDetails && detailedActivity?.id === activity.id && (
+                        <ActivityPostWorkoutBar
+                            activityId={activity.id}
+                            initialRpe={detailedActivity.actualRpe ?? null}
+                            initialFeel={detailedActivity.feel ?? null}
+                            initialGearId={detailedActivity.gearId ?? null}
+                            hasInitialActivity
+                        />
+                    )}
 
                     {aiFeedback ? (
                         <div className="mb-8">

@@ -42,6 +42,8 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
     const [showRetired, setShowRetired] = useState(false);
     const [showAddForm, setShowAddForm] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const [busyId, setBusyId] = useState<string | null>(null);
+    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
     // Add gear form state
     const [name, setName] = useState('');
@@ -63,7 +65,10 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
         setLoading(true);
         try {
             const res = await fetch('/api/gear');
-            if (!res.ok) throw new Error('Failed to load gear');
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.error || 'Failed to load gear');
+            }
             const data = await res.json();
             setGearList(data.gear ?? []);
         } catch (err) {
@@ -121,33 +126,49 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
     }
 
     async function handleToggleRetire(item: GearItem) {
+        if (busyId) return;
+        setBusyId(item.id);
         try {
             const res = await fetch(`/api/gear/${item.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ isRetired: !item.isRetired }),
             });
-            if (!res.ok) throw new Error('Failed to update gear');
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.error || 'Failed to update gear');
+            }
             toast.success(item.isRetired ? 'Gear reactivated' : 'Gear retired');
             await loadGear();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Failed to update gear');
+        } finally {
+            setBusyId(null);
         }
     }
 
     async function handleDelete(item: GearItem) {
+        if (busyId) return;
+        setBusyId(item.id);
         try {
             const res = await fetch(`/api/gear/${item.id}`, { method: 'DELETE' });
-            if (!res.ok) throw new Error('Failed to delete gear');
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.error || 'Failed to delete gear');
+            }
+            setConfirmDeleteId(null);
             toast.success('Gear removed');
             await loadGear();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Failed to delete gear');
+        } finally {
+            setBusyId(null);
         }
     }
 
     async function handleAddComponent(gearId: string, currentTotalMeters: number) {
-        if (!compName.trim()) return;
+        if (!compName.trim() || busyId) return;
+        setBusyId(gearId);
         try {
             const parsedMaxKm = parseFloat(compMaxKm);
             const res = await fetch(`/api/gear/${gearId}/components`, {
@@ -160,13 +181,18 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                     maxDistanceMeters: Number.isFinite(parsedMaxKm) && parsedMaxKm >= 1 ? Math.round(parsedMaxKm * 1000) : 4_000_000,
                 }),
             });
-            if (!res.ok) throw new Error('Failed to add component');
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.error || 'Failed to add component');
+            }
             toast.success('Component added');
             setCompName('');
             setAddingComponentFor(null);
             await loadGear();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Failed to add component');
+        } finally {
+            setBusyId(null);
         }
     }
 
@@ -331,7 +357,8 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                         const wearPct = item.wearPct ?? 0;
                         const isOverdue = item.wearPct != null && item.wearPct >= 100;
                         const isWarning = item.wearPct != null && item.wearPct >= 85 && item.wearPct < 100;
-                        const barColor = isOverdue ? 'bg-rose-500' : isWarning ? 'bg-amber-400' : 'bg-emerald-500';
+                        const barColor = isOverdue ? 'bg-rose-500' : isWarning ? 'bg-amber-500 dark:bg-amber-400' : 'bg-emerald-500';
+                        const isBusy = busyId === item.id;
                         return (
                             <div
                                 key={item.id}
@@ -339,7 +366,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                             >
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                     <div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
                                             <span className="text-sm font-semibold text-foreground">{item.name}</span>
                                             <span className="rounded bg-background-tertiary border border-line px-1.5 py-0.5 text-[10px] font-medium text-foreground-muted">
                                                 {item.type}
@@ -350,7 +377,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                                 </span>
                                             )}
                                             {item.externalId && (
-                                                <span className="rounded bg-orange-500/15 text-orange-400 px-1.5 py-0.5 text-[10px] font-medium">
+                                                <span className="rounded bg-orange-500/15 text-orange-600 dark:text-orange-400 px-1.5 py-0.5 text-[10px] font-medium">
                                                     Strava
                                                 </span>
                                             )}
@@ -366,12 +393,20 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                         </p>
                                     </div>
                                     <div className="flex items-center gap-1.5">
-                                        {item.type === 'BIKE' && !item.isRetired && (
+                                        {(item.type === 'BIKE' || item.type === 'SHOE') && !item.isRetired && (
                                             <button
                                                 type="button"
-                                                onClick={() => setAddingComponentFor(addingComponentFor === item.id ? null : item.id)}
-                                                className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] text-foreground-muted hover:text-foreground"
-                                                title="Add bike component (chain, tires, cassette)"
+                                                disabled={isBusy}
+                                                onClick={() => {
+                                                    const nextOpen = addingComponentFor === item.id ? null : item.id;
+                                                    setAddingComponentFor(nextOpen);
+                                                    if (nextOpen) {
+                                                        setCompType(item.type === 'SHOE' ? 'INSOLES' : 'CHAIN');
+                                                        setCompMaxKm(item.type === 'SHOE' ? '500' : '4000');
+                                                    }
+                                                }}
+                                                className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] text-foreground-muted hover:text-foreground disabled:opacity-50"
+                                                title={item.type === 'SHOE' ? 'Add shoe component (insoles)' : 'Add bike component (chain, tires, cassette)'}
                                             >
                                                 <Wrench className="w-3 h-3" />
                                                 Component
@@ -379,20 +414,43 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                         )}
                                         <button
                                             type="button"
+                                            disabled={isBusy}
                                             onClick={() => handleToggleRetire(item)}
-                                            className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] text-foreground-muted hover:text-foreground"
+                                            className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] text-foreground-muted hover:text-foreground disabled:opacity-50"
                                         >
                                             {item.isRetired ? <RotateCcw className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                                             {item.isRetired ? 'Restore' : 'Retire'}
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleDelete(item)}
-                                            className="rounded border border-line p-1 text-foreground-muted hover:text-rose-400"
-                                            aria-label={`Delete ${item.name}`}
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                        {confirmDeleteId === item.id ? (
+                                            <span className="inline-flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    disabled={isBusy}
+                                                    onClick={() => handleDelete(item)}
+                                                    className="rounded border border-rose-500/40 bg-rose-500/15 px-2 py-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 disabled:opacity-50"
+                                                >
+                                                    Confirm
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={isBusy}
+                                                    onClick={() => setConfirmDeleteId(null)}
+                                                    className="rounded border border-line px-2 py-1 text-[11px] text-foreground-muted hover:text-foreground"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </span>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                disabled={isBusy}
+                                                onClick={() => setConfirmDeleteId(item.id)}
+                                                className="rounded border border-line p-1 text-foreground-muted hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
+                                                aria-label={`Delete ${item.name}`}
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
@@ -404,7 +462,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                             {maxKm ? ` / ${maxKm} km` : ''}
                                         </span>
                                         {item.wearPct != null && (
-                                            <span className={`inline-flex items-center gap-1 ${isOverdue ? 'text-rose-400 font-semibold' : isWarning ? 'text-amber-400' : 'text-foreground-muted'}`}>
+                                            <span className={`inline-flex items-center gap-1 ${isOverdue ? 'text-rose-600 dark:text-rose-400 font-semibold' : isWarning ? 'text-amber-600 dark:text-amber-400' : 'text-foreground-muted'}`}>
                                                 {(isOverdue || isWarning) && <AlertTriangle className="w-3 h-3" />}
                                                 {Math.round(wearPct)}% wear
                                             </span>
@@ -433,7 +491,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                                     <span className="text-foreground">
                                                         {c.name} <span className="text-foreground-muted">({c.type})</span>
                                                     </span>
-                                                    <span className={`font-mono tabular-nums ${compWear >= 100 ? 'text-rose-400' : compWear >= 85 ? 'text-amber-400' : 'text-foreground-muted'}`}>
+                                                    <span className={`font-mono tabular-nums ${compWear >= 100 ? 'text-rose-600 dark:text-rose-400' : compWear >= 85 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground-muted'}`}>
                                                         {compKm.toFixed(0)}{compMaxKmVal ? ` / ${compMaxKmVal}` : ''} km
                                                         {c.wearPct != null ? ` (${Math.round(compWear)}%)` : ''}
                                                     </span>
@@ -449,7 +507,7 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                             type="text"
                                             value={compName}
                                             onChange={(e) => setCompName(e.target.value)}
-                                            placeholder="Component name (e.g. Ultegra Chain)"
+                                            placeholder={item.type === 'SHOE' ? 'Component name (e.g. Superfeet Insoles)' : 'Component name (e.g. Ultegra Chain)'}
                                             className="flex-1 min-w-[160px] rounded border border-line bg-background-secondary px-2 py-1 text-xs text-foreground"
                                         />
                                         <select
@@ -473,10 +531,11 @@ export function GearManager({ onBack: _onBack }: { onBack?: () => void }) {
                                         />
                                         <button
                                             type="button"
+                                            disabled={isBusy}
                                             onClick={() => handleAddComponent(item.id, item.totalDistanceMeters)}
-                                            className="rounded bg-accent-blue px-3 py-1 text-xs font-semibold text-white"
+                                            className="rounded bg-accent-blue px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
                                         >
-                                            Add
+                                            {isBusy ? 'Adding...' : 'Add'}
                                         </button>
                                     </div>
                                 )}

@@ -568,9 +568,24 @@ export function DashboardView({
                                                     }}
                                                 />
                                             ) : hideNoPlanReminder ? (
-                                                <div className="glass-card h-full p-6">
-                                                    <h2 className="text-lg font-semibold">Training Plan</h2>
-                                                    <p className="mt-2 text-sm text-foreground-muted">No active training plan.</p>
+                                                <div className="glass-card h-full p-6 flex flex-col justify-between gap-3">
+                                                    <div>
+                                                        <h2 className="text-lg font-semibold">Training Plan</h2>
+                                                        <p className="mt-2 text-sm text-foreground-muted">No active training plan.</p>
+                                                    </div>
+                                                    <div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                localStorage.removeItem('runflow_hide_no_plan_prompt');
+                                                                setHideNoPlanReminder(false);
+                                                                window.dispatchEvent(new Event('runflow-plan-reminder-change'));
+                                                            }}
+                                                            className="text-xs font-medium text-accent-orange hover:underline"
+                                                        >
+                                                            Show plan setup
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             ) : (
                                                 <div className="h-full flex flex-col items-center justify-center glass-card p-8 text-center">
@@ -601,7 +616,7 @@ export function DashboardView({
                                                         </button>
                                                     </div>
                                                     <p className="text-[11px] text-foreground-muted mt-3">
-                                                        You can always create or reopen a plan from your Profile menu → Training Plan.
+                                                        You can always create or manage a plan from the Plan page.
                                                     </p>
                                                 </div>
                                             )}

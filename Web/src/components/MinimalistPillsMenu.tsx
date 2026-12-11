@@ -15,7 +15,6 @@ import { Modal } from '@/components/ui/Modal';
 import AiSettingsModal from '@/components/AiSettingsModal';
 import { ReminderSettingsModal } from '@/components/views/ReminderSettingsModal';
 import PastRacesSection from '@/components/PastRacesSection';
-import SettingsModal from '@/components/SettingsModal';
 import { useDeviceType } from '@/hooks/useDeviceType';
 import { HrZonesSubPage } from '@/components/settings/HrZonesSubPage';
 import { BiometricsSubPage } from '@/components/settings/BiometricsSubPage';
@@ -24,7 +23,6 @@ import { AppSettingsSubPage } from '@/components/settings/AppSettingsSubPage';
 
 type SubPage =
     | null
-    | 'training-plan'
     | 'past-races'
     | 'hr-zones'
     | 'biometrics'
@@ -381,16 +379,6 @@ function getMenuItems(
 ): MenuItem[] {
     return [
         {
-            id: 'training-plan',
-            label: 'Training Plan',
-            subtitle: 'Target race, volume, calibration',
-            icon: Trophy,
-            iconColor: 'text-accent-orange',
-            iconBg: 'bg-accent-orange/15',
-            rightIcon: ChevronRight,
-            subPage: 'training-plan',
-        },
-        {
             id: 'past-races',
             label: 'Past Races',
             subtitle: 'Completed goals & results',
@@ -470,8 +458,6 @@ function getMenuItems(
 
 function SubPageContent({ subPage, onBack }: { subPage: SubPage; onBack: () => void }) {
     switch (subPage) {
-        case 'training-plan':
-            return <TrainingPlanSubPage onBack={onBack} />;
         case 'past-races':
             return <PastRacesSubPage onBack={onBack} />;
         case 'hr-zones':
@@ -489,32 +475,6 @@ function SubPageContent({ subPage, onBack }: { subPage: SubPage; onBack: () => v
         default:
             return null;
     }
-}
-
-// ─── Training Plan ───────────────────────────────────────────
-
-function TrainingPlanSubPage({ onBack }: { onBack: () => void }) {
-    const [isOpen, setIsOpen] = useState(true);
-
-    useEffect(() => {
-        setIsOpen(true);
-        if (typeof window !== 'undefined') {
-            localStorage.removeItem('runflow_hide_no_plan_prompt');
-            window.dispatchEvent(new Event('runflow-plan-reminder-change'));
-        }
-    }, []);
-
-    const handleClose = () => {
-        setIsOpen(false);
-        setTimeout(onBack, 150);
-    };
-
-    return (
-        <SettingsModal
-            isOpen={isOpen}
-            onClose={handleClose}
-        />
-    );
 }
 
 // ─── Past Races ──────────────────────────────────────────────

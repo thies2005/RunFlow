@@ -2,13 +2,15 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, Upload, Link2, Unlink, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, Upload, Link2, Unlink, CheckCircle2, CalendarArrowUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActivityFileUploadModal } from '@/components/activities/ActivityFileUploadModal';
 
 interface IntervalsConn {
     externalAthleteId: string | null;
     syncEnabled: boolean;
+    autoPushWorkouts: boolean;
+    autoPullActivities: boolean;
     lastSyncAt: string | null;
     lastError: string | null;
 }
@@ -23,12 +25,14 @@ export function IntervalsConnectionCard() {
     const [apiKey, setApiKey] = useState('');
     const [saving, setSaving] = useState(false);
     const [syncing, setSyncing] = useState(false);
+    const [pushing, setPushing] = useState(false);
+    const [togglingAutoPush, setTogglingAutoPush] = useState(false);
     const [disconnecting, setDisconnecting] = useState(false);
     const [confirmDisconnect, setConfirmDisconnect] = useState(false);
     const [uploadOpen, setUploadOpen] = useState(false);
 
-    const loadStatus = useCallback(async () => {
-        setLoading(true);
+    const loadStatus = useCallback(async (opts?: { silent?: boolean }) => {
+        if (!opts?.silent) setLoading(true);
         setLoadError(null);
         try {
             const res = await fetch('/api/integrations/intervals/connection');
@@ -64,7 +68,7 @@ export function IntervalsConnectionCard() {
             if (!res.ok) throw new Error(data.error || 'Failed to connect Intervals.icu');
             toast.success('Intervals.icu connected');
             setApiKey('');
-            await loadStatus();
+            await loadStatus({ silent: true });
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Failed to connect');
         } finally {
@@ -73,7 +77,7 @@ export function IntervalsConnectionCard() {
     }
 
     async function handleSync() {
-        if (syncing || disconnecting) return;
+        if (syncing || pushing || disconnecting) return;
         setSyncing(true);
         try {
             const res = await fetch('/api/integrations/intervals/sync', {
@@ -102,7 +106,7 @@ export function IntervalsConnectionCard() {
                 queryClient.invalidateQueries({ queryKey: ['plan-advanced'] }),
                 queryClient.invalidateQueries({ queryKey: ['calendar-fitness-history'] }),
             ]);
-            await loadStatus();
+            await loadStatus({ silent: true });
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Sync failed');
         } finally {
@@ -110,8 +114,56 @@ export function IntervalsConnectionCard() {
         }
     }
 
+    async function handlePushUpcoming() {
+        if (pushing || syncing || disconnecting) return;
+        setPushing(true);
+        try {
+            const res = await fetch('/api/integrations/intervals/push', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: 'upcoming', daysAhead: 14 }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Failed to push upcoming workouts');
+            if (data.total === 0) {
+                toast.info('No upcoming planned workouts found in the next 14 days');
+            } else if (data.failed > 0) {
+                toast.warning(`Pushed ${data.pushed} of ${data.total} upcoming workouts (${data.failed} failed)`);
+            } else {
+                toast.success(
+                    `Pushed ${data.pushed} upcoming workout${data.pushed === 1 ? '' : 's'} to Intervals.icu (next ${data.daysAhead} days)`
+                );
+            }
+            await loadStatus({ silent: true });
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Failed to push workouts');
+        } finally {
+            setPushing(false);
+        }
+    }
+
+    async function handleToggleAutoPush(nextValue: boolean) {
+        if (togglingAutoPush || disconnecting) return;
+        setTogglingAutoPush(true);
+        try {
+            const res = await fetch('/api/integrations/intervals/connection', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ autoPushWorkouts: nextValue }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Failed to update auto-push setting');
+            setConn((prev) => data.connection ?? prev);
+            toast.success(nextValue ? 'Auto-push enabled (next 14 days)' : 'Auto-push paused');
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Failed to update setting');
+        } finally {
+            setTogglingAutoPush(false);
+        }
+    }
+
     async function handleDisconnect() {
-        if (disconnecting || syncing) return;
+        if (disconnecting || syncing || pushing || togglingAutoPush) return;
         setDisconnecting(true);
         try {
             const res = await fetch('/api/integrations/intervals/connection', { method: 'DELETE' });
@@ -144,7 +196,7 @@ export function IntervalsConnectionCard() {
                     )}
                 </div>
                 <p className="text-[11px] text-foreground-muted">
-                    Pull activities &amp; wellness (HRV/sleep/readiness) and push structured workouts to Garmin, Wahoo, Zwift, and Coros via Intervals.icu.
+                    Pull activities &amp; wellness (HRV/sleep/readiness) and push structured workouts to MyWhoosh, Garmin, Wahoo, Zwift, and Coros via Intervals.icu.
                 </p>
 
                 {loading ? (
@@ -152,13 +204,22 @@ export function IntervalsConnectionCard() {
                 ) : loadError ? (
                     <p className="text-[11px] text-rose-600 dark:text-rose-400">{loadError}</p>
                 ) : connected ? (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                         <div className="flex flex-wrap gap-2">
                             <button
                                 type="button"
+                                onClick={handlePushUpcoming}
+                                disabled={pushing || syncing || disconnecting}
+                                className="flex-1 min-w-[140px] py-2.5 bg-accent-blue text-white rounded-md hover:opacity-90 text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-50"
+                            >
+                                <CalendarArrowUp className={`w-3.5 h-3.5 ${pushing ? 'animate-pulse' : ''}`} />
+                                {pushing ? 'Pushing...' : 'Push Next 14 Days'}
+                            </button>
+                            <button
+                                type="button"
                                 onClick={handleSync}
-                                disabled={syncing || disconnecting}
-                                className="flex-1 py-2.5 border border-line text-foreground rounded-md hover:bg-surface-hover text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-50"
+                                disabled={syncing || pushing || disconnecting}
+                                className="flex-1 min-w-[140px] py-2.5 border border-line text-foreground rounded-md hover:bg-surface-hover text-xs font-medium flex items-center justify-center gap-2 disabled:opacity-50"
                             >
                                 <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                                 {syncing ? 'Syncing...' : 'Sync Last 14 Days'}
@@ -167,7 +228,7 @@ export function IntervalsConnectionCard() {
                                 <div className="flex items-center gap-1.5">
                                     <button
                                         type="button"
-                                        disabled={disconnecting}
+                                        disabled={disconnecting || syncing || pushing || togglingAutoPush}
                                         onClick={handleDisconnect}
                                         className="px-3 py-2.5 border border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-400 rounded-md hover:bg-rose-500/25 text-xs font-medium disabled:opacity-50"
                                     >
@@ -186,7 +247,7 @@ export function IntervalsConnectionCard() {
                                 <button
                                     type="button"
                                     onClick={() => setConfirmDisconnect(true)}
-                                    disabled={syncing}
+                                    disabled={syncing || pushing || togglingAutoPush || disconnecting}
                                     className="px-3 py-2.5 border border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-md hover:bg-rose-500/10 text-xs flex items-center gap-1.5 disabled:opacity-50"
                                 >
                                     <Unlink className="w-3.5 h-3.5" />
@@ -194,6 +255,22 @@ export function IntervalsConnectionCard() {
                                 </button>
                             )}
                         </div>
+                        <label className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface/50 px-3 py-2 cursor-pointer">
+                            <div className="min-w-0">
+                                <div className="text-xs font-medium text-foreground">Auto-push next 14 days</div>
+                                <div className="text-[10px] text-foreground-muted">
+                                    Automatically sync upcoming planned workouts to Intervals.icu every 6 hours.
+                                </div>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={Boolean(conn?.autoPushWorkouts)}
+                                disabled={togglingAutoPush || disconnecting}
+                                onChange={(e) => handleToggleAutoPush(e.target.checked)}
+                                aria-label="Auto-push next 14 days of planned workouts to Intervals.icu"
+                                className="h-4 w-4 rounded border-line accent-accent-blue shrink-0"
+                            />
+                        </label>
                         {conn?.lastSyncAt && (
                             <p className="text-[10px] text-foreground-muted">
                                 Last synced: {new Date(conn.lastSyncAt).toLocaleString()}
@@ -251,10 +328,7 @@ export function IntervalsConnectionCard() {
                 </button>
             </div>
 
-            <ActivityFileUploadModal
-                isOpen={uploadOpen}
-                onClose={() => setUploadOpen(false)}
-            />
+            <ActivityFileUploadModal isOpen={uploadOpen} onClose={() => setUploadOpen(false)} />
         </div>
     );
 }

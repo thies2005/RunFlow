@@ -1,0 +1,258 @@
+/** @jest-environment node */
+
+jest.mock('@/lib/db', () => ({
+    prisma: {
+        syncConnection: {
+            findUnique: jest.fn(),
+            findMany: jest.fn(),
+            update: jest.fn(),
+        },
+        user: {
+            findUnique: jest.fn(),
+        },
+        workout: {
+            findMany: jest.fn(),
+            findFirst: jest.fn(),
+        },
+    },
+}));
+
+jest.mock('@/lib/crypto', () => ({
+    decryptToken: jest.fn(() => 'test-api-key'),
+    encryptToken: jest.fn((v: string) => `enc:${v}`),
+}));
+
+jest.mock('@/lib/ai/safeFetch', () => ({
+    safeFetch: jest.fn(),
+}));
+
+import { prisma } from '@/lib/db';
+import { safeFetch } from '@/lib/ai/safeFetch';
+import {
+    buildIntervalsEventPayload,
+    pushUpcomingWorkoutsToIntervals,
+    runScheduledIntervalsAutoPush,
+    updateIntervalsConnectionSettings,
+} from '../intervals';
+
+const mockSyncConnection = prisma.syncConnection as jest.Mocked<typeof prisma.syncConnection>;
+const mockUser = prisma.user as jest.Mocked<typeof prisma.user>;
+const mockWorkout = prisma.workout as jest.Mocked<typeof prisma.workout>;
+const mockSafeFetch = safeFetch as jest.MockedFunction<typeof safeFetch>;
+
+describe('Intervals.icu upcoming batch push & auto-push', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        mockUser.findUnique.mockResolvedValue({ trainingTimezone: 'Europe/Bucharest' } as never);
+    });
+
+    it('builds a Ride event payload with %FTP description and runflow external_id', () => {
+        const payload = buildIntervalsEventPayload({
+            id: 'w_123',
+            description: 'Easy Z2 Spin',
+            workoutType: 'RIDE',
+            sport: 'BIKE',
+            scheduledDate: new Date('2026-12-12T10:00:00Z'),
+            scheduledDateLocal: new Date('2026-12-12T00:00:00Z'),
+            targetDuration: 2400,
+            structuredSteps: {
+                version: 2,
+                source: 'builder',
+                sport: 'BIKE',
+                steps: [
+                    {
+                        kind: 'work',
+                        label: 'Z2 Spin',
+                        duration: { type: 'time', seconds: 2400 },
+                        target: { type: 'power', ftpPercent: 60 },
+                    },
+                ],
+            },
+        });
+
+        expect(payload).toEqual({
+            category: 'WORKOUT',
+            start_date_local: '2026-12-12T07:00:00',
+            type: 'Ride',
+            name: 'Easy Z2 Spin',
+            description: '- Z2 Spin 40m 60%',
+            external_id: 'runflow-w_123',
+        });
+    });
+
+    it('pushes upcoming non-REST workouts via single bulk upsert request within exact 14-day window', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn_1',
+            userId: 'u_1',
+            provider: 'INTERVALS_ICU',
+            externalAthleteId: 'i12345',
+            encryptedApiKey: 'enc:key',
+            autoPushWorkouts: true,
+            autoPullActivities: true,
+        } as never);
+        mockWorkout.findMany.mockResolvedValue([
+            {
+                id: 'w_1',
+                description: 'Z2 Ride',
+                workoutType: 'RIDE',
+                sport: 'BIKE',
+                scheduledDate: new Date('2026-12-12T00:00:00Z'),
+                scheduledDateLocal: new Date('2026-12-12T00:00:00Z'),
+                targetDuration: 3600,
+                structuredSteps: null,
+            },
+            {
+                id: 'w_2',
+                description: 'Easy Run',
+                workoutType: 'EASY',
+                sport: 'RUN',
+                scheduledDate: new Date('2026-12-13T00:00:00Z'),
+                scheduledDateLocal: new Date('2026-12-13T00:00:00Z'),
+                targetDuration: 1800,
+                structuredSteps: null,
+            },
+        ] as never);
+        mockSafeFetch.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => [{ id: 'ev_1' }, { id: 'ev_2' }],
+        } as Response);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+
+        const res = await pushUpcomingWorkoutsToIntervals('u_1', 14);
+
+        expect(res).toEqual({ pushed: 2, failed: 0, total: 2, daysAhead: 14 });
+        expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+        expect(mockSafeFetch.mock.calls[0][0]).toBe('https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true');
+        const sentBody = JSON.parse(String(mockSafeFetch.mock.calls[0][1]?.body));
+        expect(Array.isArray(sentBody)).toBe(true);
+        expect(sentBody).toHaveLength(2);
+        expect(sentBody[0].external_id).toBe('runflow-w_1');
+        expect(sentBody[1].external_id).toBe('runflow-w_2');
+
+        // Verify exact 14-day window (not 15 days)
+        const whereArg = mockWorkout.findMany.mock.calls[0][0]?.where as { OR: Array<{ scheduledDateLocal?: { gte: Date; lte: Date } }> };
+        const range = whereArg.OR[0].scheduledDateLocal!;
+        expect(range.lte.getTime() - range.gte.getTime()).toBe(14 * 86_400_000 - 1);
+    });
+
+    it('updates lastSyncAt on upstream failure to back off broken credentials', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn_1',
+            userId: 'u_1',
+            provider: 'INTERVALS_ICU',
+            externalAthleteId: 'i12345',
+            encryptedApiKey: 'enc:key',
+            autoPushWorkouts: true,
+            autoPullActivities: true,
+        } as never);
+        mockWorkout.findMany.mockResolvedValue([
+            {
+                id: 'w_1',
+                description: 'Z2 Ride',
+                workoutType: 'RIDE',
+                sport: 'BIKE',
+                scheduledDate: new Date('2026-12-12T00:00:00Z'),
+                scheduledDateLocal: new Date('2026-12-12T00:00:00Z'),
+                targetDuration: 3600,
+                structuredSteps: null,
+            },
+        ] as never);
+        mockSafeFetch.mockResolvedValue({
+            ok: false,
+            status: 401,
+            body: { cancel: jest.fn().mockResolvedValue(undefined) },
+        } as unknown as Response);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+
+        await expect(pushUpcomingWorkoutsToIntervals('u_1', 14)).rejects.toThrow(/HTTP 401/);
+        expect(mockSyncConnection.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { id: 'conn_1' },
+                data: expect.objectContaining({
+                    lastSyncAt: expect.any(Date),
+                    lastSyncStatus: expect.stringContaining('HTTP 401'),
+                }),
+            })
+        );
+    });
+
+    it('throws when requireAutoPush is true and autoPushWorkouts is disabled', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn_1',
+            userId: 'u_1',
+            provider: 'INTERVALS_ICU',
+            externalAthleteId: 'i12345',
+            encryptedApiKey: 'enc:key',
+            autoPushWorkouts: false,
+            autoPullActivities: true,
+        } as never);
+
+        await expect(
+            pushUpcomingWorkoutsToIntervals('u_1', 14, { requireAutoPush: true })
+        ).rejects.toThrow(/not configured/i);
+    });
+
+    it('requires credentials before allowing updateIntervalsConnectionSettings', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn_1',
+            encryptedApiKey: null,
+            externalAthleteId: 'i12345',
+        } as never);
+
+        await expect(
+            updateIntervalsConnectionSettings('u_1', { autoPushWorkouts: false })
+        ).rejects.toThrow(/not configured/i);
+    });
+
+    it('updates autoPushWorkouts setting via updateIntervalsConnectionSettings', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn_1',
+            encryptedApiKey: 'enc:key',
+            externalAthleteId: 'i12345',
+        } as never);
+        mockSyncConnection.update.mockResolvedValue({
+            id: 'conn_1',
+            provider: 'INTERVALS_ICU',
+            externalAthleteId: 'i12345',
+            autoPullActivities: true,
+            autoPushWorkouts: false,
+            lastSyncAt: null,
+            lastSyncStatus: 'OK',
+        } as never);
+
+        const updated = await updateIntervalsConnectionSettings('u_1', { autoPushWorkouts: false });
+        expect(updated.autoPushWorkouts).toBe(false);
+    });
+
+    it('isolates per-user failures and orders oldest-first in runScheduledIntervalsAutoPush', async () => {
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        mockSyncConnection.findMany.mockResolvedValue([
+            { userId: 'u_fail' },
+            { userId: 'u_ok' },
+        ] as never);
+        mockSyncConnection.findUnique
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({
+                id: 'conn_ok',
+                userId: 'u_ok',
+                provider: 'INTERVALS_ICU',
+                externalAthleteId: 'i999',
+                encryptedApiKey: 'enc:key',
+                autoPushWorkouts: true,
+                autoPullActivities: true,
+            } as never);
+        mockWorkout.findMany.mockResolvedValue([] as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+
+        const result = await runScheduledIntervalsAutoPush({ daysAhead: 14 });
+        expect(result).toEqual({ processed: 1, pushedWorkouts: 0, failedUsers: 1 });
+        expect(mockSyncConnection.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                take: 10,
+                orderBy: [{ lastSyncAt: { sort: 'asc', nulls: 'first' } }],
+            })
+        );
+        errorSpy.mockRestore();
+    });
+});

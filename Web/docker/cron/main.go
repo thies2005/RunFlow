@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -22,7 +23,10 @@ type job struct {
 func schedule(name string) ([]job, time.Duration) {
 	switch name {
 	case "reminders":
-		return []job{{http.MethodGet, "/api/cron/reminders"}}, 5 * time.Minute
+		return []job{
+			{http.MethodGet, "/api/cron/reminders"},
+			{http.MethodPost, "/api/cron/intervals-sync"},
+		}, 5 * time.Minute
 	case "feedback":
 		return []job{
 			{http.MethodPost, "/api/internal/process-feedback-queue"},
@@ -55,6 +59,7 @@ func request(ctx context.Context, client *http.Client, baseURL *url.URL, secret 
 		return err
 	}
 	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, response.Body)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("HTTP %d", response.StatusCode)
 	}
@@ -74,7 +79,7 @@ func run(ctx context.Context, name, address, secret string) error {
 		return errors.New("APP_BASE_URL must be an HTTP(S) base URL without credentials, a query, or a fragment")
 	}
 	client := &http.Client{
-		Timeout: 10 * time.Second,
+		Timeout: 60 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

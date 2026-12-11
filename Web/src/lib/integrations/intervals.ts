@@ -404,11 +404,99 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
     }
 }
 
+function getTodayIsoInTimeZone(timeZone?: string | null): string {
+    const tz = timeZone && timeZone.trim() ? timeZone.trim() : 'UTC';
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).formatToParts(new Date());
+        const year = parts.find((part) => part.type === 'year')?.value;
+        const month = parts.find((part) => part.type === 'month')?.value;
+        const day = parts.find((part) => part.type === 'day')?.value;
+        if (year && month && day) {
+            const iso = `${year}-${month}-${day}`;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+                return iso;
+            }
+        }
+    } catch {
+        // Fall through to UTC date
+    }
+    return new Date().toISOString().slice(0, 10);
+}
+
+export async function updateIntervalsConnectionSettings(
+    userId: string,
+    settings: { autoPushWorkouts?: boolean; autoPullActivities?: boolean }
+) {
+    const existing = await prisma.syncConnection.findUnique({
+        where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
+        select: { id: true, encryptedApiKey: true, externalAthleteId: true },
+    });
+    if (!existing || !existing.encryptedApiKey || !existing.externalAthleteId) {
+        throw new Error('Intervals.icu connection is not configured.');
+    }
+
+    return prisma.syncConnection.update({
+        where: { id: existing.id },
+        data: {
+            ...(settings.autoPushWorkouts !== undefined ? { autoPushWorkouts: settings.autoPushWorkouts } : {}),
+            ...(settings.autoPullActivities !== undefined ? { autoPullActivities: settings.autoPullActivities } : {}),
+        },
+        select: {
+            id: true,
+            provider: true,
+            externalAthleteId: true,
+            autoPullActivities: true,
+            autoPushWorkouts: true,
+            lastSyncAt: true,
+            lastSyncStatus: true,
+        },
+    });
+}
+
+interface PushableWorkout {
+    id: string;
+    description: string;
+    workoutType: string;
+    sport: string | null;
+    scheduledDate: Date;
+    scheduledDateLocal: Date | null;
+    targetDuration: number | null;
+    structuredSteps: unknown;
+}
+
+export function buildIntervalsEventPayload(workout: PushableWorkout) {
+    const dateIso = workout.scheduledDateLocal
+        ? workout.scheduledDateLocal.toISOString().slice(0, 10)
+        : workout.scheduledDate.toISOString().slice(0, 10);
+    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    const type = resolvedSport === 'BIKE'
+        ? 'Ride'
+        : resolvedSport === 'SWIM'
+            ? 'Swim'
+            : resolvedSport === 'STRENGTH'
+                ? 'WeightTraining'
+                : 'Run';
+
+    return {
+        category: 'WORKOUT' as const,
+        start_date_local: `${dateIso}T07:00:00`,
+        type,
+        name: workout.description.slice(0, 120),
+        description: formatWorkoutForIntervals(workout),
+        external_id: `runflow-${workout.id}`,
+    };
+}
+
 export async function pushWorkoutToIntervals(userId: string, workoutId: string): Promise<{ externalEventId: string | null }> {
     const conn = await prisma.syncConnection.findUnique({
         where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
     });
-    if (!conn || !conn.autoPushWorkouts || !conn.encryptedApiKey || !conn.externalAthleteId) {
+    if (!conn || !conn.encryptedApiKey || !conn.externalAthleteId) {
         throw new Error('Intervals.icu connection is not configured.');
     }
 
@@ -431,26 +519,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
 
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
     const apiKey = decryptToken(conn.encryptedApiKey);
-    const dateIso = workout.scheduledDateLocal
-        ? workout.scheduledDateLocal.toISOString().slice(0, 10)
-        : workout.scheduledDate.toISOString().slice(0, 10);
-    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
-    const type = resolvedSport === 'BIKE'
-        ? 'Ride'
-        : resolvedSport === 'SWIM'
-            ? 'Swim'
-            : resolvedSport === 'STRENGTH'
-                ? 'WeightTraining'
-                : 'Run';
-
-    const payload = {
-        category: 'WORKOUT',
-        start_date_local: `${dateIso}T07:00:00`,
-        type,
-        name: workout.description.slice(0, 120),
-        description: formatWorkoutForIntervals(workout),
-        external_id: `runflow-${workout.id}`,
-    };
+    const payload = buildIntervalsEventPayload(workout);
 
     const res = await safeFetch(`${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events?upsert=true`, {
         method: 'POST',
@@ -463,8 +532,168 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
         allowedUrls: INTERVALS_ALLOWED_URLS,
     });
     if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
         throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
     }
     const created = await res.json().catch(() => ({}));
     return { externalEventId: created?.id ? String(created.id) : null };
+}
+
+export async function pushUpcomingWorkoutsToIntervals(
+    userId: string,
+    daysAhead = 14,
+    options?: { requireAutoPush?: boolean }
+): Promise<{ pushed: number; failed: number; total: number; daysAhead: number }> {
+    const conn = await prisma.syncConnection.findUnique({
+        where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
+    });
+    if (
+        !conn ||
+        !conn.encryptedApiKey ||
+        !conn.externalAthleteId ||
+        (options?.requireAutoPush && !conn.autoPushWorkouts)
+    ) {
+        throw new Error('Intervals.icu connection is not configured.');
+    }
+
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { trainingTimezone: true },
+    });
+
+    const boundedDays = Math.min(60, Math.max(1, Math.round(daysAhead)));
+    const todayIso = getTodayIsoInTimeZone(user?.trainingTimezone);
+    const startUtc = new Date(`${todayIso}T00:00:00.000Z`);
+    const endUtc = new Date(startUtc.getTime() + boundedDays * 86_400_000 - 1);
+
+    const workouts = await prisma.workout.findMany({
+        where: {
+            goal: { userId, isActive: true, deletedAt: null },
+            isCompleted: false,
+            workoutType: { not: 'REST' },
+            OR: [
+                { scheduledDateLocal: { gte: startUtc, lte: endUtc } },
+                { scheduledDateLocal: null, scheduledDate: { gte: startUtc, lte: endUtc } },
+            ],
+        },
+        select: {
+            id: true,
+            description: true,
+            workoutType: true,
+            sport: true,
+            scheduledDate: true,
+            scheduledDateLocal: true,
+            targetDuration: true,
+            structuredSteps: true,
+        },
+        orderBy: { scheduledDate: 'asc' },
+        take: 60,
+    });
+
+    if (workouts.length === 0) {
+        await prisma.syncConnection.update({
+            where: { id: conn.id },
+            data: { lastSyncAt: new Date(), lastSyncStatus: 'OK' },
+        });
+        return { pushed: 0, failed: 0, total: 0, daysAhead: boundedDays };
+    }
+
+    const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
+    const apiKey = decryptToken(conn.encryptedApiKey);
+    const endpoint = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events/bulk?upsert=true`;
+    const payloads = workouts.map(buildIntervalsEventPayload);
+
+    try {
+        const res = await safeFetch(endpoint, {
+            method: 'POST',
+            headers: {
+                Authorization: buildAuthHeader(apiKey),
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+            },
+            body: JSON.stringify(payloads),
+            allowedUrls: INTERVALS_ALLOWED_URLS,
+        });
+        if (!res.ok) {
+            await res.body?.cancel().catch(() => {});
+            const safeMsg = `Intervals.icu workout push failed (HTTP ${res.status}).`;
+            await prisma.syncConnection.update({
+                where: { id: conn.id },
+                data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${safeMsg}` },
+            }).catch(() => {});
+            throw new Error(safeMsg);
+        }
+        const created = await res.json().catch(() => []);
+        const pushed = Array.isArray(created) ? created.length : workouts.length;
+        const failed = Math.max(0, workouts.length - pushed);
+
+        await prisma.syncConnection.update({
+            where: { id: conn.id },
+            data: {
+                lastSyncAt: new Date(),
+                lastSyncStatus: failed > 0 ? `ERROR: Pushed ${pushed}/${workouts.length} workouts (${failed} failed)` : 'OK',
+            },
+        });
+
+        return { pushed, failed, total: workouts.length, daysAhead: boundedDays };
+    } catch (err) {
+        if (err instanceof Error && err.message.startsWith('Intervals.icu')) {
+            throw err;
+        }
+        const safeMsg = 'Intervals.icu workout push failed.';
+        await prisma.syncConnection.update({
+            where: { id: conn.id },
+            data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${safeMsg}` },
+        }).catch(() => {});
+        throw new Error(safeMsg);
+    }
+}
+
+const DEFAULT_AUTO_PUSH_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+export async function runScheduledIntervalsAutoPush(options?: {
+    daysAhead?: number;
+    minIntervalMs?: number;
+    force?: boolean;
+}): Promise<{ processed: number; pushedWorkouts: number; failedUsers: number }> {
+    const daysAhead = options?.daysAhead ?? 14;
+    const minIntervalMs = options?.minIntervalMs ?? DEFAULT_AUTO_PUSH_INTERVAL_MS;
+    const cutoff = new Date(Date.now() - minIntervalMs);
+
+    const connections = await prisma.syncConnection.findMany({
+        where: {
+            provider: 'INTERVALS_ICU',
+            autoPushWorkouts: true,
+            encryptedApiKey: { not: null },
+            externalAthleteId: { not: null },
+            ...(options?.force
+                ? {}
+                : {
+                    OR: [
+                        { lastSyncAt: null },
+                        { lastSyncAt: { lt: cutoff } },
+                    ],
+                }),
+        },
+        select: { userId: true },
+        orderBy: [{ lastSyncAt: { sort: 'asc', nulls: 'first' } }],
+        take: 10,
+    });
+
+    let processed = 0;
+    let pushedWorkouts = 0;
+    let failedUsers = 0;
+
+    for (const conn of connections) {
+        try {
+            const res = await pushUpcomingWorkoutsToIntervals(conn.userId, daysAhead, { requireAutoPush: true });
+            processed++;
+            pushedWorkouts += res.pushed;
+        } catch (err) {
+            failedUsers++;
+            console.error(`Scheduled Intervals.icu auto-push failed for user ${conn.userId}:`, err);
+        }
+    }
+
+    return { processed, pushedWorkouts, failedUsers };
 }

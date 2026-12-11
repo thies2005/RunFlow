@@ -69,3 +69,38 @@ func TestRunFeedbackDoesNotForwardCredentialsOnRedirect(t *testing.T) {
 	default:
 	}
 }
+
+func TestRunRemindersCallsRemindersAndIntervalsSync(t *testing.T) {
+	type call struct {
+		method, path, authorization string
+	}
+	calls := make(chan call, 4)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls <- call{r.Method, r.URL.Path, r.Header.Get("Authorization")}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer app.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- run(ctx, "reminders", app.URL, "fixture-secret") }()
+
+	for _, want := range []call{
+		{http.MethodGet, "/api/cron/reminders", "Bearer fixture-secret"},
+		{http.MethodPost, "/api/cron/intervals-sync", "Bearer fixture-secret"},
+	} {
+		select {
+		case got := <-calls:
+			if got != want {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("expected a scheduled request")
+		}
+	}
+	cancel()
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}

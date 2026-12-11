@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { pushWorkoutToIntervals } from '@/lib/integrations/intervals';
+import { pushUpcomingWorkoutsToIntervals, pushWorkoutToIntervals } from '@/lib/integrations/intervals';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 
@@ -30,7 +30,16 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Request body must be a JSON object.' }, { status: 400 });
         }
 
-        const rawWorkoutId = (body as Record<string, unknown>).workoutId;
+        const record = body as Record<string, unknown>;
+        if (record.mode === 'upcoming') {
+            const daysAhead = typeof record.daysAhead === 'number' && Number.isFinite(record.daysAhead)
+                ? record.daysAhead
+                : 14;
+            const result = await pushUpcomingWorkoutsToIntervals(session.user.id, daysAhead);
+            return NextResponse.json(result);
+        }
+
+        const rawWorkoutId = record.workoutId;
         const workoutId = typeof rawWorkoutId === 'string' ? rawWorkoutId.trim() : '';
         if (!workoutId) {
             return NextResponse.json({ error: 'workoutId is required.' }, { status: 400 });
@@ -44,6 +53,10 @@ export async function POST(request: NextRequest) {
         }
         if (error instanceof Error && error.message.includes('not configured')) {
             return NextResponse.json({ error: error.message }, { status: 400 });
+        }
+        if (error instanceof Error && error.message.startsWith('Intervals.icu')) {
+            const isAuthErr = error.message.includes('HTTP 401') || error.message.includes('HTTP 403');
+            return NextResponse.json({ error: error.message }, { status: isAuthErr ? 400 : 502 });
         }
         return handleError(error);
     }

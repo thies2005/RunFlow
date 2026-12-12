@@ -340,6 +340,14 @@ fun RunFlowRoot(container: AppContainer) {
                         },
                         onCreatePlan = { navController.navigate(Routes.WIZARD) },
                         onOpenActivities = { navController.navigate(Routes.ACTIVITIES) },
+                        onOpenPlan = {
+                            navController.navigate(Routes.PLAN) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onEditIntervals = { workoutId ->
+                            navController.navigate(Routes.structuredEditor(workoutId))
+                        },
                         onLogin = { navController.navigate(Routes.LOGIN) },
                     )
                 }

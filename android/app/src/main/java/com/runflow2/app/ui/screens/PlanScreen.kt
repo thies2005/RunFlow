@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Edit
@@ -45,6 +47,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -76,6 +79,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -171,6 +175,36 @@ fun PlanScreen(
     var showAddWorkout by remember { mutableStateOf(false) }
     var showPlanMenu by remember { mutableStateOf(false) }
     var showDeletePlan by remember { mutableStateOf(false) }
+    var intervalsConnected by remember { mutableStateOf(false) }
+    var pushingToIntervals by remember { mutableStateOf(false) }
+
+    LaunchedEffect(container) {
+        intervalsConnected = runCatching { container.intervalsBridge.status().connected }.getOrDefault(false)
+    }
+
+    val listState = rememberLazyListState()
+    val grouped = remember(workouts) {
+        workouts.groupBy { it.scheduledDay().with(DayOfWeek.MONDAY) }.toSortedMap()
+    }
+    var hasScrolledToCurrentWeek by remember(goal?.id) { mutableStateOf(false) }
+    LaunchedEffect(goal?.id, grouped.size, moveStates.size, revisionRequired.size) {
+        if (goal != null && grouped.isNotEmpty() && !hasScrolledToCurrentWeek) {
+            val currentMonday = today.with(DayOfWeek.MONDAY)
+            val targetMonday = grouped.keys.firstOrNull { !it.isBefore(currentMonday) } ?: grouped.keys.lastOrNull()
+            if (targetMonday != null) {
+                val baseHeaderCount = 2 + moveStates.size + revisionRequired.size
+                var targetIndex = baseHeaderCount
+                for ((weekMonday, weekWorkouts) in grouped) {
+                    if (weekMonday == targetMonday) break
+                    targetIndex += 1 + weekWorkouts.size
+                }
+                if (targetIndex > baseHeaderCount) {
+                    listState.scrollToItem(targetIndex)
+                }
+                hasScrolledToCurrentWeek = true
+            }
+        }
+    }
 
     val activities by container.repository.activities.collectAsState(initial = emptyList())
     val activitiesById = remember(activities) {
@@ -286,6 +320,7 @@ fun PlanScreen(
         } else {
             val g = goal!!
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
@@ -390,10 +425,7 @@ fun PlanScreen(
                     }
                 }
 
-                val firstWeek = workouts.minOfOrNull { it.scheduledDay() }?.with(DayOfWeek.MONDAY)
-                val grouped = workouts
-                    .groupBy { it.scheduledDay().with(DayOfWeek.MONDAY) }
-                    .toSortedMap()
+                val firstWeek = grouped.keys.firstOrNull()
                 grouped.forEach { (weekMonday, weekWorkouts) ->
                     item(key = "week_$weekMonday") {
                         val phase = weekWorkouts.firstOrNull()
@@ -497,6 +529,32 @@ fun PlanScreen(
                 onEditIntervals = {
                     selectedWorkoutId = null
                     onEditIntervals(liveWorkout.id)
+                },
+                intervalsConnected = intervalsConnected,
+                pushingToIntervals = pushingToIntervals,
+                onPushToIntervals = {
+                    if (!pushingToIntervals) {
+                        pushingToIntervals = true
+                        scope.launch {
+                            val res = runCatching { container.intervalsBridge.pushSingleWorkout(liveWorkout) }
+                            pushingToIntervals = false
+                            res.onSuccess { resp ->
+                                val msg = when {
+                                    resp.failed > 0 -> "Intervals.icu push failed (${resp.failed} failed)"
+                                    resp.pushed > 0 -> "Pushed to Intervals.icu"
+                                    else -> "Synced with Intervals.icu"
+                                }
+                                Toast.makeText(container.appContext, msg, Toast.LENGTH_SHORT).show()
+                                selectedWorkoutId = null
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    container.appContext,
+                                    "Intervals.icu push failed: ${err.message ?: "unknown error"}",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
                 },
                 revisionlessWritesBlocked = revisionlessWritesBlocked,
                 dateNeedsConfirmation = unconfirmedDate,
@@ -874,9 +932,12 @@ private fun WorkoutCard(
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        type.label,
+                        workout.customName?.takeIf { it.isNotBlank() } ?: type.label,
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         textDecoration = if (workout.isCompleted) TextDecoration.LineThrough else null,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (workout.isCompleted) {
                         Icon(
@@ -920,7 +981,7 @@ val STRUCTURED_WORKOUT_TYPES = setOf(
 // The clickable ListItem overloads (which own `enabled`) are Expressive APIs.
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun WorkoutActionSheet(
+internal fun WorkoutActionSheet(
     workspaceStorageKey: String,
     workout: WorkoutEntity,
     unit: DistanceUnit,
@@ -933,6 +994,9 @@ private fun WorkoutActionSheet(
     onSaveEdit: (WorkoutEntity) -> Unit,
     onEditIntervals: () -> Unit,
     onLinkActivity: () -> Unit = {},
+    intervalsConnected: Boolean = false,
+    pushingToIntervals: Boolean = false,
+    onPushToIntervals: (() -> Unit)? = null,
     /** The plan requires revision-checked edits, which only the revisioned Move carries from here. */
     revisionlessWritesBlocked: Boolean = false,
     /** The day shown is this device's reading of legacy millis, not a confirmed date. */
@@ -969,7 +1033,7 @@ private fun WorkoutActionSheet(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    workout.customName ?: type.label,
+                    workout.customName?.takeIf { it.isNotBlank() } ?: type.label,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1049,7 +1113,7 @@ private fun WorkoutActionSheet(
             ) {
                 Text("Edit targets (km, pace, type)")
             }
-            if (type in STRUCTURED_WORKOUT_TYPES) {
+            if (type != WorkoutType.REST) {
                 ListItem(
                     onClick = onEditIntervals,
                     enabled = writes,
@@ -1058,6 +1122,30 @@ private fun WorkoutActionSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Edit intervals (structured)")
+                }
+            }
+            if (intervalsConnected && onPushToIntervals != null && type != WorkoutType.REST) {
+                ListItem(
+                    onClick = onPushToIntervals,
+                    enabled = !pushingToIntervals,
+                    leadingContent = {
+                        if (pushingToIntervals) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                Icons.Outlined.CloudUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (pushingToIntervals) "Pushing to Intervals.icu..." else "Push to Intervals.icu")
                 }
             }
             val canExportZwo = workout.structuredStepsJson != null ||
@@ -1174,15 +1262,26 @@ private fun EditWorkoutFields(
     onSave: (WorkoutEntity) -> Unit,
     onCancel: () -> Unit,
 ) {
+    var name by remember(workout.id) { mutableStateOf(workout.customName ?: "") }
     var desc by remember(workout.id) { mutableStateOf(workout.description) }
     var kmText by remember(workout.id) {
         mutableStateOf(workout.targetDistanceKm?.let { "%.1f".format(it) } ?: "")
+    }
+    var durMinText by remember(workout.id) {
+        mutableStateOf(workout.targetDurationSec?.let { (it / 60).toString() } ?: "")
     }
     var paceText by remember(workout.id) {
         mutableStateOf(workout.targetPaceSecPerKm?.let { Format.pace(it.toDouble()) } ?: "")
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Workout name (optional)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
         OutlinedTextField(
             value = desc,
             onValueChange = { desc = it },
@@ -1196,15 +1295,24 @@ private fun EditWorkoutFields(
                 onValueChange = { kmText = it },
                 label = { Text("Distance (km)") },
                 modifier = Modifier.weight(1f),
+                singleLine = true,
             )
-            val isSwim = workout.workoutType in listOf("SWIM", "SWIM_DRILL", "OPEN_WATER_SWIM") || workout.sport == "SWIM"
             OutlinedTextField(
-                value = paceText,
-                onValueChange = { paceText = it },
-                label = { Text(if (isSwim) "Pace (/100m)" else "Pace (m:ss /km)") },
+                value = durMinText,
+                onValueChange = { durMinText = it },
+                label = { Text("Duration (min)") },
                 modifier = Modifier.weight(1f),
+                singleLine = true,
             )
         }
+        val isSwim = workout.workoutType in listOf("SWIM", "SWIM_DRILL", "OPEN_WATER_SWIM") || workout.sport == "SWIM"
+        OutlinedTextField(
+            value = paceText,
+            onValueChange = { paceText = it },
+            label = { Text(if (isSwim) "Pace (/100m)" else "Pace (m:ss /km)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
                 Text("Cancel")
@@ -1212,11 +1320,14 @@ private fun EditWorkoutFields(
             Button(
                 onClick = {
                     val km = kmText.toDoubleOrNull()
+                    val durMin = durMinText.toIntOrNull()
                     val pace = parsePace(paceText)
                     onSave(
                         workout.copy(
+                            customName = name.trim().takeIf { it.isNotBlank() },
                             description = desc.ifBlank { workout.description },
                             targetDistanceKm = km ?: workout.targetDistanceKm,
+                            targetDurationSec = durMin?.takeIf { it > 0 }?.let { it * 60 } ?: workout.targetDurationSec,
                             targetPaceSecPerKm = pace ?: workout.targetPaceSecPerKm,
                         ),
                     )
@@ -1491,4 +1602,3 @@ private fun ComplianceProgressBar(
         )
     }
 }
-

@@ -1,5 +1,6 @@
 package com.runflow2.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -53,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +82,7 @@ import com.runflow2.app.data.repo.DashboardWidget
 import com.runflow2.app.data.repo.CountdownStyle
 import com.runflow2.app.data.repo.WorkoutCardStyle
 import com.runflow2.app.data.repo.raceType
+import com.runflow2.app.data.scheduledDay
 import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.ui.components.DailyFormSheet
 import com.runflow2.app.ui.components.InfoChip
@@ -116,6 +120,8 @@ fun DashboardScreen(
     onStartWorkout: (String?) -> Unit,
     onCreatePlan: () -> Unit,
     onOpenActivities: () -> Unit,
+    onOpenPlan: () -> Unit = {},
+    onEditIntervals: (String) -> Unit = {},
     onLogin: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
@@ -145,6 +151,13 @@ fun DashboardScreen(
     var showDailyForm by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
     var showCompleteSheetForWorkout by remember { mutableStateOf<com.runflow2.app.data.db.WorkoutEntity?>(null) }
+    var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    var intervalsConnected by remember { mutableStateOf(false) }
+    var pushingToIntervals by remember { mutableStateOf(false) }
+
+    LaunchedEffect(container) {
+        intervalsConnected = runCatching { container.intervalsBridge.status().connected }.getOrDefault(false)
+    }
     val now = remember { System.currentTimeMillis() }
     val showLoginPrompt = auth.initialized && !loginPromptHidden && LoginPrompt.shouldShow(
         loggedIn = auth.loggedIn,
@@ -409,7 +422,9 @@ fun DashboardScreen(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenPlan() },
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (settings.customization.countdownStyle == CountdownStyle.BOXES) {
@@ -624,7 +639,8 @@ fun DashboardScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp),
+                                    .padding(top = 8.dp)
+                                    .clickable { selectedWorkoutId = w.id },
                             ) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -638,12 +654,18 @@ fun DashboardScreen(
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(type.label, style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                w.customName?.takeIf { it.isNotBlank() } ?: type.label,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                             if (settings.customization.workoutStyle == WorkoutCardStyle.DETAILED) Text(
                                                 Format.workoutInstructions(w.description, unit, w.webWorkoutType != null),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -982,6 +1004,94 @@ fun DashboardScreen(
             container = container,
             onDismiss = { showCompleteSheetForWorkout = null },
         )
+    }
+
+    // ---- today workout action sheet ----
+    workouts.firstOrNull { it.id == selectedWorkoutId }?.let { liveWorkout ->
+        val revisioned = activeGoal?.let { it.isLocalOnly || it.revisionedMoveAvailable } == true
+        val legacyShift = activeGoal?.requireWorkoutRevisions == false && !revisioned
+        val revisionlessWritesBlocked = activeGoal?.requireWorkoutRevisions == true && activeGoal?.isLocalOnly != true
+        ModalBottomSheet(onDismissRequest = { selectedWorkoutId = null }) {
+            WorkoutActionSheet(
+                workspaceStorageKey = container.workspace.storageKey,
+                workout = liveWorkout,
+                unit = unit,
+                onStart = {
+                    selectedWorkoutId = null
+                    onStartWorkout(liveWorkout.id)
+                },
+                onComplete = {
+                    val target = liveWorkout
+                    selectedWorkoutId = null
+                    showCompleteSheetForWorkout = target
+                },
+                onUncomplete = {
+                    scope.launch { container.repository.uncompleteWorkout(liveWorkout.id) }
+                    selectedWorkoutId = null
+                },
+                onLinkActivity = {
+                    val target = liveWorkout
+                    selectedWorkoutId = null
+                    showCompleteSheetForWorkout = target
+                },
+                onPickDate = null,
+                onShift = when {
+                    revisioned -> { days ->
+                        selectedWorkoutId = null
+                        scope.launch {
+                            container.repository.moveWorkout(
+                                liveWorkout.id,
+                                liveWorkout.scheduledDay().plusDays(days.toLong()),
+                            )
+                        }
+                    }
+                    legacyShift -> { days ->
+                        selectedWorkoutId = null
+                        scope.launch { container.repository.shiftWorkoutDate(liveWorkout.id, days) }
+                    }
+                    else -> null
+                },
+                onDelete = {
+                    scope.launch { container.repository.deleteWorkout(liveWorkout.id) }
+                    selectedWorkoutId = null
+                },
+                onSaveEdit = { updated ->
+                    scope.launch { container.repository.saveWorkout(updated) }
+                    selectedWorkoutId = null
+                },
+                onEditIntervals = {
+                    selectedWorkoutId = null
+                    onEditIntervals(liveWorkout.id)
+                },
+                intervalsConnected = intervalsConnected,
+                pushingToIntervals = pushingToIntervals,
+                onPushToIntervals = {
+                    if (!pushingToIntervals) {
+                        pushingToIntervals = true
+                        scope.launch {
+                            val res = runCatching { container.intervalsBridge.pushSingleWorkout(liveWorkout) }
+                            pushingToIntervals = false
+                            res.onSuccess { resp ->
+                                val msg = when {
+                                    resp.failed > 0 -> "Intervals.icu push failed (${resp.failed} failed)"
+                                    resp.pushed > 0 -> "Pushed to Intervals.icu"
+                                    else -> "Synced with Intervals.icu"
+                                }
+                                Toast.makeText(container.appContext, msg, Toast.LENGTH_SHORT).show()
+                                selectedWorkoutId = null
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    container.appContext,
+                                    "Intervals.icu push failed: ${err.message ?: "unknown error"}",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
+                },
+                revisionlessWritesBlocked = revisionlessWritesBlocked,
+            )
+        }
     }
 }
 

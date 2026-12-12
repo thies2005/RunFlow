@@ -3,6 +3,7 @@ package com.runflow2.app.data.intervals
 import com.runflow2.app.core.util.AppLog
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.ConnectIntervalsRequest
+import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.net.PushIntervalsRequest
 import com.runflow2.app.data.net.PushIntervalsResponse
@@ -169,6 +170,31 @@ class IntervalsBridge(
                 )
             }
             IntervalsMode.DIRECT -> pushUpcomingDirect(daysAhead)
+        }
+    }
+
+    suspend fun pushSingleWorkout(workout: WorkoutEntity): PushIntervalsResponse = syncMutex.withLock {
+        when (currentMode()) {
+            IntervalsMode.SERVER_PROXY -> {
+                network.api().pushIntervalsWorkouts(
+                    PushIntervalsRequest(workoutId = workout.id)
+                )
+            }
+            IntervalsMode.DIRECT -> {
+                val (rawAthleteId, apiKey) = credentialStore.credentials()
+                    ?: throw IllegalStateException("Intervals.icu is not connected.")
+                val athleteId = IntervalsMapping.validateAthleteId(rawAthleteId)
+                val payload = IntervalsMapping.buildEventPayload(workout)
+                val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
+                val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = listOf(payload))
+                credentialStore.recordAutoPushResult(System.currentTimeMillis())
+                PushIntervalsResponse(
+                    pushed = created.size,
+                    failed = (1 - created.size).coerceAtLeast(0),
+                    total = 1,
+                    daysAhead = 1,
+                )
+            }
         }
     }
 

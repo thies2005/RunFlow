@@ -548,10 +548,10 @@ data class CreatePlanRequest(
     val taperWeeks: Int? = null,
     val peakWeeks: Int? = null,
     val buildWeeks: Int? = null,
-    val longRunDay: Int? = null,
+    val longRunDay: Int? = null, // 0=Sunday..6=Saturday
     val workoutDay: Int? = null,
     val swimDay: Int? = null,
-    val restDays: List<Int>? = null,
+    val restDays: List<Int>? = null, // 0..6
     val targetTime: Int? = null, // seconds
     val calibrationTime: Int? = null, // seconds
     val calibrationDistance: String? = null, // 5K | 10K | HALF | MARATHON
@@ -849,8 +849,9 @@ data class UpdateIntervalsSettingsRequest(
 
 @Serializable
 data class PushIntervalsRequest(
-    val mode: String,
-    val daysAhead: Int,
+    val mode: String? = null,
+    val daysAhead: Int? = null,
+    val workoutId: String? = null,
 )
 
 @Serializable

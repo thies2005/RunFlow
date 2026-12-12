@@ -240,16 +240,71 @@ class PlanMappersTest {
             workouts = listOf(
                 PlanWorkoutDto(
                     id = "w1", scheduledDate = "2026-07-01T00:00:00.000Z",
-                    workoutType = "OPEN_WATER_SWIM", phase = "ENDURANCE", description = "Swim",
+                    workoutType = "SPACEWALK", phase = "UNKNOWN_PHASE", description = "Unknown",
                 ),
             ),
         )
         val (goal, workouts) = dto.toEntities()!!
         assertEquals(RaceType.NONE, parseRaceType(goal.raceType))
-        // swim variants keep SWIM (pace chips label per 100m, matching the
-        // local engine's toDomainWorkoutType)
-        assertEquals(WorkoutType.SWIM, WorkoutType.valueOf(workouts[0].workoutType))
+        assertEquals(WorkoutType.OTHER, WorkoutType.valueOf(workouts[0].workoutType))
         assertEquals(PlanPhase.BASE, PlanPhase.valueOf(workouts[0].phase))
+    }
+
+    @Test
+    fun `multi-sport workout types and phases preserve full fidelity`() {
+        val dto = PlanGoalDto(
+            id = "g2b", name = "Triathlon", raceType = "HALF_MARATHON",
+            raceDate = "2026-08-01T00:00:00.000Z",
+            workouts = listOf(
+                PlanWorkoutDto(
+                    id = "w1", scheduledDate = "2026-07-01T00:00:00.000Z",
+                    workoutType = "OPEN_WATER_SWIM", phase = "ENDURANCE", description = "OWS",
+                ),
+                PlanWorkoutDto(
+                    id = "w2", scheduledDate = "2026-07-02T00:00:00.000Z",
+                    workoutType = "BRICK", phase = "TUNE_UP", description = "Bike+Run",
+                ),
+                PlanWorkoutDto(
+                    id = "w3", scheduledDate = "2026-07-03T00:00:00.000Z",
+                    workoutType = "LONG_RIDE", phase = "MENTAL_PREP", description = "Long Ride",
+                ),
+                PlanWorkoutDto(
+                    id = "w4", scheduledDate = "2026-07-04T00:00:00.000Z",
+                    workoutType = "DOUBLE_DAY", phase = "MAINTAIN", description = "Double",
+                ),
+            ),
+        )
+        val (_, workouts) = dto.toEntities()!!
+        assertEquals(WorkoutType.OPEN_WATER_SWIM, WorkoutType.valueOf(workouts[0].workoutType))
+        assertEquals(PlanPhase.ENDURANCE, PlanPhase.valueOf(workouts[0].phase))
+        assertEquals("OPEN_WATER_SWIM", workouts[0].webWorkoutType)
+        assertEquals("ENDURANCE", workouts[0].webPhase)
+
+        assertEquals(WorkoutType.BRICK, WorkoutType.valueOf(workouts[1].workoutType))
+        assertEquals(PlanPhase.TUNE_UP, PlanPhase.valueOf(workouts[1].phase))
+
+        assertEquals(WorkoutType.LONG_RIDE, WorkoutType.valueOf(workouts[2].workoutType))
+        assertEquals(PlanPhase.MENTAL_PREP, PlanPhase.valueOf(workouts[2].phase))
+
+        assertEquals(WorkoutType.DOUBLE_DAY, WorkoutType.valueOf(workouts[3].workoutType))
+        assertEquals(PlanPhase.MAINTAIN, PlanPhase.valueOf(workouts[3].phase))
+    }
+
+    @Test
+    fun `remaining multi-sport workout types map cleanly`() {
+        val dto = PlanGoalDto(
+            id = "g2c", name = "MultiSport", raceType = "HALF_MARATHON",
+            raceDate = "2026-08-01T00:00:00.000Z",
+            workouts = listOf(
+                PlanWorkoutDto(id = "w1", scheduledDate = "2026-07-01T00:00:00.000Z", workoutType = "RIDE_INTERVALS", phase = "BUILD", description = "Intervals"),
+                PlanWorkoutDto(id = "w2", scheduledDate = "2026-07-02T00:00:00.000Z", workoutType = "SWIM_DRILL", phase = "BASE", description = "Drills"),
+                PlanWorkoutDto(id = "w3", scheduledDate = "2026-07-03T00:00:00.000Z", workoutType = "TRANSITION_PRACTICE", phase = "PEAK", description = "T2"),
+            ),
+        )
+        val (_, workouts) = dto.toEntities()!!
+        assertEquals(WorkoutType.RIDE_INTERVALS, WorkoutType.valueOf(workouts[0].workoutType))
+        assertEquals(WorkoutType.SWIM_DRILL, WorkoutType.valueOf(workouts[1].workoutType))
+        assertEquals(WorkoutType.TRANSITION_PRACTICE, WorkoutType.valueOf(workouts[2].workoutType))
     }
 
     @Test

@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Entity(
     tableName = "activities",
-    indices = [Index("serverId"), Index("hcRecordId"), Index("startDate")],
+    indices = [Index("serverId"), Index("hcRecordId"), Index("intervalsActivityId"), Index("startDate")],
 )
 data class ActivityEntity(
     @PrimaryKey val id: String,
@@ -62,6 +62,8 @@ data class ActivityEntity(
     // the dedupe key so re-imports never duplicate a run. ----
     val hcRecordId: String? = null,
     val hcSourceSnapshotJson: String? = null,
+    // ---- Intervals.icu (v21): external activity id for direct standalone dedupe ----
+    val intervalsActivityId: String? = null,
     // ---- v13: cycling power metrics ----
     val averageWatts: Double? = null,
     val weightedAverageWatts: Double? = null,
@@ -343,6 +345,9 @@ interface ActivityDao {
 
     @Query("SELECT * FROM activities WHERE hcRecordId = :hcRecordId LIMIT 1")
     suspend fun byHcRecordId(hcRecordId: String): ActivityEntity?
+
+    @Query("SELECT * FROM activities WHERE intervalsActivityId = :intervalsActivityId LIMIT 1")
+    suspend fun byIntervalsActivityId(intervalsActivityId: String): ActivityEntity?
 
     /** Candidates for Health-Connect duplicate detection (same start window). */
     @Query("SELECT * FROM activities WHERE startDate BETWEEN :fromMs AND :toMs")
@@ -728,7 +733,7 @@ interface ActivitySyncCursorDao {
         SyncQueueEntity::class, ChatMessageEntity::class, PlanSnapshotEntity::class,
         DailyEntryEntity::class, ActivitySyncCursor::class, ActivitySyncUnseen::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1055,6 +1060,16 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_19_20: Migration = object : Migration(19, 20) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE chat_messages ADD COLUMN cardsJson TEXT")
+            }
+        }
+
+        /**
+         * v20 -> v21 adds intervalsActivityId + index on activities for standalone direct Intervals.icu dedupe.
+         */
+        val MIGRATION_20_21: Migration = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE activities ADD COLUMN intervalsActivityId TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_activities_intervalsActivityId ON activities(intervalsActivityId)")
             }
         }
 

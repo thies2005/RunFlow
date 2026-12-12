@@ -152,8 +152,8 @@ describe('SEC-3 Tenant Isolation and Authorization Hardening', () => {
 
     describe('Test 2: Cross-Tenant SupplementStack Linking', () => {
         it('POST /api/health/supplements returns 404 when stackId belongs to another user', async () => {
-            (auth as jest.Mock).mockResolvedValue({
-                user: { id: 'user-attacker' },
+            (getAuthenticatedUser as jest.Mock).mockResolvedValue({
+                id: 'user-attacker',
             });
 
             // Stack query filtered by userId returns null

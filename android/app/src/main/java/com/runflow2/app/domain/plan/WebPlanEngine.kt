@@ -1755,17 +1755,22 @@ object WebPlanEngine {
         "RECOVERY" -> WorkoutType.RECOVERY
         "RACE" -> WorkoutType.RACE
         "REST" -> WorkoutType.REST
-        "RIDE", "LONG_RIDE" -> WorkoutType.RIDE
-        "SWIM", "SWIM_DRILL", "OPEN_WATER_SWIM" -> WorkoutType.SWIM
+        "RIDE" -> WorkoutType.RIDE
+        "LONG_RIDE" -> WorkoutType.LONG_RIDE
+        "RIDE_INTERVALS" -> WorkoutType.RIDE_INTERVALS
+        "SWIM" -> WorkoutType.SWIM
+        "SWIM_DRILL" -> WorkoutType.SWIM_DRILL
+        "OPEN_WATER_SWIM" -> WorkoutType.OPEN_WATER_SWIM
+        "BRICK" -> WorkoutType.BRICK
+        "TRANSITION_PRACTICE" -> WorkoutType.TRANSITION_PRACTICE
+        "DOUBLE_DAY" -> WorkoutType.DOUBLE_DAY
+        "CROSS_TRAIN" -> WorkoutType.CROSS_TRAIN
         "STRENGTH" -> WorkoutType.STRENGTH
-        "BRICK", "TRANSITION_PRACTICE", "CROSS_TRAIN", "DOUBLE_DAY", "RIDE_INTERVALS" ->
-            WorkoutType.CROSS_TRAIN
         else -> WorkoutType.OTHER
     }
 
     /**
-     * Web phase -> the domain [PlanPhase] stored in WorkoutEntity. Ultra
-     * ENDURANCE folds into BUILD, tri/no-race extras into their closest phase.
+     * Web phase -> the domain [PlanPhase] stored in WorkoutEntity.
      */
     fun toDomainPhase(webPhase: String?): PlanPhase = when (webPhase) {
         "BASE" -> PlanPhase.BASE
@@ -1774,9 +1779,10 @@ object WebPlanEngine {
         "TAPER" -> PlanPhase.TAPER
         "RACE_WEEK" -> PlanPhase.RACE_WEEK
         "RECOVERY" -> PlanPhase.RECOVERY
-        "ENDURANCE", "TUNE_UP" -> PlanPhase.BUILD
-        "MENTAL_PREP" -> PlanPhase.PEAK
-        "MAINTAIN" -> PlanPhase.BASE
+        "ENDURANCE" -> PlanPhase.ENDURANCE
+        "TUNE_UP" -> PlanPhase.TUNE_UP
+        "MENTAL_PREP" -> PlanPhase.MENTAL_PREP
+        "MAINTAIN" -> PlanPhase.MAINTAIN
         else -> PlanPhase.BASE
     }
 

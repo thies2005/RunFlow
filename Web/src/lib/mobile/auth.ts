@@ -118,20 +118,24 @@ export async function verifyJWT(token: string): Promise<RunFlowJWTPayload | null
         });
         return payload as RunFlowJWTPayload;
     } catch (error) {
-        console.error('[Mobile Auth] JWT verification failed:', error);
+        logger.warn('[Mobile Auth] JWT verification failed', {
+            error: error instanceof Error ? error.message : String(error),
+        });
         return null;
     }
 }
 
 /**
- * Extract Bearer token from Authorization header
+ * Extract Bearer token from Authorization header (case-insensitive per RFC 7235)
  */
-function extractBearerToken(request: NextRequest | Request): string | null {
+function extractBearerHeader(request: NextRequest | Request): { present: boolean; token: string | null } {
     const authHeader = request.headers.get('authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-        return null;
+    if (!authHeader || !/^bearer(?:\s|$)/i.test(authHeader)) {
+        return { present: false, token: null };
     }
-    return authHeader.slice(7); // Remove 'Bearer ' prefix
+    const match = authHeader.match(/^bearer\s+(.+)$/i);
+    const token = match ? match[1].trim() : '';
+    return { present: true, token: token.length > 0 ? token : null };
 }
 
 /**
@@ -146,9 +150,14 @@ function extractBearerToken(request: NextRequest | Request): string | null {
 export async function getAuthenticatedUser(
     request: NextRequest | Request
 ): Promise<AuthenticatedUser | null> {
-    // Try JWT authentication first (mobile)
-    const bearerToken = extractBearerToken(request);
-    if (bearerToken) {
+    // Try JWT authentication first (mobile). Any Authorization: Bearer header
+    // (including empty/malformed ones) fails closed and never falls through to cookies.
+    const bearer = extractBearerHeader(request);
+    if (bearer.present) {
+        if (!bearer.token) {
+            return null;
+        }
+        const bearerToken = bearer.token;
         const payload = await verifyJWT(bearerToken);
         if (payload && payload.type === 'access' && payload.userId) {
             // Verify user exists in database
@@ -191,7 +200,9 @@ export async function getAuthenticatedUser(
             };
         }
     } catch (error) {
-        console.error('[Mobile Auth] Session check failed:', error);
+        logger.error('[Mobile Auth] Session check failed', {
+            error: error instanceof Error ? error.message : String(error),
+        });
     }
 
     return null;

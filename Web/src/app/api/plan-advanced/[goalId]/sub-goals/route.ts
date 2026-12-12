@@ -1,5 +1,4 @@
 import { prisma } from '@/lib/db';
-import { auth } from '@/auth';
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -12,10 +11,8 @@ import { getAuthenticatedUser } from '@/lib/mobile/auth';
 type RouteContext = { params: Promise<{ goalId: string }> };
 
 async function authenticateUser(request: NextRequest | Request): Promise<string | null> {
-    const user = await getAuthenticatedUser(request as NextRequest);
-    if (user) return user.id;
-    const session = await auth();
-    return session?.user?.id ?? null;
+    const user = await getAuthenticatedUser(request);
+    return user?.id ?? null;
 }
 
 export async function GET(req: Request, ctx: RouteContext) {

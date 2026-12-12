@@ -6,7 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { requireAdmin, COOKIE_NAME } from '@/lib/admin/auth';
 import { testAiConfig, tryDecryptAiKey, AiConfig, validateBaseUrl } from '@/lib/ai/providers';
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
         const hasAdminCredential = Boolean(
             request.cookies.get(COOKIE_NAME)?.value ||
-            request.headers.get('authorization')?.startsWith('Bearer ')
+            /^bearer\s+/i.test(request.headers.get('authorization') ?? '')
         );
 
         let isAdmin = false;
@@ -57,17 +57,14 @@ export async function POST(request: NextRequest) {
                 return adminResult.error;
             }
         } else {
-            const session = await auth();
-            if (session?.user?.id) {
-                userId = session.user.id;
-                isAdmin = Boolean((session.user as { isAdmin?: boolean })?.isAdmin);
-                if (!isAdmin) {
-                    const user = await prisma.user.findUnique({
-                        where: { id: userId },
-                        select: { isAdmin: true },
-                    });
-                    isAdmin = Boolean(user?.isAdmin);
-                }
+            const authUser = await getAuthenticatedUser(request);
+            if (authUser?.id) {
+                userId = authUser.id;
+                const user = await prisma.user.findUnique({
+                    where: { id: userId },
+                    select: { isAdmin: true },
+                });
+                isAdmin = Boolean(user?.isAdmin);
             } else if (hasAdminCredential) {
                 const adminResult = await requireAdmin(request);
                 if ('admin' in adminResult) {

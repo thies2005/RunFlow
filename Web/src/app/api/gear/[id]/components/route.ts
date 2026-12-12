@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -28,14 +28,14 @@ export async function POST(
         if (!rateLimitResult.allowed) {
             return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
         }
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const { id } = await params;
         const gear = await prisma.gear.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, userId: user.id },
         });
         if (!gear) {
             return NextResponse.json({ error: 'Gear not found' }, { status: 404 });
@@ -50,7 +50,7 @@ export async function POST(
         let installedDistanceMeters = parsed.data.installedDistanceMeters;
         if (installedDistanceMeters === undefined) {
             const agg = await prisma.activity.aggregate({
-                where: { userId: session.user.id, gearId: gear.id },
+                where: { userId: user.id, gearId: gear.id },
                 _sum: { distance: true },
             });
             installedDistanceMeters = gear.initialDistanceMeters + (agg._sum.distance ?? 0);
@@ -81,14 +81,14 @@ export async function PATCH(
         if (!rateLimitResult.allowed) {
             return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
         }
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const { id } = await params;
         const gear = await prisma.gear.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, userId: user.id },
             select: { id: true },
         });
         if (!gear) {

@@ -3,21 +3,32 @@ package com.runflow2.app.data.ai
 import androidx.room.withTransaction
 import com.runflow2.app.data.db.AppDatabase
 import com.runflow2.app.data.db.ChatMessageEntity
+import com.runflow2.app.data.net.AiModeDefaultsDto
 import com.runflow2.app.data.net.Api
+import com.runflow2.app.data.net.AvailableModelDto
+import com.runflow2.app.data.net.ChatSessionDto
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.PlanChangeApplyRequest
+import com.runflow2.app.data.net.PlanChangeUndoRequest
 import com.runflow2.app.data.net.SendChatRequest
 import com.runflow2.app.data.repo.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -25,11 +36,27 @@ import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_ERROR_BODY_BYTES = 16_384L
 internal const val MAX_ASSISTANT_REPLY_CHARS = 512 * 1024
 private val LEADING_ERROR_PREFIX = Regex("^(?:[A-Za-z]*Error:\\s*)+", RegexOption.IGNORE_CASE)
+
+data class CoachToolStatus(
+    val id: String,
+    val name: String,
+    val label: String,
+    val status: String, // running | done | error
+)
+
+sealed interface PlanChangeActionResult {
+    data class Applied(val receiptId: String?) : PlanChangeActionResult
+    data object Undone : PlanChangeActionResult
+    data class Conflict(val message: String) : PlanChangeActionResult
+    data class Error(val message: String) : PlanChangeActionResult
+}
 
 internal fun cleanErrorMessage(raw: String?): String? {
     val cleaned = raw
@@ -98,9 +125,9 @@ private fun extractHttpErrorMessage(e: HttpException, fallback: String? = null):
 }
 
 /**
- * AI coach chat backed by the RunFlow server's AI endpoints. Messages are
- * cached in Room so conversations can be reread offline; streaming responses
- * update the cache incrementally. Everything requires an authenticated session.
+ * AI coach chat backed by the RunFlow server's v2 AI endpoints. Messages and
+ * visual cards are cached in Room so conversations can be reread offline;
+ * streaming responses update the cache incrementally.
  */
 class AiCoachRepository(
     private val db: AppDatabase,
@@ -115,7 +142,28 @@ class AiCoachRepository(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _lastFailedPrompt = MutableStateFlow<String?>(null)
+    val lastFailedPrompt: StateFlow<String?> = _lastFailedPrompt
+
+    private val _toolStatuses = MutableStateFlow<List<CoachToolStatus>>(emptyList())
+    val toolStatuses: StateFlow<List<CoachToolStatus>> = _toolStatuses
+
+    private val _thinkingText = MutableStateFlow<String?>(null)
+    val thinkingText: StateFlow<String?> = _thinkingText
+
+    private val _sessions = MutableStateFlow<List<ChatSessionDto>>(emptyList())
+    val sessions: StateFlow<List<ChatSessionDto>> = _sessions
+
+    private val _availableModels = MutableStateFlow<List<AvailableModelDto>>(emptyList())
+    val availableModels: StateFlow<List<AvailableModelDto>> = _availableModels
+
+    private val _modeDefaults = MutableStateFlow<AiModeDefaultsDto?>(null)
+    val modeDefaults: StateFlow<AiModeDefaultsDto?> = _modeDefaults
+
+    private val streamSequence = AtomicLong(0L)
+    @Volatile private var activeStreamId: Long = 0L
     private var activeStream: Job? = null
+    @Volatile private var activeCall: Call? = null
 
     fun observeArchivedMessages() = db.chatDao().observeAll()
 
@@ -124,17 +172,42 @@ class AiCoachRepository(
     /** Messages of an activity thread ("discuss this run"), across sessions. */
     fun observeMessagesForActivity(activityId: String) = db.chatDao().observeForActivity(activityId)
 
-    fun clearError() { _error.value = null }
+    fun clearError() {
+        _error.value = null
+        _lastFailedPrompt.value = null
+    }
+
+    /** Refreshes the list of server chat sessions for the session switcher. */
+    suspend fun refreshSessions(): List<ChatSessionDto> {
+        val generation = client.connectionGeneration()
+        return runCatching {
+            val list = client.api().chatSessions().sessions.sortedByDescending {
+                Api.parseInstant(it.updatedAt) ?: Api.parseInstant(it.createdAt) ?: 0L
+            }
+            client.withConnectionFence(generation) { _sessions.value = list }
+            list
+        }.getOrDefault(_sessions.value)
+    }
+
+    /** Loads tier-allowed models and fast/deep defaults from GET /api/ai/settings. */
+    suspend fun loadAiSettings() {
+        val generation = client.connectionGeneration()
+        runCatching {
+            val dto = client.api().aiSettings()
+            client.withConnectionFence(generation) {
+                _availableModels.value = dto.availableModels
+                _modeDefaults.value = dto.modeDefaults
+            }
+        }
+    }
 
     /** Returns the active session id, creating or reusing a server session. */
     suspend fun ensureSession(): String {
         val generation = client.connectionGeneration()
         client.withConnectionFence(generation) { Unit }
         settings.settingsOnce().aiSessionId.takeIf { it.isNotBlank() }?.let { return it }
-        val existing = runCatching { client.api().chatSessions() }.getOrNull()
-        val session = existing?.sessions?.maxByOrNull {
-            Api.parseInstant(it.updatedAt) ?: Api.parseInstant(it.createdAt) ?: 0L
-        } ?: client.api().createChatSession().session
+        val existing = refreshSessions()
+        val session = existing.firstOrNull() ?: client.api().createChatSession().session
         client.withConnectionFence(generation) { settings.setAiSessionId(session.id) }
         return session.id
     }
@@ -147,8 +220,40 @@ class AiCoachRepository(
      */
     suspend fun ensureActivitySession(activityId: String): String {
         val generation = client.connectionGeneration()
+        db.chatDao().newestForActivity(activityId)?.sessionId?.takeIf { it.isNotBlank() }?.let {
+            return it
+        }
         val session = client.api().createChatSession().session.id
         return client.withConnectionFence(generation) { session }
+    }
+
+    /** Selects an existing general coach session and loads its history. */
+    suspend fun selectSession(sessionId: String) {
+        clearError()
+        val generation = client.connectionGeneration()
+        client.withConnectionFence(generation) { settings.setAiSessionId(sessionId) }
+        loadHistory(sessionId)
+    }
+
+    /** Deletes a chat session on the server and removes its local cache. */
+    suspend fun deleteSession(sessionId: String): Boolean {
+        val generation = client.connectionGeneration()
+        return runCatching {
+            val resp = client.api().deleteChatSession(sessionId)
+            if (resp.isSuccessful || resp.code() == 404) {
+                client.withConnectionFence(generation) {
+                    db.chatDao().deleteForSession(sessionId)
+                    _sessions.value = _sessions.value.filterNot { it.id == sessionId }
+                    if (settings.settingsOnce().aiSessionId == sessionId) {
+                        val next = _sessions.value.firstOrNull()?.id.orEmpty()
+                        settings.setAiSessionId(next)
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
     }
 
     /** Replaces the local cache with the server-side history. */
@@ -156,21 +261,23 @@ class AiCoachRepository(
         val generation = client.connectionGeneration()
         try {
             val history = client.api().chatHistory(sessionId).messages
-            client.withConnectionFence(generation) { db.withTransaction {
-            db.chatDao().deleteForSession(sessionId)
-            db.chatDao().upsertAll(
-                history.map {
-                    ChatMessageEntity(
-                        id = it.id,
-                        sessionId = sessionId,
-                        role = it.role,
-                        content = it.content,
-                        createdAt = Api.parseInstant(it.createdAt) ?: 0L,
+            client.withConnectionFence(generation) {
+                db.withTransaction {
+                    db.chatDao().deleteForSession(sessionId)
+                    db.chatDao().upsertAll(
+                        history.map {
+                            ChatMessageEntity(
+                                id = it.id,
+                                sessionId = sessionId,
+                                role = it.role,
+                                content = it.content,
+                                createdAt = Api.parseInstant(it.createdAt) ?: 0L,
+                            )
+                        }
                     )
                 }
-            )
-            } }
-        } catch (e: IOException) {
+            }
+        } catch (_: IOException) {
             // offline: cached history stays
         } catch (e: HttpException) {
             if (e.code() != 404) {
@@ -184,23 +291,25 @@ class AiCoachRepository(
         val generation = client.connectionGeneration()
         try {
             val history = client.api().chatHistoryByActivity(activityId).messages
-            client.withConnectionFence(generation) { db.withTransaction {
-            db.chatDao().upsertAll(
-                history.mapNotNull { m ->
-                    m.sessionId?.let { sid ->
-                        ChatMessageEntity(
-                            id = m.id,
-                            sessionId = sid,
-                            role = m.role,
-                            content = m.content,
-                            createdAt = Api.parseInstant(m.createdAt) ?: 0L,
-                            activityId = activityId,
-                        )
-                    }
+            client.withConnectionFence(generation) {
+                db.withTransaction {
+                    db.chatDao().upsertAll(
+                        history.mapNotNull { m ->
+                            m.sessionId?.let { sid ->
+                                ChatMessageEntity(
+                                    id = m.id,
+                                    sessionId = sid,
+                                    role = m.role,
+                                    content = m.content,
+                                    createdAt = Api.parseInstant(m.createdAt) ?: 0L,
+                                    activityId = activityId,
+                                )
+                            }
+                        }
+                    )
                 }
-            )
-            } }
-        } catch (e: IOException) {
+            }
+        } catch (_: IOException) {
             // offline: cached history stays
         } catch (e: HttpException) {
             if (e.code() != 404) {
@@ -209,99 +318,273 @@ class AiCoachRepository(
         }
     }
 
-    /** Starts a fresh conversation; the old one remains on the server. */
-    suspend fun newChat(): String {
+    /**
+     * Starts a fresh conversation; the old one remains on the server.
+     * When [forActivity] is true, the main general `aiSessionId` setting is left untouched.
+     */
+    suspend fun newChat(forActivity: Boolean = false): String {
+        clearError()
         val generation = client.connectionGeneration()
         val session = client.api().createChatSession().session
-        client.withConnectionFence(generation) { settings.setAiSessionId(session.id) }
+        client.withConnectionFence(generation) {
+            if (!forActivity) {
+                settings.setAiSessionId(session.id)
+                _sessions.value = listOf(session) + _sessions.value.filterNot { it.id == session.id }
+            }
+        }
         return session.id
     }
 
     fun cancelStreaming() {
+        activeStreamId = streamSequence.incrementAndGet()
         activeStream?.cancel()
         activeStream = null
+        activeCall?.cancel()
+        activeCall = null
         _streaming.value = false
+        _toolStatuses.value = emptyList()
+        _thinkingText.value = null
     }
 
     /**
      * Sends a message and streams the answer into the local cache. The user
      * bubble appears immediately (optimistic); on failure both rows are
-     * removed again so the cache keeps matching the server history. A non-null
-     * [activityId] scopes the exchange to that activity: the server injects
-     * its full context into the coach prompt and the cached rows join the
-     * activity thread.
+     * removed again so the cache keeps matching the server history and
+     * [lastFailedPrompt] is populated so the user can retry with one tap.
      */
-    fun send(sessionId: String, text: String, activityId: String? = null) {
+    fun send(
+        sessionId: String,
+        text: String,
+        activityId: String? = null,
+        mode: String = "fast",
+        modelOverride: String? = null,
+        onSessionReconciled: ((String) -> Unit)? = null,
+    ) {
         if (_streaming.value || text.isBlank()) return
         val message = text.trim()
+        val myStreamId = streamSequence.incrementAndGet()
+        activeStreamId = myStreamId
         _streaming.value = true
         _error.value = null
+        _lastFailedPrompt.value = null
+        _toolStatuses.value = emptyList()
+        _thinkingText.value = null
+
         activeStream = scope.launch {
             val generation = client.connectionGeneration()
-            try { client.withConnectionFence(generation) { Unit } } catch (_: IOException) {
+            try {
+                client.withConnectionFence(generation) { Unit }
+            } catch (_: IOException) {
                 _streaming.value = false
                 _error.value = "Enable a server connection to use AI coach."
+                _lastFailedPrompt.value = message
                 return@launch
             }
             val userId = UUID.randomUUID().toString()
             val assistantId = UUID.randomUUID().toString()
             val assistantBuffer = StringBuilder()
+            val collectedCards = mutableListOf<String>()
+            var effectiveSessionId = sessionId
+
+            fun serializeCards(): String? =
+                if (collectedCards.isEmpty()) null else "[${collectedCards.joinToString(",")}]"
+
             db.chatDao().upsert(
                 ChatMessageEntity(
-                    id = userId, sessionId = sessionId, role = "user",
-                    content = message, createdAt = System.currentTimeMillis(),
+                    id = userId,
+                    sessionId = effectiveSessionId,
+                    role = "user",
+                    content = message,
+                    createdAt = System.currentTimeMillis(),
                     activityId = activityId,
                 )
             )
             db.chatDao().upsert(
                 ChatMessageEntity(
-                    id = assistantId, sessionId = sessionId, role = "assistant",
-                    content = "", createdAt = System.currentTimeMillis() + 1,
+                    id = assistantId,
+                    sessionId = effectiveSessionId,
+                    role = "assistant",
+                    content = "",
+                    createdAt = System.currentTimeMillis() + 1,
                     activityId = activityId,
                 )
             )
             try {
                 var lastDbFlushMs = 0L
-                val sseError = streamReply(sessionId, message, activityId) { delta ->
-                    val remaining = MAX_ASSISTANT_REPLY_CHARS - assistantBuffer.length
-                    if (remaining > 0) {
-                        assistantBuffer.append(if (delta.length <= remaining) delta else delta.substring(0, remaining))
-                    }
-                    val now = System.currentTimeMillis()
-                    if (now - lastDbFlushMs >= 80L) {
-                        lastDbFlushMs = now
-                        val snapshot = assistantBuffer.toString()
-                        client.withConnectionFence(generation) { db.chatDao().updateContent(assistantId, snapshot) }
+                val sseError = streamReply(
+                    sessionId = effectiveSessionId,
+                    message = message,
+                    activityId = activityId,
+                    mode = mode,
+                    modelOverride = modelOverride,
+                ) { event ->
+                    when (event) {
+                        is SseEvent.SessionId -> {
+                            if (event.sessionId.isNotBlank() && event.sessionId != effectiveSessionId) {
+                                val oldId = effectiveSessionId
+                                effectiveSessionId = event.sessionId
+                                client.withConnectionFence(generation) {
+                                    db.chatDao().remapSessionId(oldId, effectiveSessionId)
+                                    if (activityId == null) {
+                                        settings.setAiSessionId(effectiveSessionId)
+                                    }
+                                }
+                                onSessionReconciled?.invoke(effectiveSessionId)
+                            }
+                        }
+                        is SseEvent.Thinking -> {
+                            _thinkingText.value = ((_thinkingText.value ?: "") + event.text).takeLast(1200)
+                        }
+                        is SseEvent.ToolStatus -> {
+                            val current = _toolStatuses.value.toMutableList()
+                            val idx = current.indexOfFirst { it.id == event.id }
+                            val updated = CoachToolStatus(event.id, event.name, event.label, event.status)
+                            if (idx >= 0) current[idx] = updated else current += updated
+                            _toolStatuses.value = current
+                        }
+                        is SseEvent.Card -> {
+                            collectedCards += event.rawJson
+                            client.withConnectionFence(generation) {
+                                db.chatDao().updateContentAndCards(assistantId, assistantBuffer.toString(), serializeCards())
+                            }
+                        }
+                        is SseEvent.Token -> {
+                            val remaining = MAX_ASSISTANT_REPLY_CHARS - assistantBuffer.length
+                            if (remaining > 0) {
+                                assistantBuffer.append(
+                                    if (event.text.length <= remaining) event.text else event.text.substring(0, remaining)
+                                )
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastDbFlushMs >= 80L) {
+                                lastDbFlushMs = now
+                                val snapshot = assistantBuffer.toString()
+                                client.withConnectionFence(generation) {
+                                    db.chatDao().updateContentAndCards(assistantId, snapshot, serializeCards())
+                                }
+                            }
+                        }
+                        is SseEvent.Error, SseEvent.Done -> Unit
                     }
                 }
                 val assistantText = assistantBuffer.toString()
+                val cardsJson = serializeCards()
                 when {
                     sseError != null -> {
-                        // Server rejected the request (e.g. AI access not
-                        // enabled): drop the optimistic rows so the cache
-                        // keeps matching server history.
                         db.chatDao().delete(userId)
                         db.chatDao().delete(assistantId)
                         _error.value = cleanErrorMessage(sseError) ?: sseError
+                        _lastFailedPrompt.value = message
                     }
-                    assistantText.isBlank() -> db.chatDao().updateContent(assistantId, "(no response)")
-                    else -> db.chatDao().updateContent(assistantId, assistantText)
+                    assistantText.isBlank() && cardsJson == null ->
+                        db.chatDao().updateContentAndCards(assistantId, "(no response)", null)
+                    else ->
+                        db.chatDao().updateContentAndCards(assistantId, assistantText, cardsJson)
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 val partial = assistantBuffer.toString()
-                db.chatDao().updateContent(assistantId, partial.ifBlank { "(cancelled)" })
+                val cardsJson = serializeCards()
+                withContext(NonCancellable) {
+                    db.chatDao().updateContentAndCards(assistantId, partial.ifBlank { "(cancelled)" }, cardsJson)
+                }
                 throw e
-            } catch (e: IOException) {
+            } catch (_: SocketTimeoutException) {
+                db.chatDao().delete(userId)
+                db.chatDao().delete(assistantId)
+                _error.value = "The coach took too long to respond. Try Fast mode or send again."
+                _lastFailedPrompt.value = message
+            } catch (_: IOException) {
                 db.chatDao().delete(userId)
                 db.chatDao().delete(assistantId)
                 _error.value = "No connection — message not sent. Try again when back online."
+                _lastFailedPrompt.value = message
             } catch (e: HttpException) {
                 db.chatDao().delete(userId)
                 db.chatDao().delete(assistantId)
                 _error.value = extractHttpErrorMessage(e)
+                _lastFailedPrompt.value = message
             } finally {
-                _streaming.value = false
+                if (activeStreamId == myStreamId) {
+                    activeCall = null
+                    _streaming.value = false
+                    _toolStatuses.value = emptyList()
+                    _thinkingText.value = null
+                }
             }
+        }
+    }
+
+    /** Applies an AI-proposed training plan adjustment via `/api/plan-advanced/{goalId}/plan-change/apply`. */
+    suspend fun applyPlanChange(
+        goalId: String,
+        operations: JsonArray,
+        expectedPlanRevision: Int,
+        proposalHash: String,
+    ): PlanChangeActionResult = withContext(Dispatchers.IO) {
+        try {
+            val resp = client.api().applyPlanChange(
+                goalId = goalId,
+                body = PlanChangeApplyRequest(
+                    operations = operations,
+                    expectedPlanRevision = expectedPlanRevision,
+                    proposalHash = proposalHash,
+                    idempotencyKey = "chat-${proposalHash.take(48)}",
+                ),
+            )
+            if (resp.code() == 409) {
+                return@withContext PlanChangeActionResult.Conflict(
+                    "Your training plan changed since this proposal was created. Ask the coach to re-propose."
+                )
+            }
+            if (!resp.isSuccessful) {
+                val msg = parseHttpErrorMessage(resp.code(), readBoundedBody(resp.errorBody()), "Failed to apply plan change.")
+                return@withContext PlanChangeActionResult.Error(msg)
+            }
+            val obj = resp.body() as? JsonObject
+            val receiptId = (obj?.get("receiptId") as? JsonPrimitive)?.contentOrNull
+                ?: ((obj?.get("receipt") as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull
+            PlanChangeActionResult.Applied(receiptId)
+        } catch (e: IOException) {
+            val msg = if (e.message?.contains("Upload consent", ignoreCase = true) == true) {
+                "Enable Plan Upload in Settings to apply coach plan adjustments."
+            } else {
+                "Network error applying plan change."
+            }
+            PlanChangeActionResult.Error(msg)
+        } catch (e: HttpException) {
+            PlanChangeActionResult.Error(extractHttpErrorMessage(e, "Failed to apply plan change."))
+        }
+    }
+
+    /** Undoes an applied plan change using its receipt ID. */
+    suspend fun undoPlanChange(
+        goalId: String,
+        receiptId: String,
+    ): PlanChangeActionResult = withContext(Dispatchers.IO) {
+        try {
+            val resp = client.api().undoPlanChange(
+                goalId = goalId,
+                body = PlanChangeUndoRequest(receiptId = receiptId),
+            )
+            if (resp.code() == 409) {
+                return@withContext PlanChangeActionResult.Conflict(
+                    "This plan changed after the adjustment was applied and can no longer be automatically undone."
+                )
+            }
+            if (!resp.isSuccessful) {
+                val msg = parseHttpErrorMessage(resp.code(), readBoundedBody(resp.errorBody()), "Could not undo plan change.")
+                return@withContext PlanChangeActionResult.Error(msg)
+            }
+            PlanChangeActionResult.Undone
+        } catch (e: IOException) {
+            val msg = if (e.message?.contains("Upload consent", ignoreCase = true) == true) {
+                "Enable Plan Upload in Settings to undo coach plan adjustments."
+            } else {
+                "Network error undoing plan change."
+            }
+            PlanChangeActionResult.Error(msg)
+        } catch (e: HttpException) {
+            PlanChangeActionResult.Error(extractHttpErrorMessage(e, "Could not undo plan change."))
         }
     }
 
@@ -310,25 +593,33 @@ class AiCoachRepository(
         sessionId: String,
         message: String,
         activityId: String? = null,
-        onDelta: suspend (String) -> Unit,
+        mode: String = "fast",
+        modelOverride: String? = null,
+        onEvent: suspend (SseEvent) -> Unit,
     ): String? = withContext(Dispatchers.IO) {
-            val body = Api.json.encodeToString(
-                SendChatRequest.serializer(),
-                SendChatRequest(
-                    message = message,
-                    sessionId = sessionId,
-                    clientLocalDate = Api.localDateString(System.currentTimeMillis()),
-                    activityId = activityId,
-                ),
-            ).toRequestBody("application/json".toMediaType())
+        val body = Api.json.encodeToString(
+            SendChatRequest.serializer(),
+            SendChatRequest(
+                message = message,
+                sessionId = sessionId,
+                clientLocalDate = Api.localDateString(System.currentTimeMillis()),
+                activityId = activityId,
+                activityIds = activityId?.let { listOf(it) },
+                mode = mode,
+                modelOverride = modelOverride,
+            ),
+        ).toRequestBody("application/json".toMediaType())
 
-            val request = Request.Builder()
-                .url("${client.baseUrl}/api/ai/chat")
-                .header("Accept", "text/event-stream")
-                .post(body)
-                .build()
+        val request = Request.Builder()
+            .url("${client.baseUrl}/api/ai/chat")
+            .header("Accept", "text/event-stream")
+            .post(body)
+            .build()
 
-            client.okHttp.newCall(request).execute().use { response ->
+        val call = client.streamingOkHttp.newCall(request)
+        activeCall = call
+        try {
+            call.execute().use { response ->
                 if (!response.isSuccessful) {
                     val mediaType = response.body?.contentType() ?: "application/json".toMediaType()
                     val errBody = readBoundedBody(response.body)
@@ -343,10 +634,18 @@ class AiCoachRepository(
                 val parser = SseParser()
                 while (!source.exhausted() && !parser.isDone) {
                     val line = source.readUtf8Line() ?: break
-                    parser.feed(line + "\n").forEach { onDelta(it) }
+                    parser.feedEvents(line + "\n").forEach { onEvent(it) }
                 }
-                parser.finish().forEach { onDelta(it) }
+                parser.finishEvents().forEach { onEvent(it) }
                 parser.errorPayload
+            }
+        } catch (e: IOException) {
+            if (!currentCoroutineContext().isActive) {
+                throw CancellationException("Stream cancelled", e)
+            }
+            throw e
+        } finally {
+            if (activeCall === call) activeCall = null
         }
     }
 }

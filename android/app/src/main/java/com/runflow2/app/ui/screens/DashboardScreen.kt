@@ -998,6 +998,8 @@ private fun com.runflow2.app.data.db.WorkoutEntity.canRecordInApp(type: WorkoutT
         WorkoutType.EASY, WorkoutType.RECOVERY, WorkoutType.LONG_RUN,
         WorkoutType.TEMPO, WorkoutType.INTERVALS, WorkoutType.FARTLEK,
         WorkoutType.REPETITIONS, WorkoutType.RACE, WorkoutType.RIDE,
+        WorkoutType.LONG_RIDE, WorkoutType.RIDE_INTERVALS,
+        WorkoutType.BRICK, WorkoutType.DOUBLE_DAY,
     )
 }
 

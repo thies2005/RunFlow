@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
@@ -20,8 +20,8 @@ export async function GET(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
             userId: string;
             endDate?: { gte: Date };
             startDate?: { lte: Date };
-        } = { userId: session.user.id };
+        } = { userId: user.id };
 
         if (from && isValidIsoDate(from)) {
             where.endDate = { gte: new Date(`${from}T00:00:00.000Z`) };
@@ -71,8 +71,8 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -118,20 +118,20 @@ export async function POST(request: NextRequest) {
         }
 
         const isHealthTag = status === 'SICK' || status === 'INJURED';
-        if (isHealthTag && await healthDataConsentWithdrawn(session.user.id)) {
+        if (isHealthTag && await healthDataConsentWithdrawn(user.id)) {
             return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const tag = await prisma.$transaction(async (tx) => {
             if (isHealthTag) {
-                await lockHealthDataUser(tx, session.user.id);
-                if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                await lockHealthDataUser(tx, user.id);
+                if (await healthDataConsentWithdrawn(user.id, tx)) {
                     return null;
                 }
             }
             return tx.calendarStatusTag.create({
                 data: {
-                    userId: session.user.id,
+                    userId: user.id,
                     status,
                     startDate: new Date(`${startDateStr}T00:00:00.000Z`),
                     endDate: new Date(`${endDateStr}T23:59:59.999Z`),

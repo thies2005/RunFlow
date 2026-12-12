@@ -79,7 +79,14 @@ object WorkoutVisuals {
         WorkoutType.REST -> Visual(Icons.Outlined.Bedtime, Color(0xFF78909C), Color(0xFF253038))
         WorkoutType.CROSS_TRAIN -> Visual(Icons.Outlined.DirectionsBike, Color(0xFF00897B), Color(0xFF0E3733))
         WorkoutType.RIDE -> Visual(Icons.Outlined.DirectionsBike, Color(0xFF00ACC1), Color(0xFF0E3740))
+        WorkoutType.LONG_RIDE -> Visual(Icons.Outlined.DirectionsBike, Color(0xFF0288D1), Color(0xFF0B2F4A))
+        WorkoutType.RIDE_INTERVALS -> Visual(Icons.Outlined.Bolt, Color(0xFFE65100), Color(0xFF422100))
         WorkoutType.SWIM -> Visual(Icons.Outlined.Pool, Color(0xFF039BE5), Color(0xFF0F3348))
+        WorkoutType.SWIM_DRILL -> Visual(Icons.Outlined.Pool, Color(0xFF0097A7), Color(0xFF0D353C))
+        WorkoutType.OPEN_WATER_SWIM -> Visual(Icons.Outlined.Pool, Color(0xFF0277BD), Color(0xFF0B2B45))
+        WorkoutType.BRICK -> Visual(Icons.Outlined.Shuffle, Color(0xFF00897B), Color(0xFF0E3733))
+        WorkoutType.TRANSITION_PRACTICE -> Visual(Icons.Outlined.Shuffle, Color(0xFF26A69A), Color(0xFF123B36))
+        WorkoutType.DOUBLE_DAY -> Visual(Icons.Outlined.Timer, Color(0xFF5C6BC0), Color(0xFF1D244D))
         WorkoutType.STRENGTH -> Visual(Icons.Outlined.FitnessCenter, Color(0xFF7E57C2), Color(0xFF2B2350))
         WorkoutType.OTHER -> Visual(Icons.Outlined.DirectionsRun, Color(0xFF90A4AE), Color(0xFF262626))
     }
@@ -127,9 +134,6 @@ fun TsbStatus.themedColor(): Color {
     }
 }
 
-/** Green used for "good direction" delta captions. */
-val DeltaGood = Color(0xFF34A853)
-
 /** Icon badge + label + tabular value tile used across dashboard & analytics. */
 @Composable
 fun StatTile(
@@ -153,7 +157,7 @@ fun StatTile(
                 .background(pair.container, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = pair.accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = pair.onContainer, modifier = Modifier.size(20.dp))
         }
         Column {
             Text(

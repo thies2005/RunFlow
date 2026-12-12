@@ -25,17 +25,7 @@ export async function GET(request: NextRequest) {
             where: {
                 userId,
                 ...(activityId ? { activityId } : {}),
-                ...(sessionId ? { sessionId } : {
-                    // If no sessionId and no activityId, maybe we should return nothing or default?
-                    // For now, if no session ID is provided, and no activity ID, we might want to return null to avoid mixing sessions.
-                    // BUT for backward compatibility or "global" chat, we might need to handle it.
-                    // However, avoiding "mix" is better. 
-                    // Let's say: if sessionId is NOT provided, we only return if activityId IS provided (context chat).
-                    // If neither, we return empty list to force frontend to create a session?
-                    // Or we just return all non-session messages (legacy)?
-                    // Let's stick to: filter if provided.
-                    sessionId: null
-                }),
+                ...(sessionId ? { sessionId } : (!activityId ? { sessionId: null } : {})),
             },
             orderBy: {
                 createdAt: 'desc', // Get newest first
@@ -79,7 +69,7 @@ export async function DELETE(request: NextRequest) {
             where: {
                 userId,
                 ...(activityId ? { activityId } : {}),
-                ...(sessionId ? { sessionId } : { sessionId: null }),
+                ...(sessionId ? { sessionId } : (!activityId ? { sessionId: null } : {})),
             },
         });
 

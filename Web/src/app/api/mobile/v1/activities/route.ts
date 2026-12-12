@@ -87,6 +87,7 @@ const streamsSchema = z.object({
     heartrate: z.array(z.number()).optional(),
     cadence: z.array(z.number()).optional(),
     velocity_smooth: z.array(z.number()).optional(),
+    watts: z.array(z.number()).optional(),
 }).optional();
 
 const createActivitySchema = z.object({
@@ -113,7 +114,14 @@ const createActivitySchema = z.object({
     calories: z.number().optional(),
     averageWatts: z.number().optional(),
     npWatts: z.number().optional(),
-    trainingType: z.enum(['EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'RECOVERY', 'RACE', 'OTHER']).optional(),
+    trainingType: z.enum([
+        'EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'FARTLEK', 'REPETITIONS',
+        'RECOVERY', 'RACE', 'REST', 'CROSS_TRAIN', 'RIDE', 'SWIM', 'STRENGTH',
+        'OTHER', 'BRICK', 'OPEN_WATER_SWIM', 'LONG_RIDE', 'RIDE_INTERVALS',
+        'SWIM_DRILL', 'TRANSITION_PRACTICE', 'DOUBLE_DAY',
+    ]).optional(),
+    notes: z.string().max(2000).optional().nullable(),
+    description: z.string().max(2000).optional().nullable(),
     streams: streamsSchema,
     hrZone1Time: z.number().int().optional(),
     hrZone2Time: z.number().int().optional(),
@@ -216,6 +224,7 @@ export async function POST(request: NextRequest) {
             averageWatts: data.averageWatts ?? null,
             npWatts: data.npWatts ?? data.averageWatts ?? null,
             trainingType: data.trainingType ?? null,
+            description: data.notes !== undefined ? data.notes : (data.description ?? null),
             streams: data.streams ?? undefined,
             hrZone1Time: data.hrZone1Time ?? null,
             hrZone2Time: data.hrZone2Time ?? null,

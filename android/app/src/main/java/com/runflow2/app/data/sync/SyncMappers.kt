@@ -16,8 +16,7 @@ import java.time.ZoneOffset
 fun serverTypeFromLocal(localType: String): String = if (localType == "STRENGTH") "WORKOUT" else localType
 
 fun localTypeFromServer(serverType: String?): String = when (serverType?.uppercase()) {
-    "RUN", "RIDE", "WALK", "HIKE", "SWIM", "WORKOUT", "OTHER" -> serverType.uppercase()
-    "VIRTUAL_RIDE" -> "RIDE"
+    "RUN", "RIDE", "VIRTUAL_RIDE", "WALK", "HIKE", "SWIM", "WORKOUT", "OTHER" -> serverType.uppercase()
     else -> "OTHER"
 }
 

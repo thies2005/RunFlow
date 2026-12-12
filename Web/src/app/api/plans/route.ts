@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -10,13 +9,8 @@ import { goalScheduleFields } from '@/lib/plans/revisioned-move';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 
 async function authenticate(request: NextRequest): Promise<string | null> {
-    const session = await auth();
-    if (session?.user?.id) return session.user.id;
-
-    const mobileUser = await getAuthenticatedUser(request);
-    if (mobileUser) return mobileUser.id;
-
-    return null;
+    const user = await getAuthenticatedUser(request);
+    return user?.id ?? null;
 }
 
 export async function GET(request: NextRequest) {

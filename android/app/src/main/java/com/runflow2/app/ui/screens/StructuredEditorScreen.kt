@@ -1114,7 +1114,7 @@ private fun PaceZoneSlider(
                         l.name,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (selected) {
-                            if (c.luminance() > 0.45f) Color(0xFF111316) else Color.White
+                            if (c.luminance() > 0.179f) Color(0xFF111316) else Color.White
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

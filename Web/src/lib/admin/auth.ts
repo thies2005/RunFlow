@@ -148,8 +148,11 @@ export async function verifyAdminToken(token: string): Promise<AdminJWTPayload |
  */
 export async function requireAdmin(request: NextRequest): Promise<{ admin: AdminJWTPayload } | { error: NextResponse }> {
     const authHeader = request.headers.get('authorization');
-    const isBearer = Boolean(authHeader?.startsWith('Bearer '));
-    const token = isBearer ? authHeader!.slice(7) : request.cookies.get(ADMIN_COOKIE_NAME)?.value;
+    const hasBearerScheme = Boolean(authHeader && /^bearer(?:\s|$)/i.test(authHeader));
+    const bearerMatch = authHeader?.match(/^bearer\s+(.+)$/i);
+    const token = hasBearerScheme
+        ? (bearerMatch?.[1].trim() || undefined)
+        : request.cookies.get(ADMIN_COOKIE_NAME)?.value;
 
     if (!token) {
         return {

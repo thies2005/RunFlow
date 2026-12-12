@@ -358,7 +358,7 @@ fun ActivitiesScreen(
 
 fun activityIcon(type: ActivityType): ImageVector = when (type) {
     ActivityType.RUN -> Icons.Outlined.DirectionsRun
-    ActivityType.RIDE -> Icons.Outlined.DirectionsBike
+    ActivityType.RIDE, ActivityType.VIRTUAL_RIDE -> Icons.Outlined.DirectionsBike
     ActivityType.WALK, ActivityType.HIKE -> Icons.Outlined.DirectionsWalk
     ActivityType.SWIM -> Icons.Outlined.Pool
     else -> Icons.Outlined.DirectionsRun

@@ -40,9 +40,13 @@ fun RouteCanvas(
     hrValues: List<Int>? = null,
     scrubFraction: Float? = null,
 ) {
-    val startDot = MaterialTheme.semanticColors.good
+    val sem = MaterialTheme.semanticColors
+    val startDot = sem.good
     val endDot = MaterialTheme.colorScheme.error
     val scrubDot = MaterialTheme.colorScheme.primary
+    val scrubCore = MaterialTheme.colorScheme.surface
+    val paceStops = sem.paceGradient
+    val zoneColors = sem.zones
     val samples = remember(points) { routeSamples(points) }
     val routePoints = remember(samples) { samples.map { it.point } }
 
@@ -82,7 +86,7 @@ fun RouteCanvas(
                         val pace = paceValues[sampleIdx]
                         // Faster pace (lower sec/km) -> green/cyan; Slower pace (higher sec/km) -> orange/red
                         val norm = ((pace - p10) / pSpan).coerceIn(0.0, 1.0).toFloat()
-                        val segColor = interpolatePaceColor(norm)
+                        val segColor = interpolatePaceColor(norm, paceStops)
                         drawLine(
                             color = segColor,
                             start = toOffset(i),
@@ -102,7 +106,7 @@ fun RouteCanvas(
                         val sampleIdx = (samples[i].fraction * (hrValues!!.size - 1)).roundToInt()
                             .coerceIn(0, hrValues.size - 1)
                         val hr = hrValues[sampleIdx]
-                        val segColor = hrZoneColor(hr)
+                        val segColor = hrZoneColor(hr, zoneColors)
                         drawLine(
                             color = segColor,
                             start = toOffset(i),
@@ -126,44 +130,34 @@ fun RouteCanvas(
             val scrubIdx = samples.indices.minByOrNull { abs(samples[it].fraction - scrubFraction.coerceIn(0f, 1f)) } ?: 0
             val scrubCenter = toOffset(scrubIdx)
             // Outer glow halo
-            drawCircle(Color.White.copy(alpha = 0.6f), radius = 10.dp.toPx(), center = scrubCenter)
+            drawCircle(scrubCore.copy(alpha = 0.65f), radius = 10.dp.toPx(), center = scrubCenter)
             // Accent border
             drawCircle(scrubDot, radius = 6.5.dp.toPx(), center = scrubCenter)
-            // White core dot
-            drawCircle(Color.White, radius = 3.5.dp.toPx(), center = scrubCenter)
+            // Surface core dot
+            drawCircle(scrubCore, radius = 3.5.dp.toPx(), center = scrubCenter)
         }
     }
 }
 
-private fun interpolatePaceColor(ratio: Float): Color {
+private fun interpolatePaceColor(ratio: Float, stops: List<Color>): Color {
+    if (stops.size < 5) return stops.firstOrNull() ?: Color(0xFF0284C7)
     // ratio: 0.0 = fast, 1.0 = slow
     return when {
-        ratio < 0.25f -> {
-            val t = ratio / 0.25f
-            lerp(Color(0xFF29B6F6), Color(0xFF26A69A), t) // Cyan -> Teal
-        }
-        ratio < 0.50f -> {
-            val t = (ratio - 0.25f) / 0.25f
-            lerp(Color(0xFF26A69A), Color(0xFF66BB6A), t) // Teal -> Green
-        }
-        ratio < 0.75f -> {
-            val t = (ratio - 0.50f) / 0.25f
-            lerp(Color(0xFF66BB6A), Color(0xFFFFA726), t) // Green -> Orange
-        }
-        else -> {
-            val t = (ratio - 0.75f) / 0.25f
-            lerp(Color(0xFFFFA726), Color(0xFFEF5350), t) // Orange -> Red
-        }
+        ratio < 0.25f -> lerp(stops[0], stops[1], ratio / 0.25f)
+        ratio < 0.50f -> lerp(stops[1], stops[2], (ratio - 0.25f) / 0.25f)
+        ratio < 0.75f -> lerp(stops[2], stops[3], (ratio - 0.50f) / 0.25f)
+        else -> lerp(stops[3], stops[4], (ratio - 0.75f) / 0.25f)
     }
 }
 
-private fun hrZoneColor(hr: Int): Color {
+private fun hrZoneColor(hr: Int, zones: List<Color>): Color {
+    if (zones.size < 6) return zones.firstOrNull() ?: Color(0xFF64748B)
     return when {
-        hr < 125 -> Color(0xFF42A5F5) // Blue (Recovery)
-        hr < 145 -> Color(0xFF66BB6A) // Green (Aerobic Z2)
-        hr < 160 -> Color(0xFFFFEE58) // Yellow (Tempo Z3)
-        hr < 172 -> Color(0xFFFFA726) // Orange (Threshold Z4)
-        else -> Color(0xFFEF5350)     // Red (Anaerobic / Max Z5)
+        hr < 125 -> zones[0] // Z1 Recovery
+        hr < 145 -> zones[1] // Z2 Endurance
+        hr < 160 -> zones[2] // Z3 Tempo
+        hr < 172 -> zones[3] // Z4 Threshold
+        else -> zones[5]     // Z6 Anaerobic / Max
     }
 }
 

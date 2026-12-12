@@ -15,12 +15,14 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/runflow_auth.preferences_pb" />
+        <exclude domain="file" path="datastore/runflow_intervals_creds.preferences_pb" />
         <exclude domain="file" path="profile-recovery" />
         <exclude domain="file" path="profile-recovery/" />
         <exclude domain="database" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/runflow_auth.preferences_pb" />
+        <exclude domain="file" path="datastore/runflow_intervals_creds.preferences_pb" />
         <exclude domain="file" path="profile-recovery" />
         <exclude domain="file" path="profile-recovery/" />
     </device-transfer>

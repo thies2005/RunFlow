@@ -81,7 +81,7 @@ class ReadinessMigrationTest {
                 sqlite.version = 18
             }
             val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19).build()
+                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21).build()
             try {
                 val entry = db.dailyEntryDao().byDate("2026-10-08")!!
                 assertEquals(450, entry.sleepMinutes)
@@ -160,7 +160,7 @@ class ReadinessMigrationTest {
                 db.close()
             }
             val reopened = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19).build()
+                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21).build()
             try {
                 val goal = reopened.goalDao().byId("g")!!
                 val workout = reopened.workoutDao().byId("clean")!!

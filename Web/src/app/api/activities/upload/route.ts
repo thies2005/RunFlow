@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { Prisma } from '@/generated/prisma/client';
 import { parseActivityFile, MAX_ACTIVITY_FILE_BYTES, type ParsedLap } from '@/lib/activities/fileParser';
@@ -46,11 +46,11 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const authUser = await getAuthenticatedUser(request);
+        if (!authUser?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
-        const userId = session.user.id;
+        const userId = authUser.id;
 
         if (await healthDataConsentWithdrawn(userId)) {
             return NextResponse.json(

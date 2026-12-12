@@ -46,10 +46,15 @@ object MarkdownParser {
     // feedback can still carry them. Line-anchored so prose with a literal
     // backslash-word is left alone.
     private val latexSectionRegex = Regex("""^\s*\\{1,2}((?:sub)*)section\*?\s*\{([^}\n]+)\}\s*$""")
+    private val widgetCommentRegex = Regex("""<!--\s*(?:MEAL|WATER)_LOGGED_WIDGET:\{[\s\S]*?\}\s*-->""")
+
+    fun stripWidgetComments(raw: String): String =
+        raw.replace(widgetCommentRegex, "").trim()
 
     fun parse(raw: String): List<MdBlock> {
+        val sanitized = stripWidgetComments(raw)
         val blocks = ArrayList<MdBlock>()
-        val lines = raw.lines().map { line ->
+        val lines = sanitized.lines().map { line ->
             val latex = latexSectionRegex.matchEntire(line)
             if (latex != null) {
                 val subs = latex.groupValues[1].length / 3 // "sub" repetitions

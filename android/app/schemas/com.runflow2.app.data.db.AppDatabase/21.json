@@ -1,0 +1,1389 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 21,
+    "identityHash": "736229e953e0ca5648064fce76e6331c",
+    "entities": [
+      {
+        "tableName": "activities",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `startDate` INTEGER NOT NULL, `distanceMeters` REAL NOT NULL, `movingTimeSec` INTEGER NOT NULL, `averageHr` REAL, `maxHr` INTEGER, `averageCadence` REAL, `totalElevation` REAL NOT NULL, `calories` INTEGER, `trimp` REAL NOT NULL, `trainingType` TEXT, `hrZone1Sec` INTEGER NOT NULL, `hrZone2Sec` INTEGER NOT NULL, `hrZone3Sec` INTEGER NOT NULL, `hrZone4Sec` INTEGER NOT NULL, `hrZone5Sec` INTEGER NOT NULL, `hrZone6Sec` INTEGER NOT NULL, `hrZone7Sec` INTEGER NOT NULL, `estimatedVdot` REAL, `routeJson` TEXT, `lapsJson` TEXT, `streamsJson` TEXT, `notes` TEXT, `serverId` TEXT, `updatedAt` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, `isDemo` INTEGER NOT NULL DEFAULT 1, `hcRecordId` TEXT, `hcSourceSnapshotJson` TEXT, `intervalsActivityId` TEXT, `averageWatts` REAL, `weightedAverageWatts` REAL, `maxWatts` REAL, `deviceWatts` INTEGER NOT NULL DEFAULT 0, `npWatts` REAL, `intensityFactor` REAL, `variabilityIndex` REAL, `bikeTss` REAL, `efficiencyFactor` REAL, `aerobicDecoupling` REAL, `powerZone1Sec` INTEGER NOT NULL DEFAULT 0, `powerZone2Sec` INTEGER NOT NULL DEFAULT 0, `powerZone3Sec` INTEGER NOT NULL DEFAULT 0, `powerZone4Sec` INTEGER NOT NULL DEFAULT 0, `powerZone5Sec` INTEGER NOT NULL DEFAULT 0, `powerZone6Sec` INTEGER NOT NULL DEFAULT 0, `powerZone7Sec` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startDate",
+            "columnName": "startDate",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "distanceMeters",
+            "columnName": "distanceMeters",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movingTimeSec",
+            "columnName": "movingTimeSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "averageHr",
+            "columnName": "averageHr",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxHr",
+            "columnName": "maxHr",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "averageCadence",
+            "columnName": "averageCadence",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "totalElevation",
+            "columnName": "totalElevation",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calories",
+            "columnName": "calories",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "trimp",
+            "columnName": "trimp",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trainingType",
+            "columnName": "trainingType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "hrZone1Sec",
+            "columnName": "hrZone1Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone2Sec",
+            "columnName": "hrZone2Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone3Sec",
+            "columnName": "hrZone3Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone4Sec",
+            "columnName": "hrZone4Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone5Sec",
+            "columnName": "hrZone5Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone6Sec",
+            "columnName": "hrZone6Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone7Sec",
+            "columnName": "hrZone7Sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estimatedVdot",
+            "columnName": "estimatedVdot",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "routeJson",
+            "columnName": "routeJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lapsJson",
+            "columnName": "lapsJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "streamsJson",
+            "columnName": "streamsJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "serverId",
+            "columnName": "serverId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isDemo",
+            "columnName": "isDemo",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "hcRecordId",
+            "columnName": "hcRecordId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "hcSourceSnapshotJson",
+            "columnName": "hcSourceSnapshotJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "intervalsActivityId",
+            "columnName": "intervalsActivityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "averageWatts",
+            "columnName": "averageWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "weightedAverageWatts",
+            "columnName": "weightedAverageWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxWatts",
+            "columnName": "maxWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "deviceWatts",
+            "columnName": "deviceWatts",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "npWatts",
+            "columnName": "npWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "intensityFactor",
+            "columnName": "intensityFactor",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "variabilityIndex",
+            "columnName": "variabilityIndex",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "bikeTss",
+            "columnName": "bikeTss",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "efficiencyFactor",
+            "columnName": "efficiencyFactor",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "aerobicDecoupling",
+            "columnName": "aerobicDecoupling",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "powerZone1Sec",
+            "columnName": "powerZone1Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "powerZone2Sec",
+            "columnName": "powerZone2Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "powerZone3Sec",
+            "columnName": "powerZone3Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "powerZone4Sec",
+            "columnName": "powerZone4Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "powerZone5Sec",
+            "columnName": "powerZone5Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "powerZone6Sec",
+            "columnName": "powerZone6Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "powerZone7Sec",
+            "columnName": "powerZone7Sec",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_activities_serverId",
+            "unique": false,
+            "columnNames": [
+              "serverId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_activities_serverId` ON `${TABLE_NAME}` (`serverId`)"
+          },
+          {
+            "name": "index_activities_hcRecordId",
+            "unique": false,
+            "columnNames": [
+              "hcRecordId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_activities_hcRecordId` ON `${TABLE_NAME}` (`hcRecordId`)"
+          },
+          {
+            "name": "index_activities_intervalsActivityId",
+            "unique": false,
+            "columnNames": [
+              "intervalsActivityId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_activities_intervalsActivityId` ON `${TABLE_NAME}` (`intervalsActivityId`)"
+          },
+          {
+            "name": "index_activities_startDate",
+            "unique": false,
+            "columnNames": [
+              "startDate"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_activities_startDate` ON `${TABLE_NAME}` (`startDate`)"
+          }
+        ]
+      },
+      {
+        "tableName": "goals",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `raceType` TEXT NOT NULL, `raceDate` INTEGER NOT NULL, `targetTimeSec` INTEGER, `weeklyKmGoal` REAL NOT NULL, `planWeeks` INTEGER NOT NULL, `runsPerWeek` INTEGER NOT NULL, `strengthPerWeek` INTEGER NOT NULL, `longRunDay` INTEGER NOT NULL, `workoutDay` INTEGER NOT NULL, `restDays` TEXT NOT NULL, `taperWeeks` INTEGER NOT NULL, `vdotAtCreation` REAL, `isActive` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `completedAt` INTEGER, `customDistanceKm` REAL, `isDemo` INTEGER NOT NULL DEFAULT 1, `planStartDate` INTEGER, `isLocalOnly` INTEGER NOT NULL DEFAULT 1, `dirty` INTEGER NOT NULL DEFAULT 0, `creationMode` TEXT, `guidanceLevel` TEXT, `ftpAtCreation` INTEGER, `swimCssAtCreation` INTEGER, `phaseBlocksJson` TEXT, `planRevision` INTEGER, `raceDateLocal` TEXT, `raceDateSource` TEXT, `planStartDateLocal` TEXT, `planStartDateSource` TEXT, `requireWorkoutRevisions` INTEGER NOT NULL DEFAULT 0, `revisionedMoveAvailable` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "raceType",
+            "columnName": "raceType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "raceDate",
+            "columnName": "raceDate",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetTimeSec",
+            "columnName": "targetTimeSec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "weeklyKmGoal",
+            "columnName": "weeklyKmGoal",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "planWeeks",
+            "columnName": "planWeeks",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "runsPerWeek",
+            "columnName": "runsPerWeek",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strengthPerWeek",
+            "columnName": "strengthPerWeek",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "longRunDay",
+            "columnName": "longRunDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "workoutDay",
+            "columnName": "workoutDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restDays",
+            "columnName": "restDays",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "taperWeeks",
+            "columnName": "taperWeeks",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vdotAtCreation",
+            "columnName": "vdotAtCreation",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "isActive",
+            "columnName": "isActive",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedAt",
+            "columnName": "completedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "customDistanceKm",
+            "columnName": "customDistanceKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "isDemo",
+            "columnName": "isDemo",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "planStartDate",
+            "columnName": "planStartDate",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isLocalOnly",
+            "columnName": "isLocalOnly",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "creationMode",
+            "columnName": "creationMode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "guidanceLevel",
+            "columnName": "guidanceLevel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "ftpAtCreation",
+            "columnName": "ftpAtCreation",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "swimCssAtCreation",
+            "columnName": "swimCssAtCreation",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "phaseBlocksJson",
+            "columnName": "phaseBlocksJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "planRevision",
+            "columnName": "planRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "raceDateLocal",
+            "columnName": "raceDateLocal",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "raceDateSource",
+            "columnName": "raceDateSource",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "planStartDateLocal",
+            "columnName": "planStartDateLocal",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "planStartDateSource",
+            "columnName": "planStartDateSource",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "requireWorkoutRevisions",
+            "columnName": "requireWorkoutRevisions",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "revisionedMoveAvailable",
+            "columnName": "revisionedMoveAvailable",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "workouts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `goalId` TEXT NOT NULL, `scheduledDate` INTEGER NOT NULL, `workoutType` TEXT NOT NULL, `phase` TEXT NOT NULL, `description` TEXT NOT NULL, `targetDistanceKm` REAL, `targetPaceSecPerKm` INTEGER, `targetDurationSec` INTEGER, `isCompleted` INTEGER NOT NULL, `completedAt` INTEGER, `activityId` TEXT, `sortIndex` INTEGER NOT NULL, `isDemo` INTEGER NOT NULL DEFAULT 1, `dirty` INTEGER NOT NULL DEFAULT 0, `structuredStepsJson` TEXT, `customName` TEXT, `targetHrZone` INTEGER, `targetHrMinBpm` INTEGER, `targetHrMaxBpm` INTEGER, `targetPaceMinSecPerKm` REAL, `targetPaceMaxSecPerKm` REAL, `webWorkoutType` TEXT, `webPhase` TEXT, `targetPowerWatts` INTEGER, `targetPowerMinWatts` INTEGER, `targetPowerMaxWatts` INTEGER, `targetPowerZone` INTEGER, `targetFtpPercent` INTEGER, `targetCadenceRpm` INTEGER, `targetRpe` INTEGER, `plannedTss` REAL, `sport` TEXT NOT NULL DEFAULT 'RUN', `suggestedActivityId` TEXT, `dismissedActivityId` TEXT, `adaptationType` TEXT, `revision` INTEGER, `scheduledDateLocal` TEXT, `scheduledDateSource` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "goalId",
+            "columnName": "goalId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scheduledDate",
+            "columnName": "scheduledDate",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "workoutType",
+            "columnName": "workoutType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "phase",
+            "columnName": "phase",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetDistanceKm",
+            "columnName": "targetDistanceKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetPaceSecPerKm",
+            "columnName": "targetPaceSecPerKm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetDurationSec",
+            "columnName": "targetDurationSec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isCompleted",
+            "columnName": "isCompleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedAt",
+            "columnName": "completedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "activityId",
+            "columnName": "activityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sortIndex",
+            "columnName": "sortIndex",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDemo",
+            "columnName": "isDemo",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "structuredStepsJson",
+            "columnName": "structuredStepsJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "customName",
+            "columnName": "customName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "targetHrZone",
+            "columnName": "targetHrZone",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetHrMinBpm",
+            "columnName": "targetHrMinBpm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetHrMaxBpm",
+            "columnName": "targetHrMaxBpm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetPaceMinSecPerKm",
+            "columnName": "targetPaceMinSecPerKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "targetPaceMaxSecPerKm",
+            "columnName": "targetPaceMaxSecPerKm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "webWorkoutType",
+            "columnName": "webWorkoutType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "webPhase",
+            "columnName": "webPhase",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "targetPowerWatts",
+            "columnName": "targetPowerWatts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetPowerMinWatts",
+            "columnName": "targetPowerMinWatts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetPowerMaxWatts",
+            "columnName": "targetPowerMaxWatts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetPowerZone",
+            "columnName": "targetPowerZone",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetFtpPercent",
+            "columnName": "targetFtpPercent",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetCadenceRpm",
+            "columnName": "targetCadenceRpm",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "targetRpe",
+            "columnName": "targetRpe",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "plannedTss",
+            "columnName": "plannedTss",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sport",
+            "columnName": "sport",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'RUN'"
+          },
+          {
+            "fieldPath": "suggestedActivityId",
+            "columnName": "suggestedActivityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dismissedActivityId",
+            "columnName": "dismissedActivityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "adaptationType",
+            "columnName": "adaptationType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "revision",
+            "columnName": "revision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "scheduledDateLocal",
+            "columnName": "scheduledDateLocal",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "scheduledDateSource",
+            "columnName": "scheduledDateSource",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_workouts_goalId",
+            "unique": false,
+            "columnNames": [
+              "goalId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_workouts_goalId` ON `${TABLE_NAME}` (`goalId`)"
+          },
+          {
+            "name": "index_workouts_scheduledDate",
+            "unique": false,
+            "columnNames": [
+              "scheduledDate"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_workouts_scheduledDate` ON `${TABLE_NAME}` (`scheduledDate`)"
+          }
+        ]
+      },
+      {
+        "tableName": "profile",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `email` TEXT NOT NULL, `sex` TEXT NOT NULL, `birthYear` INTEGER NOT NULL, `weightKg` REAL NOT NULL, `heightCm` REAL NOT NULL, `hrMax` INTEGER NOT NULL, `hrRest` INTEGER NOT NULL, `hrZone1Max` INTEGER NOT NULL, `hrZone2Max` INTEGER NOT NULL, `hrZone3Max` INTEGER NOT NULL, `hrZone4Max` INTEGER NOT NULL, `hrZone5Max` INTEGER NOT NULL, `hrZone6Max` INTEGER NOT NULL, `hrZonesAuto` INTEGER NOT NULL DEFAULT 1, `thresholdHr` INTEGER NOT NULL, `thresholdPaceSecPerKm` INTEGER NOT NULL, `vdotCorrection` REAL NOT NULL, `effectiveVo2maxCorrection` REAL NOT NULL DEFAULT 1.0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "email",
+            "columnName": "email",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sex",
+            "columnName": "sex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "birthYear",
+            "columnName": "birthYear",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weightKg",
+            "columnName": "weightKg",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heightCm",
+            "columnName": "heightCm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrMax",
+            "columnName": "hrMax",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrRest",
+            "columnName": "hrRest",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone1Max",
+            "columnName": "hrZone1Max",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone2Max",
+            "columnName": "hrZone2Max",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone3Max",
+            "columnName": "hrZone3Max",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone4Max",
+            "columnName": "hrZone4Max",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone5Max",
+            "columnName": "hrZone5Max",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZone6Max",
+            "columnName": "hrZone6Max",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrZonesAuto",
+            "columnName": "hrZonesAuto",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "thresholdHr",
+            "columnName": "thresholdHr",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "thresholdPaceSecPerKm",
+            "columnName": "thresholdPaceSecPerKm",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vdotCorrection",
+            "columnName": "vdotCorrection",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "effectiveVo2maxCorrection",
+            "columnName": "effectiveVo2maxCorrection",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "1.0"
+          },
+          {
+            "fieldPath": "dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_queue",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `entityType` TEXT NOT NULL, `localId` TEXT NOT NULL, `payloadJson` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `maxRetries` INTEGER NOT NULL, `dead` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `lastAttemptAt` INTEGER, `idempotencyKey` TEXT, `expectedPlanRevision` INTEGER, `expectedWorkoutRevision` INTEGER, `workspaceGeneration` INTEGER, `snapshotId` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entityType",
+            "columnName": "entityType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "localId",
+            "columnName": "localId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payloadJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "retryCount",
+            "columnName": "retryCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxRetries",
+            "columnName": "maxRetries",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dead",
+            "columnName": "dead",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastAttemptAt",
+            "columnName": "lastAttemptAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "idempotencyKey",
+            "columnName": "idempotencyKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "expectedPlanRevision",
+            "columnName": "expectedPlanRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "expectedWorkoutRevision",
+            "columnName": "expectedWorkoutRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "workspaceGeneration",
+            "columnName": "workspaceGeneration",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "snapshotId",
+            "columnName": "snapshotId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_queue_entityType_dead_localId",
+            "unique": false,
+            "columnNames": [
+              "entityType",
+              "dead",
+              "localId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_queue_entityType_dead_localId` ON `${TABLE_NAME}` (`entityType`, `dead`, `localId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "chat_messages",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `role` TEXT NOT NULL, `content` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `activityId` TEXT, `cardsJson` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "content",
+            "columnName": "content",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activityId",
+            "columnName": "activityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cardsJson",
+            "columnName": "cardsJson",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_chat_messages_activityId",
+            "unique": false,
+            "columnNames": [
+              "activityId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_messages_activityId` ON `${TABLE_NAME}` (`activityId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "plan_snapshots",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goalId` TEXT NOT NULL, `createdAtEpochMs` INTEGER NOT NULL, `workoutsJson` TEXT NOT NULL, `scope` TEXT NOT NULL DEFAULT 'whole_plan', `targetWorkoutId` TEXT, `changedFieldsJson` TEXT, `requestKey` TEXT, `requestHash` TEXT, `actorId` TEXT, `basePlanRevision` INTEGER, `baseWorkoutRevision` INTEGER, `resultPlanRevision` INTEGER, `resultWorkoutRevision` INTEGER, `serverSnapshotId` TEXT, `canonicalResponseJson` TEXT)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "goalId",
+            "columnName": "goalId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "createdAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "workoutsJson",
+            "columnName": "workoutsJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'whole_plan'"
+          },
+          {
+            "fieldPath": "targetWorkoutId",
+            "columnName": "targetWorkoutId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "changedFieldsJson",
+            "columnName": "changedFieldsJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "requestKey",
+            "columnName": "requestKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "requestHash",
+            "columnName": "requestHash",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "actorId",
+            "columnName": "actorId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "basePlanRevision",
+            "columnName": "basePlanRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "baseWorkoutRevision",
+            "columnName": "baseWorkoutRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "resultPlanRevision",
+            "columnName": "resultPlanRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "resultWorkoutRevision",
+            "columnName": "resultWorkoutRevision",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "serverSnapshotId",
+            "columnName": "serverSnapshotId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "canonicalResponseJson",
+            "columnName": "canonicalResponseJson",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_plan_snapshots_goalId",
+            "unique": false,
+            "columnNames": [
+              "goalId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_plan_snapshots_goalId` ON `${TABLE_NAME}` (`goalId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "daily_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date` TEXT NOT NULL, `restingHr` INTEGER, `hrvMs` REAL, `sleepMinutes` INTEGER, `deepMinutes` INTEGER, `remMinutes` INTEGER, `lightMinutes` INTEGER, `exhaustionLevel` INTEGER, `muscleSoreness` INTEGER, `stressLevel` INTEGER, `note` TEXT, `sourceRhr` TEXT, `sourceHrv` TEXT, `sourceSleep` TEXT, `manuallyEdited` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, `score` REAL, `state` TEXT, `confidence` TEXT, `componentScoresJson` TEXT, `readinessSyncJson` TEXT, PRIMARY KEY(`date`))",
+        "fields": [
+          {
+            "fieldPath": "date",
+            "columnName": "date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restingHr",
+            "columnName": "restingHr",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "hrvMs",
+            "columnName": "hrvMs",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sleepMinutes",
+            "columnName": "sleepMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "deepMinutes",
+            "columnName": "deepMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "remMinutes",
+            "columnName": "remMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lightMinutes",
+            "columnName": "lightMinutes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "exhaustionLevel",
+            "columnName": "exhaustionLevel",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "muscleSoreness",
+            "columnName": "muscleSoreness",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "stressLevel",
+            "columnName": "stressLevel",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceRhr",
+            "columnName": "sourceRhr",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceHrv",
+            "columnName": "sourceHrv",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceSleep",
+            "columnName": "sourceSleep",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "manuallyEdited",
+            "columnName": "manuallyEdited",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "score",
+            "columnName": "score",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "confidence",
+            "columnName": "confidence",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "componentScoresJson",
+            "columnName": "componentScoresJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "readinessSyncJson",
+            "columnName": "readinessSyncJson",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "date"
+          ]
+        }
+      },
+      {
+        "tableName": "activity_sync_cursor",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `cursor` TEXT NOT NULL, `snapshot` INTEGER NOT NULL, PRIMARY KEY(`scope`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cursor",
+            "columnName": "cursor",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "snapshot",
+            "columnName": "snapshot",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope"
+          ]
+        }
+      },
+      {
+        "tableName": "activity_sync_unseen",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `serverId` TEXT NOT NULL, PRIMARY KEY(`scope`, `serverId`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverId",
+            "columnName": "serverId",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope",
+            "serverId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '736229e953e0ca5648064fce76e6331c')"
+    ]
+  }
+}

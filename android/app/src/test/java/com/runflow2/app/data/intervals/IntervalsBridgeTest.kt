@@ -1,0 +1,202 @@
+package com.runflow2.app.data.intervals
+
+import com.runflow2.app.data.db.ActivityEntity
+import com.runflow2.app.data.db.DailyEntryEntity
+import com.runflow2.app.data.db.WorkoutEntity
+import com.runflow2.app.data.net.Api
+import com.runflow2.app.domain.plan.structured.Duration
+import com.runflow2.app.domain.plan.structured.RepeatGroup
+import com.runflow2.app.domain.plan.structured.StructuredStep
+import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
+import com.runflow2.app.domain.plan.structured.Target
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class IntervalsBridgeTest {
+
+    @Test
+    fun `validateAthleteId accepts valid forms and rejects invalid input`() {
+        assertEquals("0", IntervalsMapping.validateAthleteId(" 0 "))
+        assertEquals("i12345", IntervalsMapping.validateAthleteId("i12345"))
+        assertEquals("987654", IntervalsMapping.validateAthleteId("987654"))
+        assertTrue(runCatching { IntervalsMapping.validateAthleteId("../admin") }.isFailure)
+        assertTrue(runCatching { IntervalsMapping.validateAthleteId("") }.isFailure)
+    }
+
+    @Test
+    fun `mapIntervalsSport preserves multi-sport types including VIRTUAL_RIDE`() {
+        assertEquals("RUN", IntervalsMapping.mapIntervalsSport("TrailRun"))
+        assertEquals("VIRTUAL_RIDE", IntervalsMapping.mapIntervalsSport("VirtualRide"))
+        assertEquals("RIDE", IntervalsMapping.mapIntervalsSport("GravelRide"))
+        assertEquals("SWIM", IntervalsMapping.mapIntervalsSport("OpenWaterSwim"))
+        assertEquals("WORKOUT", IntervalsMapping.mapIntervalsSport("WeightTraining"))
+    }
+
+    @Test
+    fun `isImportableActivity skips notes and telemetry-less Strava stubs`() {
+        val stravaStub = IntervalsActivityDto(
+            id = "s1",
+            source = "STRAVA",
+            startDate = "2026-12-10T07:00:00Z",
+        )
+        assertFalse(IntervalsMapping.isImportableActivity(stravaStub))
+
+        val noted = IntervalsActivityDto(
+            id = "s2",
+            type = "Run",
+            distance = 5000.0,
+            movingTime = 1500,
+            startDate = "2026-12-10T07:00:00Z",
+            note = "restricted",
+        )
+        assertFalse(IntervalsMapping.isImportableActivity(noted))
+
+        val valid = IntervalsActivityDto(
+            id = "i1",
+            type = "VirtualRide",
+            distance = 30000.0,
+            movingTime = 3600,
+            startDate = "2026-12-10T07:00:00Z",
+            icuAverageWatts = 210.0,
+            icuTrainingLoad = 68.0,
+        )
+        assertTrue(IntervalsMapping.isImportableActivity(valid))
+        val startMs = IntervalsMapping.parseStartEpochMs(valid)!!
+        val entity = IntervalsMapping.toActivityEntity(valid, startMs)
+        assertEquals("VIRTUAL_RIDE", entity.type)
+        assertEquals("i1", entity.intervalsActivityId)
+        assertEquals(210.0, entity.averageWatts!!, 0.01)
+        assertEquals(68.0, entity.bikeTss!!, 0.01)
+    }
+
+    @Test
+    fun `isDuplicate catches exact intervalsActivityId and cross-source fuzzy match`() {
+        val dto = IntervalsActivityDto(
+            id = "i99",
+            type = "Run",
+            distance = 10_000.0,
+            movingTime = 3000,
+            startDate = "2026-12-10T07:00:00Z",
+        )
+        val startMs = IntervalsMapping.parseStartEpochMs(dto)!!
+        val hcExisting = ActivityEntity(
+            id = "hc-1",
+            name = "Morning Run",
+            type = "RUN",
+            startDate = startMs + 30_000L,
+            distanceMeters = 9_800.0,
+            movingTimeSec = 2980,
+            averageHr = 150.0,
+            maxHr = 170,
+            averageCadence = 176.0,
+            totalElevation = 50.0,
+            calories = 600,
+            trimp = 50.0,
+            trainingType = null,
+            estimatedVdot = 45.0,
+            routeJson = null,
+            lapsJson = null,
+            hcRecordId = "hc-rec-1",
+        )
+        assertTrue(IntervalsMapping.isDuplicate(dto, startMs, "RUN", null, listOf(hcExisting)))
+        assertFalse(IntervalsMapping.isDuplicate(dto, startMs, "RIDE", null, listOf(hcExisting)))
+    }
+
+    @Test
+    fun `mergeWellnessIntoEntry preserves Health Connect sleep stages and manual rows`() {
+        val day = LocalDate.of(2026, 12, 10)
+        val hcRow = DailyEntryEntity(
+            date = day.toString(),
+            restingHr = null,
+            hrvMs = null,
+            sleepMinutes = 450,
+            deepMinutes = 90,
+            remMinutes = 110,
+            lightMinutes = 250,
+            exhaustionLevel = null,
+            muscleSoreness = null,
+            stressLevel = null,
+            note = null,
+            sourceRhr = null,
+            sourceHrv = null,
+            sourceSleep = "hc",
+            manuallyEdited = false,
+            updatedAt = 1000L,
+            dirty = false,
+            score = null,
+            state = null,
+            confidence = null,
+            componentScoresJson = null,
+        )
+        val merged = IntervalsMapping.mergeWellnessIntoEntry(
+            existing = hcRow,
+            day = day,
+            rhrBpm = 48.0,
+            hrvMs = 74.36,
+            sleepSecs = 25200.0, // 420 min — must NOT overwrite HC sleep stages
+            nowMs = 2000L,
+        )!!
+        assertEquals(48, merged.restingHr)
+        assertEquals("intervals", merged.sourceRhr)
+        assertEquals(74.4, merged.hrvMs!!, 0.01)
+        assertEquals("intervals", merged.sourceHrv)
+        // Health Connect sleep stages preserved untouched
+        assertEquals(450, merged.sleepMinutes)
+        assertEquals(90, merged.deepMinutes)
+        assertEquals("hc", merged.sourceSleep)
+
+        // Manually edited row is never touched
+        val manual = hcRow.copy(manuallyEdited = true)
+        val mergedManual = IntervalsMapping.mergeWellnessIntoEntry(manual, day, 50.0, 60.0, 28000.0)
+        assertEquals(manual, mergedManual)
+        assertNull(IntervalsMapping.mergeWellnessIntoEntry(null, day, 10.0, 1.0, 0.0))
+    }
+
+    @Test
+    fun `formatWorkoutForIntervals renders StructuredWorkoutV2 and builds idempotent payload`() {
+        val structured = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(kind = "warmup", label = "Warmup", duration = Duration.Time(600), target = Target.Power(ftpPercent = 60)),
+                RepeatGroup(
+                    times = 4,
+                    steps = listOf(
+                        StructuredStep(kind = "work", label = "Threshold", duration = Duration.Time(480), target = Target.Power(ftpPercent = 100)),
+                    ),
+                    setRest = Duration.Time(180),
+                ),
+                StructuredStep(kind = "cooldown", label = "Cooldown", duration = Duration.Time(600), target = Target.Power(ftpPercent = 55)),
+            ),
+        )
+        val workout = WorkoutEntity(
+            id = "wk-42",
+            goalId = "g1",
+            scheduledDate = 1_796_889_600_000L,
+            scheduledDateLocal = "2026-12-10",
+            workoutType = "RIDE_INTERVALS",
+            sport = "BIKE",
+            description = "4x8m Threshold",
+            targetDistanceKm = null,
+            targetPaceSecPerKm = null,
+            targetDurationSec = 3600,
+            phase = "BUILD",
+            sortIndex = 0,
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), structured),
+        )
+        val payload = IntervalsMapping.buildEventPayload(workout)
+        assertEquals("WORKOUT", payload.category)
+        assertEquals("2026-12-10T07:00:00", payload.startDateLocal)
+        assertEquals("Ride", payload.type)
+        assertEquals("runflow-wk-42", payload.externalId)
+        assertTrue(payload.description.contains("- Warmup 10m 60%"))
+        assertTrue(payload.description.contains("4x"))
+        assertTrue(payload.description.contains("- Threshold 8m 100%"))
+        assertTrue(payload.description.contains("- Recovery 3m\n\n- Cooldown 10m 55%"))
+        assertNotNull(IntervalsDirectApi.basicAuthHeader("secret-key"))
+        assertTrue(IntervalsDirectApi.basicAuthHeader("secret-key").startsWith("Basic "))
+    }
+}

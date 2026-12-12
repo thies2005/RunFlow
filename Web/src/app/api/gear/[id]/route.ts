@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -31,8 +31,8 @@ export async function PATCH(
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -46,7 +46,7 @@ export async function PATCH(
         const data = parsed.data;
         const txResult = await prisma.$transaction(async (tx) => {
             const existing = await tx.gear.findFirst({
-                where: { id, userId: session.user.id },
+                where: { id, userId: user.id },
             });
             if (!existing) {
                 return { error: 'Gear not found', status: 404 as const };
@@ -60,12 +60,12 @@ export async function PATCH(
 
             if (effectiveIsPrimary) {
                 await tx.gear.updateMany({
-                    where: { userId: session.user.id, type: effectiveType, isPrimary: true, id: { not: id } },
+                    where: { userId: user.id, type: effectiveType, isPrimary: true, id: { not: id } },
                     data: { isPrimary: false },
                 });
             }
             const gear = await tx.gear.update({
-                where: { id, userId: session.user.id },
+                where: { id, userId: user.id },
                 data: {
                     ...data,
                     isPrimary: effectiveIsPrimary,
@@ -101,14 +101,14 @@ export async function DELETE(
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const { id } = await params;
         const result = await prisma.gear.deleteMany({
-            where: { id, userId: session.user.id },
+            where: { id, userId: user.id },
         });
         if (result.count === 0) {
             return NextResponse.json({ error: 'Gear not found' }, { status: 404 });

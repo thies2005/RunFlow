@@ -26,6 +26,14 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, ActivityType, WorkoutType } from '../src/generated/prisma/client';
 import { DbNull } from '../src/generated/prisma/internal/prismaNamespaceBrowser';
 
+const appUrl = (process.env.NEXTAUTH_URL || process.env.SERVICE_FQDN_APP || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .toLowerCase();
+if (appUrl === 'https://runflow.schuelken.uk' && process.env.FORCE_PROD_QA_SEED !== '1') {
+    throw new Error('Refusing to run QA seed against production domain https://runflow.schuelken.uk');
+}
+
 if (process.env.NODE_ENV === 'production' && process.env.ALLOW_QA_SEED !== '1') {
     throw new Error('Refusing to run QA seed in production without ALLOW_QA_SEED=1');
 }
@@ -35,9 +43,9 @@ if (!connectionString) {
     throw new Error('DATABASE_URL environment variable is not set');
 }
 
-const rawQaPassword = process.env.QA_PASSWORD;
+const rawQaPassword = (process.env.QA_PASSWORD || process.env.PREVIEW_DEV_PASSWORD || '').trim();
 if (!rawQaPassword) {
-    throw new Error('QA_PASSWORD environment variable is not set');
+    throw new Error('QA_PASSWORD (or PREVIEW_DEV_PASSWORD) environment variable is not set');
 }
 const QA_PASSWORD: string = rawQaPassword;
 

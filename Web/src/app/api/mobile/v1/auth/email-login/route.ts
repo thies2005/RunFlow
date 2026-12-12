@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
                 email: user.email,
                 name: user.name,
                 image: user.image,
-                emailVerified: user.emailVerified
+                emailVerified: Boolean(user.emailVerified)
             }
         }, { headers: rateLimitHeaders(rateLimitResult) });
 

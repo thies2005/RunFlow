@@ -450,7 +450,7 @@ fun OverviewAnalyticsTab(
                             if (period.yoyDeltaPercent != null) {
                                 val isPositive = period.yoyDeltaPercent >= 0
                                 Surface(
-                                    color = if (isPositive) sem.good.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    color = if (isPositive) sem.good.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     shape = RoundedCornerShape(6.dp),
                                 ) {
                                     Text(

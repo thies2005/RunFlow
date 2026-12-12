@@ -327,7 +327,7 @@ fun ActivityDetailScreen(
                                 Icon(
                                     Icons.Outlined.EmojiEvents,
                                     contentDescription = null,
-                                    tint = Color(0xFFFFD700),
+                                    tint = MaterialTheme.semanticColors.trophy,
                                 )
                                 Text(
                                     "Best Efforts & PRs",
@@ -673,7 +673,7 @@ private fun EditActivityDialog(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf("RUN" to "Run", "RIDE" to "Ride", "SWIM" to "Swim", "WALK" to "Walk", "WORKOUT" to "Gym").forEach { (code, label) ->
+                    listOf("RUN" to "Run", "RIDE" to "Ride", "VIRTUAL_RIDE" to "Virtual Ride", "SWIM" to "Swim", "WALK" to "Walk", "WORKOUT" to "Gym").forEach { (code, label) ->
                         androidx.compose.material3.FilterChip(
                             selected = sportType == code,
                             onClick = { sportType = code },
@@ -900,7 +900,7 @@ private fun CyclingPowerCard(
                     color = if (activity.deviceWatts) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant
+                        MaterialTheme.colorScheme.surfaceContainerHigh
                     },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                 ) {

@@ -1,5 +1,11 @@
 package com.runflow2.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -58,12 +65,26 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.runflow2.app.AppContainer
 import com.runflow2.app.BuildConfig
 import com.runflow2.app.core.export.LocalBackupManager
 import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.data.repo.ThemeMode
+import com.runflow2.app.data.repo.ThemePreset
 import com.runflow2.app.data.sync.profileRecoveryDirectory
 import com.runflow2.app.data.workspace.WorkspaceKey
 import kotlinx.coroutines.CancellationException
@@ -456,11 +477,9 @@ fun SettingsScreen(
                         ) { Text(label) }
                     }
                 }
-                SwitchRow(
-                    title = "Dynamic color",
-                    subtitle = "Use Material You wallpaper colors (Android 12+)",
-                    checked = settings.dynamicColor,
-                    onChecked = { scope.launch { container.settings.setDynamicColor(it) } },
+                ThemePresetPicker(
+                    selected = settings.themePreset,
+                    onSelect = { preset -> scope.launch { container.settings.setThemePreset(preset) } },
                 )
                 SwitchRow(
                     title = "AMOLED pure black",
@@ -475,19 +494,19 @@ fun SettingsScreen(
                     title = "Voice coach",
                     subtitle = "Km splits, pace warnings, structured-step cues",
                     checked = settings.voiceCoach,
-                    onChecked = { scope.launch { container.settings.setVoiceCoach(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setVoiceCoach(it) } },
                 )
                 SwitchRow(
                     title = "Auto-pause",
                     subtitle = "Pause the timer automatically when you stop",
                     checked = settings.autoPause,
-                    onChecked = { scope.launch { container.settings.setAutoPause(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setAutoPause(it) } },
                 )
                 SwitchRow(
                     title = "GPS-Smoothing (Kalman)",
                     subtitle = "Smooth noisy fixes and drop GPS spikes from distance & route",
                     checked = settings.gpsSmoothing,
-                    onChecked = { scope.launch { container.settings.setGpsSmoothing(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setGpsSmoothing(it) } },
                 )
             }
 
@@ -499,7 +518,7 @@ fun SettingsScreen(
                     title = "Match to MyWhoosh",
                     subtitle = "Match cycling workouts to closest MyWhoosh workout & enable custom .zwo export",
                     checked = settings.matchToMyWhoosh,
-                    onChecked = { scope.launch { container.settings.setMatchToMyWhoosh(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setMatchToMyWhoosh(it) } },
                 )
             }
 
@@ -853,6 +872,11 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                IntervalsIcuSection(
+                    container = container,
+                    modeKey = Triple(auth.loggedIn, settings.connectionEnabled, settings.serverUrl),
+                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1239,5 +1263,435 @@ private fun SwitchRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         PixelSwitch(checked = checked, onCheckedChange = handler, enabled = enabled)
+    }
+}
+
+
+@Composable
+private fun ThemePresetPicker(
+    selected: ThemePreset,
+    onSelect: (ThemePreset) -> Unit,
+) {
+    val isAndroid12Plus = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val items = listOf(
+        Triple(ThemePreset.ALPINE_COBALT, "Alpine Cobalt", listOf(Color(0xFF1B4D9E), Color(0xFFC44D1B), Color(0xFF0E7490))),
+        Triple(ThemePreset.RUNFLOW_ORANGE, "RunFlow Orange", listOf(Color(0xFFC84B17), Color(0xFF77574B), Color(0xFF006B5D))),
+        Triple(ThemePreset.DYNAMIC, "Wallpaper", listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary)),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Color palette",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items.forEach { (preset, label, swatches) ->
+                val isSelected = selected == preset
+                val enabled = preset != ThemePreset.DYNAMIC || isAndroid12Plus
+                Surface(
+                    selected = isSelected,
+                    onClick = { if (enabled) onSelect(preset) },
+                    enabled = enabled,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .semantics { role = Role.RadioButton },
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .alpha(if (enabled) 1f else 0.38f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            swatches.forEach { swatch ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .background(swatch, CircleShape),
+                                )
+                            }
+                        }
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (!isAndroid12Plus || selected == ThemePreset.DYNAMIC) {
+            Text(
+                if (isAndroid12Plus) "Adapts to your Android Material You wallpaper with high-contrast zone colors"
+                else "Wallpaper dynamic colors require Android 12 or newer; using Alpine Cobalt",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun intervalsErrorMessage(
+    err: Throwable,
+    fallback: String,
+    isDirectMode: Boolean,
+): String {
+    if (err is CancellationException) throw err
+    if (err is IllegalArgumentException) return err.message ?: fallback
+    if (err is IOException) return "Network error — check your connection and try again."
+    if (err is retrofit2.HttpException) {
+        val rawBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+        val parsed = rawBody?.let { body ->
+            runCatching {
+                val obj = com.runflow2.app.data.net.Api.json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
+                (obj?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+        return when (err.code()) {
+            401 -> parsed ?: if (isDirectMode) {
+                "Invalid Intervals.icu Athlete ID or API key."
+            } else {
+                "Session expired — sign in again to manage Intervals.icu."
+            }
+            403 -> parsed ?: if (isDirectMode) {
+                "Intervals.icu rejected access — check your Athlete ID and API key."
+            } else {
+                "Health data access is required to sync from Intervals.icu."
+            }
+            429 -> parsed ?: "Too many requests — please wait a moment and try again."
+            else -> parsed ?: fallback
+        }
+    }
+    return err.message?.take(140)?.takeIf { it.isNotBlank() } ?: fallback
+}
+
+@Composable
+private fun IntervalsIcuSection(
+    container: AppContainer,
+    modeKey: Triple<Boolean, Boolean, String>,
+) {
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(com.runflow2.app.data.intervals.IntervalsMode.DIRECT) }
+    var connected by remember { mutableStateOf(false) }
+    var athleteId by remember { mutableStateOf<String?>(null) }
+    var autoPush by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    var showConnectDialog by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+    var inputAthleteId by remember { mutableStateOf("") }
+    var inputApiKey by remember { mutableStateOf("") }
+
+    suspend fun refreshStatus() {
+        loading = true
+        val resolvedMode = container.intervalsBridge.currentMode()
+        if (resolvedMode != mode) {
+            mode = resolvedMode
+            connected = false
+            athleteId = null
+            autoPush = false
+            statusText = null
+            errorText = null
+        }
+        try {
+            val st = container.intervalsBridge.status()
+            mode = st.mode
+            connected = st.connected
+            athleteId = st.athleteId
+            autoPush = st.autoPushWorkouts
+            errorText = st.lastError
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            errorText = intervalsErrorMessage(
+                e,
+                "Could not load Intervals.icu status.",
+                isDirectMode = resolvedMode == com.runflow2.app.data.intervals.IntervalsMode.DIRECT,
+            )
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(modeKey) { refreshStatus() }
+
+    fun dismissConnectDialog() {
+        if (busy) return
+        showConnectDialog = false
+        dialogError = null
+        inputApiKey = ""
+    }
+
+    val isDirect = mode == com.runflow2.app.data.intervals.IntervalsMode.DIRECT
+
+    if (showConnectDialog) {
+        AlertDialog(
+            onDismissRequest = { dismissConnectDialog() },
+            title = { Text("Connect Intervals.icu") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isDirect) {
+                            "Connect directly from this device — no RunFlow server required. Enter your Intervals.icu Athlete ID (e.g. i12345 or 0) and API key from Intervals.icu Developer Settings."
+                        } else {
+                            "Enter your Intervals.icu Athlete ID (e.g. i12345) and API key from Intervals.icu Developer Settings."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = inputAthleteId,
+                        onValueChange = { inputAthleteId = it; dialogError = null },
+                        label = { Text("Athlete ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = inputApiKey,
+                        onValueChange = { inputApiKey = it; dialogError = null },
+                        label = { Text("API Key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    dialogError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && inputAthleteId.isNotBlank() && inputApiKey.isNotBlank(),
+                    onClick = {
+                        if (busy) return@Button
+                        busy = true
+                        dialogError = null
+                        errorText = null
+                        statusText = null
+                        val trimmedAthleteId = inputAthleteId.trim()
+                        val trimmedApiKey = inputApiKey.trim()
+                        scope.launch {
+                            try {
+                                val st = container.intervalsBridge.connect(trimmedAthleteId, trimmedApiKey)
+                                mode = st.mode
+                                connected = st.connected
+                                athleteId = st.athleteId ?: trimmedAthleteId
+                                autoPush = st.autoPushWorkouts
+                                inputApiKey = ""
+                                dialogError = null
+                                statusText = if (st.mode == com.runflow2.app.data.intervals.IntervalsMode.DIRECT) {
+                                    "Connected directly to Intervals.icu (on-device bridge)."
+                                } else {
+                                    "Connected to Intervals.icu."
+                                }
+                                showConnectDialog = false
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                dialogError = intervalsErrorMessage(e, "Failed to connect Intervals.icu.", isDirect)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                ) { Text(if (busy) "Connecting…" else "Connect") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { dismissConnectDialog() }) { Text("Cancel") }
+            },
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Intervals.icu",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            if (isDirect) "Direct on-device bridge · no server required" else "Synced via RunFlow server",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when {
+            loading -> Text(
+                "Checking Intervals.icu connection…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            connected -> {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Connected${athleteId?.let { " · $it" } ?: ""}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@TextButton
+                            busy = true
+                            errorText = null
+                            statusText = null
+                            scope.launch {
+                                try {
+                                    container.intervalsBridge.disconnect()
+                                    connected = false
+                                    athleteId = null
+                                    autoPush = false
+                                    statusText = "Disconnected from Intervals.icu."
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    errorText = intervalsErrorMessage(e, "Could not disconnect Intervals.icu.", isDirect)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) { Text("Disconnect") }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = autoPush,
+                            enabled = !busy,
+                            role = Role.Switch,
+                            onValueChange = { checked ->
+                                if (busy) return@toggleable
+                                busy = true
+                                val previous = autoPush
+                                autoPush = checked
+                                errorText = null
+                                scope.launch {
+                                    try {
+                                        autoPush = container.intervalsBridge.setAutoPush(checked)
+                                        statusText = if (autoPush) "Auto-push enabled." else "Auto-push disabled."
+                                    } catch (e: CancellationException) {
+                                        autoPush = previous
+                                        throw e
+                                    } catch (e: Throwable) {
+                                        autoPush = previous
+                                        errorText = intervalsErrorMessage(e, "Failed to update auto-push setting.", isDirect)
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Auto-push planned workouts", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Automatically push upcoming 14-day workouts to your Intervals.icu calendar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    PixelSwitch(
+                        checked = autoPush,
+                        enabled = !busy,
+                        onCheckedChange = null,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@OutlinedButton
+                            busy = true
+                            errorText = null
+                            statusText = null
+                            scope.launch {
+                                try {
+                                    val res = container.intervalsBridge.pushUpcoming(daysAhead = 14)
+                                    val failedNote = if (res.failed > 0) " (${res.failed} failed)" else ""
+                                    statusText = "Pushed ${res.pushed}/${res.total} workouts$failedNote (next ${res.daysAhead}d)."
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    errorText = intervalsErrorMessage(e, "Failed to push upcoming workouts.", isDirect)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) { Text("Push 14d") }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@OutlinedButton
+                            busy = true
+                            errorText = null
+                            statusText = null
+                            scope.launch {
+                                try {
+                                    val res = container.intervalsBridge.syncRecent(daysBack = 14)
+                                    statusText = "Synced ${res.activitiesImported} activities, ${res.wellnessSynced} wellness days."
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    errorText = intervalsErrorMessage(e, "Failed to sync from Intervals.icu.", isDirect)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) { Text("Sync 14d") }
+                }
+            }
+            else -> {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Not connected",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            dialogError = null
+                            inputApiKey = ""
+                            showConnectDialog = true
+                        },
+                    ) { Text("Connect") }
+                }
+            }
+        }
+        statusText?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        errorText?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
     }
 }

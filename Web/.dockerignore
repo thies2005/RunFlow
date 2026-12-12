@@ -20,7 +20,8 @@ docker-compose*.yml
 
 # Build artifacts and development
 backups/
-scripts/
+scripts/*
+!scripts/seed-design-qa.ts
 .agent/
 tests/
 jest.config*

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 async function resolveUserId(request: NextRequest): Promise<string | undefined> {
-    return (await auth())?.user?.id ?? (await getAuthenticatedUser(request))?.id;
+    return (await getAuthenticatedUser(request))?.id;
 }
 
 export async function GET(request: NextRequest) {

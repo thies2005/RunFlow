@@ -9,7 +9,7 @@
 import { NextRequest } from 'next/server';
 import { POST } from '../route';
 
-jest.mock('@/auth', () => ({ auth: jest.fn() }));
+jest.mock('@/lib/mobile/auth', () => ({ getAuthenticatedUser: jest.fn() }));
 jest.mock('@/lib/rateLimit', () => ({
     checkRateLimitAsync: jest.fn().mockResolvedValue({ allowed: true }),
     getClientIdentifier: jest.fn(() => 'client-1'),
@@ -32,7 +32,7 @@ jest.mock('@/lib/errors/handler', () => ({
     handleError: jest.fn(() => new Response(JSON.stringify({ error: 'Internal server error' }), { status: 500 })),
 }));
 
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { lockHealthDataUser } from '@/lib/readiness/write';
 import { HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
@@ -48,7 +48,7 @@ function request(status: string) {
 describe('POST /api/calendar/status-tags after HEALTH_DATA consent was withdrawn', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'user-1', authMethod: 'session' });
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ healthTrackingEnabled: false });
         (prisma.userConsent.findFirst as jest.Mock).mockResolvedValue({ action: 'WITHDRAWN' });
         (prisma.calendarStatusTag.create as jest.Mock).mockImplementation(async ({ data }) => data);

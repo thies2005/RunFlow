@@ -95,6 +95,7 @@ class NetworkClient(
     fun invalidateConnection() {
         generation.incrementAndGet()
         okHttp.dispatcher.cancelAll()
+        if (streamingOkHttpInitialized) streamingOkHttp.dispatcher.cancelAll()
     }
     suspend fun <T> withConnectionFence(expected: Long, block: suspend () -> T): T = lifecycleMutex.withLock {
         val policy = settings?.settingsOnce()
@@ -285,13 +286,26 @@ class NetworkClient(
         .authenticator(tokenAuthenticator)
         .build() }
 
+    @Volatile private var streamingOkHttpInitialized = false
+
+    /**
+     * Shares connection pool, auth interceptor, and token authenticator with [okHttp],
+     * but grants a 120s read timeout for long-running Deep-mode AI Coach SSE streams.
+     */
+    val streamingOkHttp: OkHttpClient by lazy {
+        okHttp.newBuilder()
+            .readTimeout(120, TimeUnit.SECONDS)
+            .build()
+            .also { streamingOkHttpInitialized = true }
+    }
+
     init {
         if (serverUrlFlow == null) {
             originState.value = Result.success(baseUrl)
             originReady.complete(Unit)
         }
         else observeServerUrl(serverUrlFlow, scope)
-        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) okHttp.dispatcher.cancelAll() } } }
+        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) { okHttp.dispatcher.cancelAll(); if (streamingOkHttpInitialized) streamingOkHttp.dispatcher.cancelAll() } } } }
     }
 
     fun api(): RunFlowApi {

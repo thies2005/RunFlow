@@ -1400,6 +1400,42 @@ class RunFlowRepository(
             true
         }
 
+    suspend fun activityByIntervalsId(id: String): ActivityEntity? = activityDao.byIntervalsActivityId(id)
+
+    suspend fun importDailyIntervalsWellness(
+        day: LocalDate,
+        rhrBpm: Double?,
+        hrvMs: Double?,
+        sleepSecs: Double?,
+    ): Boolean = db.withTransaction {
+        val current = dailyEntryDao.byDate(day.toString())
+        val merged = com.runflow2.app.data.intervals.IntervalsMapping.mergeWellnessIntoEntry(
+            existing = current,
+            day = day,
+            rhrBpm = rhrBpm,
+            hrvMs = hrvMs,
+            sleepSecs = sleepSecs,
+        ) ?: return@withTransaction false
+        if (merged == current) return@withTransaction false
+        dailyEntryDao.upsert(merged.copy(score = null, state = null, confidence = null, componentScoresJson = null))
+        true
+    }
+
+    suspend fun upcomingWorkoutsForActiveGoal(daysAhead: Int): List<WorkoutEntity> {
+        val activeGoal = goalDao.observeActive().first() ?: return emptyList()
+        val today = LocalDate.now()
+        val end = today.plusDays((daysAhead - 1).coerceAtLeast(0).toLong())
+        val all = workoutDao.forGoal(activeGoal.id)
+        return all.filter { w ->
+            if (w.isCompleted) return@filter false
+            if (w.workoutType.equals("REST", ignoreCase = true)) return@filter false
+            val day = w.scheduledDateLocal?.takeIf { it.length >= 10 }?.substring(0, 10)
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?: Format.localDate(w.scheduledDate)
+            !day.isBefore(today) && !day.isAfter(end)
+        }.sortedBy { it.scheduledDate }
+    }
+
     internal val readinessConflicts: Flow<List<DailyEntryEntity>> = if (settings == null) {
         kotlinx.coroutines.flow.flowOf(emptyList())
     } else {

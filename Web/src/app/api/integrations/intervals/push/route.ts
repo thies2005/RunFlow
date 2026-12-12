@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { pushUpcomingWorkoutsToIntervals, pushWorkoutToIntervals } from '@/lib/integrations/intervals';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
@@ -15,8 +15,8 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
             const daysAhead = typeof record.daysAhead === 'number' && Number.isFinite(record.daysAhead)
                 ? record.daysAhead
                 : 14;
-            const result = await pushUpcomingWorkoutsToIntervals(session.user.id, daysAhead);
+            const result = await pushUpcomingWorkoutsToIntervals(user.id, daysAhead);
             return NextResponse.json(result);
         }
 
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'workoutId is required.' }, { status: 400 });
         }
 
-        const result = await pushWorkoutToIntervals(session.user.id, workoutId);
+        const result = await pushWorkoutToIntervals(user.id, workoutId);
         return NextResponse.json(result);
     } catch (error) {
         if (error instanceof Error && error.message.includes('Workout not found')) {

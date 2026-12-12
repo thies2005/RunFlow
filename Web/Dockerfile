@@ -31,7 +31,7 @@ RUN npx prisma generate
 RUN node -e ' \
   const fs = require("fs"), path = require("path"); \
   const src = "/app/node_modules", dst = "/tmp/prisma-deps/node_modules"; \
-  const seen = new Set(), q = ["prisma", "dotenv"]; \
+  const seen = new Set(), q = ["prisma", "dotenv", "bcryptjs", "@prisma/adapter-pg", "pg"]; \
   while (q.length) { \
     const pkg = q.shift(); \
     if (seen.has(pkg)) continue; \
@@ -90,6 +90,7 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src/generated ./src/generated
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
+COPY --from=builder /app/scripts/seed-design-qa.ts ./scripts/seed-design-qa.ts
 COPY --from=builder /tmp/prisma-deps/node_modules ./node_modules
 
 # Declare public build-time ARGs at end of runner stage so Coolify does not inject them after FROM

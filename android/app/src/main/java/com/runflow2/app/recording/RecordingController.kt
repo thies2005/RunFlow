@@ -208,7 +208,7 @@ class RecordingController(
             when {
                 w.sport.equals("BIKE", ignoreCase = true) || w.sport.equals("RIDE", ignoreCase = true) ||
                     w.workoutType in setOf("RIDE", "LONG_RIDE", "RIDE_INTERVALS", "CROSS_TRAIN") -> "RIDE"
-                w.sport.equals("SWIM", ignoreCase = true) || w.workoutType == "SWIM" -> "SWIM"
+                w.sport.equals("SWIM", ignoreCase = true) || w.workoutType in setOf("SWIM", "SWIM_DRILL", "OPEN_WATER_SWIM") -> "SWIM"
                 w.sport.equals("STRENGTH", ignoreCase = true) || w.workoutType == "STRENGTH" -> "WORKOUT"
                 else -> "RUN"
             }
@@ -244,15 +244,20 @@ class RecordingController(
         _voice.tryEmit(VoiceEvent.Started)
     }
 
-    private fun runName(w: WorkoutEntity): String = when (runCatching { WorkoutType.valueOf(w.workoutType) }.getOrDefault(WorkoutType.EASY)) {
-        WorkoutType.LONG_RUN -> "Long Run"
-        WorkoutType.TEMPO -> "Tempo Run"
-        WorkoutType.INTERVALS -> "Interval Session"
-        WorkoutType.FARTLEK -> "Fartlek"
-        WorkoutType.REPETITIONS -> "Repetition Session"
-        WorkoutType.RACE -> "Race"
-        WorkoutType.RECOVERY -> "Recovery Run"
-        else -> "Training Run"
+    private fun runName(w: WorkoutEntity): String {
+        w.customName?.takeIf { it.isNotBlank() }?.let { return it }
+        val type = runCatching { WorkoutType.valueOf(w.workoutType) }.getOrDefault(WorkoutType.EASY)
+        return when (type) {
+            WorkoutType.EASY -> "Training Run"
+            WorkoutType.LONG_RUN -> "Long Run"
+            WorkoutType.TEMPO -> "Tempo Run"
+            WorkoutType.INTERVALS -> "Interval Session"
+            WorkoutType.FARTLEK -> "Fartlek"
+            WorkoutType.REPETITIONS -> "Repetition Session"
+            WorkoutType.RACE -> "Race"
+            WorkoutType.RECOVERY -> "Recovery Run"
+            else -> type.label
+        }
     }
 
     fun beginCountdownTick() {

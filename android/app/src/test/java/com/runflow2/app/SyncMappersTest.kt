@@ -46,7 +46,8 @@ class SyncMappersTest {
     fun `server type mapping round-trips known types`() {
         assertEquals("WORKOUT", serverTypeFromLocal("STRENGTH"))
         assertEquals("RUN", serverTypeFromLocal("RUN"))
-        assertEquals("RIDE", localTypeFromServer("VIRTUAL_RIDE"))
+        assertEquals("VIRTUAL_RIDE", localTypeFromServer("VIRTUAL_RIDE"))
+        assertEquals("VIRTUAL_RIDE", serverTypeFromLocal("VIRTUAL_RIDE"))
         assertEquals("RUN", localTypeFromServer("run"))
         assertEquals("OTHER", localTypeFromServer(null))
         assertEquals("OTHER", localTypeFromServer("JETPACK"))
@@ -241,5 +242,31 @@ class SyncMappersTest {
         assertEquals(listOf(0.0, 5.0), withStreams.toCreateRequest().streams!!.time)
 
         assertNull(localActivity().toCreateRequest().streams) // nothing cached -> field omitted
+    }
+
+    @Test
+    fun `intervals wire payloads encode explicit fields and decode server keys`() {
+        val pushJson = com.runflow2.app.data.net.Api.json.encodeToString(
+            com.runflow2.app.data.net.PushIntervalsRequest.serializer(),
+            com.runflow2.app.data.net.PushIntervalsRequest(mode = "upcoming", daysAhead = 14),
+        )
+        assertTrue(pushJson.contains("\"mode\":\"upcoming\""))
+        assertTrue(pushJson.contains("\"daysAhead\":14"))
+
+        val patchJson = com.runflow2.app.data.net.Api.json.encodeToString(
+            com.runflow2.app.data.net.UpdateIntervalsSettingsRequest.serializer(),
+            com.runflow2.app.data.net.UpdateIntervalsSettingsRequest(autoPushWorkouts = true),
+        )
+        assertTrue(patchJson.contains("\"autoPushWorkouts\":true"))
+        assertTrue(!patchJson.contains("autoPullActivities"))
+
+        val syncResp = com.runflow2.app.data.net.Api.json.decodeFromString(
+            com.runflow2.app.data.net.SyncIntervalsResponse.serializer(),
+            """{"activitiesImported":3,"activitiesDeduplicated":1,"wellnessSynced":5,"pairedWorkouts":2}""",
+        )
+        assertEquals(3, syncResp.activitiesImported)
+        assertEquals(1, syncResp.activitiesDeduplicated)
+        assertEquals(5, syncResp.wellnessSynced)
+        assertEquals(2, syncResp.pairedWorkouts)
     }
 }

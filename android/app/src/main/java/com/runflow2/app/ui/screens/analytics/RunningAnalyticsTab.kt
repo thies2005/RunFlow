@@ -108,7 +108,7 @@ fun RunningAnalyticsTab(
                     trailing = {
                         val isServer = bundle.vdotSource == MetricSource.SERVER
                         Surface(
-                            color = if (isServer) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (isServer) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             shape = RoundedCornerShape(8.dp),
                         ) {
                             Row(

@@ -733,7 +733,7 @@ private fun CyclingPowerZoneDistributionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(20.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
             ) {
                 zones.forEachIndexed { i, z ->
                     val frac = z.seconds.toFloat() / totalSec

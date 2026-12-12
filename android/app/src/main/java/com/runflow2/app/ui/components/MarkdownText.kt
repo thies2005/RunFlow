@@ -19,7 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -42,9 +45,12 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    val blocks = remember(markdown) { MarkdownParser.parse(markdown) }
+    val sanitized = remember(markdown) { MarkdownParser.stripWidgetComments(markdown) }
+    val blocks = remember(sanitized) { MarkdownParser.parse(sanitized) }
     if (blocks.isEmpty()) {
-        Text(markdown, modifier, style = MaterialTheme.typography.bodyMedium, color = color)
+        if (sanitized.isNotEmpty()) {
+            Text(sanitized, modifier, style = MaterialTheme.typography.bodyMedium, color = color)
+        }
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -180,7 +186,23 @@ private fun inlineAnnotated(spans: List<MdSpan>, base: Color): androidx.compose.
                     SpanStyle(fontFamily = FontFamily.Monospace, background = base.copy(alpha = 0.12f)),
                 ) { append(span.text) }
                 is MdSpan.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(span.text) }
-                is MdSpan.Link -> withStyle(SpanStyle(color = linkColor)) { append(span.text) }
+                is MdSpan.Link -> {
+                    val safeUrl = span.url.trim()
+                    if (safeUrl.startsWith("https://", ignoreCase = true) || safeUrl.startsWith("http://", ignoreCase = true)) {
+                        withLink(
+                            LinkAnnotation.Url(
+                                url = safeUrl,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                                ),
+                            ),
+                        ) {
+                            append(span.text)
+                        }
+                    } else {
+                        withStyle(SpanStyle(color = linkColor)) { append(span.text) }
+                    }
+                }
             }
         }
     }

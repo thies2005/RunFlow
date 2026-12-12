@@ -158,7 +158,7 @@ internal class LegacyWorkspaceRecovery(context: Context) {
     private suspend fun exportCopy(copy: File): Backup {
         val migrated = Room.databaseBuilder(appContext, AppDatabase::class.java, copy.path)
             // Only the reviewed step is registered. Any other version fails instead of being recreated.
-            .addMigrations(AppDatabase.MIGRATION_18_19)
+            .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20)
             .build()
         try {
             // No settings are attached: nothing is read from or written to them, and a later

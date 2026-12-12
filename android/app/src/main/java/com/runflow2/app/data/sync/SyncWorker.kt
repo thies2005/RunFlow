@@ -22,9 +22,10 @@ class SyncWorker(appContext: Context, params: WorkerParameters) :
         val activation = inputData.getString(ACTIVATION)
         if (activation != null && activation != container.activationId) return Result.success()
         val result = container.runWorkspaceTask { container.syncManager.syncNow("worker") }
+        val intervalsRetry = container.runWorkspaceTask { container.intervalsBridge.runBackgroundSyncIfDirect() }
         val outcome = when {
+            result.failed > 0 || intervalsRetry -> Result.retry()
             result.skipped -> Result.success() // not logged in / offline — nothing to do
-            result.failed > 0 -> Result.retry()
             else -> Result.success()
         }
         AppLog.d("Sync", "worker finished: $result → $outcome")

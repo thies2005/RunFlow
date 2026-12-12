@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "runflow_settings")
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemePreset { ALPINE_COBALT, RUNFLOW_ORANGE, DYNAMIC }
 enum class DashboardLayout { HYBRID, RUNNING, CYCLING, SEPARATE, TRIATHLON }
 enum class DashboardWidget { EFFORT, SPORT, RECOVERY, FORM, PLAN, WORKOUT }
 enum class WorkoutCardStyle { COMPACT, DETAILED }
@@ -52,7 +53,8 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     val seeded: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val themePreset: ThemePreset = ThemePreset.ALPINE_COBALT,
+    val dynamicColor: Boolean = false,
     val amoledBlack: Boolean = false,
     val useImperial: Boolean = false,
     val voiceCoach: Boolean = true,
@@ -128,6 +130,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val SEEDED = booleanPreferencesKey(workspacePreference("seeded"))
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val USE_IMPERIAL = booleanPreferencesKey(workspacePreference("use_imperial"))
@@ -240,12 +243,19 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+        val resolvedPreset = p[Keys.THEME_PRESET]?.let { runCatching { ThemePreset.valueOf(it) }.getOrNull() }
+            ?: when (p[Keys.DYNAMIC_COLOR]) {
+                true -> ThemePreset.DYNAMIC
+                false -> ThemePreset.RUNFLOW_ORANGE
+                null -> ThemePreset.ALPINE_COBALT
+            }
         AppSettings(
             onboardingDone = p[Keys.ONBOARDING_DONE] ?: false,
             seeded = p[Keys.SEEDED] ?: false,
             themeMode = p[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
-            dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
+            themePreset = resolvedPreset,
+            dynamicColor = resolvedPreset == ThemePreset.DYNAMIC,
             amoledBlack = p[Keys.AMOLED_BLACK] ?: false,
             useImperial = p[Keys.USE_IMPERIAL] ?: false,
             voiceCoach = p[Keys.VOICE_COACH] ?: true,
@@ -308,8 +318,16 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     suspend fun setThemeMode(mode: ThemeMode) =
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
 
-    suspend fun setDynamicColor(enabled: Boolean) =
-        context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    suspend fun setThemePreset(preset: ThemePreset) = context.dataStore.edit {
+        it[Keys.THEME_PRESET] = preset.name
+        it[Keys.DYNAMIC_COLOR] = (preset == ThemePreset.DYNAMIC)
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) = context.dataStore.edit {
+        val preset = if (enabled) ThemePreset.DYNAMIC else ThemePreset.ALPINE_COBALT
+        it[Keys.THEME_PRESET] = preset.name
+        it[Keys.DYNAMIC_COLOR] = enabled
+    }
 
     suspend fun setAmoledBlack(enabled: Boolean) =
         context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }

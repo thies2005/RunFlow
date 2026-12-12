@@ -88,13 +88,14 @@ internal fun lchColor(l: Float, c: Float, h: Float): Color {
 
 /**
  * Material-style hue harmonization: rotates [this] toward [source]'s hue by
- * half the hue distance, capped at 15°, keeping chroma and tone.
+ * half the hue distance, capped at [maxRotation] degrees, keeping chroma and tone.
  */
-internal fun Lch.harmonizedToward(source: Lch): Lch {
+internal fun Lch.harmonizedToward(source: Lch, maxRotation: Float = 15f): Lch {
+    if (maxRotation <= 0f) return this
     var diff = source.h - h
     if (diff > 180f) diff -= 360f
     if (diff < -180f) diff += 360f
-    val rotation = minOf(abs(diff) * 0.5f, 15f) * (if (diff < 0) -1f else 1f)
+    val rotation = minOf(abs(diff) * 0.5f, maxRotation) * (if (diff < 0) -1f else 1f)
     var nh = h + rotation
     if (nh < 0) nh += 360f
     if (nh >= 360f) nh -= 360f

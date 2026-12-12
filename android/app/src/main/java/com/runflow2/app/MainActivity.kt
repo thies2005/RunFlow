@@ -10,7 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import com.runflow2.app.ui.theme.RunFlowTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
@@ -44,15 +45,17 @@ class MainActivity : ComponentActivity() {
                 // still discards the previous one's UI state.
                 key(container.workspace.storageKey) { RunFlowRoot(container = container) }
             } else {
-                MaterialTheme {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (unavailable) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Button(onClick = runFlowApp::initializeWorkspace) { Text("Retry opening workspace") }
-                                TextButton(onClick = runFlowApp::openOfflineAfterWorkspaceFailure) { Text("Open offline workspace") }
+                RunFlowTheme {
+                    Surface(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (unavailable) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Button(onClick = runFlowApp::initializeWorkspace) { Text("Retry opening workspace") }
+                                    TextButton(onClick = runFlowApp::openOfflineAfterWorkspaceFailure) { Text("Open offline workspace") }
+                                }
+                            } else {
+                                CircularProgressIndicator()
                             }
-                        } else {
-                            CircularProgressIndicator()
                         }
                     }
                 }

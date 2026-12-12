@@ -133,7 +133,7 @@ fun RunFlowRoot(container: AppContainer) {
             ThemeMode.LIGHT -> false
             ThemeMode.DARK -> true
         },
-        dynamicColor = settings.dynamicColor,
+        themePreset = settings.themePreset,
         amoledBlack = settings.amoledBlack,
     ) {
         val navController = rememberNavController()

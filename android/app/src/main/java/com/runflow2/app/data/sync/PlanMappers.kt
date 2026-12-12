@@ -73,23 +73,10 @@ internal fun planDayOnTheWire(canonicalDay: String?, legacyEpochMillis: Long): S
     parsePlanDate(canonicalDay)?.toString() ?: epochMillisToServerDate(legacyEpochMillis)
 
 private fun parseWorkoutType(raw: String?): WorkoutType =
-    raw?.let { runCatching { WorkoutType.valueOf(it) }.getOrNull() }
-        ?: when (raw) {
-            // server-only multi-sport types fold to their closest domain type
-            // (swims keep SWIM so pace chips label per 100m, matching the
-            // local engine's toDomainWorkoutType)
-            "SWIM_DRILL", "OPEN_WATER_SWIM" -> WorkoutType.SWIM
-            "BRICK" -> WorkoutType.CROSS_TRAIN
-            else -> WorkoutType.OTHER
-        }
+    raw?.let { runCatching { WorkoutType.valueOf(it) }.getOrNull() } ?: WorkoutType.OTHER
 
-private fun parsePhase(raw: String?): PlanPhase = when (raw) {
-    "ENDURANCE" -> PlanPhase.BASE
-    "MAINTAIN" -> PlanPhase.BUILD
-    "TUNE_UP" -> PlanPhase.PEAK
-    "MENTAL_PREP" -> PlanPhase.TAPER
-    else -> runCatching { PlanPhase.valueOf(raw ?: "") }.getOrDefault(PlanPhase.BASE)
-}
+private fun parsePhase(raw: String?): PlanPhase =
+    raw?.let { runCatching { PlanPhase.valueOf(it) }.getOrNull() } ?: PlanPhase.BASE
 
 fun parseRaceType(raw: String?): RaceType =
     runCatching { RaceType.valueOf(raw ?: "") }.getOrDefault(RaceType.NONE)
@@ -141,6 +128,8 @@ fun PlanWorkoutDto.toWorkoutEntity(goalId: String, dirty: Boolean = false): Work
         scheduledDate = dateMs,
         workoutType = parseWorkoutType(workoutType).name,
         phase = parsePhase(phase).name,
+        webWorkoutType = workoutType,
+        webPhase = phase,
         description = composeDescription(displayDesc ?: customName, description),
         targetDistanceKm = targetDistance?.let { it / 1000.0 },
         targetPaceSecPerKm = targetPace?.toInt(),

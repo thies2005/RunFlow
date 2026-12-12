@@ -31,8 +31,8 @@ object WorkoutMatcher {
     /** Normalizes workout sport or activity type to canonical strings: RUN, BIKE, SWIM, STRENGTH. */
     fun normalizeSport(raw: String): String = when (raw.trim().uppercase()) {
         "RUN", "EASY", "LONG_RUN", "TEMPO", "INTERVALS", "FARTLEK", "REPETITIONS", "RECOVERY", "RACE" -> "RUN"
-        "BIKE", "RIDE", "VIRTUAL_RIDE", "CYCLING" -> "BIKE"
-        "SWIM", "SWIMMING" -> "SWIM"
+        "BIKE", "RIDE", "LONG_RIDE", "RIDE_INTERVALS", "VIRTUAL_RIDE", "CYCLING" -> "BIKE"
+        "SWIM", "SWIM_DRILL", "OPEN_WATER_SWIM", "SWIMMING" -> "SWIM"
         "STRENGTH", "WORKOUT", "WEIGHT_TRAINING", "CROSS_FIT" -> "STRENGTH"
         else -> raw.trim().uppercase()
     }

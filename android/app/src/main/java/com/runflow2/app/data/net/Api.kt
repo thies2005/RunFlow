@@ -776,6 +776,102 @@ data class SendChatRequest(
     // When set, the server injects this activity's full context into the
     // coach's system prompt ("discuss this run" threads).
     val activityId: String? = null,
+    val activityIds: List<String>? = null,
+    val mode: String? = null,
+    val modelOverride: String? = null,
+)
+
+@Serializable
+data class AvailableModelDto(
+    val id: String,
+    val label: String,
+    val providerType: String = "",
+    val supportsReasoning: Boolean = false,
+    val tierHint: String = "balanced",
+)
+
+@Serializable
+data class AiModeDefaultsDto(
+    val fast: String? = null,
+    val deep: String? = null,
+)
+
+@Serializable
+data class AiSettingsResponseDto(
+    val availableModels: List<AvailableModelDto> = emptyList(),
+    val modeDefaults: AiModeDefaultsDto? = null,
+    val isByok: Boolean = false,
+)
+
+@Serializable
+data class PlanChangeApplyRequest(
+    val operations: kotlinx.serialization.json.JsonArray,
+    val expectedPlanRevision: Int,
+    val proposalHash: String,
+    val idempotencyKey: String,
+)
+
+@Serializable
+data class PlanChangeUndoRequest(
+    val receiptId: String,
+)
+
+// ---------- Intervals.icu integration ----------
+
+@Serializable
+data class IntervalsConnectionDto(
+    val id: String = "",
+    val externalAthleteId: String? = null,
+    val autoPullActivities: Boolean = true,
+    val autoPushWorkouts: Boolean = false,
+    val lastSyncAt: String? = null,
+    val lastSyncStatus: String? = null,
+    val lastError: String? = null,
+)
+
+@Serializable
+data class IntervalsConnectionResponse(
+    val connected: Boolean = false,
+    val connection: IntervalsConnectionDto? = null,
+)
+
+@Serializable
+data class ConnectIntervalsRequest(
+    val athleteId: String,
+    val apiKey: String,
+)
+
+@Serializable
+data class UpdateIntervalsSettingsRequest(
+    val autoPushWorkouts: Boolean? = null,
+    val autoPullActivities: Boolean? = null,
+)
+
+@Serializable
+data class PushIntervalsRequest(
+    val mode: String,
+    val daysAhead: Int,
+)
+
+@Serializable
+data class PushIntervalsResponse(
+    val pushed: Int = 0,
+    val failed: Int = 0,
+    val total: Int = 0,
+    val daysAhead: Int = 14,
+)
+
+@Serializable
+data class SyncIntervalsRequest(
+    val daysBack: Int,
+)
+
+@Serializable
+data class SyncIntervalsResponse(
+    val activitiesImported: Int = 0,
+    val activitiesDeduplicated: Int = 0,
+    val wellnessSynced: Int = 0,
+    val pairedWorkouts: Int = 0,
 )
 
 // ---------- readiness (daily health metrics + score sync) ----------
@@ -1102,4 +1198,38 @@ interface RunFlowApi {
     /** Per-activity thread ("discuss this run") — the server filters by activityId. */
     @GET("/api/ai/chat/history")
     suspend fun chatHistoryByActivity(@Query("activityId") activityId: String): ChatMessagesWrapper
+
+    @GET("/api/ai/settings")
+    suspend fun aiSettings(): AiSettingsResponseDto
+
+    @POST("/api/plan-advanced/{goalId}/plan-change/apply")
+    suspend fun applyPlanChange(
+        @Path("goalId") goalId: String,
+        @Body body: PlanChangeApplyRequest,
+    ): retrofit2.Response<JsonElement>
+
+    @POST("/api/plan-advanced/{goalId}/plan-change/undo")
+    suspend fun undoPlanChange(
+        @Path("goalId") goalId: String,
+        @Body body: PlanChangeUndoRequest,
+    ): retrofit2.Response<JsonElement>
+
+    // Intervals.icu two-way integration
+    @GET("/api/integrations/intervals/connection")
+    suspend fun intervalsConnection(): IntervalsConnectionResponse
+
+    @POST("/api/integrations/intervals/connection")
+    suspend fun connectIntervals(@Body body: ConnectIntervalsRequest): IntervalsConnectionResponse
+
+    @PATCH("/api/integrations/intervals/connection")
+    suspend fun updateIntervalsSettings(@Body body: UpdateIntervalsSettingsRequest): IntervalsConnectionResponse
+
+    @DELETE("/api/integrations/intervals/connection")
+    suspend fun disconnectIntervals(): retrofit2.Response<Unit>
+
+    @POST("/api/integrations/intervals/push")
+    suspend fun pushIntervalsWorkouts(@Body body: PushIntervalsRequest): PushIntervalsResponse
+
+    @POST("/api/integrations/intervals/sync")
+    suspend fun syncIntervals(@Body body: SyncIntervalsRequest): SyncIntervalsResponse
 }

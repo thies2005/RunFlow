@@ -51,7 +51,14 @@ enum class WorkoutType(val label: String) {
     REST("Rest"),
     CROSS_TRAIN("Cross Training"),
     RIDE("Ride"),
+    LONG_RIDE("Long Ride"),
+    RIDE_INTERVALS("Ride Intervals"),
     SWIM("Swim"),
+    SWIM_DRILL("Swim Drill"),
+    OPEN_WATER_SWIM("Open Water Swim"),
+    BRICK("Brick"),
+    TRANSITION_PRACTICE("Transition Practice"),
+    DOUBLE_DAY("Double Day"),
     STRENGTH("Strength"),
     OTHER("Workout"),
 }
@@ -64,6 +71,10 @@ enum class PlanPhase(val label: String) {
     TAPER("Taper"),
     RACE_WEEK("Race Week"),
     RECOVERY("Recovery"),
+    ENDURANCE("Endurance"),
+    TUNE_UP("Tune-Up"),
+    MENTAL_PREP("Mental Prep"),
+    MAINTAIN("Maintain"),
 }
 
 enum class Experience { BEGINNER, INTERMEDIATE, ADVANCED }

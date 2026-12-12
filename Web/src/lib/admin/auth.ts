@@ -193,7 +193,7 @@ export async function requireAdmin(request: NextRequest): Promise<{ admin: Admin
         }
     }
 
-    if (!isBearer && !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) {
+    if (!hasBearerScheme && !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) {
         if (!validateCsrfToken(request)) {
             return { error: csrfErrorResponse() };
         }

@@ -1,5 +1,4 @@
 import { prisma } from '@/lib/db';
-import { auth } from '@/auth';
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -10,9 +9,7 @@ type RouteContext = { params: Promise<{ goalId: string; subGoalId: string }> };
 
 async function authenticateUser(request: NextRequest): Promise<string | null> {
     const user = await getAuthenticatedUser(request);
-    if (user) return user.id;
-    const session = await auth();
-    return session?.user?.id ?? null;
+    return user?.id ?? null;
 }
 
 export async function PATCH(req: NextRequest, ctx: RouteContext) {

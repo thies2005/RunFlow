@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { Prisma } from '@/generated/prisma/browser';
 import {
@@ -38,14 +38,14 @@ async function getHighestEstimatedFtp(userId: string): Promise<number | null> {
     return highestEftp;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const authUser = await getAuthenticatedUser(request);
+        if (!authUser?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const userId = session.user.id;
+        const userId = authUser.id;
         const user = await prisma.user.findUnique({
             where: { id: userId },
             select: {
@@ -92,12 +92,12 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const authUser = await getAuthenticatedUser(request);
+        if (!authUser?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const userId = session.user.id;
+        const userId = authUser.id;
         const body = await request.json();
         const { ftpWatts, autoEstimateFtp, swimCssSecPer100m, matchToMyWhoosh, cyclingLthr } = body;
 

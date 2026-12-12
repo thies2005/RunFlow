@@ -241,7 +241,7 @@ function handleCors(request: NextRequest): NextResponse | null {
 
         if (origin && (allowedOrigins.includes(origin) || isSameOrigin)) {
             response.headers.set('Access-Control-Allow-Origin', origin);
-            response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+            response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
             response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token, Mcp-Session-Id');
             response.headers.set('Access-Control-Expose-Headers', 'Mcp-Session-Id, WWW-Authenticate');
             response.headers.set('Access-Control-Credentials', 'true');

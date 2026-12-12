@@ -48,7 +48,10 @@ import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.ActivityEntity
 import com.runflow2.app.domain.analytics.ActivityInput
 import com.runflow2.app.domain.analytics.AnalyticsBundle
+import com.runflow2.app.ui.components.MultiSportWeeklyVolumeBars
 import com.runflow2.app.ui.components.PmcChart
+import com.runflow2.app.ui.components.SportVolumeBucket
+import com.runflow2.app.ui.components.WeeklySportVolume
 import com.runflow2.app.ui.components.SectionTitle
 import com.runflow2.app.ui.components.StatTile
 import com.runflow2.app.ui.components.TsbBar
@@ -121,6 +124,21 @@ fun OverviewAnalyticsTab(
                         value = "${bundle.totalMovingHours.roundToInt()}h",
                         icon = Icons.Outlined.Timer,
                         accent = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                val weeklySportVolume = remember(activities, today) {
+                    buildWeeklySportVolume(activities, today, weeksCount = 16)
+                }
+                if (weeklySportVolume.any { it.totalHours > 0.0 }) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Weekly Volume (Time by Sport)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    MultiSportWeeklyVolumeBars(
+                        weeks = weeklySportVolume,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -547,4 +565,44 @@ private fun calculatePeriodSummaries(
         PeriodSummary("This Month", thisMonthKm, thisMonthSec, thisMonthTss, monthYoy),
         PeriodSummary("Year to Date", thisYearKm, thisYearSec, thisYearTss, yearYoy),
     )
+}
+
+private fun classifySportBucket(activityType: String): SportVolumeBucket {
+    return when (activityType.trim().uppercase()) {
+        "RUN", "TRAIL_RUN", "TRAILRUN", "VIRTUAL_RUN", "VIRTUALRUN", "TREADMILL" -> SportVolumeBucket.RUN
+        "RIDE", "VIRTUAL_RIDE", "VIRTUALRIDE", "GRAVEL_RIDE", "GRAVELRIDE",
+        "MOUNTAIN_BIKE_RIDE", "MOUNTAINBIKERIDE", "E_BIKE_RIDE", "EBIKERIDE",
+        "CYCLING", "BIKE", "HANDCYCLE", "VELOMOBILE" -> SportVolumeBucket.RIDE
+        "SWIM", "OPEN_WATER_SWIM", "OPENWATERSWIM" -> SportVolumeBucket.SWIM
+        "WEIGHT_TRAINING", "WEIGHTTRAINING", "WORKOUT", "STRENGTH",
+        "CROSSFIT", "YOGA", "PILATES" -> SportVolumeBucket.STRENGTH
+        else -> SportVolumeBucket.OTHER
+    }
+}
+
+private fun buildWeeklySportVolume(
+    activities: List<ActivityEntity>,
+    today: LocalDate,
+    weeksCount: Int = 16,
+): List<WeeklySportVolume> {
+    val currentMonday = today.with(DayOfWeek.MONDAY)
+    val startMonday = currentMonday.minusWeeks((weeksCount - 1).toLong())
+    val byWeek = mutableMapOf<LocalDate, MutableMap<SportVolumeBucket, Double>>()
+
+    activities.forEach { act ->
+        if (act.movingTimeSec <= 0) return@forEach
+        val monday = Format.localDate(act.startDate).with(DayOfWeek.MONDAY)
+        if (monday.isBefore(startMonday) || monday.isAfter(currentMonday)) return@forEach
+        val bucket = classifySportBucket(act.type)
+        val weekMap = byWeek.getOrPut(monday) { mutableMapOf() }
+        weekMap[bucket] = (weekMap[bucket] ?: 0.0) + (act.movingTimeSec / 3600.0)
+    }
+
+    return (0 until weeksCount).map { offset ->
+        val monday = startMonday.plusWeeks(offset.toLong())
+        WeeklySportVolume(
+            weekStart = monday,
+            hoursBySport = byWeek[monday]?.toMap().orEmpty(),
+        )
+    }
 }

@@ -70,25 +70,46 @@ export function validateEnvironmentVariables(): void {
     }
   }
 
+  const optionalValue = (name: (typeof OPTIONAL_ENV_VARS)[number]): string | undefined => {
+    const raw = process.env[name]
+    if (raw === undefined || raw.trim() === '') return undefined
+    return raw
+  }
+
   for (const envVar of OPTIONAL_ENV_VARS) {
-    const value = process.env[envVar]
+    const value = optionalValue(envVar)
     if (value && containsForbiddenPattern(value)) {
       errors.push(`Security: ${envVar} appears to be using a default/example value.`)
     }
   }
 
+  const normalizedJwtSecret = optionalValue('JWT_SECRET')
+  const normalizedStravaSecret = optionalValue('STRAVA_CLIENT_SECRET')
+
   const envConfig: Partial<EnvVarSchema> = {
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
     DATABASE_URL: process.env.DATABASE_URL,
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
-    JWT_SECRET: process.env.JWT_SECRET,
-    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET,
+    JWT_SECRET: normalizedJwtSecret,
+    STRAVA_CLIENT_SECRET: normalizedStravaSecret,
+  }
+
+  const failingVars = new Set<string>()
+  for (const envVar of REQUIRED_ENV_VARS) {
+    const value = process.env[envVar]
+    if (!value || containsForbiddenPattern(value)) failingVars.add(envVar)
+  }
+  for (const envVar of OPTIONAL_ENV_VARS) {
+    const value = optionalValue(envVar)
+    if (value && containsForbiddenPattern(value)) failingVars.add(envVar)
   }
 
   const validationResult = envVarSchema.safeParse(envConfig)
   if (!validationResult.success) {
     (validationResult.error as { issues: Array<{ path: (string | number)[]; message: string }> }).issues.forEach((err) => {
-      errors.push(`Validation error for ${err.path.join('.')}: ${err.message}`)
+      const varName = err.path.join('.')
+      if (varName) failingVars.add(varName)
+      errors.push(`Validation error for ${varName}: ${err.message}`)
     })
   }
 
@@ -96,8 +117,9 @@ export function validateEnvironmentVariables(): void {
     console.error('\n=== CONFIGURATION ERROR ===')
     errors.forEach(err => console.error(`  - ${err}`))
     console.error('===========================\n')
+    const summary = failingVars.size > 0 ? ` Invalid/missing: ${Array.from(failingVars).join(', ')}.` : ''
     throw new Error(
-      `Environment variable validation failed with ${errors.length} error(s).`
+      `Environment variable validation failed with ${errors.length} error(s).${summary}`
     )
   }
 
@@ -115,7 +137,7 @@ export function getValidatedEnv(): EnvVarSchema {
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET!,
     DATABASE_URL: process.env.DATABASE_URL!,
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,
-    JWT_SECRET: process.env.JWT_SECRET,
-    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET,
+    JWT_SECRET: process.env.JWT_SECRET?.trim() || undefined,
+    STRAVA_CLIENT_SECRET: process.env.STRAVA_CLIENT_SECRET?.trim() || undefined,
   }
 }

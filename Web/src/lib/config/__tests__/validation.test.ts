@@ -117,6 +117,36 @@ describe('Environment Validation', () => {
       expect(() => validateEnvironmentVariables()).toThrow('Environment variable validation failed');
       expect(consoleErrorSpy).toHaveBeenCalled();
     });
+
+    it('should treat empty or whitespace optional secrets as unset in production (Coolify preview compatibility)', () => {
+      Object.defineProperty(process.env, 'NODE_ENV', { value: 'production', writable: true });
+      process.env.NEXTAUTH_SECRET = 'super-secret-key-that-is-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+      process.env.ENCRYPTION_KEY = validEncryptionKey;
+      process.env.JWT_SECRET = '';
+      process.env.STRAVA_CLIENT_SECRET = '   ';
+
+      expect(() => validateEnvironmentVariables()).not.toThrow();
+    });
+
+    it('should name failing variables in the thrown error without leaking secret values', () => {
+      Object.defineProperty(process.env, 'NODE_ENV', { value: 'production', writable: true });
+      const badSecret = 'too-short-secret-value-xyz';
+      process.env.NEXTAUTH_SECRET = badSecret;
+      process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+      process.env.ENCRYPTION_KEY = 'not-valid-32-bytes';
+
+      try {
+        validateEnvironmentVariables();
+        throw new Error('Expected validation to throw');
+      } catch (err) {
+        const msg = (err as Error).message;
+        expect(msg).toContain('NEXTAUTH_SECRET');
+        expect(msg).toContain('ENCRYPTION_KEY');
+        expect(msg).not.toContain(badSecret);
+        expect(msg).not.toContain('not-valid-32-bytes');
+      }
+    });
   });
 
   describe('getValidatedEnv', () => {

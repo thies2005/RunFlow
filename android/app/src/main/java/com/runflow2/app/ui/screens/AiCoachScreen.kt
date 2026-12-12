@@ -1,9 +1,11 @@
 package com.runflow2.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,24 +17,45 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,25 +63,32 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardOptions
 import com.runflow2.app.AppContainer
+import com.runflow2.app.data.ai.CoachToolStatus
 import com.runflow2.app.data.db.ChatMessageEntity
+import com.runflow2.app.data.net.AvailableModelDto
+import com.runflow2.app.data.net.ChatSessionDto
+import com.runflow2.app.ui.components.CoachVisualCards
+import com.runflow2.app.ui.components.MarkdownText
+import com.runflow2.app.ui.theme.LocalRunFlowColors
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
 
 /**
- * AI coach chat: streamed answers from the RunFlow server, cached in Room so
- * the conversation can be reread offline. Requires sign-in. With a non-null
- * [activityId] (local row id) the screen becomes a "discuss this run" thread:
- * the server injects the activity's context into every prompt and history is
- * scoped to the activity.
+ * AI coach chat v2: streamed answers, live tool-status & thinking indicators,
+ * Fast/Deep mode + model picker, session switcher, Stop/Retry controls, and
+ * native CoachVisualCards cached in Room for offline review.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,45 +103,66 @@ fun AiCoachScreen(
     val connected = settings.connectionEnabled && settings.serverUrl.isNotBlank()
     val streaming by container.aiCoach.streaming.collectAsState()
     val error by container.aiCoach.error.collectAsState()
+    val lastFailedPrompt by container.aiCoach.lastFailedPrompt.collectAsState()
+    val toolStatuses by container.aiCoach.toolStatuses.collectAsState()
+    val thinkingText by container.aiCoach.thinkingText.collectAsState()
+    val sessions by container.aiCoach.sessions.collectAsState()
+    val availableModels by container.aiCoach.availableModels.collectAsState()
 
+    val uiScope = rememberCoroutineScope()
     var sessionId by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
+    var chatMode by rememberSaveable { mutableStateOf("fast") }
+    var selectedModelId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showModelMenu by remember { mutableStateOf(false) }
+    var showSessionsSheet by remember { mutableStateOf(false) }
 
-    // Activity thread target: the SERVER id the chat API understands, the
-    // display name, and the sport noun for wording ("run"/"ride"/"swim"…).
-    // Null when the row is local-only (no server context); the noun is kept
-    // separately so the unsynced hint can still say "this swim".
     var chatActivity by remember { mutableStateOf<ChatTarget?>(null) }
+    var activityResolved by remember(activityId) { mutableStateOf(activityId == null) }
     var activityNoun by remember { mutableStateOf("activity") }
     LaunchedEffect(activityId) {
-        if (activityId == null) return@LaunchedEffect
+        if (activityId == null) {
+            chatActivity = null
+            activityResolved = true
+            return@LaunchedEffect
+        }
+        activityResolved = false
         val a = container.repository.activity(activityId)
         activityNoun = com.runflow2.app.core.util.Format.activityNoun(a?.type)
         chatActivity = a
             ?.takeIf { it.serverId != null }
             ?.let { ChatTarget(it.serverId!!, it.name, activityNoun) }
+        activityResolved = true
     }
 
     val listState = rememberLazyListState()
 
-    // Resolve / create the chat session and refresh history when opening.
-    LaunchedEffect(auth.loggedIn, connected, chatActivity?.serverId) {
+    // Resolve / create the chat session, refresh history, sessions list, and AI settings.
+    LaunchedEffect(auth.loggedIn, connected, activityId, activityResolved, chatActivity?.serverId) {
+        if (!activityResolved) return@LaunchedEffect
+        if (activityId != null && chatActivity == null) {
+            sessionId = null
+            return@LaunchedEffect
+        }
         if (auth.loggedIn && connected) {
             loadError = null
             val target = chatActivity
             try {
                 val id = if (target != null) {
-                    container.aiCoach.ensureActivitySession(target.serverId).also {
-                        container.aiCoach.loadHistoryForActivity(target.serverId)
-                    }
+                    container.aiCoach.loadHistoryForActivity(target.serverId)
+                    container.aiCoach.ensureActivitySession(target.serverId)
                 } else {
                     container.aiCoach.ensureSession().also {
                         container.aiCoach.loadHistory(it)
                     }
                 }
                 sessionId = id
-            } catch (e: IOException) {
+                launch { container.aiCoach.loadAiSettings() }
+                if (activityId == null) {
+                    launch { container.aiCoach.refreshSessions() }
+                }
+            } catch (_: IOException) {
                 loadError = "Offline — cached conversation only."
                 sessionId = if (target != null) null else tryOfflineSession(container)
             } catch (e: HttpException) {
@@ -120,9 +171,47 @@ fun AiCoachScreen(
         }
     }
 
-    // Stop token streaming when leaving the screen.
     DisposableEffect(Unit) {
-        onDispose { container.aiCoach.cancelStreaming() }
+        onDispose {
+            container.aiCoach.cancelStreaming()
+            container.aiCoach.clearError()
+        }
+    }
+
+    val offline = !auth.loggedIn || !connected
+    val target = chatActivity
+
+    if (showSessionsSheet && target == null) {
+        SessionSwitcherSheet(
+            sessions = sessions,
+            activeSessionId = sessionId,
+            onDismiss = { showSessionsSheet = false },
+            onSelect = { chosen ->
+                showSessionsSheet = false
+                if (chosen.id != sessionId && !streaming) {
+                    sessionId = chosen.id
+                    uiScope.launch { container.aiCoach.selectSession(chosen.id) }
+                }
+            },
+            onDelete = { toDelete ->
+                uiScope.launch {
+                    val deleted = container.aiCoach.deleteSession(toDelete.id)
+                    if (deleted && toDelete.id == sessionId) {
+                        sessionId = runCatching { container.aiCoach.ensureSession() }.getOrNull()
+                        sessionId?.let { container.aiCoach.loadHistory(it) }
+                    }
+                }
+            },
+            onNewChat = {
+                showSessionsSheet = false
+                if (!streaming) {
+                    uiScope.launch {
+                        runCatching { container.aiCoach.newChat(forActivity = false) }
+                            .onSuccess { sessionId = it }
+                    }
+                }
+            },
+        )
     }
 
     Scaffold(
@@ -130,8 +219,9 @@ fun AiCoachScreen(
             TopAppBar(
                 title = {
                     Text(
-                        chatActivity?.name?.let { "Coach · $it" } ?: "AI Coach",
+                        target?.name?.let { "Coach · $it" } ?: "AI Coach",
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -140,22 +230,27 @@ fun AiCoachScreen(
                     }
                 },
                 actions = {
+                    if (target == null) {
+                        IconButton(
+                            onClick = {
+                                uiScope.launch { container.aiCoach.refreshSessions() }
+                                showSessionsSheet = true
+                            },
+                            enabled = !offline && !streaming && (activityId == null || target != null),
+                        ) {
+                            Icon(Icons.Outlined.History, contentDescription = "Chat history")
+                        }
+                    }
                     IconButton(
                         onClick = {
-                            if (!streaming && auth.loggedIn && connected) {
-                                container.appScope.launch {
-                                    runCatching { container.aiCoach.newChat() }
-                                        .onSuccess {
-                                            // A fresh session keeps an activity
-                                            // thread scoped: history reload is
-                                            // activity-filtered, only the
-                                            // server session id changes.
-                                            sessionId = it
-                                        }
+                            if (!streaming && !offline) {
+                                uiScope.launch {
+                                    runCatching { container.aiCoach.newChat(forActivity = target != null) }
+                                        .onSuccess { sessionId = it }
                                 }
                             }
                         },
-                        enabled = auth.loggedIn && connected && !streaming,
+                        enabled = !offline && !streaming && (activityId == null || target != null),
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = "New chat")
                     }
@@ -163,20 +258,17 @@ fun AiCoachScreen(
             )
         },
     ) { padding ->
-        val offline = !auth.loggedIn || !connected
-        val archived = container.aiCoach.observeArchivedMessages().collectAsState(initial = emptyList()).value
-        val target = chatActivity
-        val messages = if (offline) archived else if (target != null) {
-            container.aiCoach.observeMessagesForActivity(target.serverId)
-                .collectAsState(initial = emptyList()).value
-        } else {
-            sessionId
-                ?.let { container.aiCoach.observeMessages(it).collectAsState(initial = emptyList()).value }
-                ?: emptyList()
+        val messagesFlow = remember(offline, target?.serverId, sessionId) {
+            when {
+                offline -> container.aiCoach.observeArchivedMessages()
+                target != null -> container.aiCoach.observeMessagesForActivity(target.serverId)
+                sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
+                else -> kotlinx.coroutines.flow.flowOf(emptyList())
+            }
         }
+        val messages by messagesFlow.collectAsState(initial = emptyList())
 
-        // Auto-scroll to the newest message while streaming.
-        LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
+        LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length, toolStatuses.size) {
             if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
         }
 
@@ -188,10 +280,11 @@ fun AiCoachScreen(
         ) {
             Box(Modifier.weight(1f)) {
                 when {
+                    !auth.loggedIn -> SignInPlaceholder(onLogin = onLogin)
                     !offline && sessionId == null && loadError == null -> CircularProgressIndicator(
                         Modifier.align(Alignment.Center),
                     )
-                    !offline && activityId != null && target == null -> Column(
+                    !offline && activityId != null && activityResolved && target == null -> Column(
                         Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp),
@@ -209,33 +302,75 @@ fun AiCoachScreen(
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         EmptyConversation(offlineNote = offline || loadError != null, aboutNoun = target?.noun)
                         val err = error ?: loadError
                         if (err != null) {
-                            Text(
-                                err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                            ErrorRetryBanner(
+                                message = err,
+                                failedPrompt = lastFailedPrompt,
+                                onRetry = { prompt ->
+                                    val id = sessionId ?: return@ErrorRetryBanner
+                                    container.aiCoach.send(
+                                        sessionId = id,
+                                        text = prompt,
+                                        activityId = target?.serverId,
+                                        mode = chatMode,
+                                        modelOverride = selectedModelId,
+                                        onSessionReconciled = { sessionId = it },
+                                    )
+                                },
+                                onDismiss = { container.aiCoach.clearError() },
                             )
                         }
                     }
                     else -> LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 16.dp, vertical = 12.dp,
-                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(messages.size) { i -> MessageBubble(messages[i]) }
-                        if (loadError != null || error != null) {
-                            item {
-                                Text(
-                                    (error ?: loadError) ?: "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
+                        items(messages, key = { it.id }) { m ->
+                            MessageBubble(
+                                m = m,
+                                serverBaseUrl = settings.serverUrl,
+                                onApplyPlanChange = { goalId, ops, rev, hash ->
+                                    container.aiCoach.applyPlanChange(goalId, ops, rev, hash)
+                                },
+                                onUndoPlanChange = { goalId, receiptId ->
+                                    container.aiCoach.undoPlanChange(goalId, receiptId)
+                                },
+                                onPlanChanged = {
+                                    container.appScope.launch {
+                                        runCatching { container.syncManager.syncNow("ai_plan_change") }
+                                    }
+                                },
+                            )
+                        }
+                        if (streaming && (toolStatuses.isNotEmpty() || !thinkingText.isNullOrBlank())) {
+                            item(key = "live_status") {
+                                LiveStreamingStatus(toolStatuses = toolStatuses, thinkingText = thinkingText)
+                            }
+                        }
+                        val err = error ?: loadError
+                        if (err != null) {
+                            item(key = "error_banner") {
+                                ErrorRetryBanner(
+                                    message = err,
+                                    failedPrompt = lastFailedPrompt,
+                                    onRetry = { prompt ->
+                                        val id = sessionId ?: return@ErrorRetryBanner
+                                        container.aiCoach.send(
+                                            sessionId = id,
+                                            text = prompt,
+                                            activityId = target?.serverId,
+                                            mode = chatMode,
+                                            modelOverride = selectedModelId,
+                                            onSessionReconciled = { sessionId = it },
+                                        )
+                                    },
+                                    onDismiss = { container.aiCoach.clearError() },
                                 )
                             }
                         }
@@ -243,58 +378,81 @@ fun AiCoachScreen(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Row(
-                    Modifier
+            if (auth.loggedIn) {
+                ModeAndModelBar(
+                    mode = chatMode,
+                    onModeChange = { chatMode = it },
+                    availableModels = availableModels,
+                    selectedModelId = selectedModelId,
+                    onSelectModel = { selectedModelId = it },
+                    showModelMenu = showModelMenu,
+                    onShowModelMenu = { showModelMenu = it },
+                    enabled = !offline && !streaming && (activityId == null || target != null),
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    TextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        placeholder = {
-                            Text("Ask about this ${target?.noun ?: "training"}…")
-                        },
-                        modifier = Modifier.weight(1f),
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions.Default,
-                        enabled = !offline && !streaming,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    FilledIconButton(
-                        onClick = {
-                            val id = sessionId ?: return@FilledIconButton
-                            container.aiCoach.send(id, input, target?.serverId)
-                            input = ""
-                        },
-                        enabled = !offline && !streaming && input.isNotBlank() && sessionId != null,
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        TextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            placeholder = {
+                                Text("Ask about this ${target?.noun ?: "training"}…")
+                            },
+                            modifier = Modifier.weight(1f),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions.Default,
+                            enabled = !offline && !streaming && (activityId == null || target != null),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                            ),
+                        )
+                        Spacer(Modifier.width(4.dp))
                         if (streaming) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
+                            FilledIconButton(
+                                onClick = { container.aiCoach.cancelStreaming() },
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                            ) {
+                                Icon(Icons.Outlined.Stop, contentDescription = "Stop generating")
+                            }
                         } else {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.Send,
-                                contentDescription = "Send",
-                            )
+                            FilledIconButton(
+                                onClick = {
+                                    val id = sessionId ?: return@FilledIconButton
+                                    val prompt = input.trim()
+                                    if (prompt.isEmpty()) return@FilledIconButton
+                                    input = ""
+                                    container.aiCoach.send(
+                                        sessionId = id,
+                                        text = prompt,
+                                        activityId = target?.serverId,
+                                        mode = chatMode,
+                                        modelOverride = selectedModelId,
+                                        onSessionReconciled = { sessionId = it },
+                                    )
+                                },
+                                enabled = !offline && input.isNotBlank() && sessionId != null,
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send")
+                            }
                         }
                     }
                 }
@@ -304,16 +462,316 @@ fun AiCoachScreen(
 }
 
 @Composable
-private fun MessageBubble(m: ChatMessageEntity) {
+private fun ModeAndModelBar(
+    mode: String,
+    onModeChange: (String) -> Unit,
+    availableModels: List<AvailableModelDto>,
+    selectedModelId: String?,
+    onSelectModel: (String?) -> Unit,
+    showModelMenu: Boolean,
+    onShowModelMenu: (Boolean) -> Unit,
+    enabled: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = mode == "fast",
+            onClick = { onModeChange("fast") },
+            enabled = enabled,
+            label = { Text("Fast", style = MaterialTheme.typography.labelMedium) },
+            leadingIcon = { Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        )
+        FilterChip(
+            selected = mode == "deep",
+            onClick = { onModeChange("deep") },
+            enabled = enabled,
+            label = { Text("Deep", style = MaterialTheme.typography.labelMedium) },
+            leadingIcon = { Icon(Icons.Outlined.Psychology, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        )
+        if (availableModels.isNotEmpty()) {
+            Box {
+                val activeLabel = availableModels.firstOrNull { it.id == selectedModelId }?.label ?: "Auto"
+                FilterChip(
+                    selected = selectedModelId != null,
+                    onClick = { onShowModelMenu(true) },
+                    enabled = enabled,
+                    label = {
+                        Text(
+                            activeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                )
+                DropdownMenu(
+                    expanded = showModelMenu,
+                    onDismissRequest = { onShowModelMenu(false) },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Auto (mode default)") },
+                        onClick = {
+                            onSelectModel(null)
+                            onShowModelMenu(false)
+                        },
+                    )
+                    availableModels.forEach { m ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    m.label,
+                                    fontWeight = if (m.id == selectedModelId) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                onSelectModel(m.id)
+                                onShowModelMenu(false)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveStreamingStatus(
+    toolStatuses: List<CoachToolStatus>,
+    thinkingText: String?,
+) {
+    val sem = LocalRunFlowColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        toolStatuses.forEach { tool ->
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when (tool.status) {
+                        "done" -> Icon(
+                            Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = sem.good,
+                        )
+                        "error" -> Icon(
+                            Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        else -> CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        tool.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (!thinkingText.isNullOrBlank()) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        thinkingText.trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorRetryBanner(
+    message: String,
+    failedPrompt: String?,
+    onRetry: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            if (!failedPrompt.isNullOrBlank()) {
+                TextButton(onClick = { onRetry(failedPrompt) }) {
+                    Icon(
+                        Icons.Outlined.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Dismiss error",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionSwitcherSheet(
+    sessions: List<ChatSessionDto>,
+    activeSessionId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (ChatSessionDto) -> Unit,
+    onDelete: (ChatSessionDto) -> Unit,
+    onNewChat: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Coach Conversations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onNewChat) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("New chat")
+                }
+            }
+            HorizontalDivider()
+            if (sessions.isEmpty()) {
+                Text(
+                    "No previous conversations yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(sessions, key = { it.id }) { s ->
+                        val isActive = s.id == activeSessionId
+                        Surface(
+                            onClick = { onSelect(s) },
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        s.title?.takeIf { it.isNotBlank() } ?: "Coaching session",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val stamp = (s.updatedAt ?: s.createdAt)?.take(10).orEmpty()
+                                    if (stamp.isNotBlank()) {
+                                        Text(
+                                            stamp,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { onDelete(s) }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete conversation",
+                                        tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(
+    m: ChatMessageEntity,
+    serverBaseUrl: String,
+    onApplyPlanChange: suspend (goalId: String, operations: kotlinx.serialization.json.JsonArray, expectedPlanRevision: Int, proposalHash: String) -> com.runflow2.app.data.ai.PlanChangeActionResult,
+    onUndoPlanChange: suspend (goalId: String, receiptId: String) -> com.runflow2.app.data.ai.PlanChangeActionResult,
+    onPlanChanged: () -> Unit,
+) {
     val isUser = m.role == "user"
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
     ) {
-        val shown = m.content.ifBlank { "…" }
+        val shown = m.content.ifBlank { if (m.cardsJson != null) "" else "…" }
         Box(
             Modifier
-                .widthIn(max = 340.dp)
+                .widthIn(max = 348.dp)
                 .clip(
                     RoundedCornerShape(
                         topStart = 16.dp,
@@ -335,12 +793,23 @@ private fun MessageBubble(m: ChatMessageEntity) {
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             } else {
-                // assistant replies arrive as markdown (web renders the same
-                // content with react-markdown) — headings, lists, bold, code
-                com.runflow2.app.ui.components.MarkdownText(
-                    markdown = shown,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!m.cardsJson.isNullOrBlank()) {
+                        CoachVisualCards(
+                            cardsJson = m.cardsJson,
+                            serverBaseUrl = serverBaseUrl,
+                            onApplyPlanChange = onApplyPlanChange,
+                            onUndoPlanChange = onUndoPlanChange,
+                            onPlanChanged = onPlanChanged,
+                        )
+                    }
+                    if (shown.isNotBlank()) {
+                        MarkdownText(
+                            markdown = shown,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }

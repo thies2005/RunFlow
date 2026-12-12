@@ -1,5 +1,6 @@
 package com.runflow2.app
 
+import com.runflow2.app.data.ai.SseEvent
 import com.runflow2.app.data.ai.SseParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -91,5 +92,25 @@ class SseParserTest {
         assertEquals(listOf("ok"), out)
         assertEquals("AI provider is temporarily rate-limited.", p.errorPayload)
         assertEquals("RATE_LIMITED", p.errorCode)
+    }
+
+    @Test
+    fun `feedEvents parses v2 sessionId thinking toolStatus card token and done`() {
+        val p = SseParser()
+        val events = p.feedEvents(
+            "data: {\"sessionId\":\"srv-42\"}\n\n" +
+                "data: {\"thinking\":\"Checking decoupling...\"}\n\n" +
+                "data: {\"toolStatus\":{\"id\":\"t1\",\"name\":\"compare_workouts\",\"label\":\"Comparing runs\",\"status\":\"running\"}}\n\n" +
+                "data: {\"card\":{\"type\":\"decoupling_trends\",\"data\":{\"sport\":\"RUN\"}}}\n\n" +
+                "data: {\"token\":\"Solid aerobic base.\"}\n\n" +
+                "data: [DONE]\n\n"
+        )
+        assertTrue(events.any { it == SseEvent.SessionId("srv-42") })
+        assertTrue(events.any { it == SseEvent.Thinking("Checking decoupling...") })
+        assertTrue(events.any { it == SseEvent.ToolStatus("t1", "compare_workouts", "Comparing runs", "running") })
+        assertTrue(events.any { it is SseEvent.Card && it.rawJson.contains("decoupling_trends") })
+        assertTrue(events.any { it == SseEvent.Token("Solid aerobic base.") })
+        assertTrue(events.last() == SseEvent.Done)
+        assertTrue(p.isDone)
     }
 }

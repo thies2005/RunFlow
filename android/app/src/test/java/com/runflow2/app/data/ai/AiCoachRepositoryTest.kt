@@ -207,6 +207,112 @@ class AiCoachRepositoryTest {
         assertTrue(db.chatDao().observeForSession("s5").first().isEmpty())
     }
 
+
+    @Test
+    fun `send persists v2 visual cards reconciles sessionId and passes mode and modelOverride`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "data: {\"sessionId\":\"srv-reconciled\"}\n\n" +
+                        "data: {\"card\":{\"type\":\"decoupling_trends\",\"data\":{\"sport\":\"RUN\",\"points\":[]}}}\n\n" +
+                        "data: {\"token\":\"Great durability.\"}\n\n" +
+                        "data: [DONE]\n\n"
+                )
+        )
+
+        var reconciled: String? = null
+        coach.send(
+            sessionId = "local-s1",
+            text = "How is my decoupling?",
+            mode = "deep",
+            modelOverride = "gemini-2.5-pro",
+            onSessionReconciled = { reconciled = it },
+        )
+        awaitStreamingFinished()
+
+        assertEquals("srv-reconciled", reconciled)
+        val req = server.takeRequest()
+        val reqBody = req.body.readUtf8()
+        assertTrue(reqBody.contains("\"mode\":\"deep\""))
+        assertTrue(reqBody.contains("\"modelOverride\":\"gemini-2.5-pro\""))
+
+        val msgs = db.chatDao().observeForSession("srv-reconciled").first()
+        assertEquals(2, msgs.size)
+        assertEquals("Great durability.", msgs[1].content)
+        assertTrue(msgs[1].cardsJson?.contains("decoupling_trends") == true)
+    }
+
+    @Test
+    fun `ensureActivitySession reuses cached activity session and newChat forActivity preserves main session`() = runBlocking {
+        settings.setAiSessionId("main-session")
+        db.chatDao().upsert(
+            com.runflow2.app.data.db.ChatMessageEntity(
+                id = "m1",
+                sessionId = "act-session-99",
+                role = "user",
+                content = "How was my pacing?",
+                createdAt = 1000L,
+                activityId = "act-1",
+            )
+        )
+
+        assertEquals("act-session-99", coach.ensureActivitySession("act-1"))
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("{\"session\":{\"id\":\"act-fresh-2\"}}")
+        )
+        val fresh = coach.newChat(forActivity = true)
+        assertEquals("act-fresh-2", fresh)
+        assertEquals("main-session", settings.settingsOnce().aiSessionId)
+    }
+
+    @Test
+    fun `markdown parser strips meal and water widget HTML comments`() {
+        val blocks = com.runflow2.app.core.text.MarkdownParser.parse(
+            "Logged your recovery meal!\n<!-- MEAL_LOGGED_WIDGET:{\"calories\":650} -->\n<!-- WATER_LOGGED_WIDGET:{\"ml\":500} -->"
+        )
+        assertEquals(1, blocks.size)
+        val para = blocks[0] as com.runflow2.app.core.text.MdBlock.Paragraph
+        assertEquals("Logged your recovery meal!", para.spans.joinToString("") { it.text })
+    }
+
+    @Test
+    fun `applyPlanChange and undoPlanChange handle success and 409 conflict`() = runBlocking {
+        settings.setUploadPlansEnabled(true)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("{\"receiptId\":\"rcpt-123\"}")
+        )
+        val ops = kotlinx.serialization.json.JsonArray(emptyList())
+        val applied = coach.applyPlanChange("goal-1", ops, 3, "hash-abc")
+        assertEquals(PlanChangeActionResult.Applied("rcpt-123"), applied)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(409)
+                .addHeader("Content-Type", "application/json")
+                .setBody("{\"error\":\"Revision conflict\"}")
+        )
+        val conflict = coach.undoPlanChange("goal-1", "rcpt-123")
+        assertTrue(conflict is PlanChangeActionResult.Conflict)
+    }
+
+
+    @Test
+    fun `applyPlanChange returns clear consent error when uploadPlansEnabled is false`() = runBlocking {
+        settings.setUploadPlansEnabled(false)
+        val res = coach.applyPlanChange("goal-1", kotlinx.serialization.json.JsonArray(emptyList()), 1, "hash-1")
+        assertTrue(res is PlanChangeActionResult.Error)
+        assertTrue((res as PlanChangeActionResult.Error).message.contains("Plan Upload"))
+    }
+
     private suspend fun awaitStreamingFinished() {
         coach.streaming.first { !it }
     }

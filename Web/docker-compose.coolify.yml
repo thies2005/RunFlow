@@ -24,6 +24,10 @@ services:
       - |
           psql -h db -U ${POSTGRES_USER:-runflow} -d ${POSTGRES_DB:-runflow} -c "DELETE FROM public._prisma_migrations WHERE migration_name IN ('00000000000000_init', '20250212120000_optimize_activity_indexes', '20260513120000_add_advanced_plan_features');" 2>/dev/null || true
           node node_modules/prisma/build/index.js migrate deploy
+          if [ -n "$$PREVIEW_DEV_PASSWORD" ]; then
+            echo "[preview-seed] PREVIEW_DEV_PASSWORD is set; seeding preview QA account (qa@runflow.local)..."
+            ALLOW_QA_SEED=1 QA_PASSWORD="$$PREVIEW_DEV_PASSWORD" node node_modules/jiti/lib/jiti-cli.mjs scripts/seed-design-qa.ts || echo "[preview-seed] Warning: preview seed failed (continuing startup)"
+          fi
           exec node server.js
     # Coolify reads SERVICE_FQDN_APP to route external traffic here
     # Note: The healthcheck with a 300s start_period serves as a readiness check
@@ -47,6 +51,7 @@ services:
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - ALLOW_SIGNUPS=${ALLOW_SIGNUPS:-true}
+      - PREVIEW_DEV_PASSWORD=${PREVIEW_DEV_PASSWORD:-}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_ACCESS_EXPIRY=${JWT_ACCESS_EXPIRY:-24h}
       - JWT_REFRESH_EXPIRY=${JWT_REFRESH_EXPIRY:-30d}

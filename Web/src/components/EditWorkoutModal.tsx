@@ -3,10 +3,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { AlertCircle, CalendarDays, Clock, Link2, Route, Save, Trash2 } from 'lucide-react';
+import { AlertCircle, CalendarDays, Clock, Layers, Link2, Route, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
 import ActivityPicker from './ActivityPicker';
+import { StructuredWorkoutEditor } from './Editor/StructuredWorkoutEditor';
 import { Modal } from '@/components/ui/Modal';
 import type { Workout } from '@/lib/types';
+import type { StructuredWorkoutV2 } from '@/lib/plans/structured';
 
 interface EditWorkoutModalProps {
     isOpen: boolean;
@@ -83,6 +85,9 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
     const [isCompleted, setIsCompleted] = useState(false);
     const [linkedActivityId, setLinkedActivityId] = useState<string | null>(null);
     const [wasCompleted, setWasCompleted] = useState(false);
+    const [activeTab, setActiveTab] = useState<'basic' | 'intervals'>('basic');
+    const [structuredSteps, setStructuredSteps] = useState<StructuredWorkoutV2 | null>(null);
+    const [structuredDirty, setStructuredDirty] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const isSwim = SWIM_TYPES.has(type);
@@ -107,6 +112,9 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
             setIsCompleted(Boolean(initialCompleteRef.current || workout.isCompleted));
             setWasCompleted(Boolean(workout.isCompleted));
             setLinkedActivityId(workout.linkedActivityId || null);
+            setStructuredSteps(((workout as unknown as { structuredSteps?: StructuredWorkoutV2 | null }).structuredSteps) ?? null);
+            setStructuredDirty(false);
+            setActiveTab('basic');
         } else if (defaultDate) {
             setType('EASY');
             setDescription('Easy Run');
@@ -117,6 +125,9 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
             setIsCompleted(false);
             setWasCompleted(false);
             setLinkedActivityId(null);
+            setStructuredSteps(null);
+            setStructuredDirty(false);
+            setActiveTab('basic');
         }
     }, [isOpen, workout, defaultDate]);
 
@@ -131,7 +142,7 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
                 : Math.max(0, Math.round(readNumber(distanceKm) * 1000));
             const targetDuration = Math.max(0, Math.round(readNumber(durationMin) * 60));
 
-            const payload = {
+            const payload: Record<string, unknown> = {
                 workoutType: type,
                 description: description.trim(),
                 scheduledDate: date,
@@ -140,6 +151,9 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
                 isCompleted,
                 linkedActivityId: isCompleted ? linkedActivityId : null,
             };
+            if (structuredDirty && structuredSteps && type !== 'REST') {
+                payload.structuredSteps = structuredSteps;
+            }
 
             const useAdvancedRoute = Boolean(goalId);
             const url = useAdvancedRoute
@@ -207,9 +221,37 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
             isOpen={isOpen}
             onClose={onClose}
             title={workout ? 'Edit Workout' : 'Add Workout'}
-            maxWidth="lg"
+            maxWidth={activeTab === 'intervals' ? '2xl' : 'lg'}
         >
             <div className="space-y-5">
+                {type !== 'REST' && (
+                    <div className="flex gap-1 rounded-lg border border-line bg-surface p-1">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('basic')}
+                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                                activeTab === 'basic'
+                                    ? 'bg-accent-orange text-white shadow-sm'
+                                    : 'text-foreground-muted hover:text-foreground'
+                            }`}
+                        >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            Details
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('intervals')}
+                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                                activeTab === 'intervals'
+                                    ? 'bg-accent-orange text-white shadow-sm'
+                                    : 'text-foreground-muted hover:text-foreground'
+                            }`}
+                        >
+                            <Layers className="h-3.5 w-3.5" />
+                            Intervals (Structured)
+                        </button>
+                    </div>
+                )}
                 {error && (
                     <div className="flex items-center gap-2 rounded-md border border-negative/20 bg-negative/10 px-3 py-2 text-sm text-negative">
                         <AlertCircle className="h-4 w-4 shrink-0" />
@@ -217,6 +259,33 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
                     </div>
                 )}
 
+                {activeTab === 'intervals' && type !== 'REST' ? (
+                    <div className="max-h-[60vh] overflow-y-auto pr-1">
+                        <StructuredWorkoutEditor
+                            value={structuredSteps}
+                            workoutType={type}
+                            targetDistance={isSwim ? readNumber(distanceM) : Math.round(readNumber(distanceKm) * 1000)}
+                            targetDuration={Math.round(readNumber(durationMin) * 60)}
+                            onChange={(next) => {
+                                setStructuredSteps(next);
+                                setStructuredDirty(true);
+                            }}
+                            onSummaryChange={(summary) => {
+                                if (summary.targetDuration > 0) {
+                                    setDurationMin(`${Math.round(summary.targetDuration / 60)}`);
+                                }
+                                if (summary.targetDistance > 0) {
+                                    if (isSwim) {
+                                        setDistanceM(`${Math.round(summary.targetDistance)}`);
+                                    } else {
+                                        setDistanceKm(`${(summary.targetDistance / 1000).toFixed(1)}`);
+                                    }
+                                }
+                            }}
+                        />
+                    </div>
+                ) : (
+                <>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="space-y-1.5">
                         <span className="text-xs font-medium text-foreground-muted">Workout Type</span>
@@ -327,6 +396,9 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
                     </div>
                 )}
 
+
+                </>
+                )}
 
                 <div className="flex gap-3 pt-1">
                     {workout && (

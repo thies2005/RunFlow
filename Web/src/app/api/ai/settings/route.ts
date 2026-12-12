@@ -4,37 +4,46 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { getUsageStats } from '@/lib/ai';
 import { getAvailableModelsForUser } from '@/lib/ai/routing';
 import { encryptToken } from '@/lib/crypto';
 import { handleError } from '@/lib/errors/handler';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET - Get user's AI settings
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const userId = session.user.id;
+        const userId = user.id;
 
         // Get user settings
         const settings = await prisma.userAiSettings.findUnique({
             where: { userId },
         });
 
-        // Don't return the full API key for security
+        // Never expose ciphertext slices for encrypted API keys
         const safeSettings = settings ? {
             ...settings,
-            customApiKey: settings.customApiKey ? `••••••••${settings.customApiKey.slice(-4)}` : null,
+            customApiKey: settings.customApiKey ? '••••••••' : null,
             hasCustomApiKey: Boolean(settings.customApiKey),
         } : null;
 
@@ -69,11 +78,19 @@ export async function GET() {
  * PUT - Update user's AI settings
  */
 export async function PUT(request: NextRequest) {
-    const session = await auth();
+    const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.settings);
+    if (!rateLimitResult.allowed) {
+        return NextResponse.json(
+            { error: 'Too many requests' },
+            { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+        );
+    }
 
-    if (!session?.user?.id) {
+    const user = await getAuthenticatedUser(request);
+    if (!user?.id) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const userId = user.id;
 
     try {
         const body = await request.json();
@@ -104,7 +121,7 @@ export async function PUT(request: NextRequest) {
 
         // Get current settings to check adminAllowed
         const currentSettings = await prisma.userAiSettings.findUnique({
-            where: { userId: session.user.id }
+            where: { userId }
         });
 
         // Enforce adminAllowed
@@ -132,9 +149,9 @@ export async function PUT(request: NextRequest) {
         }
 
         const settings = await prisma.userAiSettings.upsert({
-            where: { userId: session.user.id },
+            where: { userId },
             create: {
-                userId: session.user.id,
+                userId,
                 ...updateData,
             },
             update: updateData,
@@ -147,7 +164,7 @@ export async function PUT(request: NextRequest) {
             // Find activities that don't have feedback yet (using subquery avoidance via NOT IN)
             const activitiesWithoutFeedback = await prisma.activity.findMany({
                 where: {
-                    userId: session.user.id,
+                    userId,
                     aiFeedback: { is: null }
                 },
                 orderBy: { startDate: 'desc' },
@@ -157,7 +174,7 @@ export async function PUT(request: NextRequest) {
 
             if (activitiesWithoutFeedback.length > 0) {
                 await enqueueFeedbackJobsForActivities(
-                    session.user.id,
+                    userId,
                     activitiesWithoutFeedback.map((activity) => activity.id),
                     10
                 );
@@ -166,7 +183,7 @@ export async function PUT(request: NextRequest) {
 
         const safeSettings = settings ? {
             ...settings,
-            customApiKey: settings.customApiKey ? `••••••••${settings.customApiKey.slice(-4)}` : null,
+            customApiKey: settings.customApiKey ? '••••••••' : null,
             hasCustomApiKey: Boolean(settings.customApiKey),
         } : null;
 

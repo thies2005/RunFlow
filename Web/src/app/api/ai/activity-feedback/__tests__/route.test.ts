@@ -6,11 +6,7 @@ import { GET, POST } from '../route';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { generateAndSaveActivityFeedback } from '@/lib/ai/feedback';
-import { auth } from '@/auth';
-
-jest.mock('@/auth', () => ({
-    auth: jest.fn(),
-}));
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 
 jest.mock('@/lib/mobile/auth', () => ({
     getAuthenticatedUser: jest.fn(),
@@ -38,8 +34,9 @@ jest.mock('@/lib/ai/feedback', () => ({
 describe('GET /api/ai/activity-feedback', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        (auth as jest.Mock).mockResolvedValue({
-            user: { id: 'user-1' },
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue({
+            id: 'user-1',
+            authMethod: 'session',
         });
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue({
             id: 'activity-1',
@@ -81,7 +78,7 @@ describe('GET /api/ai/activity-feedback', () => {
     });
 
     it('should return 401 without authentication', async () => {
-        (auth as jest.Mock).mockResolvedValue(null);
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue(null);
 
         const mockRequest = new NextRequest('http://localhost:3000/api/ai/activity-feedback?activityId=activity-1');
 
@@ -122,13 +119,14 @@ describe('GET /api/ai/activity-feedback', () => {
 describe('POST /api/ai/activity-feedback', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        (auth as jest.Mock).mockResolvedValue({
-            user: { id: 'user-1' },
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue({
+            id: 'user-1',
+            authMethod: 'session',
         });
     });
 
     it('should return 401 without authentication', async () => {
-        (auth as jest.Mock).mockResolvedValue(null);
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue(null);
 
         const mockRequest = new NextRequest('http://localhost:3000/api/ai/activity-feedback', {
             method: 'POST',

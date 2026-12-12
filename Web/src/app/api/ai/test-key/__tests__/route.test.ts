@@ -5,8 +5,8 @@
 import { POST } from '../route';
 import { NextRequest, NextResponse } from 'next/server';
 
-jest.mock('@/auth', () => ({
-    auth: jest.fn(),
+jest.mock('@/lib/mobile/auth', () => ({
+    getAuthenticatedUser: jest.fn(),
 }));
 
 jest.mock('@/lib/db', () => ({
@@ -33,7 +33,7 @@ jest.mock('@/lib/rateLimit', () => ({
     RATE_LIMITS: { settings: {} },
 }));
 
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { requireAdmin } from '@/lib/admin/auth';
 import { testAiConfig, tryDecryptAiKey } from '@/lib/ai/providers';
@@ -45,7 +45,7 @@ describe('POST /api/ai/test-key', () => {
     });
 
     it('allows NextAuth user session with apiKey even when an admin cookie exists without x-csrf-token', async () => {
-        (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1', isAdmin: false } });
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'user-1', authMethod: 'session' });
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ isAdmin: false });
 
         const req = new NextRequest('http://localhost:3000/api/ai/test-key', {
@@ -103,7 +103,7 @@ describe('POST /api/ai/test-key', () => {
     });
 
     it('rejects unauthenticated requests even if providerId is omitted', async () => {
-        (auth as jest.Mock).mockResolvedValue(null);
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue(null);
 
         const req = new NextRequest('http://localhost:3000/api/ai/test-key', {
             method: 'POST',

@@ -494,19 +494,19 @@ fun SettingsScreen(
                     title = "Voice coach",
                     subtitle = "Km splits, pace warnings, structured-step cues",
                     checked = settings.voiceCoach,
-                    onChecked = { scope.launch { container.settings.setVoiceCoach(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setVoiceCoach(it) } },
                 )
                 SwitchRow(
                     title = "Auto-pause",
                     subtitle = "Pause the timer automatically when you stop",
                     checked = settings.autoPause,
-                    onChecked = { scope.launch { container.settings.setAutoPause(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setAutoPause(it) } },
                 )
                 SwitchRow(
                     title = "GPS-Smoothing (Kalman)",
                     subtitle = "Smooth noisy fixes and drop GPS spikes from distance & route",
                     checked = settings.gpsSmoothing,
-                    onChecked = { scope.launch { container.settings.setGpsSmoothing(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setGpsSmoothing(it) } },
                 )
             }
 
@@ -518,7 +518,7 @@ fun SettingsScreen(
                     title = "Match to MyWhoosh",
                     subtitle = "Match cycling workouts to closest MyWhoosh workout & enable custom .zwo export",
                     checked = settings.matchToMyWhoosh,
-                    onChecked = { scope.launch { container.settings.setMatchToMyWhoosh(it) } },
+                    onCheckedChange = { scope.launch { container.settings.setMatchToMyWhoosh(it) } },
                 )
             }
 
@@ -873,9 +873,10 @@ fun SettingsScreen(
                     }
                 }
 
-                if (auth.loggedIn && settings.connectionEnabled && settings.serverUrl.isNotBlank()) {
-                    IntervalsIcuSection(container = container, serverUrl = settings.serverUrl)
-                }
+                IntervalsIcuSection(
+                    container = container,
+                    modeKey = Triple(auth.loggedIn, settings.connectionEnabled, settings.serverUrl),
+                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1347,8 +1348,13 @@ private fun ThemePresetPicker(
     }
 }
 
-private fun intervalsErrorMessage(err: Throwable, fallback: String): String {
+private fun intervalsErrorMessage(
+    err: Throwable,
+    fallback: String,
+    isDirectMode: Boolean,
+): String {
     if (err is CancellationException) throw err
+    if (err is IllegalArgumentException) return err.message ?: fallback
     if (err is IOException) return "Network error — check your connection and try again."
     if (err is retrofit2.HttpException) {
         val rawBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
@@ -1359,8 +1365,16 @@ private fun intervalsErrorMessage(err: Throwable, fallback: String): String {
             }.getOrNull()
         }
         return when (err.code()) {
-            401 -> parsed ?: "Session expired — sign in again to manage Intervals.icu."
-            403 -> parsed ?: "Health data access is required to sync from Intervals.icu."
+            401 -> parsed ?: if (isDirectMode) {
+                "Invalid Intervals.icu Athlete ID or API key."
+            } else {
+                "Session expired — sign in again to manage Intervals.icu."
+            }
+            403 -> parsed ?: if (isDirectMode) {
+                "Intervals.icu rejected access — check your Athlete ID and API key."
+            } else {
+                "Health data access is required to sync from Intervals.icu."
+            }
             429 -> parsed ?: "Too many requests — please wait a moment and try again."
             else -> parsed ?: fallback
         }
@@ -1369,10 +1383,14 @@ private fun intervalsErrorMessage(err: Throwable, fallback: String): String {
 }
 
 @Composable
-private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
+private fun IntervalsIcuSection(
+    container: AppContainer,
+    modeKey: Triple<Boolean, Boolean, String>,
+) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(com.runflow2.app.data.intervals.IntervalsMode.DIRECT) }
     var connected by remember { mutableStateOf(false) }
     var athleteId by remember { mutableStateOf<String?>(null) }
     var autoPush by remember { mutableStateOf(false) }
@@ -1386,22 +1404,36 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
 
     suspend fun refreshStatus() {
         loading = true
+        val resolvedMode = container.intervalsBridge.currentMode()
+        if (resolvedMode != mode) {
+            mode = resolvedMode
+            connected = false
+            athleteId = null
+            autoPush = false
+            statusText = null
+            errorText = null
+        }
         try {
-            val resp = container.network.api().intervalsConnection()
-            connected = resp.connected
-            athleteId = resp.connection?.externalAthleteId
-            autoPush = resp.connection?.autoPushWorkouts ?: false
-            errorText = resp.connection?.lastError
+            val st = container.intervalsBridge.status()
+            mode = st.mode
+            connected = st.connected
+            athleteId = st.athleteId
+            autoPush = st.autoPushWorkouts
+            errorText = st.lastError
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            errorText = intervalsErrorMessage(e, "Could not load Intervals.icu status.")
+            errorText = intervalsErrorMessage(
+                e,
+                "Could not load Intervals.icu status.",
+                isDirectMode = resolvedMode == com.runflow2.app.data.intervals.IntervalsMode.DIRECT,
+            )
         } finally {
             loading = false
         }
     }
 
-    LaunchedEffect(serverUrl) { refreshStatus() }
+    LaunchedEffect(modeKey) { refreshStatus() }
 
     fun dismissConnectDialog() {
         if (busy) return
@@ -1410,6 +1442,8 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
         inputApiKey = ""
     }
 
+    val isDirect = mode == com.runflow2.app.data.intervals.IntervalsMode.DIRECT
+
     if (showConnectDialog) {
         AlertDialog(
             onDismissRequest = { dismissConnectDialog() },
@@ -1417,7 +1451,11 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Enter your Intervals.icu Athlete ID (e.g. i12345) and API key from Intervals.icu Developer Settings.",
+                        if (isDirect) {
+                            "Connect directly from this device — no RunFlow server required. Enter your Intervals.icu Athlete ID (e.g. i12345 or 0) and API key from Intervals.icu Developer Settings."
+                        } else {
+                            "Enter your Intervals.icu Athlete ID (e.g. i12345) and API key from Intervals.icu Developer Settings."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1458,23 +1496,23 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
                         val trimmedApiKey = inputApiKey.trim()
                         scope.launch {
                             try {
-                                val resp = container.network.api().connectIntervals(
-                                    com.runflow2.app.data.net.ConnectIntervalsRequest(
-                                        athleteId = trimmedAthleteId,
-                                        apiKey = trimmedApiKey,
-                                    )
-                                )
-                                connected = resp.connected
-                                athleteId = resp.connection?.externalAthleteId ?: trimmedAthleteId
-                                autoPush = resp.connection?.autoPushWorkouts ?: false
+                                val st = container.intervalsBridge.connect(trimmedAthleteId, trimmedApiKey)
+                                mode = st.mode
+                                connected = st.connected
+                                athleteId = st.athleteId ?: trimmedAthleteId
+                                autoPush = st.autoPushWorkouts
                                 inputApiKey = ""
                                 dialogError = null
-                                statusText = "Connected to Intervals.icu."
+                                statusText = if (st.mode == com.runflow2.app.data.intervals.IntervalsMode.DIRECT) {
+                                    "Connected directly to Intervals.icu (on-device bridge)."
+                                } else {
+                                    "Connected to Intervals.icu."
+                                }
                                 showConnectDialog = false
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Throwable) {
-                                dialogError = intervalsErrorMessage(e, "Failed to connect Intervals.icu.")
+                                dialogError = intervalsErrorMessage(e, "Failed to connect Intervals.icu.", isDirect)
                             } finally {
                                 busy = false
                             }
@@ -1493,6 +1531,11 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
             "Intervals.icu",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            if (isDirect) "Direct on-device bridge · no server required" else "Synced via RunFlow server",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         when {
             loading -> Text(
@@ -1516,8 +1559,7 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
                             statusText = null
                             scope.launch {
                                 try {
-                                    val resp = container.network.api().disconnectIntervals()
-                                    if (!resp.isSuccessful) throw retrofit2.HttpException(resp)
+                                    container.intervalsBridge.disconnect()
                                     connected = false
                                     athleteId = null
                                     autoPush = false
@@ -1525,7 +1567,7 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Throwable) {
-                                    errorText = intervalsErrorMessage(e, "Could not disconnect Intervals.icu.")
+                                    errorText = intervalsErrorMessage(e, "Could not disconnect Intervals.icu.", isDirect)
                                 } finally {
                                     busy = false
                                 }
@@ -1549,17 +1591,14 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
                                 errorText = null
                                 scope.launch {
                                     try {
-                                        val resp = container.network.api().updateIntervalsSettings(
-                                            com.runflow2.app.data.net.UpdateIntervalsSettingsRequest(autoPushWorkouts = checked)
-                                        )
-                                        autoPush = resp.connection?.autoPushWorkouts ?: checked
+                                        autoPush = container.intervalsBridge.setAutoPush(checked)
                                         statusText = if (autoPush) "Auto-push enabled." else "Auto-push disabled."
                                     } catch (e: CancellationException) {
                                         autoPush = previous
                                         throw e
                                     } catch (e: Throwable) {
                                         autoPush = previous
-                                        errorText = intervalsErrorMessage(e, "Failed to update auto-push setting.")
+                                        errorText = intervalsErrorMessage(e, "Failed to update auto-push setting.", isDirect)
                                     } finally {
                                         busy = false
                                     }
@@ -1594,15 +1633,13 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
                             statusText = null
                             scope.launch {
                                 try {
-                                    val res = container.network.api().pushIntervalsWorkouts(
-                                        com.runflow2.app.data.net.PushIntervalsRequest(mode = "upcoming", daysAhead = 14)
-                                    )
+                                    val res = container.intervalsBridge.pushUpcoming(daysAhead = 14)
                                     val failedNote = if (res.failed > 0) " (${res.failed} failed)" else ""
                                     statusText = "Pushed ${res.pushed}/${res.total} workouts$failedNote (next ${res.daysAhead}d)."
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Throwable) {
-                                    errorText = intervalsErrorMessage(e, "Failed to push upcoming workouts.")
+                                    errorText = intervalsErrorMessage(e, "Failed to push upcoming workouts.", isDirect)
                                 } finally {
                                     busy = false
                                 }
@@ -1619,14 +1656,12 @@ private fun IntervalsIcuSection(container: AppContainer, serverUrl: String) {
                             statusText = null
                             scope.launch {
                                 try {
-                                    val res = container.network.api().syncIntervals(
-                                        com.runflow2.app.data.net.SyncIntervalsRequest(daysBack = 14)
-                                    )
+                                    val res = container.intervalsBridge.syncRecent(daysBack = 14)
                                     statusText = "Synced ${res.activitiesImported} activities, ${res.wellnessSynced} wellness days."
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Throwable) {
-                                    errorText = intervalsErrorMessage(e, "Failed to sync from Intervals.icu.")
+                                    errorText = intervalsErrorMessage(e, "Failed to sync from Intervals.icu.", isDirect)
                                 } finally {
                                     busy = false
                                 }

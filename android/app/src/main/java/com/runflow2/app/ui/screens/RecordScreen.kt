@@ -315,7 +315,10 @@ private fun RecordIdle(
             }
 
             workout?.let { wk ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("Planned workout")
                         Text(Format.workoutInstructions(wk.description, unit, wk.webWorkoutType != null), style = MaterialTheme.typography.bodyMedium)
@@ -422,12 +425,12 @@ private fun CountdownOverlay(seconds: Int) {
                 if (seconds > 0) "$seconds" else "GO!",
                 style = MaterialTheme.typography.displayLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
+                color = Color.White,
             )
             Text(
                 "Starting your run",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.80f),
             )
         }
     }

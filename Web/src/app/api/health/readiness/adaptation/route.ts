@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { serializeAdaptedWorkout, parseDateOnly } from '@/lib/readiness/serialization';
 import type { WorkoutType } from '@/generated/prisma/client';
@@ -38,8 +39,16 @@ const patchSchema = z
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.general);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -54,7 +63,7 @@ export async function GET(request: NextRequest) {
         // web card treats a null response as "no adaptation today".
         const record = await prisma.adaptedWorkout.findFirst({
             where: {
-                userId: session.user.id,
+                userId: user.id,
                 date: { gte: date, lt: dayEnd },
             },
             orderBy: { date: 'desc' },
@@ -72,8 +81,16 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const rateLimitResult = await checkRateLimitAsync(getClientIdentifier(request), RATE_LIMITS.settings);
+        if (!rateLimitResult.allowed) {
+            return NextResponse.json(
+                { error: 'Too many requests' },
+                { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+            );
+        }
+
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -87,7 +104,7 @@ export async function PATCH(request: NextRequest) {
         }
 
         const { adaptationId, originalWorkoutId, action } = parsed.data;
-        const userId = session.user.id;
+        const userId = user.id;
 
         const existing = await prisma.adaptedWorkout.findFirst({
             where: {

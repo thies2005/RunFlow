@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { saveIntervalsConnection, updateIntervalsConnectionSettings } from '@/lib/integrations/intervals';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -15,13 +15,13 @@ export async function GET(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const conn = await prisma.syncConnection.findUnique({
-            where: { userId_provider: { userId: session.user.id, provider: 'INTERVALS_ICU' } },
+            where: { userId_provider: { userId: user.id, provider: 'INTERVALS_ICU' } },
             select: {
                 id: true,
                 provider: true,
@@ -69,8 +69,8 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'athleteId and apiKey are required.' }, { status: 400 });
         }
 
-        const connection = await saveIntervalsConnection(session.user.id, athleteId, apiKey);
+        const connection = await saveIntervalsConnection(user.id, athleteId, apiKey);
         return NextResponse.json({ connected: true, connection }, { status: 201 });
     } catch (error) {
         if (error instanceof Error && (error.message.includes('Invalid Intervals.icu') || error.message.includes('authentication failed'))) {
@@ -113,8 +113,8 @@ export async function PATCH(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -146,7 +146,7 @@ export async function PATCH(request: NextRequest) {
             return NextResponse.json({ error: 'No valid settings provided.' }, { status: 400 });
         }
 
-        const updated = await updateIntervalsConnectionSettings(session.user.id, updates);
+        const updated = await updateIntervalsConnectionSettings(user.id, updates);
         return NextResponse.json({
             connected: true,
             connection: {
@@ -174,13 +174,13 @@ export async function DELETE(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         await prisma.syncConnection.deleteMany({
-            where: { userId: session.user.id, provider: 'INTERVALS_ICU' },
+            where: { userId: user.id, provider: 'INTERVALS_ICU' },
         });
 
         return NextResponse.json({ disconnected: true });

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
@@ -7,7 +6,7 @@ import { serializeDailyRecord, parseDateOnly } from '@/lib/readiness/serializati
 
 export async function GET(request: NextRequest) {
     try {
-        const userId = (await auth())?.user?.id ?? (await getAuthenticatedUser(request))?.id;
+        const userId = (await getAuthenticatedUser(request))?.id;
         if (!userId) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }

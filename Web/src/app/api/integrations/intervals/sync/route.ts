@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { syncIntervalsForUser } from '@/lib/integrations/intervals';
 import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -16,12 +16,12 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        if (await healthDataConsentWithdrawn(session.user.id)) {
+        if (await healthDataConsentWithdrawn(user.id)) {
             return NextResponse.json(
                 { error: 'Health data consent is required before syncing activities from Intervals.icu.' },
                 { status: 403 }
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
             : {};
         const daysBack = typeof body.daysBack === 'number' && Number.isFinite(body.daysBack) ? body.daysBack : 14;
 
-        const result = await syncIntervalsForUser(session.user.id, daysBack);
+        const result = await syncIntervalsForUser(user.id, daysBack);
         return NextResponse.json(result);
     } catch (error) {
         if (error instanceof Error && error.message.includes('not configured')) {

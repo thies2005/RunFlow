@@ -104,7 +104,7 @@ export async function PUT(
         }
 
         const body = await request.json();
-        const { name, type, trainingType, averageWatts, maxWatts, npWatts, bikeTss } = body;
+        const { name, type, trainingType, averageWatts, maxWatts, npWatts, bikeTss, notes, description } = body;
 
         const VALID_ACTIVITY_TYPES = new Set(['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER']);
         const VALID_WORKOUT_TYPES = new Set([
@@ -136,6 +136,10 @@ export async function PUT(
         if (bikeTss !== undefined && !isValidBoundedNum(bikeTss, 2000)) {
             return errorResponses.badRequest('bikeTss must be between 0 and 2000');
         }
+        const resolvedDescription = notes !== undefined ? notes : description;
+        if (resolvedDescription !== undefined && resolvedDescription !== null && (typeof resolvedDescription !== 'string' || resolvedDescription.length > 2000)) {
+            return errorResponses.badRequest('notes/description must be a string up to 2000 characters');
+        }
 
         const data: Record<string, unknown> = {};
         if (name !== undefined) data.name = name.trim();
@@ -145,6 +149,7 @@ export async function PUT(
         if (maxWatts !== undefined) data.maxWatts = maxWatts;
         if (npWatts !== undefined) data.npWatts = npWatts;
         if (bikeTss !== undefined) data.bikeTss = bikeTss;
+        if (resolvedDescription !== undefined) data.description = resolvedDescription;
 
         if (Object.keys(data).length === 0) {
             return errorResponses.badRequest('No fields to update');

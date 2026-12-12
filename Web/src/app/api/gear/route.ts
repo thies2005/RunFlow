@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
@@ -23,14 +23,14 @@ export async function GET(request: NextRequest) {
         if (!rateLimitResult.allowed) {
             return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
         }
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const [gearList, activityStats] = await Promise.all([
             prisma.gear.findMany({
-                where: { userId: session.user.id },
+                where: { userId: user.id },
                 include: {
                     components: {
                         orderBy: [{ isRetired: 'asc' }, { installedAt: 'desc' }],
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
             }),
             prisma.activity.groupBy({
                 by: ['gearId'],
-                where: { userId: session.user.id, gearId: { not: null } },
+                where: { userId: user.id, gearId: { not: null } },
                 _sum: { distance: true },
                 _count: { _all: true },
             }),
@@ -100,8 +100,8 @@ export async function POST(request: NextRequest) {
         if (!rateLimitResult.allowed) {
             return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rateLimitResult) });
         }
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(request);
+        if (!user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -120,13 +120,13 @@ export async function POST(request: NextRequest) {
         const created = await prisma.$transaction(async (tx) => {
             if (data.isPrimary) {
                 await tx.gear.updateMany({
-                    where: { userId: session.user.id, type: data.type, isPrimary: true },
+                    where: { userId: user.id, type: data.type, isPrimary: true },
                     data: { isPrimary: false },
                 });
             }
             return tx.gear.create({
                 data: {
-                    userId: session.user.id,
+                    userId: user.id,
                     name: data.name,
                     type: data.type,
                     brand: data.brand ?? null,

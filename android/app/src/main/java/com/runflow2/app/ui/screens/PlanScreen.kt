@@ -914,6 +914,7 @@ private fun WorkoutCard(
 /** Workout types that can carry a structured (warmup/main/cooldown) definition. */
 val STRUCTURED_WORKOUT_TYPES = setOf(
     WorkoutType.INTERVALS, WorkoutType.REPETITIONS, WorkoutType.TEMPO, WorkoutType.FARTLEK,
+    WorkoutType.RIDE_INTERVALS,
 )
 
 // The clickable ListItem overloads (which own `enabled`) are Expressive APIs.
@@ -1061,7 +1062,7 @@ private fun WorkoutActionSheet(
             }
             val canExportZwo = workout.structuredStepsJson != null ||
                 workout.sport.equals("BIKE", ignoreCase = true) ||
-                type in setOf(WorkoutType.RIDE, WorkoutType.CROSS_TRAIN, WorkoutType.INTERVALS, WorkoutType.TEMPO)
+                type in setOf(WorkoutType.RIDE, WorkoutType.LONG_RIDE, WorkoutType.RIDE_INTERVALS, WorkoutType.CROSS_TRAIN, WorkoutType.INTERVALS, WorkoutType.TEMPO)
             if (canExportZwo) {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 ListItem(
@@ -1480,7 +1481,7 @@ private fun ComplianceProgressBar(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(3.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Box(
             modifier = Modifier

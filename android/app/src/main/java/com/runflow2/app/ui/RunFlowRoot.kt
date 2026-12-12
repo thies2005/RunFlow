@@ -79,6 +79,7 @@ import com.runflow2.app.ui.screens.RecordScreen
 import com.runflow2.app.ui.screens.SettingsScreen
 import com.runflow2.app.ui.screens.StructuredEditorScreen
 import com.runflow2.app.ui.theme.RunFlowTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -305,7 +306,7 @@ fun RunFlowRoot(container: AppContainer) {
 
                 composable(Routes.DATA_SOURCE_SETUP) {
                     fun finishOnboarding(configureServer: Boolean) {
-                        navigationScope.launch {
+                        navigationScope.launch(Dispatchers.Main.immediate) {
                             container.settings.setOnboardingDone()
                             if (navController.currentDestination?.route != Routes.DATA_SOURCE_SETUP) return@launch
                             navController.navigate(Routes.DASHBOARD) {

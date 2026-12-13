@@ -12,7 +12,10 @@ WORKDIR /app
 
 # Install dependencies with cache and memory limit
 COPY package.json package-lock.json* ./
-ENV NODE_OPTIONS="--max-old-space-size=4096"
+ARG BUILD_MAX_OLD_SPACE_SIZE=4096
+ENV NODE_OPTIONS="--max-old-space-size=${BUILD_MAX_OLD_SPACE_SIZE}"
+ARG NEXT_BUILD_CPUS=2
+ENV NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS}
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --prefer-offline --no-audit --no-fund
 
@@ -60,7 +63,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV SENTRY_DISABLE_SOURCEMAP_UPLOAD=1
 ENV NEXT_SKIP_TYPECHECK=1
-ENV NODE_OPTIONS="--max-old-space-size=6144"
+ENV NODE_OPTIONS="--max-old-space-size=${BUILD_MAX_OLD_SPACE_SIZE}"
 
 RUN --mount=type=cache,target=/app/.next/cache \
     npm run build
@@ -90,7 +93,6 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src/generated ./src/generated
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
-COPY --from=builder /app/scripts/seed-design-qa.ts ./scripts/seed-design-qa.ts
 COPY --from=builder /tmp/prisma-deps/node_modules ./node_modules
 
 # Declare public build-time ARGs at end of runner stage so Coolify does not inject them after FROM

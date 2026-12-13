@@ -165,7 +165,7 @@ const nextConfig = {
     experimental: {
         webpackBuildWorker: true,
         parallelServerBuildTraces: true,
-        cpus: 4,
+        cpus: Number(process.env.NEXT_BUILD_CPUS) || 2,
         optimizePackageImports: [
             "lucide-react",
             "date-fns",

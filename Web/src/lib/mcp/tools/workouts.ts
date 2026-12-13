@@ -124,6 +124,67 @@ export function normalizeMcpStructuredSteps(
     return parsed;
 }
 
+function swapIfInverted(a: number | null | undefined, b: number | null | undefined): [number | null, number | null] {
+    if (typeof a === 'number' && typeof b === 'number' && a > b) {
+        return [b, a];
+    }
+    return [a ?? null, b ?? null];
+}
+
+function auditMcpStructuredSteps(
+    structured: StructuredWorkoutV2,
+    sport: 'RUN' | 'BIKE' | 'SWIM' | 'STRENGTH',
+    explicitDurationSec: number | null,
+    summaryDurationSec: number,
+    workoutLabel: string,
+    warningsOut?: string[]
+): void {
+    const flat = flattenStructuredWorkout(structured);
+    let hasLapPress = false;
+    let hasHrOnlyStep = false;
+
+    for (const step of flat) {
+        if (step.duration.type === 'lap_press') {
+            hasLapPress = true;
+        }
+        if (step.duration.type === 'distance' && sport === 'RUN' && step.duration.meters < 100) {
+            warningsOut?.push(
+                `${workoutLabel}: step "${step.label || step.kind}" is ${step.duration.meters}m (<100m); GPS watches may struggle with sub-100m auto-lap steps.`
+            );
+        }
+        if (step.target?.type === 'pace') {
+            const isSwimUnit = sport === 'SWIM' || step.target.unit === 'sec_per_100m';
+            const minAllowed = isSwimUnit ? 45 : 120;
+            const maxAllowed = isSwimUnit ? 300 : 1200;
+            const unitName = isSwimUnit ? 'sec/100m' : 'sec/km';
+            for (const bound of [step.target.min, step.target.max]) {
+                if (typeof bound === 'number' && (bound < minAllowed || bound > maxAllowed)) {
+                    throw new McpUserError(
+                        `Invalid pace target ${bound} ${unitName} on step "${step.label || step.kind}" (expected ${minAllowed}-${maxAllowed} ${unitName}). Pass seconds, not decimal minutes.`
+                    );
+                }
+            }
+        } else if (step.target?.type === 'hr' || (!step.target && step.hrZone != null)) {
+            hasHrOnlyStep = true;
+        }
+    }
+
+    if (
+        explicitDurationSec &&
+        explicitDurationSec > 0 &&
+        summaryDurationSec > 0 &&
+        !hasLapPress &&
+        !hasHrOnlyStep
+    ) {
+        const diffRatio = Math.abs(summaryDurationSec - explicitDurationSec) / explicitDurationSec;
+        if (diffRatio > 0.15) {
+            warningsOut?.push(
+                `${workoutLabel}: structuredSteps estimated duration (${Math.round(summaryDurationSec / 60)}m) differs from targetDuration (${Math.round(explicitDurationSec / 60)}m) by ${Math.round(diffRatio * 100)}%.`
+            );
+        }
+    }
+}
+
 function parsePowerZoneInt(rawZone: any): number | null {
     if (rawZone === undefined || rawZone === null || rawZone === '') return null;
     const parsed =
@@ -189,7 +250,8 @@ export function buildCanonicalWorkoutData(
     goalId: string,
     vdot: number,
     ftpWatts: number,
-    defaultOrder = 0
+    defaultOrder = 0,
+    warningsOut?: string[]
 ) {
     const validTypes = new Set<string>(Object.values(WorkoutType));
     const validPhases = new Set<string>(Object.values(PlanPhase));
@@ -240,6 +302,7 @@ export function buildCanonicalWorkoutData(
     const lockPlannedTss = raw.lockPlannedTss !== undefined ? Boolean(raw.lockPlannedTss) : explicitPlannedTss !== undefined;
     const description = String(raw.description || raw.customName || workoutType).slice(0, 1000);
 
+    const hasExplicitStructured = raw.structuredSteps !== undefined && raw.structuredSteps !== null;
     let structuredSteps = normalizeMcpStructuredSteps(
         raw.structuredSteps,
         workoutType,
@@ -248,6 +311,12 @@ export function buildCanonicalWorkoutData(
         ftpWatts,
         lockPlannedTss ? explicitPlannedTss : null
     );
+
+    if (hasExplicitStructured && !structuredSteps) {
+        throw new McpUserError(
+            `Invalid structuredSteps payload for "${description.slice(0, 60)}". Check step kind, duration (time/distance/lap_press), and target bounds.`
+        );
+    }
 
     if (!structuredSteps) {
         structuredSteps = buildStructuredStepsForWorkout(
@@ -274,14 +343,29 @@ export function buildCanonicalWorkoutData(
 
     let targetDistance: number | null = explicitDistM;
     let targetDuration: number | null = durationSec;
-    let targetPaceMinSecondsPerKm: number | null = raw.targetPaceMinSecondsPerKm ?? null;
-    let targetPaceMaxSecondsPerKm: number | null = raw.targetPaceMaxSecondsPerKm ?? null;
-    let targetPowerMinWatts: number | null = raw.targetPowerMinWatts ?? null;
-    let targetPowerMaxWatts: number | null = raw.targetPowerMaxWatts ?? null;
+    let [targetPaceMinSecondsPerKm, targetPaceMaxSecondsPerKm] = swapIfInverted(
+        raw.targetPaceMinSecondsPerKm,
+        raw.targetPaceMaxSecondsPerKm
+    );
+    let [targetPowerMinWatts, targetPowerMaxWatts] = swapIfInverted(
+        raw.targetPowerMinWatts,
+        raw.targetPowerMaxWatts
+    );
+    const [targetHrMinBpm, targetHrMaxBpm] = swapIfInverted(raw.targetHrMinBpm, raw.targetHrMaxBpm);
     let plannedTss: number | null | undefined = explicitPlannedTss;
 
     if (structuredSteps) {
         const summary = summarizeStructuredWorkout(structuredSteps, raw.targetPace, ftpWatts, sport);
+        if (hasExplicitStructured) {
+            auditMcpStructuredSteps(
+                structuredSteps,
+                sport,
+                durationSec,
+                summary.totalDurationSeconds,
+                raw.customName || description.slice(0, 60),
+                warningsOut
+            );
+        }
         const flattened = flattenStructuredWorkout(structuredSteps);
 
         let derivedMinPace: number | undefined;
@@ -366,8 +450,8 @@ export function buildCanonicalWorkoutData(
         targetCadenceRpm: raw.targetCadenceRpm ?? null,
         targetRpe: raw.targetRpe ?? null,
         targetHrZone: raw.targetHrZone ?? null,
-        targetHrMinBpm: raw.targetHrMinBpm ?? null,
-        targetHrMaxBpm: raw.targetHrMaxBpm ?? null,
+        targetHrMinBpm,
+        targetHrMaxBpm,
         plannedTss,
         structuredSteps: (structuredSteps as any) || undefined,
     };
@@ -421,7 +505,8 @@ export const createStructuredWorkoutTool: McpTool = {
 
         const vdot = goal.currentVdot || 45;
         const ftpWatts = goal.ftpAtCreation || 200;
-        const data = buildCanonicalWorkoutData(params, goal.id, vdot, ftpWatts, params.order || 0);
+        const warnings: string[] = [];
+        const data = buildCanonicalWorkoutData(params, goal.id, vdot, ftpWatts, params.order || 0, warnings);
 
         const workout = await prisma.$transaction(async tx => {
             await lockGoalsForMcpWrite(tx, [goal.id], userId);
@@ -436,6 +521,7 @@ export const createStructuredWorkoutTool: McpTool = {
             success: true,
             workout,
             safetyAdvisory,
+            ...(warnings.length > 0 ? { warnings } : {}),
         };
     },
 };
@@ -455,14 +541,25 @@ async function applyWorkoutModification(
         : null;
 
     if (params.structuredSteps !== undefined) {
-        structuredSteps = normalizeMcpStructuredSteps(
-            params.structuredSteps,
-            workoutType,
-            sport,
-            vdot,
-            ftpWatts,
-            params.plannedTss !== undefined ? params.plannedTss : workout.plannedTss
-        );
+        if (params.structuredSteps === null) {
+            structuredSteps = null;
+        } else {
+            const normalizedMod = normalizeMcpStructuredSteps(
+                params.structuredSteps,
+                workoutType,
+                sport,
+                vdot,
+                ftpWatts,
+                params.plannedTss !== undefined ? params.plannedTss : workout.plannedTss
+            );
+            if (!normalizedMod) {
+                throw new McpUserError(
+                    'Invalid structuredSteps payload. Check step kind, duration (time/distance/lap_press), and target bounds.'
+                );
+            }
+            auditMcpStructuredSteps(normalizedMod, sport, null, 0, params.customName || workout.description || workoutType);
+            structuredSteps = normalizedMod;
+        }
     }
 
     let targetDistance =
@@ -920,8 +1017,9 @@ export const importPlanWorkoutsBatchTool: McpTool = {
         const ftpWatts = user?.ftpWatts || goal.ftpAtCreation || 200;
         const vdot = goal.currentVdot || 45;
 
+        const warnings: string[] = [];
         const rows = params.workouts.map((raw: any, idx: number) =>
-            buildCanonicalWorkoutData(raw, goal.id, vdot, ftpWatts, typeof raw.order === 'number' ? raw.order : idx)
+            buildCanonicalWorkoutData(raw, goal.id, vdot, ftpWatts, typeof raw.order === 'number' ? raw.order : idx, warnings)
         );
 
         let batchSnapshotId: string | null = null;
@@ -993,6 +1091,7 @@ export const importPlanWorkoutsBatchTool: McpTool = {
             firstDate: rows[0]?.scheduledDate.toISOString().split('T')[0],
             lastDate: rows[rows.length - 1]?.scheduledDate.toISOString().split('T')[0],
             safetyAdvisory,
+            ...(warnings.length > 0 ? { warnings } : {}),
         };
     },
 };

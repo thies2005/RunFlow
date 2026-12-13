@@ -803,7 +803,11 @@ class RunFlowRepository(
         // A later edit must carry a clear that still has no server acknowledgment.
         val clear = clearsAdaptationType(previous, workout) || (workout.adaptationType == null &&
             pending.any { it.second?.clearAdaptationType == true })
-        val superseded = if (linkedActivityId == null) pending.filter { it.first.lastAttemptAt == null } else emptyList()
+        val canCoalesce = linkedActivityId == null || (
+            syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, workout.id).isEmpty() &&
+                !workoutMoves.hasActiveEdit(workout.id)
+            )
+        val superseded = if (canCoalesce) pending.filter { it.first.lastAttemptAt == null } else emptyList()
         // A pending Move owns the schedule; that day is not a legacy PATCH's to send.
         val carriesSchedule = superseded.any { it.second?.scheduledDate != null } &&
             !workoutMoves.hasActiveEdit(workout.id)
@@ -813,7 +817,11 @@ class RunFlowRepository(
         workoutDao.upsert(workout.copy(dirty = true))
         if (superseded.isNotEmpty()) {
             syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_WORKOUT_UPDATE, workout.id)
-            AppLog.i("Plan", "unlink replaces ${superseded.size} unsent workout edit(s) for ${workout.id}")
+            if (linkedActivityId == null && previous?.activityId != null) {
+                AppLog.i("Plan", "unlink replaces ${superseded.size} unsent workout edit(s) for ${workout.id}")
+            } else {
+                AppLog.i("Plan", "replaced ${superseded.size} unsent workout edit(s) for ${workout.id}")
+            }
         }
         syncQueueDao.insert(
             SyncQueueEntity(

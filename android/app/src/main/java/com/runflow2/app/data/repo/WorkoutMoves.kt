@@ -98,6 +98,7 @@ internal class WorkoutMoves(
         private const val DATE_MASK = "[\"scheduledDate\"]"
         private val stateTypes = listOf(MOVE, WAITING_UNDO, REVIEW, FAILED)
         private val legacyTypes = listOf(TYPE_WORKOUT_CREATE, TYPE_WORKOUT_UPDATE, TYPE_WORKOUT_DELETE)
+        private val planSyncDisabled = WorkoutMoveResult.Blocked("Enable plan & workout sync in Settings to move synced workouts.")
         private val unavailable = WorkoutMoveResult.Blocked("Sync with an updated server to move this workout.")
         private val busy = WorkoutMoveResult.Blocked("Resolve the pending workout edits before moving this workout.")
         private val unavailableWorkspace = WorkoutMoveResult.Blocked("Return to the plan’s signed-in workspace and try again.")
@@ -233,7 +234,8 @@ internal class WorkoutMoves(
             if ((verified || !confirmLegacyDate) && workout.scheduledDay() == date) return WorkoutMoveResult.NoChange
             return saveLocalMove(goal, workout, date)
         }
-        if (settings?.settingsOnce()?.uploadPlansEnabled == false || !goal.revisionedMoveAvailable) return unavailable
+        if (settings?.settingsOnce()?.uploadPlansEnabled == false) return planSyncDisabled
+        if (!goal.revisionedMoveAvailable) return unavailable
         val base = verifiedBase(goal, workout) ?: return WorkoutMoveResult.Blocked(
             "Sync the plan to confirm this workout’s date and revisions before moving it.",
         )
@@ -324,7 +326,8 @@ internal class WorkoutMoves(
             }
             WorkoutMoveChoice.REVIEW_AND_APPLY -> {
                 if (laterEdit) return@forAccount busy
-                if (!goal.revisionedMoveAvailable || settings?.settingsOnce()?.uploadPlansEnabled == false) return@forAccount unavailable
+                if (settings?.settingsOnce()?.uploadPlansEnabled == false) return@forAccount planSyncDisabled
+                if (!goal.revisionedMoveAvailable) return@forAccount unavailable
                 if (current.revision != conflict.current.workoutRevision) return@forAccount changed
                 val intended = parsePlanDate(conflict.intendedDate) ?: return@forAccount changed
                 updateGoalRevision(goal, conflict.current.planRevision)

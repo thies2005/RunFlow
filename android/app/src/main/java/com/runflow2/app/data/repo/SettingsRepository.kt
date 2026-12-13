@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "runflow_settings")
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class GpsSmoothingMode { OFF, LOW, HIGH }
 enum class ThemePreset { ALPINE_COBALT, RUNFLOW_ORANGE, DYNAMIC }
 enum class DashboardLayout { HYBRID, RUNNING, CYCLING, SEPARATE, TRIATHLON }
 enum class DashboardWidget { EFFORT, SPORT, RECOVERY, FORM, PLAN, WORKOUT }
@@ -60,6 +61,7 @@ data class AppSettings(
     val voiceCoach: Boolean = true,
     val autoPause: Boolean = true,
     val gpsSmoothing: Boolean = true,
+    val gpsSmoothingMode: GpsSmoothingMode = GpsSmoothingMode.LOW,
     // ---- account / sync ----
     val serverUrl: String = "", // empty = no server
     val connectionEnabled: Boolean = false,
@@ -138,6 +140,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val VOICE_COACH = booleanPreferencesKey("voice_coach")
         val AUTO_PAUSE = booleanPreferencesKey("auto_pause")
         val GPS_SMOOTHING = booleanPreferencesKey("gps_smoothing")
+        val GPS_SMOOTHING_MODE = stringPreferencesKey("gps_smoothing_mode")
         val SERVER_URL = stringPreferencesKey("server_url")
         val CONNECTION_ENABLED = booleanPreferencesKey("connection_enabled")
         val RESTORE_IN_PROGRESS = booleanPreferencesKey(workspacePreference("restore_in_progress"))
@@ -251,6 +254,8 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
                 false -> ThemePreset.RUNFLOW_ORANGE
                 null -> ThemePreset.ALPINE_COBALT
             }
+        val resolvedSmoothingMode = p[Keys.GPS_SMOOTHING_MODE]?.let { runCatching { GpsSmoothingMode.valueOf(it) }.getOrNull() }
+            ?: if (p[Keys.GPS_SMOOTHING] == false) GpsSmoothingMode.OFF else GpsSmoothingMode.LOW
         AppSettings(
             onboardingDone = p[Keys.ONBOARDING_DONE] ?: false,
             seeded = p[Keys.SEEDED] ?: false,
@@ -262,7 +267,8 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
             useImperial = p[Keys.USE_IMPERIAL] ?: false,
             voiceCoach = p[Keys.VOICE_COACH] ?: true,
             autoPause = p[Keys.AUTO_PAUSE] ?: true,
-            gpsSmoothing = p[Keys.GPS_SMOOTHING] ?: true,
+            gpsSmoothing = resolvedSmoothingMode != GpsSmoothingMode.OFF,
+            gpsSmoothingMode = resolvedSmoothingMode,
             serverUrl = p[Keys.SERVER_URL] ?: "",
             connectionEnabled = (p[Keys.CONNECTION_ENABLED] ?: false) && !(p[Keys.RESTORE_IN_PROGRESS] ?: false),
             restoreInProgress = p[Keys.RESTORE_IN_PROGRESS] ?: false,
@@ -344,8 +350,16 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     suspend fun setAutoPause(enabled: Boolean) =
         context.dataStore.edit { it[Keys.AUTO_PAUSE] = enabled }
 
-    suspend fun setGpsSmoothing(enabled: Boolean) =
-        context.dataStore.edit { it[Keys.GPS_SMOOTHING] = enabled }
+    suspend fun setGpsSmoothingMode(mode: GpsSmoothingMode) = context.dataStore.edit {
+        it[Keys.GPS_SMOOTHING_MODE] = mode.name
+        it[Keys.GPS_SMOOTHING] = (mode != GpsSmoothingMode.OFF)
+    }
+
+    suspend fun setGpsSmoothing(enabled: Boolean) = context.dataStore.edit {
+        val mode = if (enabled) GpsSmoothingMode.LOW else GpsSmoothingMode.OFF
+        it[Keys.GPS_SMOOTHING] = enabled
+        it[Keys.GPS_SMOOTHING_MODE] = mode.name
+    }
 
     /** Stores an explicit origin; an empty value means no server. */
     internal suspend fun setServerUrl(url: String) = context.dataStore.edit {

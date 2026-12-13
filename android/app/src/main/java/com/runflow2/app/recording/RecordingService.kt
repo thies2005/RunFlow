@@ -18,7 +18,9 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import android.location.Location
@@ -49,6 +51,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -64,8 +67,12 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
     private lateinit var locationManager: LocationManager
     private var sensorManager: SensorManager? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private enum class VoicePriority { LOW, HIGH }
+
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val activeUtterances = ConcurrentHashMap<String, Pair<VoicePriority, Long>>()
+    @Volatile private var lastHighPriorityAtMs = 0L
     private val stopping = AtomicBoolean(false)
 
     private val stepListener = object : SensorEventListener {
@@ -130,13 +137,13 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                 acquireWakeLock()
                 controller.configure(autoPause, voice)
                 scope.launch {
-                    val (workout, smoothing, steps) = withContext(Dispatchers.IO) {
+                    val (workout, smoothingMode, steps) = withContext(Dispatchers.IO) {
                         val w = workoutId?.let { container.repository.workout(it) }
-                        val smooth = container.settings.settingsOnce().gpsSmoothing
+                        val mode = container.settings.settingsOnce().gpsSmoothingMode
                         val parsedSteps = structuredStepsForSuspend(w)
-                        Triple(w, smooth, parsedSteps)
+                        Triple(w, mode, parsedSteps)
                     }
-                    controller.gpsSmoothingEnabled = smoothing
+                    controller.gpsSmoothingMode = smoothingMode
                     if (stopping.get()) return@launch
                     controller.start(workout, resolvedSteps = steps)
                     if (controller.state.value.sportType != "WORKOUT") startGps()
@@ -148,6 +155,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             ACTION_PAUSE -> controller.pause()
             ACTION_RESUME -> controller.resume()
             ACTION_LAP -> controller.onLapPressed()
+            ACTION_SKIP_STEP -> controller.skipStep()
             ACTION_STOP -> {
                 if (stopping.compareAndSet(false, true)) {
                     scope.launch { saveAndStop() }
@@ -300,26 +308,36 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             controller.voice.collect { event ->
                 val s = controller.state.value
                 if (!s.voiceEnabled) return@collect
-                speak(
-                    when (event) {
-                        is VoiceEvent.Countdown -> "${event.n}"
-                        is VoiceEvent.Started -> "Go!"
-                        is VoiceEvent.KmDone -> "Kilometer ${event.km}, ${paceSpeech(event.paceSecPerKm)} per kilometer."
-                        is VoiceEvent.StepStart -> when (event.label) {
-                            "Main set" -> "Start main set. Settle into your target pace."
-                            "Warm-up" -> "Start warm-up. Keep it easy."
-                            "Cool-down" -> "Start cool-down. Bring it down easy."
-                            else -> "Begin ${event.label.lowercase(Locale.ENGLISH)}."
-                        }
-                        is VoiceEvent.StepDone -> "${event.label} complete."
-                        is VoiceEvent.PaceWarning -> when (event.status) {
-                            PaceZoneStatus.TOO_FAST -> "You are ahead of target pace. Ease off slightly."
-                            PaceZoneStatus.TOO_SLOW -> "You are behind target pace. Pick it up."
-                            else -> ""
-                        }
-                        is VoiceEvent.AutoPaused -> "Auto paused."
-                    },
-                )
+                val text = when (event) {
+                    is VoiceEvent.Countdown -> "${event.n}"
+                    is VoiceEvent.Started -> "Go!"
+                    is VoiceEvent.KmDone -> "Kilometer ${event.km}, ${paceSpeech(event.paceSecPerKm)} per kilometer."
+                    is VoiceEvent.StepStart -> when (event.label) {
+                        "Main set" -> "Start main set. Settle into your target pace."
+                        "Warm-up" -> "Start warm-up. Keep it easy."
+                        "Cool-down" -> "Start cool-down. Bring it down easy."
+                        else -> "Begin ${event.label.lowercase(Locale.ENGLISH)}."
+                    }
+                    is VoiceEvent.StepDone -> "${event.label} complete."
+                    is VoiceEvent.PaceWarning -> when (event.status) {
+                        PaceZoneStatus.TOO_FAST -> "You are ahead of target pace. Ease off slightly."
+                        PaceZoneStatus.TOO_SLOW -> "You are behind target pace. Pick it up."
+                        else -> ""
+                    }
+                    is VoiceEvent.AutoPaused -> "Auto paused."
+                }
+                val priority = when (event) {
+                    is VoiceEvent.Countdown,
+                    is VoiceEvent.Started,
+                    is VoiceEvent.StepStart,
+                    is VoiceEvent.StepDone,
+                    -> VoicePriority.HIGH
+                    is VoiceEvent.KmDone,
+                    is VoiceEvent.PaceWarning,
+                    is VoiceEvent.AutoPaused,
+                    -> VoicePriority.LOW
+                }
+                speak(text, priority, dropIfBusy = event is VoiceEvent.PaceWarning)
             }
         }
     }
@@ -437,6 +455,22 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         ttsReady = false
         if (status == TextToSpeech.SUCCESS) {
             val engine = tts ?: return
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) {
+                    utteranceId?.let { activeUtterances.remove(it) }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    utteranceId?.let { activeUtterances.remove(it) }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    utteranceId?.let { activeUtterances.remove(it) }
+                }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    utteranceId?.let { activeUtterances.remove(it) }
+                }
+            })
             val voice = engine.voices?.firstOrNull {
                 !it.isNetworkConnectionRequired && it.locale.language == Locale.ENGLISH.language
             }
@@ -444,9 +478,29 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun speak(text: String) {
+    private fun speak(text: String, priority: VoicePriority, dropIfBusy: Boolean = false) {
         if (!ttsReady || text.isBlank()) return
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "runflow_${System.nanoTime()}")
+        val now = SystemClock.elapsedRealtime()
+        activeUtterances.entries.removeIf { now - it.value.second > 15_000L }
+        if (priority == VoicePriority.LOW && dropIfBusy) {
+            if (activeUtterances.isNotEmpty() || (now - lastHighPriorityAtMs) < 5_000L) return
+        }
+        val queueMode = if (priority == VoicePriority.HIGH) {
+            lastHighPriorityAtMs = now
+            if (activeUtterances.isNotEmpty() && activeUtterances.values.none { it.first == VoicePriority.HIGH }) {
+                activeUtterances.clear()
+                TextToSpeech.QUEUE_FLUSH
+            } else {
+                TextToSpeech.QUEUE_ADD
+            }
+        } else {
+            TextToSpeech.QUEUE_ADD
+        }
+        val id = "runflow_${System.nanoTime()}"
+        activeUtterances[id] = priority to now
+        if (tts?.speak(text, queueMode, null, id) != TextToSpeech.SUCCESS) {
+            activeUtterances.remove(id)
+        }
     }
 
     // ---------- notification ----------
@@ -490,6 +544,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         stateJob?.cancel()
         scope.cancel()
         stopGps()
+        activeUtterances.clear()
         tts?.shutdown()
         workspaceLease?.let { (application as RunFlowApp).releaseRecording(it) }
         super.onDestroy()
@@ -504,6 +559,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_STOP = "com.runflow2.app.STOP"
         const val ACTION_DISCARD = "com.runflow2.app.DISCARD"
         const val ACTION_LAP = "com.runflow2.app.action.LAP"
+        const val ACTION_SKIP_STEP = "com.runflow2.app.action.SKIP_STEP"
         const val EXTRA_WORKOUT_ID = "workout_id"
         const val EXTRA_AUTO_PAUSE = "auto_pause"
         const val EXTRA_VOICE = "voice"
@@ -538,5 +594,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         }
 
         fun lap(context: Context, activationId: String) = send(context, activationId, ACTION_LAP)
+
+        fun skipStep(context: Context, activationId: String) = send(context, activationId, ACTION_SKIP_STEP)
     }
 }

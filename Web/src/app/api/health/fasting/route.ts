@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET() {
     try {
@@ -61,54 +62,66 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { action } = body; // 'start', 'end', or 'cancel'
 
-        // Check for an existing active session
-        const activeSession = await prisma.fastingSession.findFirst({
-            where: { userId, endTime: null }
-        });
-
-        if (action === 'start') {
-            if (activeSession) {
-                return NextResponse.json({ error: 'A fasting session is already active.' }, { status: 400 });
-            }
-            
-            const newSession = await prisma.fastingSession.create({
-                data: {
-                    userId,
-                    startTime: new Date()
-                }
-            });
-            return NextResponse.json(newSession);
+        if (!['start', 'end', 'cancel'].includes(action)) {
+            return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
         }
 
-        if (action === 'end') {
-            if (!activeSession) {
-                return NextResponse.json({ error: 'No active fasting session found to end.' }, { status: 400 });
+        const txResult = await prisma.$transaction(async (tx) => {
+            if (typeof tx.$executeRaw === 'function') {
+                await lockHealthDataUser(tx, userId);
+            }
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                return { status: 400 as const, payload: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
 
-            const endTime = new Date();
-
-            const updatedSession = await prisma.fastingSession.update({
-                where: { id: activeSession.id },
-                data: {
-                    endTime
-                }
+            // Check for an existing active session
+            const activeSession = await tx.fastingSession.findFirst({
+                where: { userId, endTime: null }
             });
-            return NextResponse.json(updatedSession);
-        }
 
-        if (action === 'cancel') {
-            if (!activeSession) {
-                return NextResponse.json({ error: 'No active fasting session to cancel.' }, { status: 400 });
+            if (action === 'start') {
+                if (activeSession) {
+                    return { status: 400 as const, payload: { error: 'A fasting session is already active.' } };
+                }
+                
+                const newSession = await tx.fastingSession.create({
+                    data: {
+                        userId,
+                        startTime: new Date()
+                    }
+                });
+                return { status: 200 as const, payload: newSession };
             }
 
-            await prisma.fastingSession.delete({
+            if (action === 'end') {
+                if (!activeSession) {
+                    return { status: 400 as const, payload: { error: 'No active fasting session found to end.' } };
+                }
+
+                const endTime = new Date();
+
+                const updatedSession = await tx.fastingSession.update({
+                    where: { id: activeSession.id },
+                    data: {
+                        endTime
+                    }
+                });
+                return { status: 200 as const, payload: updatedSession };
+            }
+
+            // action === 'cancel'
+            if (!activeSession) {
+                return { status: 400 as const, payload: { error: 'No active fasting session to cancel.' } };
+            }
+
+            await tx.fastingSession.delete({
                 where: { id: activeSession.id }
             });
 
-            return NextResponse.json({ success: true, message: 'Session cancelled' });
-        }
+            return { status: 200 as const, payload: { success: true, message: 'Session cancelled' } };
+        });
 
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+        return NextResponse.json(txResult.payload, { status: txResult.status });
 
     } catch {
         return NextResponse.json({ error: 'Failed to manage fasting session' }, { status: 500 });

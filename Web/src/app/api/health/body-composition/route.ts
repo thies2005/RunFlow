@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { upsertDailyHealthLog } from '@/lib/health/dailyHealth';
 import { parseUtcDayKey, toUtcDayKey } from '@/lib/health/dates';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET(_request: Request) {
     try {
@@ -59,49 +60,64 @@ export async function POST(request: Request) {
         // Compute midnight UTC date from "yyyy-mm-dd" safely
         const date = parseUtcDayKey(toUtcDayKey(dateStr));
 
-        const record = await prisma.bodyMeasurement.upsert({
-            where: {
-                userId_date: {
-                    userId,
-                    date
-                }
-            },
-            update: {
-                weight: weight !== undefined ? weight : undefined,
-                bodyFat: bodyFat !== undefined ? bodyFat : undefined,
-                muscleMass: muscleMass !== undefined ? muscleMass : undefined,
-                chest: chest !== undefined ? chest : undefined,
-                waist: waist !== undefined ? waist : undefined,
-                hips: hips !== undefined ? hips : undefined,
-                arms: arms !== undefined ? arms : undefined,
-                thighs: thighs !== undefined ? thighs : undefined,
-            },
-            create: {
-                userId,
-                date,
-                weight,
-                bodyFat,
-                muscleMass,
-                chest,
-                waist,
-                hips,
-                arms,
-                thighs
+        const txResult = await prisma.$transaction(async (tx) => {
+            if (typeof tx.$executeRaw === 'function') {
+                await lockHealthDataUser(tx, userId);
             }
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                return { withdrawn: true as const };
+            }
+
+            const record = await tx.bodyMeasurement.upsert({
+                where: {
+                    userId_date: {
+                        userId,
+                        date
+                    }
+                },
+                update: {
+                    weight: weight !== undefined ? weight : undefined,
+                    bodyFat: bodyFat !== undefined ? bodyFat : undefined,
+                    muscleMass: muscleMass !== undefined ? muscleMass : undefined,
+                    chest: chest !== undefined ? chest : undefined,
+                    waist: waist !== undefined ? waist : undefined,
+                    hips: hips !== undefined ? hips : undefined,
+                    arms: arms !== undefined ? arms : undefined,
+                    thighs: thighs !== undefined ? thighs : undefined,
+                },
+                create: {
+                    userId,
+                    date,
+                    weight,
+                    bodyFat,
+                    muscleMass,
+                    chest,
+                    waist,
+                    hips,
+                    arms,
+                    thighs
+                }
+            });
+
+            // Also sync weight back to DailyHealthLog if weight is provided, mapping exact date
+            if (weight !== undefined && weight !== null) {
+                await upsertDailyHealthLog({
+                    db: tx,
+                    userId,
+                    date,
+                    weight,
+                    source: 'manual',
+                });
+            }
+
+            return { withdrawn: false as const, record };
         });
 
-        // Also sync weight back to DailyHealthLog if weight is provided, mapping exact date
-        if (weight !== undefined && weight !== null) {
-            await upsertDailyHealthLog({
-                db: prisma,
-                userId,
-                date,
-                weight,
-                source: 'manual',
-            });
+        if (txResult.withdrawn) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 400 });
         }
 
-        return NextResponse.json({ success: true, record });
+        return NextResponse.json({ success: true, record: txResult.record });
 
     } catch {
         return NextResponse.json({ error: 'Failed to save body composition data' }, { status: 500 });

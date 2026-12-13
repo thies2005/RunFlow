@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import {
     generateMcpAuthCode,
     hashToken,
@@ -11,6 +12,8 @@ import {
     verifyConsentCsrfToken,
     AUTH_CODE_TTL_SECONDS,
 } from '@/lib/mcp/oauth';
+
+const MAX_AUTHORIZE_BODY_BYTES = 64 * 1024;
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
@@ -137,19 +140,40 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        let body: any = {};
+        const rawBody = await readBodyWithLimit(request, MAX_AUTHORIZE_BODY_BYTES);
+        if (rawBody === null) {
+            return NextResponse.json(
+                { error: 'invalid_request', error_description: 'Request body too large' },
+                { status: 413 }
+            );
+        }
+
+        let body: Record<string, any> = {};
         const contentType = request.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
             try {
-                body = await request.json();
+                const parsed = JSON.parse(rawBody);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    body = parsed;
+                }
             } catch {
                 body = {};
             }
-        } else if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
-            const formData = await request.formData();
-            formData.forEach((val, key) => {
-                body[key] = val.toString();
-            });
+        } else if (contentType.includes('application/x-www-form-urlencoded')) {
+            for (const [key, val] of new URLSearchParams(rawBody).entries()) {
+                body[key] = val;
+            }
+        } else if (contentType.includes('multipart/form-data')) {
+            try {
+                const formData = await new Response(rawBody, {
+                    headers: { 'content-type': contentType },
+                }).formData();
+                formData.forEach((val, key) => {
+                    body[key] = val.toString();
+                });
+            } catch {
+                body = {};
+            }
         }
 
         const clientId = body.client_id || request.nextUrl.searchParams.get('client_id');

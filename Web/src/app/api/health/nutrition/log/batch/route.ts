@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
-import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 const MAX_BATCH_NUTRITION_ITEMS = 50;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
         const userId = session.user.id;
         if (await healthDataConsentWithdrawn(userId)) {
             return NextResponse.json(
-                { error: 'Health data consent has been withdrawn. Re-grant HEALTH_DATA consent to log nutrition.' },
+                { error: HEALTH_DATA_WITHDRAWN_MESSAGE },
                 { status: 403 }
             );
         }
@@ -52,53 +53,60 @@ export async function POST(request: Request) {
             }
         }
 
-        // Verify every distinct foodItemId exists and is accessible (global or owned by user)
         const distinctFoodItemIds = Array.from(new Set(items.map((item: { foodItemId: string }) => item.foodItemId)));
-        const accessibleFoods = await prisma.foodItem.findMany({
-            where: {
-                id: { in: distinctFoodItemIds },
-                OR: [{ userId: null }, { userId }],
-            },
-            select: { id: true },
+
+        const txResult = await prisma.$transaction(async (tx) => {
+            if (typeof tx.$executeRaw === 'function') {
+                await lockHealthDataUser(tx, userId);
+            }
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                return { status: 403 as const, payload: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
+            }
+
+            // Verify every distinct foodItemId exists and is accessible (global or owned by user)
+            const accessibleFoods = await tx.foodItem.findMany({
+                where: {
+                    id: { in: distinctFoodItemIds },
+                    OR: [{ userId: null }, { userId }],
+                },
+                select: { id: true },
+            });
+            if (accessibleFoods.length !== distinctFoodItemIds.length) {
+                return {
+                    status: 404 as const,
+                    payload: { error: 'One or more food items were not found or are inaccessible' },
+                };
+            }
+
+            const createOperations = items.map((item: any) => ({
+                userId,
+                date,
+                mealType,
+                quantity: item.quantity,
+                calories: item.calories,
+                protein: item.protein,
+                carbs: item.carbs,
+                fats: item.fats,
+                foodItemId: item.foodItemId,
+                // Include optional micronutrients if present
+                fiber: item.fiber,
+                sugar: item.sugar,
+                saturatedFat: item.saturatedFat,
+                sodium: item.sodium,
+                potassium: item.potassium,
+                cholesterol: item.cholesterol,
+                calcium: item.calcium,
+                iron: item.iron,
+            }));
+
+            const result = await tx.nutritionLog.createMany({
+                data: createOperations,
+            });
+
+            return { status: 200 as const, payload: { success: true, count: result.count } };
         });
-        if (accessibleFoods.length !== distinctFoodItemIds.length) {
-            return NextResponse.json(
-                { error: 'One or more food items were not found or are inaccessible' },
-                { status: 404 }
-            );
-        }
 
-        // Map items to Prisma's create format
-        // The items array should contain the necessary data to create new NutritionLogs
-        // We assume items[] contains { quantity, foodItemId, calories, protein, carbs, fats, etc }
-        
-        const createOperations = items.map((item: any) => ({
-            userId,
-            date,
-            mealType,
-            quantity: item.quantity,
-            calories: item.calories,
-            protein: item.protein,
-            carbs: item.carbs,
-            fats: item.fats,
-            foodItemId: item.foodItemId,
-            // Include optional micronutrients if present
-            fiber: item.fiber,
-            sugar: item.sugar,
-            saturatedFat: item.saturatedFat,
-            sodium: item.sodium,
-            potassium: item.potassium,
-            cholesterol: item.cholesterol,
-            calcium: item.calcium,
-            iron: item.iron,
-        }));
-
-        // Perform batch insert
-        const result = await prisma.nutritionLog.createMany({
-            data: createOperations,
-        });
-
-        return NextResponse.json({ success: true, count: result.count });
+        return NextResponse.json(txResult.payload, { status: txResult.status });
 
     } catch (error) {
         console.error("Error in batch logging food:", error);

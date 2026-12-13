@@ -1,5 +1,7 @@
 import { spawn } from 'child_process'
+import * as crypto from 'crypto'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import { Transform } from 'stream'
 import { pipeline } from 'stream/promises'
@@ -380,6 +382,16 @@ export function assertSafeSqlContent(content: string): void {
     }
 
     if (ch === '\\') {
+      if (atLineStart) {
+        const lineEnd = content.indexOf('\n', i)
+        const line = (lineEnd === -1 ? content.slice(i) : content.slice(i, lineEnd)).trimEnd()
+        if (/^\\(?:un)?restrict\s+[A-Za-z0-9_-]+$/.test(line)) {
+          i = lineEnd === -1 ? content.length : lineEnd
+          if (lineEnd !== -1) lineNo++
+          atLineStart = true
+          continue
+        }
+      }
       throw new Error(`Rejected unsafe psql meta-command in backup at line ${lineNo}`)
     }
 
@@ -465,7 +477,7 @@ async function prepareRestoreFile(fullPath: string): Promise<{ restorePath: stri
     return { restorePath: fullPath, cleanupPath: null }
   }
 
-  const tempPath = path.join(BACKUP_DIR, `${path.basename(fullPath, '.gz')}.restore-${Date.now()}.sql`)
+  const tempPath = path.join(os.tmpdir(), `${path.basename(fullPath, '.gz')}.restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.sql`)
   let decompressedBytes = 0
   const byteLimiter = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
@@ -616,6 +628,20 @@ export async function restoreBackup(backupPath: string): Promise<void> {
           throw new Error(`Rejected unsafe custom dump TOC entry: ${tocLine.slice(0, 80)}`)
         }
       }
+
+      // Render the custom archive to a temporary SQL file and validate its full SQL content
+      // (a clean TOC alone does not inspect SQL statements embedded inside archive entries).
+      const tempSqlPath = path.join(os.tmpdir(), `${path.basename(fullPath, '.dump')}.validate-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.sql`)
+      cleanupPath = tempSqlPath
+      await spawnAsync(
+        'pg_restore',
+        ['-f', tempSqlPath, '--clean', '--if-exists', '--no-owner', '--no-privileges', fullPath],
+        {
+          ...process.env,
+          PGPASSWORD: pass
+        }
+      )
+      assertSafeSqlRestoreFile(tempSqlPath)
 
       await spawnAsync(
         'pg_restore',

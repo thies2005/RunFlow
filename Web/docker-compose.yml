@@ -60,7 +60,7 @@ services:
     networks:
       - runflow-network
     volumes:
-      - ./backups:/app/backups
+      - ./backups:/app/backups:ro
     healthcheck:
       test:
         [
@@ -174,8 +174,18 @@ services:
       target: cache
     container_name: runflow-redis
     restart: unless-stopped
-    command: >
-      sh -c 'exec redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly yes --requirepass "$$REDIS_PASSWORD"'
+    command:
+      - sh
+      - -c
+      - |
+          set -eu
+          chown -R redis:redis /data
+          umask 077
+          escaped=$$(printf '%s' "$$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
+          printf 'requirepass "%s"\n' "$$escaped" > /tmp/redis.conf
+          chown redis:redis /tmp/redis.conf
+          chmod 600 /tmp/redis.conf
+          exec /bin/setpriv --reuid redis --regid redis --clear-groups redis-server /tmp/redis.conf --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly yes
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     volumes:

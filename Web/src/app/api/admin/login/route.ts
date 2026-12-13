@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdminCredentials, signAdminToken, COOKIE_NAME } from '@/lib/admin/auth';
+import { prisma } from '@/lib/db';
 import { setCsrfCookie } from '@/lib/security/csrf';
 import { adminRateLimit, applyRateLimitHeaders } from '@/lib/rateLimitAdmin';
 import { logAdminAction } from '@/lib/admin/auditLog';
@@ -53,8 +54,34 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        // Populate tokenVersion when signing a JWT for a DB-backed admin
+        let tokenVersion: number | undefined;
+        const envUsername = process.env.ADMIN_USERNAME;
+        const isEnvAdmin = Boolean(
+            (envUsername && username === envUsername) ||
+            (!envUsername && process.env.ADMIN_PASSWORD_HASH && username === 'admin')
+        );
+        if (!isEnvAdmin && typeof prisma?.user?.findUnique === 'function') {
+            try {
+                const dbAdmin = await prisma.user.findUnique({
+                    where: { email: String(username).toLowerCase() },
+                    select: { isAdmin: true, tokenVersion: true },
+                });
+                if (dbAdmin?.isAdmin && typeof dbAdmin.tokenVersion === 'number') {
+                    tokenVersion = dbAdmin.tokenVersion;
+                }
+            } catch (dbErr) {
+                logger.warn('Admin login: failed to resolve DB admin tokenVersion', {
+                    username: String(username),
+                    error: dbErr instanceof Error ? dbErr.message : String(dbErr),
+                });
+            }
+        }
+
         // Generate token
-        const token = await signAdminToken(username);
+        const token = tokenVersion !== undefined
+            ? await signAdminToken(username, tokenVersion)
+            : await signAdminToken(username);
 
         // Create response without exposing the HttpOnly JWT in JSON body
         const response = NextResponse.json({

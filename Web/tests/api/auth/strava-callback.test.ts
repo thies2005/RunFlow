@@ -3,6 +3,7 @@
  */
 
 import { GET } from '@/app/api/auth/strava/callback/route';
+import { storeStravaMobilePkce } from '@/lib/mobile/stravaPkceStore';
 
 jest.mock('@/lib/logging/logger', () => ({
     logger: {
@@ -62,7 +63,7 @@ afterAll(() => {
 
 describe('GET /api/auth/strava/callback — mobile branch state parsing', () => {
     it('forwards encrypted pkce1 code, state and scope for a fresh PKCE-bound mobile state', async () => {
-        const state = `flutter_${Date.now()}_3fa9b2c1d4e5f60718293a4b5c6d7e8f_${TEST_PKCE_CHALLENGE}`;
+        const { state } = await storeStravaMobilePkce(TEST_PKCE_CHALLENGE, 'flutter');
 
         await GET(callbackRequest({ code: 'CODE', state, scope: 'read' }));
 
@@ -90,7 +91,7 @@ describe('GET /api/auth/strava/callback — mobile branch state parsing', () => 
     });
 
     it('routes the android_ prefix like flutter_', async () => {
-        const state = `android_${Date.now()}_deadbeef_${TEST_PKCE_CHALLENGE}`;
+        const { state } = await storeStravaMobilePkce(TEST_PKCE_CHALLENGE, 'android');
 
         await GET(callbackRequest({ code: 'CODE', state }));
 

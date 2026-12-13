@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, rateLimitHeaders } from '@/lib/rateLimit';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import {
     hashToken,
     verifyPkce,
@@ -10,6 +11,8 @@ import {
     isUserPaidPremium,
     OAuthTokenError,
 } from '@/lib/mcp/oauth';
+
+const MAX_TOKEN_BODY_BYTES = 64 * 1024;
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
@@ -51,12 +54,26 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        const rawBody = await readBodyWithLimit(request, MAX_TOKEN_BODY_BYTES);
+        if (rawBody === null) {
+            return NextResponse.json(
+                { error: 'invalid_request', error_description: 'Request body too large' },
+                { status: 413, headers: CORS_HEADERS }
+            );
+        }
+
         let params: Record<string, string> = {};
         const contentType = request.headers.get('content-type') || '';
 
         if (contentType.includes('application/json')) {
             try {
-                const json = await request.json();
+                const json = JSON.parse(rawBody);
+                if (!json || typeof json !== 'object' || Array.isArray(json)) {
+                    return NextResponse.json(
+                        { error: 'invalid_request', error_description: 'Malformed JSON payload' },
+                        { status: 400, headers: CORS_HEADERS }
+                    );
+                }
                 for (const [k, v] of Object.entries(json)) {
                     if (v !== undefined && v !== null) params[k] = String(v);
                 }
@@ -67,9 +84,8 @@ export async function POST(request: NextRequest) {
                 );
             }
         } else {
-            // Safe form parsing: URLSearchParams over raw text never throws on
+            // Safe form parsing: URLSearchParams over bounded raw text never throws on
             // odd client payloads, unlike request.formData()
-            const rawBody = await request.text();
             for (const [key, value] of new URLSearchParams(rawBody).entries()) {
                 params[key] = value;
             }

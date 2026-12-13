@@ -16,19 +16,21 @@ import { checkRateLimitAsync, getClientIdentifier, rateLimitHeaders } from '@/li
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { isSignupAllowed } from '@/lib/auth/signupSettings';
 
+const GENERIC_REGISTER_ERROR = 'Registration failed. Please try again or contact support.';
+
 export async function POST(request: NextRequest) {
     try {
-        // Rate limiting
+        // Rate limiting (5/hour per IP, matching web registration to mitigate account enumeration)
         const clientId = getClientIdentifier(request);
         const rateLimitResult = await checkRateLimitAsync(clientId, {
             limit: 5,
-            windowSeconds: 60,
+            windowSeconds: 3600,
             prefix: 'mobile-register'
         });
 
         if (!rateLimitResult.allowed) {
             return NextResponse.json(
-                { error: 'Too many requests. Please try again later.' },
+                { error: 'Too many registration attempts. Please try again later.' },
                 { status: 429, headers: rateLimitHeaders(rateLimitResult) }
             );
         }
@@ -44,7 +46,16 @@ export async function POST(request: NextRequest) {
         if (rawBody === null) {
             return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
         }
-        const body = JSON.parse(rawBody);
+        let body: Record<string, unknown>;
+        try {
+            const parsed = JSON.parse(rawBody);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                return NextResponse.json({ error: GENERIC_REGISTER_ERROR }, { status: 400 });
+            }
+            body = parsed as Record<string, unknown>;
+        } catch {
+            return NextResponse.json({ error: GENERIC_REGISTER_ERROR }, { status: 400 });
+        }
         const { email, password, name } = body;
 
         // Validate email
@@ -79,8 +90,8 @@ export async function POST(request: NextRequest) {
         if (existingUser) {
             await hashPassword(password);
             return NextResponse.json(
-                { error: 'Registration failed. Please try again or contact support.' },
-                { status: 400 }
+                { error: GENERIC_REGISTER_ERROR },
+                { status: 400, headers: rateLimitHeaders(rateLimitResult) }
             );
         }
 
@@ -89,7 +100,7 @@ export async function POST(request: NextRequest) {
         const user = await prisma.user.create({
             data: {
                 email: email.toLowerCase(),
-                name: name || null,
+                name: typeof name === 'string' && name.trim() ? name.trim() : null,
                 passwordHash,
                 authMethod: 'email',
             },
@@ -121,7 +132,7 @@ export async function POST(request: NextRequest) {
     } catch (error) {
         console.error('[Mobile Auth] Register error:', error);
         return NextResponse.json(
-            { error: 'Failed to create account' },
+            { error: GENERIC_REGISTER_ERROR },
             { status: 500 }
         );
     }

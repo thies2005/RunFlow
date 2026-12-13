@@ -1,6 +1,6 @@
 import { generateAuthCode, createAuthCode, verifyAuthCode } from '../tokens';
 import { prisma } from '@/lib/db';
-import { checkRateLimitAsync } from '@/lib/rateLimit';
+import { checkRateLimitAsync, resetRateLimit } from '@/lib/rateLimit';
 import { logger } from '@/lib/logging/logger';
 import { AuthCodeType } from '@/generated/prisma/browser';
 
@@ -51,7 +51,6 @@ describe('tokens', () => {
             for (let i = 0; i < 100; i++) {
                 codes.add(generateAuthCode());
             }
-            // With 36^6 possible combinations, 100 iterations should be unique
             expect(codes.size).toBe(100);
         });
     });
@@ -83,114 +82,94 @@ describe('tokens', () => {
         const code = 'ABC123';
         const type = AuthCodeType.VERIFY_EMAIL;
 
-        it('RF-05: rejects before DB lookup and deletes active codes if rate limit is exceeded', async () => {
+        it('SEC-AUTH-06: keys rate limit on email:codeId and deletes only that specific AuthCode when exceeded', async () => {
             const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
             checkRateLimitMock.mockResolvedValue({ allowed: false });
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue({
+                id: 'code-1',
+                code: 'ABC123',
+            });
 
             const result = await verifyAuthCode(email, code, type);
 
             expect(result).toBe(false);
-            expect(logger.warn).toHaveBeenCalledWith(
-                'Rate limit exceeded for auth code verification attempts; invalidating active codes',
-                { email, type }
+            expect(checkRateLimitMock).toHaveBeenCalledWith(
+                `${email}:code-1`,
+                expect.objectContaining({ limit: 10, prefix: `auth_code_verify:${type}` })
             );
-            expect(prisma.authCode.findFirst).not.toHaveBeenCalled();
+            expect(logger.warn).toHaveBeenCalledWith(
+                'Rate limit exceeded for auth code verification attempts; invalidating active code',
+                { email, type, codeId: 'code-1' }
+            );
             expect(prisma.authCode.deleteMany).toHaveBeenCalledWith({
-                where: { email, type },
+                where: { id: 'code-1' },
             });
         });
 
-        it('should return false if record is not found', async () => {
-            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
-            checkRateLimitMock.mockResolvedValue({ allowed: true });
-
-            const findFirstMock = prisma.authCode.findFirst as jest.Mock;
-            findFirstMock.mockResolvedValue(null);
+        it('should return false if no active record exists', async () => {
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue(null);
 
             const result = await verifyAuthCode(email, code, type);
 
             expect(result).toBe(false);
-            expect(prisma.authCode.findFirst).toHaveBeenCalledWith({
-                where: {
-                    email,
-                    type,
-                    code: code.toUpperCase(),
-                    expiresAt: { gt: expect.any(Date) }
-                }
+            expect(checkRateLimitAsync).not.toHaveBeenCalled();
+            expect(prisma.authCode.deleteMany).not.toHaveBeenCalled();
+        });
+
+        it('should return false if submitted code does not match active record', async () => {
+            (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue({
+                id: 'record-123',
+                code: 'ZZZ999',
             });
+
+            const result = await verifyAuthCode(email, code, type);
+
+            expect(result).toBe(false);
             expect(prisma.authCode.deleteMany).not.toHaveBeenCalled();
         });
 
         it('should return true and atomically delete record if valid', async () => {
-            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
-            checkRateLimitMock.mockResolvedValue({ allowed: true });
-
-            const findFirstMock = prisma.authCode.findFirst as jest.Mock;
-            const deleteManyMock = prisma.authCode.deleteMany as jest.Mock;
+            (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
             const recordId = 'record-123';
-            findFirstMock.mockResolvedValue({ id: recordId });
-            deleteManyMock.mockResolvedValue({ count: 1 });
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue({ id: recordId, code: 'ABC123' });
+            (prisma.authCode.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
 
             const result = await verifyAuthCode(email, code, type);
 
             expect(result).toBe(true);
-            expect(prisma.authCode.findFirst).toHaveBeenCalledWith({
-                where: {
-                    email,
-                    type,
-                    code: code.toUpperCase(),
-                    expiresAt: { gt: expect.any(Date) }
-                }
-            });
             expect(prisma.authCode.deleteMany).toHaveBeenCalledWith({
                 where: { id: recordId }
             });
+            expect(resetRateLimit).toHaveBeenCalledWith(`${email}:${recordId}`, `auth_code_verify:${type}`);
         });
 
         it('should handle case-insensitivity of the code', async () => {
-            const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
-            checkRateLimitMock.mockResolvedValue({ allowed: true });
-
-            const findFirstMock = prisma.authCode.findFirst as jest.Mock;
-            const deleteManyMock = prisma.authCode.deleteMany as jest.Mock;
+            (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
             const recordId = 'record-123';
-            findFirstMock.mockResolvedValue({ id: recordId });
-            deleteManyMock.mockResolvedValue({ count: 1 });
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue({ id: recordId, code: 'ABC123' });
+            (prisma.authCode.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
 
-            const lowerCaseCode = 'abc123';
-            const result = await verifyAuthCode(email, lowerCaseCode, type);
+            const result = await verifyAuthCode(email, 'abc123', type);
 
             expect(result).toBe(true);
-            expect(prisma.authCode.findFirst).toHaveBeenCalledWith({
-                where: {
-                    email,
-                    type,
-                    code: lowerCaseCode.toUpperCase(),
-                    expiresAt: { gt: expect.any(Date) }
-                }
-            });
         });
 
-        it('RF-05: rejects 11th attempt even with valid code after 10 failures and purges active codes', async () => {
+        it('SEC-AUTH-06: exhausting attempts on code-1 does not block a freshly issued code-2', async () => {
             const checkRateLimitMock = checkRateLimitAsync as jest.Mock;
-            for (let i = 0; i < 10; i++) {
-                checkRateLimitMock.mockResolvedValueOnce({ allowed: true });
-            }
-            checkRateLimitMock.mockResolvedValueOnce({ allowed: false });
+            checkRateLimitMock.mockImplementation(async (key: string) => ({
+                allowed: key !== `${email}:code-1`,
+            }));
 
-            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue(null);
+            // Old code-1 is locked out and deleted by id
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'code-1', code: 'OLD111' });
+            expect(await verifyAuthCode(email, 'OLD111', type)).toBe(false);
+            expect(prisma.authCode.deleteMany).toHaveBeenCalledWith({ where: { id: 'code-1' } });
 
-            for (let i = 0; i < 10; i++) {
-                expect(await verifyAuthCode(email, 'WRONG1', type)).toBe(false);
-            }
-
-            // On 11th attempt, even if DB would have matched 'VALID1', limiter fires first and purges codes
-            (prisma.authCode.findFirst as jest.Mock).mockResolvedValue({ id: 'valid-record' });
-            expect(await verifyAuthCode(email, 'VALID1', type)).toBe(false);
-            expect(prisma.authCode.findFirst).toHaveBeenCalledTimes(10);
-            expect(prisma.authCode.deleteMany).toHaveBeenCalledWith({
-                where: { email, type },
-            });
+            // Newly issued code-2 gets a fresh bucket and succeeds
+            (prisma.authCode.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'code-2', code: 'NEW222' });
+            (prisma.authCode.deleteMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
+            expect(await verifyAuthCode(email, 'NEW222', type)).toBe(true);
         });
     });
 });

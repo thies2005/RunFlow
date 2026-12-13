@@ -120,6 +120,8 @@ export async function POST(req: Request) {
                 // re-ingestion while the consent stays withdrawn (see
                 // lib/health/consent-gate.ts).
                 operations.push(prisma.activity.deleteMany({ where: { userId: session.user.id } }));
+                operations.push(prisma.activityFeedChange.deleteMany({ where: { userId: session.user.id } }));
+                operations.push(prisma.activityFeedClock.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.mobileActivityReceipt.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.dailyFitness.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.dailyHealthLog.deleteMany({ where: { userId: session.user.id } }));
@@ -140,13 +142,38 @@ export async function POST(req: Request) {
                 operations.push(prisma.foodItem.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.calendarStatusTag.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.stravaWebhookJob.deleteMany({ where: { userId: session.user.id } }));
-                // Disable tracking
+                // Disable tracking and scrub biometric/physiological profile columns on User
                 operations.push(prisma.user.update({
                     where: { id: session.user.id },
                     data: {
-                        healthTrackingEnabled: false, syncInProgress: false,
-                        stravaSyncToken: null, stravaSyncExpiresAt: null, stravaSyncRange: null,
-                        fitnessDirtyFrom: null, stravaRetryAt: null, stravaSyncAttempts: 0,
+                        healthTrackingEnabled: false,
+                        syncInProgress: false,
+                        stravaSyncToken: null,
+                        stravaSyncExpiresAt: null,
+                        stravaSyncRange: null,
+                        fitnessDirtyFrom: null,
+                        stravaRetryAt: null,
+                        stravaSyncAttempts: 0,
+                        birthDate: null,
+                        weight: null,
+                        height: null,
+                        hrMax: null,
+                        hrRest: null,
+                        thresholdHeartRate: null,
+                        thresholdPace: null,
+                        hrZone1Max: 130,
+                        hrZone2Max: 148,
+                        hrZone3Max: 160,
+                        hrZone4Max: 170,
+                        hrZone5Max: 178,
+                        hrZone6Max: 187,
+                        ftpWatts: null,
+                        swimCssSecPer100m: null,
+                        autoRevolvingVo2max: null,
+                        autoRevolvingCalculatedAt: null,
+                        vdotReferenceRaceDate: null,
+                        vdotReferenceRaceTime: null,
+                        vdotReferenceRaceType: null,
                     }
                 }));
             }

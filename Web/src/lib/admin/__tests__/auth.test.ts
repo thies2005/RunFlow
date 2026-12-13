@@ -6,7 +6,10 @@ jest.mock('jose', () => ({
 jest.mock('next/server', () => ({
     NextRequest: class { },
     NextResponse: {
-        json: jest.fn(),
+        json: jest.fn((body: unknown, init?: { status?: number }) => ({
+            body,
+            status: init?.status ?? 200,
+        })),
     },
 }));
 
@@ -30,12 +33,9 @@ jest.mock('@/lib/auth/auth-email', () => ({
     verifyPassword: jest.fn(),
 }));
 
-jest.mock('bcryptjs', () => ({
-    compare: jest.fn(),
-}));
-
 import { jwtVerify } from 'jose';
-import { verifyAdminCredentials, verifyAdminToken } from '../auth';
+import type { NextRequest } from 'next/server';
+import { verifyAdminCredentials, verifyAdminToken, requireAdmin } from '../auth';
 import { prisma } from '@/lib/db';
 import { verifyPassword } from '@/lib/auth/auth-email';
 
@@ -44,6 +44,7 @@ describe('Admin Auth', () => {
 
     beforeEach(() => {
         jest.resetModules();
+        jest.clearAllMocks();
         process.env = { ...originalEnv };
         process.env.ADMIN_USERNAME = 'admin';
         process.env.ADMIN_PASSWORD = 'password123';
@@ -117,6 +118,88 @@ describe('Admin Auth', () => {
                 '[Admin Auth] JWT verification failed:',
                 expect.any(Error)
             );
+        });
+    });
+
+    describe('requireAdmin (SEC-AUTH-03 tokenVersion)', () => {
+        const makeRequest = (token: string): NextRequest =>
+            ({
+                method: 'GET',
+                headers: new Headers({ authorization: `Bearer ${token}` }),
+                cookies: { get: jest.fn(() => undefined) },
+            }) as unknown as NextRequest;
+
+        test('allows DB admin when tokenVersion matches database record', async () => {
+            (jwtVerify as jest.Mock).mockResolvedValue({
+                payload: { type: 'admin', username: 'dbadmin@example.com', tokenVersion: 3 },
+            });
+            (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+                id: 'u-admin',
+                isAdmin: true,
+                tokenVersion: 3,
+            });
+
+            const result = await requireAdmin(makeRequest('valid.db.token'));
+            expect('admin' in result).toBe(true);
+            expect(prisma.user.findUnique).toHaveBeenCalledWith({
+                where: { email: 'dbadmin@example.com' },
+                select: { id: true, isAdmin: true, tokenVersion: true },
+            });
+        });
+
+        test('rejects DB admin when tokenVersion does not match database record', async () => {
+            (jwtVerify as jest.Mock).mockResolvedValue({
+                payload: { type: 'admin', username: 'dbadmin@example.com', tokenVersion: 2 },
+            });
+            (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+                id: 'u-admin',
+                isAdmin: true,
+                tokenVersion: 3,
+            });
+
+            const result = await requireAdmin(makeRequest('stale.db.token'));
+            expect('error' in result).toBe(true);
+            if ('error' in result) {
+                expect((result.error as unknown as { status: number }).status).toBe(401);
+            }
+        });
+
+        test('rejects DB admin when JWT omits tokenVersion', async () => {
+            (jwtVerify as jest.Mock).mockResolvedValue({
+                payload: { type: 'admin', username: 'dbadmin@example.com' },
+            });
+            (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+                id: 'u-admin',
+                isAdmin: true,
+                tokenVersion: 1,
+            });
+
+            const result = await requireAdmin(makeRequest('legacy.db.token'));
+            expect('error' in result).toBe(true);
+        });
+
+        test('rejects DB admin when isAdmin has been revoked', async () => {
+            (jwtVerify as jest.Mock).mockResolvedValue({
+                payload: { type: 'admin', username: 'dbadmin@example.com', tokenVersion: 1 },
+            });
+            (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+                id: 'u-admin',
+                isAdmin: false,
+                tokenVersion: 1,
+            });
+
+            const result = await requireAdmin(makeRequest('revoked.db.token'));
+            expect('error' in result).toBe(true);
+        });
+
+        test('allows env admin without requiring tokenVersion or DB lookup', async () => {
+            (jwtVerify as jest.Mock).mockResolvedValue({
+                payload: { type: 'admin', username: 'admin' },
+            });
+
+            const result = await requireAdmin(makeRequest('valid.env.token'));
+            expect('admin' in result).toBe(true);
+            expect(prisma.user.findUnique).not.toHaveBeenCalled();
         });
     });
 

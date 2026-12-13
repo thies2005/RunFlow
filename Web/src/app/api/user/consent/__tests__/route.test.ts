@@ -13,6 +13,8 @@ import { POST } from '../route';
  *  prisma/schema.prisma. */
 const EXPECTED_HEALTH_TABLES = [
     'activity',
+    'activityFeedChange',
+    'activityFeedClock',
     'mobileActivityReceipt',
     'dailyFitness',
     'dailyHealthLog',
@@ -85,6 +87,8 @@ jest.mock('@/lib/db', () => {
         },
         // every health model the cascade can touch
         activity: recorder('activity'),
+        activityFeedChange: recorder('activityFeedChange'),
+        activityFeedClock: recorder('activityFeedClock'),
         mobileActivityReceipt: recorder('mobileActivityReceipt'),
         dailyFitness: recorder('dailyFitness'),
         dailyHealthLog: recorder('dailyHealthLog'),
@@ -168,11 +172,36 @@ describe('POST /api/user/consent HEALTH_DATA withdrawal cascade', () => {
         expect(ENGINE.__userUpdates).toHaveLength(1);
         expect(ENGINE.__userUpdates[0]).toEqual({
             where: { id: 'user-1' },
-            data: {
-                        healthTrackingEnabled: false, syncInProgress: false,
-                        stravaSyncToken: null, stravaSyncExpiresAt: null, stravaSyncRange: null,
-                        fitnessDirtyFrom: null, stravaRetryAt: null, stravaSyncAttempts: 0,
-                    },
+            data: expect.objectContaining({
+                healthTrackingEnabled: false,
+                syncInProgress: false,
+                stravaSyncToken: null,
+                stravaSyncExpiresAt: null,
+                stravaSyncRange: null,
+                fitnessDirtyFrom: null,
+                stravaRetryAt: null,
+                stravaSyncAttempts: 0,
+                birthDate: null,
+                weight: null,
+                height: null,
+                hrMax: null,
+                hrRest: null,
+                thresholdHeartRate: null,
+                thresholdPace: null,
+                hrZone1Max: 130,
+                hrZone2Max: 148,
+                hrZone3Max: 160,
+                hrZone4Max: 170,
+                hrZone5Max: 178,
+                hrZone6Max: 187,
+                ftpWatts: null,
+                swimCssSecPer100m: null,
+                autoRevolvingVo2max: null,
+                autoRevolvingCalculatedAt: null,
+                vdotReferenceRaceDate: null,
+                vdotReferenceRaceTime: null,
+                vdotReferenceRaceType: null,
+            }),
         });
     });
 

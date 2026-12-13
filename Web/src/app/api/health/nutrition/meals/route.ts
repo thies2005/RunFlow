@@ -1,7 +1,32 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
+import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+
+const MAX_MEALS_BODY_BYTES = 64 * 1024;
+const MAX_MEAL_ITEMS = 50;
+
+const mealItemSchema = z.object({
+    name: z.string().trim().min(1).max(200),
+    estimatedGrams: z.number().finite().min(0).max(50_000).optional().default(0),
+    calories: z.number().finite().min(0).max(50_000).optional().default(0),
+    protein: z.number().finite().min(0).max(5_000).optional().default(0),
+    carbs: z.number().finite().min(0).max(5_000).optional().default(0),
+    fats: z.number().finite().min(0).max(5_000).optional().default(0),
+});
+
+const createMealSchema = z.object({
+    name: z.string().trim().min(1).max(200),
+    items: z.array(mealItemSchema).min(1).max(MAX_MEAL_ITEMS),
+    totalCalories: z.number().finite().min(0).max(100_000).optional().default(0),
+    totalProtein: z.number().finite().min(0).max(10_000).optional().default(0),
+    totalCarbs: z.number().finite().min(0).max(10_000).optional().default(0),
+    totalFats: z.number().finite().min(0).max(10_000).optional().default(0),
+});
 
 // GET /api/health/nutrition/meals
 // Meals are always scoped to the authenticated session user; any client-supplied
@@ -28,50 +53,111 @@ export async function GET() {
 
 // POST /api/health/nutrition/meals
 export async function POST(request: Request) {
+    const clientId = getClientIdentifier(request);
+    const rateLimitResult = await checkRateLimitAsync(clientId, RATE_LIMITS.general);
+    if (!rateLimitResult.allowed) {
+        return NextResponse.json(
+            { error: 'Too many requests. Please try again later.' },
+            { status: 429, headers: rateLimitHeaders(rateLimitResult) }
+        );
+    }
+
     const session = await auth();
     if (!session?.user?.id) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    if (await healthDataConsentWithdrawn(session.user.id)) {
+    const userId = session.user.id;
+
+    if (await healthDataConsentWithdrawn(userId)) {
         return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
     }
 
     try {
-        const body = await request.json();
-        const { name, items, totalCalories, totalProtein, totalCarbs, totalFats } = body;
+        const rawBody = await readBodyWithLimit(request, MAX_MEALS_BODY_BYTES);
+        if (rawBody === null) {
+            return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+        }
 
-        if (!name || !items?.length) {
+        let rawJson: unknown;
+        try {
+            rawJson = JSON.parse(rawBody);
+        } catch {
+            return NextResponse.json({ error: 'Malformed JSON payload' }, { status: 400 });
+        }
+
+        const parsed = createMealSchema.safeParse(rawJson);
+        if (!parsed.success) {
             return NextResponse.json(
-                { error: 'name and items are required' },
+                { error: 'Invalid meal payload', details: parsed.error.issues.map((i) => i.message) },
                 { status: 400 }
             );
         }
 
-        // userId derives from the session only; a body-supplied userId is never trusted.
-        const meal = await prisma.savedMeal.create({
-            data: {
-                userId: session.user.id,
-                name,
-                totalCalories: totalCalories || 0,
-                totalProtein: totalProtein || 0,
-                totalCarbs: totalCarbs || 0,
-                totalFats: totalFats || 0,
-                items: {
-                    create: items.map((item: any) => ({
-                        name: item.name,
-                        estimatedGrams: item.estimatedGrams || 0,
-                        calories: item.calories || 0,
-                        protein: item.protein || 0,
-                        carbs: item.carbs || 0,
-                        fats: item.fats || 0,
-                    })),
-                },
-            },
-            include: { items: true },
-        });
+        const { name, items, totalCalories, totalProtein, totalCarbs, totalFats } = parsed.data;
 
-        return NextResponse.json(meal);
+        // userId derives from the session only; a body-supplied userId is never trusted.
+        const txResult = typeof prisma.$transaction === 'function'
+            ? await prisma.$transaction(async (tx) => {
+                if (typeof tx.$executeRaw === 'function') {
+                    await lockHealthDataUser(tx, userId);
+                }
+                if (await healthDataConsentWithdrawn(userId, tx)) {
+                    return { withdrawn: true as const };
+                }
+                const meal = await tx.savedMeal.create({
+                    data: {
+                        userId,
+                        name,
+                        totalCalories,
+                        totalProtein,
+                        totalCarbs,
+                        totalFats,
+                        items: {
+                            create: items.map((item) => ({
+                                name: item.name,
+                                estimatedGrams: item.estimatedGrams,
+                                calories: item.calories,
+                                protein: item.protein,
+                                carbs: item.carbs,
+                                fats: item.fats,
+                            })),
+                        },
+                    },
+                    include: { items: true },
+                });
+                return { withdrawn: false as const, meal };
+            })
+            : {
+                withdrawn: false as const,
+                meal: await prisma.savedMeal.create({
+                    data: {
+                        userId,
+                        name,
+                        totalCalories,
+                        totalProtein,
+                        totalCarbs,
+                        totalFats,
+                        items: {
+                            create: items.map((item) => ({
+                                name: item.name,
+                                estimatedGrams: item.estimatedGrams,
+                                calories: item.calories,
+                                protein: item.protein,
+                                carbs: item.carbs,
+                                fats: item.fats,
+                            })),
+                        },
+                    },
+                    include: { items: true },
+                }),
+            };
+
+        if (txResult.withdrawn) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
+        return NextResponse.json(txResult.meal, { headers: rateLimitHeaders(rateLimitResult) });
     } catch {
         return NextResponse.json({ error: 'Failed to save meal' }, { status: 500 });
     }

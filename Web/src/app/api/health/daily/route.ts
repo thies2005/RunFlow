@@ -5,6 +5,7 @@ import { handleError } from '@/lib/errors/handler';
 import { upsertDailyHealthLog, type DailyHealthWeightSource } from '@/lib/health/dailyHealth';
 import { parseUtcDayKey, toUtcDayKey } from '@/lib/health/dates';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET(request: NextRequest) {
     try {
@@ -150,10 +151,12 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
+        const userId = session.user.id;
+
         // Re-ingestion gate for withdrawn HEALTH_DATA consent (p3:
         // HEALTH_DATA_WITHDRAWN_INCOMPLETE_CASCADE): withdrawal deletes the
         // user's health rows, so silently re-upserting them must be refused.
-        if (await healthDataConsentWithdrawn(session.user.id)) {
+        if (await healthDataConsentWithdrawn(userId)) {
             return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 400 });
         }
 
@@ -163,125 +166,136 @@ export async function POST(request: NextRequest) {
         if (!dateStr) return NextResponse.json({ error: 'Missing date' }, { status: 400 });
         const date = parseUtcDayKey(toUtcDayKey(dateStr));
 
-        // Action routing based on requested operation
-        if (action === 'toggleSupplement') {
-            const { supplementId, taken } = body;
-
-            // Verify ownership
-            const supp = await prisma.supplement.findUnique({ where: { id: supplementId } });
-            if (!supp || supp.userId !== session.user.id) {
-                return NextResponse.json({ error: 'Supplement not found' }, { status: 404 });
-            }
-
-            const log = await prisma.supplementLog.upsert({
-                where: {
-                    supplementId_date: { supplementId, date }
-                },
-                update: { taken },
-                create: { supplementId, date, taken }
-            });
-            return NextResponse.json(log);
+        if (!['toggleSupplement', 'toggleStack', 'updateHealth', 'updateWater'].includes(action)) {
+            return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
         }
 
-        if (action === 'toggleStack') {
-            const { stackId, taken } = body;
-
-            // Verify ownership
-            const stack = await prisma.supplementStack.findUnique({
-                where: { id: stackId },
-                include: { supplements: true }
-            });
-
-            if (!stack || stack.userId !== session.user.id) {
-                return NextResponse.json({ error: 'Stack not found' }, { status: 404 });
+        const txResult = await prisma.$transaction(async (tx) => {
+            if (typeof tx.$executeRaw === 'function') {
+                await lockHealthDataUser(tx, userId);
+            }
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                return { status: 400 as const, payload: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
 
-            const dayOfWeek = date.getUTCDay();
-            const activeSupplements = stack.supplements.filter(s => {
-                const days = s.daysOfWeek as number[] | null | undefined;
-                if (s.isActive === false) return false;
-                if (!days || days.length === 0) return true;
-                return days.includes(dayOfWeek);
-            });
+            if (action === 'toggleSupplement') {
+                const { supplementId, taken } = body;
 
-            // Batch upsert logs for all active supplements in the stack
-            const supplementIds = activeSupplements.map(s => s.id);
-            const existingLogs = await prisma.supplementLog.findMany({
-                where: {
-                    supplementId: { in: supplementIds },
+                // Verify ownership
+                const supp = await tx.supplement.findUnique({ where: { id: supplementId } });
+                if (!supp || supp.userId !== userId) {
+                    return { status: 404 as const, payload: { error: 'Supplement not found' } };
+                }
+
+                const log = await tx.supplementLog.upsert({
+                    where: {
+                        supplementId_date: { supplementId, date }
+                    },
+                    update: { taken },
+                    create: { supplementId, date, taken }
+                });
+                return { status: 200 as const, payload: log };
+            }
+
+            if (action === 'toggleStack') {
+                const { stackId, taken } = body;
+
+                // Verify ownership
+                const stack = await tx.supplementStack.findUnique({
+                    where: { id: stackId },
+                    include: { supplements: true }
+                });
+
+                if (!stack || stack.userId !== userId) {
+                    return { status: 404 as const, payload: { error: 'Stack not found' } };
+                }
+
+                const dayOfWeek = date.getUTCDay();
+                const activeSupplements = stack.supplements.filter(s => {
+                    const days = s.daysOfWeek as number[] | null | undefined;
+                    if (s.isActive === false) return false;
+                    if (!days || days.length === 0) return true;
+                    return days.includes(dayOfWeek);
+                });
+
+                // Batch upsert logs for all active supplements in the stack
+                const supplementIds = activeSupplements.map(s => s.id);
+                const existingLogs = await tx.supplementLog.findMany({
+                    where: {
+                        supplementId: { in: supplementIds },
+                        date,
+                    }
+                });
+                const existingLogMap = new Map(existingLogs.map(l => [l.supplementId, l]));
+
+                const results = [];
+                for (const supp of activeSupplements) {
+                    const existingLog = existingLogMap.get(supp.id);
+                    if (existingLog) {
+                        const log = await tx.supplementLog.update({
+                            where: { id: existingLog.id },
+                            data: { taken }
+                        });
+                        results.push(log);
+                    } else {
+                        const log = await tx.supplementLog.create({
+                            data: { supplementId: supp.id, date, taken }
+                        });
+                        results.push(log);
+                    }
+                }
+
+                return { status: 200 as const, payload: results };
+            }
+
+            if (action === 'updateHealth') {
+                const { steps, weight, activeCalories, source } = body as {
+                    steps?: number;
+                    weight?: number;
+                    activeCalories?: number;
+                    source?: DailyHealthWeightSource;
+                };
+
+                const health = await upsertDailyHealthLog({
+                    db: tx,
+                    userId,
                     date,
-                }
-            });
-            const existingLogMap = new Map(existingLogs.map(l => [l.supplementId, l]));
-
-            const results = [];
-            for (const supp of activeSupplements) {
-                const existingLog = existingLogMap.get(supp.id);
-                if (existingLog) {
-                    const log = await prisma.supplementLog.update({
-                        where: { id: existingLog.id },
-                        data: { taken }
-                    });
-                    results.push(log);
-                } else {
-                    const log = await prisma.supplementLog.create({
-                        data: { supplementId: supp.id, date, taken }
-                    });
-                    results.push(log);
-                }
+                    source: source || 'manual',
+                    steps,
+                    weight,
+                    activeCalories,
+                });
+                return { status: 200 as const, payload: health };
             }
 
-            return NextResponse.json(results);
-        }
-
-        if (action === 'updateHealth') {
-            const { steps, weight, activeCalories, source } = body as {
-                steps?: number;
-                weight?: number;
-                activeCalories?: number;
-                source?: DailyHealthWeightSource;
-            };
-
-            const health = await upsertDailyHealthLog({
-                db: prisma,
-                userId: session.user.id,
-                date,
-                source: source || 'manual',
-                steps,
-                weight,
-                activeCalories,
-            });
-            return NextResponse.json(health);
-        }
-
-        if (action === 'updateWater') {
+            // action === 'updateWater'
             const { amount } = body; // Can be + or -
 
-            const existing = await prisma.dailyHealthLog.findUnique({
+            const existing = await tx.dailyHealthLog.findUnique({
                 where: {
-                    userId_date: { userId: session.user.id, date }
+                    userId_date: { userId, date }
                 }
             });
 
             const newAmount = Math.max(0, (existing?.waterIntake || 0) + amount);
 
-            const health = await prisma.dailyHealthLog.upsert({
+            const health = await tx.dailyHealthLog.upsert({
                 where: {
-                    userId_date: { userId: session.user.id, date }
+                    userId_date: { userId, date }
                 },
                 update: {
                     waterIntake: newAmount
                 },
                 create: {
-                    userId: session.user.id,
+                    userId,
                     date,
                     waterIntake: newAmount
                 }
             });
-            return NextResponse.json(health);
-        }
+            return { status: 200 as const, payload: health };
+        });
 
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+        return NextResponse.json(txResult.payload, { status: txResult.status });
 
     } catch (error) {
         return handleError(error);

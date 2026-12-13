@@ -427,6 +427,7 @@ export const createCustomTrainingPlanTool: McpTool = {
             Math.min(104, Math.ceil((raceDate.getTime() - startDate.getTime()) / (7 * 24 * 60 * 60 * 1000)))
         );
 
+        const importWarnings: string[] = [];
         const created = await createPlanWithWorkouts({
             userId,
             name: String(params.name).trim(),
@@ -462,7 +463,7 @@ export const createCustomTrainingPlanTool: McpTool = {
             skipGenerator: true,
             customWorkoutRows: Array.isArray(params.workouts)
                 ? params.workouts.map((raw: any, idx: number) => (goalId: string, vdot: number, ftpWatts: number) =>
-                      buildCanonicalWorkoutData(raw, goalId, vdot, ftpWatts, typeof raw.order === 'number' ? raw.order : idx)
+                      buildCanonicalWorkoutData(raw, goalId, vdot, ftpWatts, typeof raw.order === 'number' ? raw.order : idx, importWarnings)
                   )
                 : undefined,
         });
@@ -484,6 +485,7 @@ export const createCustomTrainingPlanTool: McpTool = {
             importedWorkoutIds,
             snapshotId: snapshot?.id ?? null,
             safetyAdvisory,
+            ...(importWarnings.length > 0 ? { warnings: importWarnings } : {}),
         };
     },
 };

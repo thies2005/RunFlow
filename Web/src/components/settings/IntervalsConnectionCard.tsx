@@ -224,7 +224,7 @@ export function IntervalsConnectionCard() {
                     )}
                 </div>
                 <p className="text-[11px] text-foreground-muted">
-                    Pull activities &amp; wellness (HRV/sleep/readiness) and push structured workouts to MyWhoosh, Garmin, Wahoo, Zwift, and Coros via Intervals.icu.
+                    Pull activities &amp; wellness (HRV/sleep/readiness) and push structured workouts to Garmin, Huawei, Wahoo, Coros, MyWhoosh, and Zwift via Intervals.icu. Note: Huawei Health syncs only your single next planned Run/Walk/Hike within 7 days (Bike/Swim/Strength stay on Intervals.icu).
                 </p>
 
                 {loading ? (

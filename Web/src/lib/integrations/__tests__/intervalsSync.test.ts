@@ -77,7 +77,7 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             start_date_local: '2026-12-12T07:00:00',
             type: 'Ride',
             name: 'Easy Z2 Spin',
-            description: '- Z2 Spin 40m 60%',
+            description: '- Spin 40m 60%',
             external_id: 'runflow-w_123',
         });
     });

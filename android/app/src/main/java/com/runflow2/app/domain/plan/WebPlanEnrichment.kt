@@ -920,7 +920,7 @@ fun buildStructuredStepsForWorkout(
         kind = "work",
         label = workout.description.split(":").firstOrNull()?.takeIf { it.isNotEmpty() } ?: "Main set",
         duration = Duration.Distance(clampStepMeters(if (remainingDistance > 0) remainingDistance else workout.totalDistance)),
-        target = targetPace?.let { exactPaceTarget(it) },
+        target = targetPace?.let { exactPaceTarget(it) } ?: easyPaceWindowTarget ?: hrZone?.let { Target.Hr(zone = it) },
         hrZone = hrZone,
     )
     steps.add(workStep)
@@ -935,4 +935,3 @@ private fun clampStepMeters(meters: Double): Double =
     maxOf(1.0, minOf(100000.0, meters.roundToInt().toDouble()))
 
 private fun clampStepSeconds(seconds: Int): Int = seconds.coerceIn(1, 86400)
-

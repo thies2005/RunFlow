@@ -10,6 +10,8 @@ import { lockHealthDataUser, withReadinessWrite, nextReadinessTimestamp, readine
 import { parseDateOnly, isValidIsoDate, deriveReadinessState } from '@/lib/readiness/serialization';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
+import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { calculateTrainingPaces, type TrainingPaces } from '@/lib/metrics/vdot';
 import {
     ATHLETE_ID_RE,
     validateIntervalsAthleteId,
@@ -116,7 +118,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
         const actUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/activities?oldest=${oldest}&newest=${newest}`;
         const actRes = await safeFetch(actUrl, {
             method: 'GET',
-            headers: { Authorization: authHeader, Accept: 'application/json' },
+            headers: { Authorization: buildAuthHeader(apiKey), Accept: 'application/json' },
             allowedUrls: INTERVALS_ALLOWED_URLS,
         });
         if (!actRes.ok) {
@@ -467,6 +469,7 @@ export async function updateIntervalsConnectionSettings(
 interface PushableWorkout {
     id: string;
     description: string;
+    customName?: string | null;
     workoutType: string;
     sport: string | null;
     scheduledDate: Date;
@@ -476,7 +479,57 @@ interface PushableWorkout {
     structuredSteps: unknown;
 }
 
-export function buildIntervalsEventPayload(workout: PushableWorkout) {
+/**
+ * Resolves the athlete's real Analytics training paces (same VDOT pipeline as Dashboard/Analytics:
+ * 90-day bestEffortVdot with vdotCorrectionFactor -> autoRevolvingVo2max -> active goal currentVdot).
+ * Returns null gracefully if no running data / VDOT is available.
+ */
+async function resolveAthleteTrainingPaces(userId: string): Promise<TrainingPaces | null> {
+    try {
+        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+        const [user, runs, activeGoal] = await Promise.all([
+            prisma.user?.findUnique
+                ? prisma.user.findUnique({
+                      where: { id: userId },
+                      select: { vdotCorrectionFactor: true, autoRevolvingVo2max: true },
+                  })
+                : Promise.resolve(null),
+            prisma.activity?.findMany
+                ? prisma.activity.findMany({
+                      where: { userId, type: 'RUN', startDate: { gte: ninetyDaysAgo } },
+                      select: { distance: true, movingTime: true, startDate: true, type: true },
+                      orderBy: { startDate: 'desc' },
+                      take: 250,
+                  })
+                : Promise.resolve([]),
+            prisma.goal?.findFirst
+                ? prisma.goal.findFirst({
+                      where: { userId, isActive: true, deletedAt: null },
+                      select: { currentVdot: true },
+                  })
+                : Promise.resolve(null),
+        ]);
+
+        const correction = user?.vdotCorrectionFactor || 1.0;
+        const computed = Array.isArray(runs) && runs.length > 0 ? bestEffortVdot(runs as any, correction) : 0;
+        const vdot =
+            computed > 0
+                ? computed
+                : user?.autoRevolvingVo2max && user.autoRevolvingVo2max > 0
+                  ? user.autoRevolvingVo2max
+                  : activeGoal?.currentVdot && activeGoal.currentVdot > 0
+                    ? activeGoal.currentVdot
+                    : 0;
+        return Number.isFinite(vdot) && vdot > 0 ? calculateTrainingPaces(vdot) : null;
+    } catch {
+        return null;
+    }
+}
+
+export function buildIntervalsEventPayload(
+    workout: PushableWorkout,
+    trainingPaces?: TrainingPaces | null
+) {
     const dateIso = workout.scheduledDateLocal
         ? workout.scheduledDateLocal.toISOString().slice(0, 10)
         : workout.scheduledDate.toISOString().slice(0, 10);
@@ -489,12 +542,16 @@ export function buildIntervalsEventPayload(workout: PushableWorkout) {
                 ? 'WeightTraining'
                 : 'Run';
 
+    const title = (workout.customName?.trim() || workout.description || workout.workoutType || 'Workout')
+        .trim()
+        .slice(0, 120);
+
     return {
         category: 'WORKOUT' as const,
         start_date_local: `${dateIso}T07:00:00`,
         type,
-        name: workout.description.slice(0, 120),
-        description: formatWorkoutForIntervals(workout),
+        name: title,
+        description: formatWorkoutForIntervals(workout, { trainingPaces }),
         external_id: `runflow-${workout.id}`,
     };
 }
@@ -520,6 +577,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
         select: {
             id: true,
             description: true,
+            customName: true,
             workoutType: true,
             sport: true,
             scheduledDate: true,
@@ -536,7 +594,8 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
     const apiKey = decryptToken(conn.encryptedApiKey);
     const authHeader = buildAuthHeader(apiKey);
-    const payload = buildIntervalsEventPayload(workout);
+    const trainingPaces = await resolveAthleteTrainingPaces(userId);
+    const payload = buildIntervalsEventPayload(workout, trainingPaces);
     const dateIso = payload.start_date_local.slice(0, 10);
 
     // Best-effort check whether this workout already exists on Intervals.icu so the UI
@@ -634,6 +693,7 @@ export async function pushUpcomingWorkoutsToIntervals(
         select: {
             id: true,
             description: true,
+            customName: true,
             workoutType: true,
             sport: true,
             scheduledDate: true,
@@ -657,7 +717,8 @@ export async function pushUpcomingWorkoutsToIntervals(
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
     const apiKey = decryptToken(conn.encryptedApiKey);
     const endpoint = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events/bulk?upsert=true`;
-    const payloads = workouts.map(buildIntervalsEventPayload);
+    const trainingPaces = await resolveAthleteTrainingPaces(userId);
+    const payloads = workouts.map((w) => buildIntervalsEventPayload(w, trainingPaces));
 
     try {
         const res = await safeFetch(endpoint, {

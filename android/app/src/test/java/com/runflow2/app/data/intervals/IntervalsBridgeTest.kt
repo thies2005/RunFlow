@@ -2,6 +2,7 @@ package com.runflow2.app.data.intervals
 
 import com.runflow2.app.data.db.ActivityEntity
 import com.runflow2.app.data.db.DailyEntryEntity
+import com.runflow2.app.core.math.TrainingPaces
 import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.net.Api
 import com.runflow2.app.domain.plan.structured.Duration
@@ -193,9 +194,9 @@ class IntervalsBridgeTest {
         assertEquals("Ride", payload.type)
         assertEquals("runflow-wk-42", payload.externalId)
         assertTrue(payload.description.contains("- Warmup 10m 60%"))
-        assertTrue(payload.description.contains("4x"))
         assertTrue(payload.description.contains("- Threshold 8m 100%"))
-        assertTrue(payload.description.contains("- Recovery 3m\n\n- Cooldown 10m 55%"))
+        assertTrue(payload.description.contains("- Recovery 3m 50% intensity=rest"))
+        assertTrue(payload.description.contains("- Cooldown 10m 55%"))
         assertNotNull(IntervalsDirectApi.basicAuthHeader("secret-key"))
         assertTrue(IntervalsDirectApi.basicAuthHeader("secret-key").startsWith("Basic "))
     }
@@ -283,14 +284,15 @@ class IntervalsBridgeTest {
             targetDurationSec = 2400,
         )
         val desc = IntervalsMapping.formatWorkoutForIntervals(workout)
-        assertTrue(desc.contains("- Walk WU 5m"))
+        assertTrue(desc.contains("- Walk WU 5m Z1 HR"))
         assertTrue(desc.contains("8x"))
-        assertTrue(desc.contains("- Easy Z2 Run 400mtr Z2 HR"))
-        assertTrue(desc.contains("- Walk 100mtr"))
-        assertTrue(desc.contains("- Recovery 50mtr"))
-        assertTrue(desc.contains("- 1k Steady 1km"))
-        assertTrue(desc.contains("- Long Rep 2.5km"))
-        assertTrue(desc.contains("- Walk CD 5m"))
+        assertTrue(desc.contains("- Easy Run 400mtr Z2 HR"))
+        assertFalse(Regex("\\bZ2\\b").containsMatchIn(desc.lineSequence().first { it.contains("400mtr") }.substringBefore("400mtr")))
+        assertTrue(desc.contains("- Walk 100mtr Z1 HR intensity=rest"))
+        assertTrue(desc.contains("- Recovery 50mtr Z1 HR intensity=rest"))
+        assertTrue(desc.contains("- 1k Steady 1km Z2 HR"))
+        assertTrue(desc.contains("- Long Rep 2.5km Z2 HR"))
+        assertTrue(desc.contains("- Walk CD 5m Z1 HR"))
         assertFalse(Regex("\\b400m\\b").containsMatchIn(desc))
         assertFalse(Regex("\\b100m\\b").containsMatchIn(desc))
         assertFalse(Regex("\\b50m\\b").containsMatchIn(desc))
@@ -333,7 +335,130 @@ class IntervalsBridgeTest {
             targetDistanceKm = 8.0,
         )
         val fallbackDesc = IntervalsMapping.formatWorkoutForIntervals(fallbackWorkout)
-        assertEquals("- Easy Strides 8km", fallbackDesc)
+        assertEquals("- Easy Strides 8km Z2 HR", fallbackDesc)
         assertFalse(Regex("\\b100m\\b").containsMatchIn(fallbackDesc))
+    }
+
+    @Test
+    fun `formatWorkoutForIntervals locks walk-run to Pace mode, uses Analytics TrainingPaces, and exports Strength as notes`() {
+        val walkRun = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(kind = "warmup", label = "5-Min Brisk Walk Warmup", duration = Duration.Time(300), target = Target.Hr(zone = 1)),
+                RepeatGroup(
+                    times = 8,
+                    steps = listOf(
+                        StructuredStep(kind = "work", label = "Easy Z2 Run", duration = Duration.Distance(400.0), target = Target.Pace(unit = "sec_per_km", min = 320.0, max = 355.0)),
+                        StructuredStep(kind = "recovery", label = "Easy Walk", duration = Duration.Distance(100.0), target = Target.Hr(zone = 1)),
+                    ),
+                ),
+                StructuredStep(kind = "cooldown", label = "5-Min Easy Walk Cooldown", duration = Duration.Time(300), target = Target.Hr(zone = 1)),
+            ),
+        )
+        val baseWorkout = WorkoutEntity(
+            id = "wk-47",
+            goalId = "g1",
+            scheduledDate = 1_796_889_600_000L,
+            scheduledDateLocal = "2026-12-21",
+            workoutType = "INTERVALS",
+            sport = "RUN",
+            description = "Phase 1 Walk-Run",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), walkRun),
+            phase = "BASE",
+            targetDistanceKm = 4.0,
+            targetPaceSecPerKm = null,
+            targetDurationSec = 1920,
+        )
+        val walkRunDesc = IntervalsMapping.formatWorkoutForIntervals(baseWorkout, TrainingPaces(45.0))
+        assertTrue(walkRunDesc.contains("- Brisk Walk Warmup 5m 12:00-9:30/km Pace"))
+        assertTrue(walkRunDesc.contains("- Easy Run 400mtr 5:55-5:20/km Pace"))
+        assertTrue(walkRunDesc.contains("- Easy Walk 100mtr 12:00-9:30/km Pace intensity=rest"))
+        assertFalse(walkRunDesc.contains("HR"))
+
+        val daniels = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(kind = "work", label = "Interval", duration = Duration.Distance(1000.0), target = Target.Pace(unit = "sec_per_km", zoneLabel = "I")),
+                StructuredStep(kind = "recovery", label = "Jog Recovery", duration = Duration.Time(180)),
+            ),
+        )
+        val danielsWorkout = baseWorkout.copy(
+            id = "wk-48",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), daniels),
+        )
+        val danielsDesc = IntervalsMapping.formatWorkoutForIntervals(danielsWorkout, TrainingPaces(45.0))
+        assertFalse(danielsDesc.contains("I Pace"))
+        assertFalse(danielsDesc.contains("12:00-9:30"))
+        assertTrue(danielsDesc.contains("intensity=rest"))
+
+        val strength = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(kind = "work", label = "Split Squats", duration = Duration.Time(600), note = "3x8"),
+            ),
+        )
+        val strengthWorkout = baseWorkout.copy(
+            id = "wk-49",
+            workoutType = "STRENGTH",
+            sport = "STRENGTH",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), strength),
+        )
+        val strengthDesc = IntervalsMapping.formatWorkoutForIntervals(strengthWorkout)
+        assertEquals("Split Squats 10m (3x8)", strengthDesc)
+
+        // Strength RepeatGroup preserves repeat count and setRest
+        val strengthCircuit = StructuredWorkoutV2(
+            steps = listOf(
+                RepeatGroup(
+                    times = 3,
+                    setRest = Duration.Time(90),
+                    steps = listOf(
+                        StructuredStep(kind = "work", label = "Plank", duration = Duration.Time(60)),
+                        StructuredStep(kind = "work", label = "Lunges", duration = Duration.Time(45), note = "10 each leg"),
+                    ),
+                ),
+            ),
+        )
+        val circuitDesc = IntervalsMapping.formatWorkoutForIntervals(
+            strengthWorkout.copy(
+                id = "wk-50",
+                structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), strengthCircuit),
+            ),
+        )
+        assertEquals("3x: (rest Recovery 1m30s)\n  Plank 1m\n  Lunges 45s (10 each leg)", circuitDesc)
+
+        // Sanitizer strips ramp, press lap, intensity=rest, and full range lower bounds
+        assertEquals(
+            "Warmup",
+            IntervalsMapping.sanitizeIntervalsLabel("Ramp Warmup 70-80% FTP 140-155 bpm 200-220w 85-95 rpm press lap intensity=rest", "Warmup"),
+        )
+
+        // Fallback pace zone labels without TrainingPaces + LapPress + fallback rounding parity
+        val noVdot = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(kind = "warmup", label = "Open WU", duration = Duration.LapPress),
+                StructuredStep(kind = "work", label = "VO2 Rep", duration = Duration.Distance(1000.0), target = Target.Pace(unit = "sec_per_km", zoneLabel = "VO2")),
+                StructuredStep(kind = "work", label = "Fast Rep", duration = Duration.Distance(400.0), target = Target.Pace(unit = "sec_per_km", zoneLabel = "REP")),
+                StructuredStep(kind = "work", label = "Rec Jog", duration = Duration.Distance(200.0), target = Target.Pace(unit = "sec_per_km", zoneLabel = "REC")),
+            ),
+        )
+        val noVdotDesc = IntervalsMapping.formatWorkoutForIntervals(
+            baseWorkout.copy(
+                id = "wk-51",
+                structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), noVdot),
+            ),
+            trainingPaces = null,
+        )
+        assertTrue(noVdotDesc.contains("- Open WU press lap 10m Z2 Pace"))
+        assertTrue(noVdotDesc.contains("- VO2 Rep 1km Z5 Pace"))
+        assertTrue(noVdotDesc.contains("- Fast Rep 400mtr Z6 Pace"))
+        assertTrue(noVdotDesc.contains("- Rec Jog 200mtr Z1 Pace"))
+
+        // Fallback duration rounds 90s -> 2m (matching Web Math.round)
+        val fallback90s = baseWorkout.copy(
+            id = "wk-52",
+            description = "Quick Shakeout",
+            structuredStepsJson = null,
+            targetDurationSec = 90,
+            targetDistanceKm = null,
+        )
+        assertEquals("- Quick Shakeout 2m Z2 HR", IntervalsMapping.formatWorkoutForIntervals(fallback90s))
     }
 }

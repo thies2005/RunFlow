@@ -47,6 +47,23 @@ data class ReadinessUploadPolicy(val date: String?, val consentSince: Long, val 
 }
 
 /**
+ * Hard-rejects cleartext `http://` requests to any host outside loopback
+ * (`localhost`, `127.0.0.1`, `::1`, `10.0.2.2`), RFC 1918 private LAN
+ * (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), and Tailscale CGNAT
+ * (`100.64.0.0/10`). Required because `network_security_config.xml` enables
+ * `cleartextTrafficPermitted="true"` for self-hosted LAN/Tailscale instances.
+ */
+object CleartextGuardInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val url = chain.request().url
+        if (!url.isHttps && !Api.isCleartextAllowedHost(url.host)) {
+            throw IOException("Cleartext HTTP is not permitted for host: ${url.host}")
+        }
+        return chain.proceed(chain.request())
+    }
+}
+
+/**
  * OkHttp + Retrofit wiring: bearer-token header injection, single-flight 401
  * refresh with one automatic retry, and origin validation. A workspace client
  * keeps its origin and authenticated identity for its entire lifetime.
@@ -282,6 +299,8 @@ class NetworkClient(
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(CleartextGuardInterceptor)
+        .addNetworkInterceptor(CleartextGuardInterceptor)
         .addInterceptor(authHeaderInterceptor)
         .authenticator(tokenAuthenticator)
         .build() }

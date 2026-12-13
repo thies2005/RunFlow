@@ -122,6 +122,8 @@ object IntervalsDirectApi {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(com.runflow2.app.data.net.CleartextGuardInterceptor)
+        .addNetworkInterceptor(com.runflow2.app.data.net.CleartextGuardInterceptor)
             .build()
         return Retrofit.Builder()
             .baseUrl(baseUrl)

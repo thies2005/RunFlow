@@ -5,6 +5,8 @@ import { invalidateUserDashboardCache } from '@/lib/redis';
 import { validateBody } from '@/lib/validation/validator';
 import { userSettingsSchema } from '@/lib/validation/schemas';
 import { parseIntSafe, parseFloatSafe } from '@/lib/utils/numbers';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET() {
     try {
@@ -77,6 +79,26 @@ export async function POST(request: NextRequest) {
             uiPreferences,
         } = validation.data;
 
+        const writesBiometrics = [
+            weight,
+            height,
+            thresholdHeartRate,
+            thresholdPace,
+            hrZone1Max,
+            hrZone2Max,
+            hrZone3Max,
+            hrZone4Max,
+            hrZone5Max,
+            hrZone6Max,
+        ].some((v) => v !== undefined);
+
+        if (writesBiometrics && await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json(
+                { error: HEALTH_DATA_WITHDRAWN_MESSAGE },
+                { status: 403 }
+            );
+        }
+
         const userDataBase = {
             weight: parseFloatSafe(weight),
             height: parseFloatSafe(height),
@@ -129,16 +151,36 @@ export async function POST(request: NextRequest) {
             });
         };
 
-        // Serialize concurrent uiPreferences merges per user so disjoint saves
-        // (e.g. dashboard layout + units/metrics) never clobber each other.
-        const updatedUser = uiPreferences && typeof uiPreferences === 'object' && typeof prisma.$transaction === 'function'
+        // Serialize concurrent uiPreferences merges and biometric writes against HEALTH_DATA withdrawal.
+        const needsTransaction = (writesBiometrics || (uiPreferences && typeof uiPreferences === 'object'))
+            && typeof prisma.$transaction === 'function';
+
+        const result = needsTransaction
             ? await prisma.$transaction(async (tx) => {
-                if (typeof tx.$executeRaw === 'function') {
+                if (writesBiometrics) {
+                    if (typeof tx.$executeRaw === 'function') {
+                        await lockHealthDataUser(tx, session.user.id);
+                    }
+                    if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                        return { withdrawn: true as const };
+                    }
+                }
+                if (uiPreferences && typeof uiPreferences === 'object' && typeof tx.$executeRaw === 'function') {
                     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['user-profile-prefs', session.user.id])}, 0))`;
                 }
-                return runUpdate(tx as unknown as typeof prisma);
+                const updated = await runUpdate(tx as unknown as typeof prisma);
+                return { withdrawn: false as const, updated };
             })
-            : await runUpdate(prisma);
+            : { withdrawn: false as const, updated: await runUpdate(prisma) };
+
+        if (result.withdrawn) {
+            return NextResponse.json(
+                { error: HEALTH_DATA_WITHDRAWN_MESSAGE },
+                { status: 403 }
+            );
+        }
+
+        const updatedUser = result.updated;
 
         if (uiPreferences?.dashboardDensity !== undefined || uiPreferences?.dashboardWidgets !== undefined) {
             await invalidateUserDashboardCache(session.user.id);

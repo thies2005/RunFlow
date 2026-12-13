@@ -100,9 +100,16 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
 
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
 
+    const user = prisma.user?.findUnique
+        ? await prisma.user.findUnique({
+              where: { id: userId },
+              select: { trainingTimezone: true },
+          })
+        : null;
+
     const boundedDays = Math.min(90, Math.max(1, Math.round(daysBack)));
-    const newest = new Date().toISOString().slice(0, 10);
-    const oldest = new Date(Date.now() - boundedDays * 86_400_000).toISOString().slice(0, 10);
+    const newest = getTodayIsoInTimeZone(user?.trainingTimezone);
+    const oldest = new Date(Date.parse(`${newest}T00:00:00.000Z`) - boundedDays * 86_400_000).toISOString().slice(0, 10);
 
     let activitiesImported = 0;
     let activitiesDeduplicated = 0;
@@ -364,7 +371,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                         scoreUpdate = {
                                             compositeScore: blended,
                                             state: blendedState,
-                                            confidence: 'HIGH',
+                                            confidence: 'full',
                                             componentScores: { ...previousScores, intervalsReadiness: score, wearableBase: score },
                                             reasons: [`Morning check-in readiness: ${blended}/100 (${blendedState})`],
                                             computedAt: updatedAt,
@@ -378,7 +385,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                         scoreUpdate = {
                                             compositeScore: subjOnly,
                                             state: subjState,
-                                            confidence: 'LOW',
+                                            confidence: 'estimated',
                                             componentScores: nextScores,
                                             reasons: [`Morning check-in readiness: ${subjOnly}/100 (${subjState})`],
                                             computedAt: updatedAt,
@@ -388,7 +395,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                     scoreUpdate = {
                                         compositeScore: score ?? 0,
                                         state: state ?? 'unavailable',
-                                        confidence: score === null ? 'unavailable' : 'HIGH',
+                                        confidence: score === null ? 'unavailable' : 'full',
                                         componentScores: mergedScores,
                                         reasons: score === null ? [] : [`Synced from Intervals.icu wellness (${score}/100)`],
                                         computedAt: score === null ? null : updatedAt,
@@ -416,7 +423,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                         date,
                                         compositeScore: hasScore ? score : 0,
                                         state: hasScore ? state : 'unavailable',
-                                        confidence: hasScore ? 'HIGH' : 'unavailable',
+                                        confidence: hasScore ? 'full' : 'unavailable',
                                         componentScores: mergedScores,
                                         reasons: hasScore
                                             ? [`Synced from Intervals.icu wellness (${score}/100)`]

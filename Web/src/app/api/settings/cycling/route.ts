@@ -6,6 +6,8 @@ import {
     calculateCogganPowerZones,
     estimateRideFtp,
 } from '@/lib/metrics/power';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export const dynamic = 'force-dynamic';
 
@@ -130,13 +132,31 @@ export async function PUT(request: NextRequest) {
             }
         }
 
+        const writesPhysiologicalFields =
+            ftpWatts !== undefined || swimCssSecPer100m !== undefined || cyclingLthr !== undefined;
+
+        if (writesPhysiologicalFields && await healthDataConsentWithdrawn(userId)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
         const normalizedCyclingLthr =
             cyclingLthr === undefined ? undefined : cyclingLthr === null ? null : Math.round(cyclingLthr);
 
-        const updatedUser = await prisma.$transaction(async (tx) => {
+        const txResult = await prisma.$transaction(async (tx) => {
+            if (writesPhysiologicalFields) {
+                if (typeof tx.$executeRaw === 'function') {
+                    await lockHealthDataUser(tx, userId);
+                }
+                if (await healthDataConsentWithdrawn(userId, tx)) {
+                    return { withdrawn: true as const };
+                }
+            }
+
             let nextUiPreferences: Record<string, unknown> | undefined;
             if (normalizedCyclingLthr !== undefined) {
-                await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['user-profile-prefs', userId])}, 0))`;
+                if (typeof tx.$executeRaw === 'function') {
+                    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['user-profile-prefs', userId])}, 0))`;
+                }
                 const existing = await tx.user.findUnique({
                     where: { id: userId },
                     select: { uiPreferences: true },
@@ -147,7 +167,7 @@ export async function PUT(request: NextRequest) {
                 nextUiPreferences = { ...currentPrefs, cyclingLthr: normalizedCyclingLthr };
             }
 
-            return tx.user.update({
+            const updated = await tx.user.update({
                 where: { id: userId },
                 data: {
                     ...(ftpWatts !== undefined && { ftpWatts: ftpWatts === null ? null : Math.round(ftpWatts) }),
@@ -165,7 +185,14 @@ export async function PUT(request: NextRequest) {
                     uiPreferences: true,
                 },
             });
+            return { withdrawn: false as const, updated };
         });
+
+        if (txResult.withdrawn) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
+        const updatedUser = txResult.updated;
 
         const eFtpWatts = await getHighestEstimatedFtp(userId);
         const resolvedFtp = updatedUser.ftpWatts ?? eFtpWatts ?? null;

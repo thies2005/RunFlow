@@ -1,4 +1,5 @@
-import { calculateZoneTimes } from './transform';
+import { calculateZoneTimes, enrichActivityMetrics, mapActivityType, transformActivityData } from './transform';
+import { ActivityType } from '@/lib/types';
 
 describe('calculateZoneTimes', () => {
     // Standard zone thresholds for testing
@@ -70,5 +71,78 @@ describe('calculateZoneTimes', () => {
         const result = calculateZoneTimes(heartrates, times);
 
         expect(result).toEqual({ z1: 5, z2: 5, z3: 5, z4: 5, z5: 5, z6: 5, z7: 1 });
+    });
+});
+
+describe('mapActivityType and Strava transform parity', () => {
+    it('maps Rowing, Elliptical, and StairStepper to valid Postgres ActivityType values', () => {
+        expect(mapActivityType('Rowing')).toBe(ActivityType.WORKOUT);
+        expect(mapActivityType('Elliptical')).toBe(ActivityType.WORKOUT);
+        expect(mapActivityType('StairStepper')).toBe(ActivityType.WORKOUT);
+    });
+
+    it('prefers sport_type over type so EBikeRide does not leak into RIDE', () => {
+        const ebike = {
+            id: 42,
+            name: 'Morning E-Bike',
+            type: 'Ride',
+            sport_type: 'EBikeRide',
+            start_date: '2026-10-01T08:00:00Z',
+            timezone: 'UTC',
+            distance: 20000,
+            moving_time: 3600,
+            elapsed_time: 3600,
+            average_speed: 5.5,
+            max_speed: 9.0,
+            total_elevation_gain: 100,
+            has_heartrate: false,
+            average_watts: 220,
+            device_watts: true,
+        } as Parameters<typeof transformActivityData>[0];
+
+        const metrics = enrichActivityMetrics({
+            activity: ebike,
+            user: {
+                hrMax: 185, hrRest: 55, sex: 'MALE', weight: 70, birthDate: null,
+                hrZone1Max: null, hrZone2Max: null, hrZone3Max: null, hrZone4Max: null, hrZone5Max: null, hrZone6Max: null,
+                ftpWatts: 250,
+            },
+            currentHrMax: 185,
+            streams: null,
+        });
+        const transformed = transformActivityData(ebike, metrics);
+        expect(transformed.type).toBe(ActivityType.OTHER);
+        expect(transformed.sportType).toBe('EBikeRide');
+    });
+
+    it('does not treat ride-title wattage as FTP when user.ftpWatts is null', () => {
+        const ride = {
+            id: 43,
+            name: '250W Sweet Spot',
+            type: 'Ride',
+            sport_type: 'Ride',
+            start_date: '2026-10-02T08:00:00Z',
+            timezone: 'UTC',
+            distance: 30000,
+            moving_time: 3600,
+            elapsed_time: 3600,
+            average_speed: 8.3,
+            max_speed: 12.0,
+            total_elevation_gain: 200,
+            has_heartrate: false,
+        } as Parameters<typeof transformActivityData>[0];
+
+        const metrics = enrichActivityMetrics({
+            activity: ride,
+            user: {
+                hrMax: 185, hrRest: 55, sex: 'MALE', weight: 70, birthDate: null,
+                hrZone1Max: null, hrZone2Max: null, hrZone3Max: null, hrZone4Max: null, hrZone5Max: null, hrZone6Max: null,
+                ftpWatts: null,
+            },
+            currentHrMax: 185,
+            streams: null,
+        });
+        expect(metrics.intensityFactor).toBeNull();
+        expect(metrics.bikeTss).toBeNull();
     });
 });

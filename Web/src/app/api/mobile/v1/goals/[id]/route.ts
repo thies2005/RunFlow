@@ -37,7 +37,7 @@ export async function GET(
         }
 
         const goal = await prisma.goal.findFirst({
-            where: { id, userId: user.id },
+            where: { id, userId: user.id, deletedAt: null },
             include: {
                 workouts: {
                     orderBy: { scheduledDate: 'asc' }
@@ -89,7 +89,7 @@ export async function PUT(
         }
 
         const existingGoal = await prisma.goal.findFirst({
-            where: { id, userId: user.id }
+            where: { id, userId: user.id, deletedAt: null }
         });
 
         if (!existingGoal) {
@@ -167,15 +167,16 @@ export async function DELETE(
         }
 
         const goal = await prisma.goal.findFirst({
-            where: { id, userId: user.id }
+            where: { id, userId: user.id, deletedAt: null }
         });
 
         if (!goal) {
             return errorResponses.notFound('Goal');
         }
 
-        await prisma.goal.delete({
-            where: { id }
+        await prisma.goal.update({
+            where: { id },
+            data: { deletedAt: new Date(), isActive: false },
         });
 
         await invalidateUserDashboardCache(user.id);

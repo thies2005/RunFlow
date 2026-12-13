@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
 import { handleError } from '@/lib/errors/handler';
 import { serializeDailyRecord, parseDateOnly, isValidIsoDate, deriveReadinessState } from '@/lib/readiness/serialization';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
@@ -10,6 +11,16 @@ import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders
 function clampRating(val: unknown): number | null {
     if (typeof val !== 'number' || !Number.isFinite(val)) return null;
     return Math.min(5, Math.max(1, Math.round(val)));
+}
+
+function toCanonicalTenScale(v: number): number {
+    return Math.min(10, Math.max(1, Math.round((v - 1) * 2.25 + 1)));
+}
+
+function fromTenToFiveScale(val: unknown): number | null {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+    const clamped10 = Math.min(10, Math.max(1, val));
+    return clampRating(1 + ((clamped10 - 1) / 9) * 4);
 }
 
 export async function GET(request: NextRequest) {
@@ -132,14 +143,15 @@ export async function POST(request: NextRequest) {
             const existingSubj = readinessInputObject(existing?.subjectiveJson ?? undefined);
             const ratings = {
                 ...(sleepQuality !== null ? { sleepQuality } : {}),
-                ...(soreness !== null ? { soreness, muscleSoreness: soreness } : {}),
-                ...(stress !== null ? { stress, stressLevel: stress } : {}),
+                ...(soreness !== null ? { soreness, muscleSoreness: toCanonicalTenScale(soreness) } : {}),
+                ...(stress !== null ? { stress, stressLevel: toCanonicalTenScale(stress) } : {}),
                 ...(energy !== null ? { energy } : {}),
                 ...(mood !== null ? { mood } : {}),
             };
             const changedRatings = Object.entries(ratings).some(([key, value]) => existingSubj[key] !== value);
             const mergedSubjective = {
                 ...existingSubj, ...ratings,
+                ...(Object.keys(ratings).length > 0 ? { subjectiveScale: 10 } : {}),
                 ...(changedRatings ? { recordedAt: new Date().toISOString() } : {}),
             };
             const mergedSleep = biometricPatch(existing?.sleepJson, 'totalDurationMinutes', sleepMinutes, 'WEB_CHECKIN');
@@ -152,8 +164,12 @@ export async function POST(request: NextRequest) {
             const effSleepQ = clampRating(mergedSubjective.sleepQuality);
             const effEnergy = clampRating(mergedSubjective.energy);
             const effMood = clampRating(mergedSubjective.mood);
-            const effSoreness = clampRating('muscleSoreness' in mergedSubjective ? mergedSubjective.muscleSoreness : mergedSubjective.soreness);
-            const effStress = clampRating('stressLevel' in mergedSubjective ? mergedSubjective.stressLevel : mergedSubjective.stress);
+            const effSoreness = mergedSubjective.soreness !== undefined
+                ? clampRating(mergedSubjective.soreness)
+                : fromTenToFiveScale(mergedSubjective.muscleSoreness);
+            const effStress = mergedSubjective.stress !== undefined
+                ? clampRating(mergedSubjective.stress)
+                : fromTenToFiveScale(mergedSubjective.stressLevel);
             const sleep = biometricValue(mergedSleep ?? readinessInputObject(existing?.sleepJson), 'totalDurationMinutes');
             const effSleepMins = typeof sleep === 'number' ? sleep : null;
 
@@ -175,11 +191,15 @@ export async function POST(request: NextRequest) {
             const previousScores = readinessInputObject(existing?.componentScores);
             const wearableBase = !mergedSleep && !mergedHrv && !mergedRhr &&
                 typeof previousScores.wearableBase === 'number' ? previousScores.wearableBase : null;
+            const preserveExistingScore = Boolean(existing) && subjectiveScore === null && !mergedSleep && !mergedHrv && !mergedRhr;
             const finalScore = subjectiveScore !== null && wearableBase !== null
                 ? Math.round(wearableBase * 0.6 + subjectiveScore * 0.4)
                 : subjectiveScore ?? 0;
             const hasScore = subjectiveScore !== null;
             const state = hasScore ? deriveReadinessState(finalScore) : 'unavailable';
+            const confidence = hasScore
+                ? (wearableBase !== null ? 'full' : 'partial')
+                : 'unavailable';
 
             const mergedComponentScores = {
                 ...(wearableBase !== null ? { wearableBase, intervalsReadiness: previousScores.intervalsReadiness } : {}),
@@ -196,18 +216,31 @@ export async function POST(request: NextRequest) {
                 ? [`Morning check-in readiness: ${finalScore}/100 (${state})`]
                 : ['Biometrics logged via morning check-in'];
 
+            const scoreFields = preserveExistingScore
+                ? {
+                    compositeScore: existing!.compositeScore,
+                    state: existing!.state,
+                    confidence: existing!.confidence,
+                    componentScores: (existing!.componentScores ?? {}) as Prisma.InputJsonValue,
+                    reasons: (existing!.reasons ?? reasons) as Prisma.InputJsonValue,
+                    computedAt: existing!.computedAt,
+                }
+                : {
+                    compositeScore: finalScore,
+                    state,
+                    confidence,
+                    componentScores: mergedComponentScores,
+                    reasons,
+                    computedAt: hasScore ? updatedAt : null,
+                };
+
             const data = {
-                compositeScore: finalScore,
-                state,
-                confidence: hasScore ? 'MEDIUM' : 'unavailable',
-                componentScores: mergedComponentScores,
-                reasons,
+                ...scoreFields,
                 subjectiveJson: mergedSubjective,
                 ...(mergedSleep !== undefined ? { sleepJson: mergedSleep } : {}),
                 ...(mergedHrv !== undefined ? { hrvJson: mergedHrv } : {}),
                 ...(mergedRhr !== undefined ? { rhrJson: mergedRhr } : {}),
                 ...(mergedRhr ? { restingHr } : {}),
-                computedAt: hasScore ? updatedAt : null,
                 updatedAt,
             };
             return tx.dailyReadinessRecord.upsert({

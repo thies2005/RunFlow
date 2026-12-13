@@ -15,6 +15,7 @@ jest.mock('@/lib/db', () => ({
         user: { findUnique: jest.fn() },
         goal: { findFirst: jest.fn() },
         activity: { findMany: jest.fn(), findFirst: jest.fn(), count: jest.fn() },
+        dailyFitness: { findFirst: jest.fn() },
     },
 }));
 
@@ -93,6 +94,7 @@ describe('GET /api/mobile/v1/analytics/stats', () => {
             updatedAt: mockDate,
         });
         (prisma.activity.count as jest.Mock).mockResolvedValue(100);
+        (prisma.dailyFitness.findFirst as jest.Mock).mockResolvedValue(null);
 
         // Mock AnalyticsService methods to return dummy values
         (AnalyticsService.calculateFitnessMetrics as jest.Mock).mockReturnValue({ ctl: 10, atl: 10, tsb: 0, workloadRatio: 1.0 });
@@ -113,7 +115,7 @@ describe('GET /api/mobile/v1/analytics/stats', () => {
         await GET(request);
 
         // Verify cache check
-        const expectedKey = `analytics:stats:${mockUser.id}:v3:${mockDate.getTime()}:${mockDate.getTime()}:${mockDate.getTime()}:100`;
+        const expectedKey = `analytics:stats:${mockUser.id}:v4:${new Date().toISOString().slice(0, 10)}:${mockDate.getTime()}:${mockDate.getTime()}:${mockDate.getTime()}:100`;
         expect(mockRedis.get).toHaveBeenCalledWith(expectedKey);
 
         // Verify response is from cache
@@ -142,7 +144,7 @@ describe('GET /api/mobile/v1/analytics/stats', () => {
         expect(AnalyticsService.calculateFitnessMetrics).toHaveBeenCalled();
 
         // Verify cache set
-        const expectedKey = `analytics:stats:${mockUser.id}:v3:${mockDate.getTime()}:${mockDate.getTime()}:${mockDate.getTime()}:100`;
+        const expectedKey = `analytics:stats:${mockUser.id}:v4:${new Date().toISOString().slice(0, 10)}:${mockDate.getTime()}:${mockDate.getTime()}:${mockDate.getTime()}:100`;
         expect(mockRedis.set).toHaveBeenCalledWith(
             expectedKey,
             expect.stringContaining('"ctl":10'), // Check for some content
@@ -192,7 +194,7 @@ describe('GET /api/mobile/v1/analytics/stats', () => {
         const request = new NextRequest('http://localhost/api/mobile/v1/analytics/stats');
         await GET(request);
 
-        const expectedKey = `analytics:stats:${mockUser.id}:v3:${mockDate.getTime()}:${mockDate.getTime()}:${newDate.getTime()}:100`;
+        const expectedKey = `analytics:stats:${mockUser.id}:v4:${new Date().toISOString().slice(0, 10)}:${mockDate.getTime()}:${mockDate.getTime()}:${newDate.getTime()}:100`;
         expect(mockRedis.get).toHaveBeenCalledWith(expectedKey);
     });
 
@@ -209,7 +211,7 @@ describe('GET /api/mobile/v1/analytics/stats', () => {
         const request = new NextRequest('http://localhost/api/mobile/v1/analytics/stats');
         await GET(request);
 
-        const expectedKey = `analytics:stats:${mockUser.id}:v3:${mockDate.getTime()}:${mockDate.getTime()}:${mockDate.getTime()}:99`;
+        const expectedKey = `analytics:stats:${mockUser.id}:v4:${new Date().toISOString().slice(0, 10)}:${mockDate.getTime()}:${mockDate.getTime()}:${mockDate.getTime()}:99`;
         expect(mockRedis.get).toHaveBeenCalledWith(expectedKey);
     });
 });

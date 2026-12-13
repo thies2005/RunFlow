@@ -4,7 +4,6 @@ import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonContentPolymorphicSerializer
 import kotlinx.serialization.json.JsonElement
@@ -15,6 +14,8 @@ import kotlinx.serialization.json.jsonPrimitive
 data class StructuredWorkoutV2(
     val version: Int = 2,
     val source: String = "engine",
+    val sport: String? = null,
+    val lockedPlannedTss: Double? = null,
     val steps: List<StepNode> = emptyList(),
 )
 
@@ -86,22 +87,22 @@ sealed interface Target {
     @SerialName("hr")
     data class Hr(
         val zone: Int? = null,
-        val minBpm: Int? = null,
-        val maxBpm: Int? = null,
+        val minBpm: Double? = null,
+        val maxBpm: Double? = null,
     ) : Target
 
     @Serializable
     @SerialName("power")
     data class Power(
-        val minWatts: Int? = null,
-        val maxWatts: Int? = null,
-        val ftpPercent: Int? = null,
+        val minWatts: Double? = null,
+        val maxWatts: Double? = null,
+        val ftpPercent: Double? = null,
         val zoneLabel: String? = null,
     ) : Target
 
     @Serializable
     @SerialName("rpe")
-    data class Rpe(val value: Int) : Target
+    data class Rpe(val value: Double) : Target
 
     @Serializable
     @SerialName("free")

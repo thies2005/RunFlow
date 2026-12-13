@@ -891,7 +891,7 @@ export async function executeCoachTool(
                                       date: latest.date.toISOString().slice(0, 10),
                                       score: Math.round(latest.compositeScore),
                                       state: latest.state,
-                                      restingHr: latest.restingHr,
+                                      restingHr: settings.accessHeartRateData ? latest.restingHr : null,
                                       hrvMs,
                                       sleepHours,
                                   },

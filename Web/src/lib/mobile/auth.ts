@@ -291,32 +291,32 @@ export async function exchangeStravaCodeForTokens(
             return { error: 'Server configuration error' };
         }
 
-        let stravaCode = code;
-        if (code.startsWith('pkce1.')) {
-            if (!codeVerifier) {
-                return { error: 'Missing PKCE codeVerifier' };
-            }
-            const { decryptToken } = await import('@/lib/crypto');
-            let parsed: { c?: string; cc?: string; exp?: number };
-            try {
-                parsed = JSON.parse(decryptToken(code.slice('pkce1.'.length)));
-            } catch {
-                return { error: 'Invalid authorization code' };
-            }
-            if (!parsed.c || !parsed.cc || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
-                return { error: 'Expired or invalid authorization code' };
-            }
-            const computedChallenge = crypto
-                .createHash('sha256')
-                .update(codeVerifier, 'ascii')
-                .digest('base64url');
-            const a = Buffer.from(computedChallenge);
-            const b = Buffer.from(parsed.cc);
-            if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-                return { error: 'PKCE verification failed' };
-            }
-            stravaCode = parsed.c;
+        if (!code || !code.startsWith('pkce1.')) {
+            return { error: 'Invalid authorization code: PKCE envelope required' };
         }
+        if (!codeVerifier) {
+            return { error: 'Missing PKCE codeVerifier' };
+        }
+        const { decryptToken } = await import('@/lib/crypto');
+        let parsed: { c?: string; cc?: string; exp?: number };
+        try {
+            parsed = JSON.parse(decryptToken(code.slice('pkce1.'.length)));
+        } catch {
+            return { error: 'Invalid authorization code' };
+        }
+        if (!parsed.c || !parsed.cc || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+            return { error: 'Expired or invalid authorization code' };
+        }
+        const computedChallenge = crypto
+            .createHash('sha256')
+            .update(codeVerifier, 'ascii')
+            .digest('base64url');
+        const a = Buffer.from(computedChallenge);
+        const b = Buffer.from(parsed.cc);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+            return { error: 'PKCE verification failed' };
+        }
+        const stravaCode = parsed.c;
 
         // Exchange code with Strava
         const stravaResponse = await fetch('https://www.strava.com/oauth/token', {

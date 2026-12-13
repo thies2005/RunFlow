@@ -82,6 +82,11 @@ export async function POST(request: NextRequest) {
                     where: { userId: updatedUser.id },
                 });
             }
+            if (tx.apiKey?.deleteMany) {
+                await tx.apiKey.deleteMany({
+                    where: { userId: updatedUser.id },
+                });
+            }
         };
 
         if (typeof prisma.$transaction === 'function') {

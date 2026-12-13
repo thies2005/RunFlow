@@ -8,9 +8,10 @@ services:
       # Remove this mapping entirely if you never need local host access.
       - "127.0.0.1:3000:3000"
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-runflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-runflow}?schema=public
+      - DATABASE_URL=postgresql://${APP_DB_USER:-${POSTGRES_USER:-runflow}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}}@db:5432/${POSTGRES_DB:-runflow}?schema=public
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
       - NEXTAUTH_URL=${NEXTAUTH_URL:?Set NEXTAUTH_URL to your public HTTPS origin}
+      - AUTH_TRUST_HOST=true
       - NEXT_PUBLIC_APP_URL=${NEXTAUTH_URL:?Set NEXTAUTH_URL to your public HTTPS origin}
       - STRAVA_CLIENT_ID=${STRAVA_CLIENT_ID}
       - STRAVA_CLIENT_SECRET=${STRAVA_CLIENT_SECRET}
@@ -25,8 +26,10 @@ services:
       # Docker / reverse-proxy deployments have 1 trusted proxy hop (e.g. cloudflared tunnel or reverse proxy)
       - TRUSTED_PROXY_COUNT=${TRUSTED_PROXY_COUNT:-1}
       - ADMIN_USERNAME=${ADMIN_USERNAME}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
       - ALLOW_SIGNUPS=${ALLOW_SIGNUPS:-true}
+      - DISABLE_IN_APP_BACKUP=true
       - JWT_SECRET=${JWT_SECRET}
       - SMTP_HOST=${SMTP_HOST}
       - SMTP_PORT=${SMTP_PORT}

@@ -343,7 +343,7 @@ fun buildStructuredStepsForWorkout(
                         kind = "steady",
                         label = "Transition Practice",
                         duration = Duration.Time((workout.targetDuration?.takeIf { it > 0 } ?: 1800.0).toInt()),
-                        target = Target.Rpe(5),
+                        target = Target.Rpe(5.0),
                     ),
                 ),
             )
@@ -367,7 +367,7 @@ fun buildStructuredStepsForWorkout(
                     kind = "warmup",
                     label = "Warmup & Mobility",
                     duration = Duration.Time(warmupSec),
-                    target = Target.Rpe(4),
+                    target = Target.Rpe(4.0),
                 ),
                 RepeatGroup(
                     times = rounds,
@@ -377,7 +377,7 @@ fun buildStructuredStepsForWorkout(
                             kind = "work",
                             label = "Strength Circuit",
                             duration = Duration.Time(roundSec),
-                            target = Target.Rpe(7),
+                            target = Target.Rpe(7.0),
                         ),
                     ),
                     label = "Main Circuit",
@@ -386,7 +386,7 @@ fun buildStructuredStepsForWorkout(
                     kind = "cooldown",
                     label = "Mobility & Stretching",
                     duration = Duration.Time(cooldownSec),
-                    target = Target.Rpe(3),
+                    target = Target.Rpe(3.0),
                 ),
             ),
         )
@@ -402,7 +402,7 @@ fun buildStructuredStepsForWorkout(
         val runSeconds = runMinutes * 60
         val runBrickPace = targetPace ?: jr((paces.easy.minSecPerKm + paces.easy.maxSecPerKm) / 2.0)
         val midWatts = (bikeZones.endurance.min + bikeZones.endurance.max) / 2.0
-        val ftpPercent = if (bikeFtp > 0) jr((midWatts / bikeFtp) * 100).toInt() else null
+        val ftpPercent = if (bikeFtp > 0) jr((midWatts / bikeFtp) * 100) else null
 
         return StructuredWorkoutV2(
             version = 2,
@@ -413,8 +413,8 @@ fun buildStructuredStepsForWorkout(
                     label = "Bike Leg",
                     duration = Duration.Time(bikeSeconds),
                     target = Target.Power(
-                        minWatts = bikeZones.endurance.min,
-                        maxWatts = bikeZones.endurance.max,
+                        minWatts = bikeZones.endurance.min.toDouble(),
+                        maxWatts = bikeZones.endurance.max.toDouble(),
                         ftpPercent = ftpPercent,
                         zoneLabel = "Z2 Endurance",
                     ),
@@ -453,19 +453,20 @@ fun buildStructuredStepsForWorkout(
         val targetZone = if (isFreeOrRecoveryRide) bikeZones.recovery else bikeZones.endurance
         val targetLabel = if (isFreeOrRecoveryRide) "Z1 Recovery" else "Z2 Endurance"
         val midWatts = (targetZone.min + targetZone.max) / 2.0
-        val ftpPercent = if (bikeFtp > 0) jr((midWatts / bikeFtp) * 100).toInt() else null
+        val ftpPercent = if (bikeFtp > 0) jr((midWatts / bikeFtp) * 100) else null
 
         return StructuredWorkoutV2(
             version = 2,
             source = "engine",
+            sport = "BIKE",
             steps = listOf(
                 StructuredStep(
                     kind = "steady",
                     label = if (type == "LONG_RIDE") "Long Ride" else "Easy Ride",
                     duration = Duration.Time(durationSec),
                     target = Target.Power(
-                        minWatts = targetZone.min,
-                        maxWatts = targetZone.max,
+                        minWatts = targetZone.min.toDouble(),
+                        maxWatts = targetZone.max.toDouble(),
                         ftpPercent = ftpPercent,
                         zoneLabel = targetLabel,
                     ),
@@ -488,21 +489,22 @@ fun buildStructuredStepsForWorkout(
         val cooldownSeconds = maxOf(180, (workout.targetDuration?.toInt() ?: 0) - fixedSeconds)
 
         val recMidWatts = (bikeZones.recovery.min + bikeZones.recovery.max) / 2.0
-        val recFtpPercent = if (bikeFtp > 0) jr((recMidWatts / bikeFtp) * 100).toInt() else null
+        val recFtpPercent = if (bikeFtp > 0) jr((recMidWatts / bikeFtp) * 100) else null
         val threshMidWatts = (bikeZones.threshold.min + bikeZones.threshold.max) / 2.0
-        val threshFtpPercent = if (bikeFtp > 0) jr((threshMidWatts / bikeFtp) * 100).toInt() else null
+        val threshFtpPercent = if (bikeFtp > 0) jr((threshMidWatts / bikeFtp) * 100) else null
 
         return StructuredWorkoutV2(
             version = 2,
             source = "engine",
+            sport = "BIKE",
             steps = listOf(
                 StructuredStep(
                     kind = "warmup",
                     label = "Warm up spin",
                     duration = Duration.Time(warmupSeconds),
                     target = Target.Power(
-                        minWatts = bikeZones.recovery.min,
-                        maxWatts = bikeZones.recovery.max,
+                        minWatts = bikeZones.recovery.min.toDouble(),
+                        maxWatts = bikeZones.recovery.max.toDouble(),
                         ftpPercent = recFtpPercent,
                         zoneLabel = "Z1 Recovery",
                     ),
@@ -518,8 +520,8 @@ fun buildStructuredStepsForWorkout(
                             label = "Interval",
                             duration = Duration.Time(repSeconds),
                             target = Target.Power(
-                                minWatts = bikeZones.threshold.min,
-                                maxWatts = bikeZones.threshold.max,
+                                minWatts = bikeZones.threshold.min.toDouble(),
+                                maxWatts = bikeZones.threshold.max.toDouble(),
                                 ftpPercent = threshFtpPercent,
                                 zoneLabel = "Z4 Threshold",
                             ),
@@ -534,8 +536,8 @@ fun buildStructuredStepsForWorkout(
                     label = "Cool down spin",
                     duration = Duration.Time(cooldownSeconds),
                     target = Target.Power(
-                        minWatts = bikeZones.recovery.min,
-                        maxWatts = bikeZones.recovery.max,
+                        minWatts = bikeZones.recovery.min.toDouble(),
+                        maxWatts = bikeZones.recovery.max.toDouble(),
                         ftpPercent = recFtpPercent,
                         zoneLabel = "Z1 Recovery",
                     ),

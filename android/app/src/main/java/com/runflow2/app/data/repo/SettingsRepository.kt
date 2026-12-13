@@ -70,6 +70,7 @@ data class AppSettings(
     val uploadPlansEnabled: Boolean = false,
     val uploadExistingPlansEnabled: Boolean = false,
     val uploadPlansConsentSince: Long = 0L,
+    val rejectedLocalGoalIds: Set<String> = emptySet(),
     val lastSyncAt: Long = 0L,
     val lastSyncSummary: String = "",
     val demoCleaned: Boolean = false,
@@ -148,6 +149,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val UPLOAD_PLANS = booleanPreferencesKey(workspacePreference("upload_plans_enabled"))
         val UPLOAD_EXISTING_PLANS = booleanPreferencesKey(workspacePreference("upload_existing_plans_enabled"))
         val UPLOAD_PLANS_CONSENT_SINCE = longPreferencesKey(workspacePreference("upload_plans_consent_since"))
+        val REJECTED_LOCAL_GOAL_IDS = stringSetPreferencesKey(workspacePreference("rejected_local_goal_ids"))
         val LAST_SYNC_AT = longPreferencesKey(workspacePreference("last_sync_at"))
         val LAST_SYNC_SUMMARY = stringPreferencesKey(workspacePreference("last_sync_summary"))
         val DEMO_CLEANED = booleanPreferencesKey(workspacePreference("demo_cleaned"))
@@ -270,6 +272,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
             uploadPlansEnabled = p[Keys.UPLOAD_PLANS] ?: false,
             uploadExistingPlansEnabled = p[Keys.UPLOAD_EXISTING_PLANS] ?: false,
             uploadPlansConsentSince = p[Keys.UPLOAD_PLANS_CONSENT_SINCE] ?: 0L,
+            rejectedLocalGoalIds = p[Keys.REJECTED_LOCAL_GOAL_IDS] ?: emptySet(),
             lastSyncAt = p[Keys.LAST_SYNC_AT] ?: 0L,
             lastSyncSummary = p[Keys.LAST_SYNC_SUMMARY] ?: "",
             demoCleaned = p[Keys.DEMO_CLEANED] ?: false,
@@ -389,6 +392,22 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     suspend fun setUploadExistingPlansEnabled(enabled: Boolean) = context.dataStore.edit {
         require(!enabled || it[Keys.UPLOAD_PLANS] == true) { "Enable plan uploads first" }
         it[Keys.UPLOAD_EXISTING_PLANS] = enabled
+    }
+
+    suspend fun addRejectedLocalGoalId(goalId: String) = context.dataStore.edit {
+        val current = it[Keys.REJECTED_LOCAL_GOAL_IDS] ?: emptySet()
+        it[Keys.REJECTED_LOCAL_GOAL_IDS] = current + goalId
+    }
+
+    suspend fun clearRejectedLocalGoalId(goalId: String) = context.dataStore.edit {
+        val current = it[Keys.REJECTED_LOCAL_GOAL_IDS] ?: return@edit
+        val updated = current - goalId
+        if (updated.isEmpty()) it.remove(Keys.REJECTED_LOCAL_GOAL_IDS)
+        else it[Keys.REJECTED_LOCAL_GOAL_IDS] = updated
+    }
+
+    suspend fun clearAllRejectedLocalGoalIds() = context.dataStore.edit {
+        it.remove(Keys.REJECTED_LOCAL_GOAL_IDS)
     }
 
     suspend fun setLastSync(at: Long, summary: String) = context.dataStore.edit {

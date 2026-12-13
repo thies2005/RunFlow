@@ -1,4 +1,7 @@
-import { parseStructuredWorkout, type StepNode, type StructuredStep, type RepeatGroup } from './structured';
+import { parseStructuredWorkout, type Duration, type StepNode, type StructuredStep, type RepeatGroup } from './structured';
+import { calculateTrainingPaces } from '@/lib/metrics/vdot';
+import { calculateBikeZones } from './bike-zones';
+import { calculateSwimPaces, estimateSwimPaceFromVdot } from './swim-pace';
 
 /**
  * Standard Garmin FIT CRC-16 lookup table (16-element nibble table).
@@ -68,6 +71,18 @@ export const FIT_TARGET_TYPE = {
     OPEN: 2,
     POWER: 4,
 } as const;
+
+export interface FitHrZoneRange {
+    zone?: number;
+    min: number;
+    max: number;
+}
+
+export interface FitExportOptions {
+    ftpWatts?: number;
+    vdot?: number;
+    hrZones?: Partial<Record<number, { min: number; max: number }>> | FitHrZoneRange[];
+}
 
 export interface FitStepDescriptor {
     name: string;
@@ -140,13 +155,115 @@ export function resolveFitSport(sport?: string | null, workoutType?: string | nu
     return SPORT_GENERIC;
 }
 
+function resolvePaceZoneLabel(
+    zoneLabel: string,
+    unit: 'sec_per_km' | 'sec_per_100m',
+    vdot?: number
+): { min: number; max: number } | null {
+    const label = zoneLabel.trim().toUpperCase();
+    if (!label) return null;
+    const effectiveVdot = typeof vdot === 'number' && Number.isFinite(vdot) && vdot > 0 ? vdot : 45;
+
+    if (unit === 'sec_per_100m') {
+        const swim = calculateSwimPaces(estimateSwimPaceFromVdot(effectiveVdot));
+        if (label === 'E' || label.startsWith('EASY') || label.startsWith('Z1') || label.startsWith('REC')) {
+            return { min: swim.easy.min, max: swim.easy.max };
+        }
+        if (label === 'M' || label.startsWith('STEADY') || label.startsWith('ENDUR') || label.startsWith('Z2') || label.startsWith('Z3')) {
+            return { min: swim.steady.min, max: swim.steady.max };
+        }
+        if (label === 'T' || label.startsWith('CSS') || label.startsWith('THRESH') || label.startsWith('TEMPO') || label.startsWith('Z4')) {
+            return { min: swim.threshold.min, max: swim.threshold.max };
+        }
+        if (label === 'I' || label === 'R' || label.startsWith('INT') || label.startsWith('REP') || label.startsWith('Z5')) {
+            return { min: swim.interval.min, max: swim.interval.max };
+        }
+        return null;
+    }
+
+    const paces = calculateTrainingPaces(effectiveVdot);
+    if (label === 'E' || label.startsWith('EASY') || label.startsWith('Z1') || label.startsWith('Z2') || label.startsWith('REC')) {
+        return { min: paces.easy.min, max: paces.easy.max };
+    }
+    if (label === 'M' || label.startsWith('MARATHON') || label.startsWith('Z3')) {
+        return { min: paces.marathon, max: paces.marathon };
+    }
+    if (label === 'T' || label.startsWith('THRESH') || label.startsWith('TEMPO') || label.startsWith('Z4')) {
+        return { min: paces.threshold, max: paces.threshold };
+    }
+    if (label === 'I' || label.startsWith('INT') || label.startsWith('VO2') || label.startsWith('Z5')) {
+        return { min: paces.interval, max: paces.interval };
+    }
+    if (label === 'R' || label.startsWith('REP')) {
+        return { min: paces.repetition, max: paces.repetition };
+    }
+    return null;
+}
+
+function resolvePowerZoneLabel(zoneLabel: string, ftpWatts: number): { min: number; max: number } | null {
+    const label = zoneLabel.trim().toUpperCase();
+    if (!label || ftpWatts <= 0) return null;
+
+    const pctMatch = label.match(/(\d+(?:\.\d+)?)\s*%/);
+    if (pctMatch) {
+        const pct = parseFloat(pctMatch[1]);
+        if (Number.isFinite(pct) && pct > 0) {
+            const watts = Math.round((ftpWatts * pct) / 100);
+            return { min: watts, max: watts };
+        }
+    }
+
+    const zones = calculateBikeZones(ftpWatts);
+    if (label.startsWith('Z1') || label.includes('RECOVERY')) return zones.recovery;
+    if (label.startsWith('Z2') || label.includes('ENDURANCE')) return zones.endurance;
+    if (label.startsWith('Z3') || label.includes('TEMPO')) return zones.tempo;
+    if (label.startsWith('Z4') || label.includes('THRESHOLD') || label.includes('SWEET SPOT') || label === 'SS') return zones.threshold;
+    if (label.startsWith('Z5') || label.includes('VO2')) return zones.vo2max;
+    if (label.startsWith('Z6') || label.includes('ANAEROBIC')) {
+        return { min: Math.round(ftpWatts * 1.21), max: Math.round(ftpWatts * 1.50) };
+    }
+    if (label.startsWith('Z7') || label.includes('NEUROMUSCULAR') || label.includes('SPRINT')) {
+        return { min: Math.round(ftpWatts * 1.51), max: Math.round(ftpWatts * 2.00) };
+    }
+    return null;
+}
+
+function resolveHrZoneBounds(
+    zone: number,
+    hrZones?: FitExportOptions['hrZones']
+): { min: number; max: number } | null {
+    if (!hrZones) return null;
+    if (Array.isArray(hrZones)) {
+        const byField = hrZones.find((z) => z.zone === zone);
+        const match = byField ?? hrZones[zone - 1];
+        if (match && Number.isFinite(match.min) && Number.isFinite(match.max) && match.min > 0 && match.max >= match.min) {
+            return { min: match.min, max: match.max };
+        }
+        return null;
+    }
+    const match = hrZones[zone];
+    if (match && Number.isFinite(match.min) && Number.isFinite(match.max) && match.min > 0 && match.max >= match.min) {
+        return { min: match.min, max: match.max };
+    }
+    return null;
+}
+
 /**
  * Transforms structured steps or target fallbacks into a sequential list of FitStepDescriptors.
  */
 export function buildFitStepDescriptors(
     workout: Record<string, unknown>,
-    defaultFtp = 200
+    defaultFtpOrOptions: number | FitExportOptions = 200
 ): FitStepDescriptor[] {
+    const opts: FitExportOptions = typeof defaultFtpOrOptions === 'number'
+        ? { ftpWatts: defaultFtpOrOptions }
+        : (defaultFtpOrOptions || {});
+    const defaultFtp = typeof opts.ftpWatts === 'number' && Number.isFinite(opts.ftpWatts) && opts.ftpWatts > 0
+        ? opts.ftpWatts
+        : 200;
+    const athleteVdot = typeof opts.vdot === 'number' && Number.isFinite(opts.vdot) && opts.vdot > 0
+        ? opts.vdot
+        : undefined;
     const descriptors: FitStepDescriptor[] = [];
 
     // Attempt to parse StructuredWorkoutV2 if present
@@ -154,6 +271,32 @@ export function buildFitStepDescriptors(
     const v2 = rawSteps ? parseStructuredWorkout(rawSteps, workout.sport as string || workout.workoutType as string) : null;
 
     if (v2 && v2.steps && v2.steps.length > 0) {
+        function emitSetRest(rest: Duration): void {
+            let restDur = 0;
+            let restType: number = FIT_DURATION_TYPE.OPEN;
+            if (rest.type === 'time') {
+                restDur = Math.round(rest.seconds * 1000);
+                restType = FIT_DURATION_TYPE.TIME;
+            } else if (rest.type === 'distance') {
+                restDur = Math.round(rest.meters * 100);
+                restType = FIT_DURATION_TYPE.DISTANCE;
+            } else {
+                // lap_press maps to FIT OPEN duration
+                restDur = 0;
+                restType = FIT_DURATION_TYPE.OPEN;
+            }
+            descriptors.push({
+                name: 'Set Rest',
+                durationType: restType,
+                durationValue: restDur,
+                targetType: FIT_TARGET_TYPE.OPEN,
+                targetValue: 0,
+                targetLow: 0,
+                targetHigh: 0,
+                intensity: FIT_INTENSITY.REST,
+            });
+        }
+
         function emitStructuredStep(step: StructuredStep): void {
             let durType: number = FIT_DURATION_TYPE.OPEN;
             let durVal = 0;
@@ -175,32 +318,64 @@ export function buildFitStepDescriptors(
 
             if (step.target) {
                 if (step.target.type === 'pace') {
-                    targetType = FIT_TARGET_TYPE.SPEED;
                     const p = step.target;
-                    const minPace = p.min || p.max || 300;
-                    const maxPace = p.max || p.min || 300;
-                    // Smaller pace = higher speed
-                    targetLow = Math.round(1_000_000 / Math.max(1, maxPace));
-                    targetHigh = Math.round(1_000_000 / Math.max(1, minPace));
+                    const isSwimPace = p.unit === 'sec_per_100m';
+                    const numerator = isSwimPace ? 100_000 : 1_000_000;
+                    const floorSec = isSwimPace ? 30 : 60;
+                    let resolvedMin: number | null = p.min ?? p.max ?? null;
+                    let resolvedMax: number | null = p.max ?? p.min ?? null;
+                    if (resolvedMin == null && resolvedMax == null && p.zoneLabel) {
+                        const zonePaces = resolvePaceZoneLabel(p.zoneLabel, p.unit, athleteVdot);
+                        if (zonePaces) {
+                            resolvedMin = zonePaces.min;
+                            resolvedMax = zonePaces.max;
+                        }
+                    }
+                    if (resolvedMin != null && resolvedMax != null) {
+                        targetType = FIT_TARGET_TYPE.SPEED;
+                        const minPace = Math.max(floorSec, resolvedMin);
+                        const maxPace = Math.max(minPace, resolvedMax);
+                        // Smaller pace = higher speed
+                        targetLow = Math.round(numerator / maxPace);
+                        targetHigh = Math.round(numerator / minPace);
+                    }
                 } else if (step.target.type === 'hr') {
                     targetType = FIT_TARGET_TYPE.HEART_RATE;
                     const hr = step.target;
-                    if (hr.minBpm || hr.maxBpm) {
-                        targetLow = (hr.minBpm || hr.maxBpm || 140) + 100;
-                        targetHigh = (hr.maxBpm || hr.minBpm || 160) + 100;
-                    } else if (hr.zone) {
-                        targetVal = hr.zone;
+                    if (hr.minBpm != null || hr.maxBpm != null) {
+                        targetLow = Math.round(hr.minBpm ?? hr.maxBpm ?? 140) + 100;
+                        targetHigh = Math.round(hr.maxBpm ?? hr.minBpm ?? 160) + 100;
+                    } else if (hr.zone != null) {
+                        const bounds = resolveHrZoneBounds(hr.zone, opts.hrZones);
+                        if (bounds) {
+                            targetLow = Math.round(bounds.min) + 100;
+                            targetHigh = Math.round(bounds.max) + 100;
+                        } else {
+                            targetVal = hr.zone;
+                        }
+                    } else {
+                        targetType = FIT_TARGET_TYPE.OPEN;
                     }
                 } else if (step.target.type === 'power') {
-                    targetType = FIT_TARGET_TYPE.POWER;
                     const p = step.target;
-                    if (p.minWatts || p.maxWatts) {
-                        targetLow = (p.minWatts || p.maxWatts || 200) + 1000;
-                        targetHigh = (p.maxWatts || p.minWatts || 200) + 1000;
-                    } else if (p.ftpPercent) {
+                    if (p.minWatts != null || p.maxWatts != null) {
+                        targetType = FIT_TARGET_TYPE.POWER;
+                        const minW = Math.round(p.minWatts ?? p.maxWatts ?? defaultFtp);
+                        const maxW = Math.round(p.maxWatts ?? p.minWatts ?? defaultFtp);
+                        targetLow = minW + 1000;
+                        targetHigh = maxW + 1000;
+                    } else if (p.ftpPercent != null && p.ftpPercent > 0) {
+                        targetType = FIT_TARGET_TYPE.POWER;
                         const w = Math.round((defaultFtp * p.ftpPercent) / 100);
                         targetLow = w + 1000;
                         targetHigh = w + 1000;
+                    } else if (p.zoneLabel) {
+                        const zoneWatts = resolvePowerZoneLabel(p.zoneLabel, defaultFtp);
+                        if (zoneWatts) {
+                            targetType = FIT_TARGET_TYPE.POWER;
+                            targetLow = Math.round(zoneWatts.min) + 1000;
+                            targetHigh = Math.round(zoneWatts.max) + 1000;
+                        }
                     }
                 }
             }
@@ -225,12 +400,52 @@ export function buildFitStepDescriptors(
         function emitNode(node: StepNode): void {
             if (node.kind === 'repeat') {
                 const repeatGroup = node as RepeatGroup;
-                const startIndex = descriptors.length;
-                for (const child of repeatGroup.steps) {
-                    emitNode(child);
-                }
                 const times = Math.max(1, repeatGroup.times);
-                if (times > 1) {
+                if (times <= 1) {
+                    // Omit repeat marker and setRest when times <= 1
+                    for (const child of repeatGroup.steps) {
+                        emitNode(child);
+                    }
+                    return;
+                }
+
+                if (repeatGroup.setRest) {
+                    if (times === 2) {
+                        // Unroll 1 iteration with setRest + 1 final iteration without trailing rest
+                        for (const child of repeatGroup.steps) {
+                            emitNode(child);
+                        }
+                        emitSetRest(repeatGroup.setRest);
+                        for (const child of repeatGroup.steps) {
+                            emitNode(child);
+                        }
+                    } else {
+                        // Emit (times - 1) loop iterations with setRest inside the loop,
+                        // followed by 1 final unrolled copy of steps without trailing rest.
+                        const startIndex = descriptors.length;
+                        for (const child of repeatGroup.steps) {
+                            emitNode(child);
+                        }
+                        emitSetRest(repeatGroup.setRest);
+                        descriptors.push({
+                            name: repeatGroup.label || 'Repeat',
+                            durationType: FIT_DURATION_TYPE.REPEAT_UNTIL_STEPS_CMPLT,
+                            durationValue: startIndex, // step to loop back to
+                            targetType: FIT_TARGET_TYPE.OPEN,
+                            targetValue: times - 1,
+                            targetLow: 0,
+                            targetHigh: 0,
+                            intensity: FIT_INTENSITY.ACTIVE,
+                        });
+                        for (const child of repeatGroup.steps) {
+                            emitNode(child);
+                        }
+                    }
+                } else {
+                    const startIndex = descriptors.length;
+                    for (const child of repeatGroup.steps) {
+                        emitNode(child);
+                    }
                     descriptors.push({
                         name: repeatGroup.label || 'Repeat',
                         durationType: FIT_DURATION_TYPE.REPEAT_UNTIL_STEPS_CMPLT,
@@ -240,26 +455,6 @@ export function buildFitStepDescriptors(
                         targetLow: 0,
                         targetHigh: 0,
                         intensity: FIT_INTENSITY.ACTIVE,
-                    });
-                }
-                if (repeatGroup.setRest) {
-                    let restDur = 120_000;
-                    let restType: number = FIT_DURATION_TYPE.TIME;
-                    if (repeatGroup.setRest.type === 'time') {
-                        restDur = repeatGroup.setRest.seconds * 1000;
-                    } else if (repeatGroup.setRest.type === 'distance') {
-                        restDur = Math.round(repeatGroup.setRest.meters * 100);
-                        restType = FIT_DURATION_TYPE.DISTANCE;
-                    }
-                    descriptors.push({
-                        name: 'Set Rest',
-                        durationType: restType,
-                        durationValue: restDur,
-                        targetType: FIT_TARGET_TYPE.OPEN,
-                        targetValue: 0,
-                        targetLow: 0,
-                        targetHigh: 0,
-                        intensity: FIT_INTENSITY.REST,
                     });
                 }
             } else {
@@ -273,8 +468,15 @@ export function buildFitStepDescriptors(
     } else {
         // Fallback: build simple warmup / main / cooldown from targets
         const totalDurationSec = (workout.targetDurationSec || workout.targetDuration || 0) as number;
-        const totalDistanceKm = (workout.targetDistanceKm || workout.targetDistance || 0) as number;
-        const totalDistanceMeters = Math.round(totalDistanceKm * 1000);
+        const rawDistanceKm = typeof workout.targetDistanceKm === 'number' && Number.isFinite(workout.targetDistanceKm) && workout.targetDistanceKm > 0
+            ? workout.targetDistanceKm
+            : 0;
+        const rawDistanceMeters = typeof workout.targetDistance === 'number' && Number.isFinite(workout.targetDistance) && workout.targetDistance > 0
+            ? workout.targetDistance
+            : 0;
+        const totalDistanceMeters = rawDistanceKm > 0
+            ? Math.round(rawDistanceKm * 1000)
+            : Math.round(rawDistanceMeters);
 
         // Target derivation
         let mainTargetType: number = FIT_TARGET_TYPE.OPEN;
@@ -403,11 +605,11 @@ export function buildFitStepDescriptors(
 /**
  * Encodes a workout object into a binary Garmin FIT file (Uint8Array) with zero external dependencies.
  */
-export function exportWorkoutFit(workout: unknown, defaultFtp = 200): Uint8Array {
+export function exportWorkoutFit(workout: unknown, defaultFtpOrOptions: number | FitExportOptions = 200): Uint8Array {
     const w = (workout || {}) as Record<string, unknown>;
     const sport = resolveFitSport(w.sport as string, w.workoutType as string);
     const title = ((w.customName || w.workoutType || 'Workout') as string).slice(0, 15);
-    const steps = buildFitStepDescriptors(w, defaultFtp);
+    const steps = buildFitStepDescriptors(w, defaultFtpOrOptions);
 
     const writer = new FitBufferWriter();
 
@@ -544,9 +746,13 @@ export function exportWorkoutFit(workout: unknown, defaultFtp = 200): Uint8Array
 /**
  * Browser helper: downloads the workout as a `.fit` file directly.
  */
-export function downloadWorkoutFit(workout: unknown, filename?: string): void {
+export function downloadWorkoutFit(
+    workout: unknown,
+    filename?: string,
+    options?: FitExportOptions
+): void {
     if (typeof window === 'undefined') return;
-    const bytes = exportWorkoutFit(workout);
+    const bytes = exportWorkoutFit(workout, options);
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/vnd.ant.fit' });
     const w = (workout || {}) as Record<string, unknown>;
     const defaultSlug = ((w.customName || w.workoutType || 'workout') as string)

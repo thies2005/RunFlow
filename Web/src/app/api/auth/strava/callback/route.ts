@@ -31,7 +31,7 @@ function extractMobilePkceChallenge(state: string): string | null {
     return /^[A-Za-z0-9\-_]{43,128}$/.test(challenge) ? challenge : null;
 }
 
-function wrapCodeWithPkceChallenge(code: string, codeChallenge: string): string {
+function wrapCodeWithPkceChallenge(code: string, codeChallenge: string): string | null {
     try {
         const payload = JSON.stringify({
             c: code,
@@ -39,8 +39,11 @@ function wrapCodeWithPkceChallenge(code: string, codeChallenge: string): string 
             exp: Date.now() + STATE_MAX_AGE_MS,
         });
         return `${PKCE_ENVELOPE_PREFIX}${encryptToken(payload)}`;
-    } catch {
-        return code;
+    } catch (error) {
+        logger.error('Strava Callback: failed to encrypt PKCE authorization code', {
+            error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
     }
 }
 
@@ -108,7 +111,14 @@ export async function GET(request: NextRequest) {
         logger.info('Strava Callback Mobile Flow (app link)', { state });
 
         const codeChallenge = state ? extractMobilePkceChallenge(state) : null;
-        const outgoingCode = codeChallenge ? wrapCodeWithPkceChallenge(code, codeChallenge) : code;
+        if (!codeChallenge) {
+            logger.warn('Strava Callback: missing or invalid mobile PKCE code challenge', { state });
+            return mobileAppCallback(baseUrl, { error: 'invalid_state', ...(state ? { state } : {}) });
+        }
+        const outgoingCode = wrapCodeWithPkceChallenge(code, codeChallenge);
+        if (!outgoingCode) {
+            return mobileAppCallback(baseUrl, { error: 'pkce_wrap_failed', ...(state ? { state } : {}) });
+        }
         const params: Record<string, string> = { code: outgoingCode };
         if (state) params.state = state;
         if (scope) params.scope = scope;

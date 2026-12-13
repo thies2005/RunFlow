@@ -106,7 +106,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         val activation = intent?.getStringExtra(EXTRA_ACTIVATION)
         if (workspaceLease == null && intent?.action == ACTION_START) {
             workspaceLease = activation?.let { (application as RunFlowApp).claimRecording(it) }
-            if (workspaceLease == null) startAsForeground()
+            if (workspaceLease == null) startAsForeground(intent.getStringExtra(EXTRA_SPORT_TYPE))
         } else if (intent?.action == ACTION_START) {
             return START_NOT_STICKY
         }
@@ -120,9 +120,10 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                 val workoutId = intent.getStringExtra(EXTRA_WORKOUT_ID)
                 val autoPause = intent.getBooleanExtra(EXTRA_AUTO_PAUSE, true)
                 val voice = intent.getBooleanExtra(EXTRA_VOICE, true)
+                val sportType = intent.getStringExtra(EXTRA_SPORT_TYPE) ?: controller.selectedSportType
                 // Call startAsForeground() immediately on the main thread before
                 // any Room/DataStore I/O to prevent ForegroundServiceDidNotStartInTimeException.
-                startAsForeground()
+                startAsForeground(sportType)
                 acquireWakeLock()
                 controller.configure(autoPause, voice)
                 scope.launch {
@@ -134,7 +135,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                     }
                     controller.gpsSmoothingEnabled = smoothing
                     controller.start(workout, resolvedSteps = steps)
-                    startGps()
+                    if (sportType != "WORKOUT") startGps()
                     startStepSensor()
                     startTicker()
                     collectVoice()
@@ -170,12 +171,29 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         return StructuredStepsParser.parse(raw, paceLetterTable(vdot)).takeIf { it.isNotEmpty() }
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(sportType: String? = null) {
         val notification = buildNotification("Preparing…", "")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val hasLocationPermission =
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        val useLocationType = sportType != "WORKOUT" && hasLocationPermission
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                val fgsType = if (useLocationType) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                }
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && useLocationType -> {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            }
+            else -> {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         }
     }
 
@@ -476,16 +494,25 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_WORKOUT_ID = "workout_id"
         const val EXTRA_AUTO_PAUSE = "auto_pause"
         const val EXTRA_VOICE = "voice"
+        const val EXTRA_SPORT_TYPE = "sport_type"
         private const val EXTRA_ACTIVATION = "workspace_activation"
         private const val MAX_ROUTE_POINTS = 4000
 
-        fun start(context: Context, activationId: String, workoutId: String?, autoPause: Boolean, voice: Boolean) {
+        fun start(
+            context: Context,
+            activationId: String,
+            workoutId: String?,
+            autoPause: Boolean,
+            voice: Boolean,
+            sportType: String = "RUN",
+        ) {
             val intent = Intent(context, RecordingService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ACTIVATION, activationId)
                 putExtra(EXTRA_WORKOUT_ID, workoutId)
                 putExtra(EXTRA_AUTO_PAUSE, autoPause)
                 putExtra(EXTRA_VOICE, voice)
+                putExtra(EXTRA_SPORT_TYPE, sportType)
             }
             ContextCompat.startForegroundService(context, intent)
         }

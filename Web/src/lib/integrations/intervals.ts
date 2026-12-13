@@ -309,8 +309,9 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                 where: { userId_date: { userId, date } },
                             });
 
-                            // Never fabricate a composite readiness score when Intervals.icu didn't send one
-                            if (score === null && !existing) {
+                            // Persist biometrics (RHR/HRV/sleep) even when Intervals.icu omits composite readiness
+                            const hasBiometrics = restingHr !== null || hrv !== null || sleepSecs !== null;
+                            if (score === null && !hasBiometrics) {
                                 return false;
                             }
 
@@ -342,21 +343,26 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                         updatedAt,
                                     },
                                 });
-                            } else if (score !== null && state !== null) {
+                            } else {
+                                // Never fabricate a composite readiness score when Intervals.icu didn't send one:
+                                // store biometrics with state='unavailable' / confidence='unavailable'.
+                                const hasScore = score !== null && state !== null;
                                 await tx.dailyReadinessRecord.create({
                                     data: {
                                         userId,
                                         date,
-                                        compositeScore: score,
-                                        state,
-                                        confidence: 'HIGH',
+                                        compositeScore: hasScore ? score : 0,
+                                        state: hasScore ? state : 'unavailable',
+                                        confidence: hasScore ? 'HIGH' : 'unavailable',
                                         componentScores: mergedScores,
-                                        reasons: [`Synced from Intervals.icu wellness (${score}/100)`],
+                                        reasons: hasScore
+                                            ? [`Synced from Intervals.icu wellness (${score}/100)`]
+                                            : ['Synced biometrics from Intervals.icu wellness'],
                                         ...(mergedSleep !== undefined ? { sleepJson: mergedSleep } : {}),
                                         ...(mergedHrv !== undefined ? { hrvJson: mergedHrv } : {}),
                                         ...(mergedRhr !== undefined ? { rhrJson: mergedRhr } : {}),
                                         ...(restingHr !== null ? { restingHr } : {}),
-                                        computedAt: updatedAt,
+                                        ...(hasScore ? { computedAt: updatedAt } : {}),
                                         syncedAt: updatedAt,
                                         updatedAt,
                                     },
@@ -398,7 +404,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
             : 'Sync failed';
         await prisma.syncConnection.update({
             where: { id: conn.id },
-            data: { lastSyncStatus: `ERROR: ${safeMsg}` },
+            data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${safeMsg}` },
         }).catch(() => {});
         throw err;
     }
@@ -696,4 +702,112 @@ export async function runScheduledIntervalsAutoPush(options?: {
     }
 
     return { processed, pushedWorkouts, failedUsers };
+}
+export async function runScheduledIntervalsSync(options?: {
+    daysBack?: number;
+    daysAhead?: number;
+    minIntervalMs?: number;
+    force?: boolean;
+}): Promise<{
+    processed: number;
+    activitiesImported: number;
+    wellnessSynced: number;
+    pairedWorkouts: number;
+    pushedWorkouts: number;
+    failedPulls: number;
+    failedPushes: number;
+    failedUsers: number;
+}> {
+    const daysBack = options?.daysBack ?? 14;
+    const daysAhead = options?.daysAhead ?? 14;
+    const minIntervalMs = options?.minIntervalMs ?? DEFAULT_AUTO_PUSH_INTERVAL_MS;
+    const cutoff = new Date(Date.now() - minIntervalMs);
+
+    // Single query covering both pull and push so shared lastSyncAt does not throttle the second pass
+    const connections = await prisma.syncConnection.findMany({
+        where: {
+            provider: 'INTERVALS_ICU',
+            encryptedApiKey: { not: null },
+            externalAthleteId: { not: null },
+            AND: [
+                {
+                    OR: [
+                        { autoPullActivities: true },
+                        { autoPushWorkouts: true },
+                    ],
+                },
+                ...(options?.force
+                    ? []
+                    : [
+                        {
+                            OR: [
+                                { lastSyncAt: null },
+                                { lastSyncAt: { lt: cutoff } },
+                            ],
+                        },
+                    ]),
+            ],
+        },
+        select: {
+            userId: true,
+            autoPullActivities: true,
+            autoPushWorkouts: true,
+        },
+        orderBy: [{ lastSyncAt: { sort: 'asc', nulls: 'first' } }],
+        take: 10,
+    });
+
+    let processed = 0;
+    let activitiesImported = 0;
+    let wellnessSynced = 0;
+    let pairedWorkouts = 0;
+    let pushedWorkouts = 0;
+    let failedPulls = 0;
+    let failedPushes = 0;
+    let failedUsers = 0;
+
+    for (const conn of connections) {
+        let userSucceeded = false;
+        let userFailed = false;
+
+        if (conn.autoPullActivities) {
+            try {
+                const pullRes = await syncIntervalsForUser(conn.userId, daysBack);
+                activitiesImported += pullRes.activitiesImported;
+                wellnessSynced += pullRes.wellnessSynced;
+                pairedWorkouts += pullRes.pairedWorkouts;
+                userSucceeded = true;
+            } catch (err) {
+                failedPulls++;
+                userFailed = true;
+                console.error(`Scheduled Intervals.icu pull failed for user ${conn.userId}:`, err);
+            }
+        }
+
+        if (conn.autoPushWorkouts) {
+            try {
+                const pushRes = await pushUpcomingWorkoutsToIntervals(conn.userId, daysAhead, { requireAutoPush: true });
+                pushedWorkouts += pushRes.pushed;
+                userSucceeded = true;
+            } catch (err) {
+                failedPushes++;
+                userFailed = true;
+                console.error(`Scheduled Intervals.icu push failed for user ${conn.userId}:`, err);
+            }
+        }
+
+        if (userSucceeded) processed++;
+        if (userFailed) failedUsers++;
+    }
+
+    return {
+        processed,
+        activitiesImported,
+        wellnessSynced,
+        pairedWorkouts,
+        pushedWorkouts,
+        failedPulls,
+        failedPushes,
+        failedUsers,
+    };
 }

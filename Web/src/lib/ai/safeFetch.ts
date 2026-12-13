@@ -26,13 +26,8 @@ function getAllowedHostnames(allowedUrls: readonly string[]): Set<string> {
 }
 
 function isHostnameAllowed(hostname: string, allowedHostnames: Set<string>): boolean {
-    const lower = hostname.toLowerCase();
-    if (allowedHostnames.has(lower)) return true;
-    const parts = lower.split('.');
-    for (let i = 1; i < parts.length; i++) {
-        if (allowedHostnames.has(parts.slice(i).join('.'))) return true;
-    }
-    return false;
+    const normalized = hostname.toLowerCase();
+    return allowedHostnames.has(normalized);
 }
 
 function isPrivateIPv4Words(hi: number, lo: number): boolean {

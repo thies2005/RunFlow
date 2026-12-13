@@ -12,7 +12,7 @@ import { validateCsrfToken, csrfValidationErrorResponse } from '@/lib/security/c
 import { adminRateLimit, applyRateLimitHeaders } from '@/lib/rateLimitAdmin';
 import { logger } from '@/lib/logging/logger';
 import { logAdminAction } from '@/lib/admin/auditLog';
-import { assertSafeSqlContent } from '@/lib/backup/scheduler';
+import { assertSafeSqlContent, isValidBackupFilename } from '@/lib/backup/scheduler';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Readable, Transform } from 'stream';
@@ -48,19 +48,15 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Sanitize filename - use basename and remove dangerous characters
+        // Sanitize filename - use basename and enforce strict character/extension allowlist
         const rawFilename = file.name;
         const sanitizedFilename = path.basename(rawFilename)
             .replace(/[\x00-\x1f\x80-\x9f]/g, '') // Remove null bytes and control characters
             .replace(/\.\./g, ''); // Remove directory traversal attempts
 
-        // Validate file extension
-        const allowedExtensions = ['.sql', '.sql.gz'];
-        const isAllowed = allowedExtensions.some(ext => sanitizedFilename.toLowerCase().endsWith(ext));
-
-        if (!isAllowed) {
+        if (!isValidBackupFilename(sanitizedFilename, { allowDump: false })) {
             return NextResponse.json(
-                { error: 'Invalid file type. Only .sql or .sql.gz files are allowed.' },
+                { error: 'Invalid filename or file type. Only .sql or .sql.gz files with [A-Za-z0-9._-] characters are allowed.' },
                 { status: 400 }
             );
         }
@@ -173,7 +169,7 @@ export async function POST(request: NextRequest) {
         const response = NextResponse.json({
             success: true,
             message: 'Backup uploaded successfully',
-            filename: file.name
+            filename: sanitizedFilename
         });
 
         return applyRateLimitHeaders(response, 'sensitive', rateLimit.result!.remaining, rateLimit.result!.reset);

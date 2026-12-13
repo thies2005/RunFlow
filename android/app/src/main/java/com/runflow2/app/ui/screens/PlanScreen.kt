@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -148,6 +150,10 @@ fun PlanScreen(
     val snackbar = remember { SnackbarHostState() }
 
     val goal by container.repository.activeGoal.collectAsState(initial = null)
+    val profile by container.repository.profile.collectAsState(initial = null)
+    val activeVdot = goal?.vdotAtCreation
+        ?: profile?.let { vdotFromThresholdPaceSecPerKm(it.thresholdPaceSecPerKm.toDouble()) }
+        ?: 45.0
     val workouts = goal?.let { g ->
         container.repository.workoutsForGoal(g.id).collectAsState(initial = emptyList()).value
     } ?: emptyList()
@@ -175,6 +181,7 @@ fun PlanScreen(
     var showAddWorkout by remember { mutableStateOf(false) }
     var showPlanMenu by remember { mutableStateOf(false) }
     var showDeletePlan by remember { mutableStateOf(false) }
+    var deleteConfirmWorkout by remember { mutableStateOf<WorkoutEntity?>(null) }
     var intervalsConnected by remember { mutableStateOf(false) }
     var pushingToIntervals by remember { mutableStateOf(false) }
 
@@ -455,6 +462,7 @@ fun PlanScreen(
                                 today = today,
                                 unit = unit,
                                 onClick = { selectedWorkoutId = w.id },
+                                onEditIntervals = { onEditIntervals(w.id) },
                             )
                         }
                     }
@@ -482,6 +490,8 @@ fun PlanScreen(
                 workspaceStorageKey = container.workspace.storageKey,
                 workout = liveWorkout,
                 unit = unit,
+                ftpWatts = settings.ftpWatts,
+                vdot = activeVdot,
                 onStart = {
                     selectedWorkoutId = null
                     onStartWorkout(liveWorkout.id)
@@ -519,7 +529,7 @@ fun PlanScreen(
                     else -> null
                 },
                 onDelete = {
-                    scope.launch { container.repository.deleteWorkout(liveWorkout.id) }
+                    deleteConfirmWorkout = liveWorkout
                     selectedWorkoutId = null
                 },
                 onSaveEdit = { updated ->
@@ -560,6 +570,29 @@ fun PlanScreen(
                 dateNeedsConfirmation = unconfirmedDate,
             )
         }
+    }
+
+    deleteConfirmWorkout?.let { target ->
+        val label = target.customName?.takeIf { it.isNotBlank() }
+            ?: runCatching { WorkoutType.valueOf(target.workoutType).label }.getOrDefault(target.workoutType)
+        AlertDialog(
+            onDismissRequest = { deleteConfirmWorkout = null },
+            title = { Text("Delete workout?") },
+            text = { Text("Remove \"$label\" from your training plan?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteConfirmWorkout = null
+                        scope.launch { container.repository.deleteWorkout(target.id) }
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmWorkout = null }) { Text("Cancel") }
+            },
+        )
     }
 
     workouts.firstOrNull { it.id == moveWorkoutId }?.let { workout ->
@@ -905,6 +938,7 @@ private fun WorkoutCard(
     today: LocalDate,
     unit: DistanceUnit,
     onClick: () -> Unit,
+    onEditIntervals: (() -> Unit)? = null,
 ) {
     val type = runCatching { WorkoutType.valueOf(workout.workoutType) }.getOrDefault(WorkoutType.EASY)
     val visual = WorkoutVisuals.themedForType(type)
@@ -963,11 +997,26 @@ private fun WorkoutCard(
                     }
                 }
             }
-            Text(
-                Format.relativeDay(date, today),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    Format.relativeDay(date, today),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onEditIntervals != null && type != WorkoutType.REST) {
+                    IconButton(
+                        onClick = onEditIntervals,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Edit,
+                            contentDescription = "Edit intervals",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -997,24 +1046,26 @@ internal fun WorkoutActionSheet(
     intervalsConnected: Boolean = false,
     pushingToIntervals: Boolean = false,
     onPushToIntervals: (() -> Unit)? = null,
-    /** The plan requires revision-checked edits, which only the revisioned Move carries from here. */
+    /** The plan requires revision-checked edits; field/structured edits use revisioned PATCH while delete remains web-only. */
     revisionlessWritesBlocked: Boolean = false,
     /** The day shown is this device's reading of legacy millis, not a confirmed date. */
     dateNeedsConfirmation: Boolean = false,
+    ftpWatts: Int = 200,
+    vdot: Double = 45.0,
 ) {
     val type = runCatching { WorkoutType.valueOf(workout.workoutType) }.getOrDefault(WorkoutType.EASY)
     val visual = WorkoutVisuals.themedForType(type)
     var editMode by remember { mutableStateOf(false) }
-    // Complete, link, target edits and deletes are revisionless writes. On a
-    // plan that requires revisions the server answers each with HTTP 428, so
-    // they are spelled out and switched off rather than queued to fail.
-    val writes = !revisionlessWritesBlocked
-    // Unspecified lets a disabled row take ListItem's disabled colours.
-    val rowTint = if (writes) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
-    val deleteTint = if (writes) MaterialTheme.colorScheme.error else Color.Unspecified
+    // Revisioned PATCH now supports completing, linking, target edits, and
+    // structured interval edits on revision-protected plans; only DELETE
+    // remains blocked until a revisioned delete endpoint exists.
+    val canDelete = !revisionlessWritesBlocked
+    val rowTint = MaterialTheme.colorScheme.onSurfaceVariant
+    val deleteTint = if (canDelete) MaterialTheme.colorScheme.error else Color.Unspecified
 
     Column(
         Modifier
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1047,9 +1098,7 @@ internal fun WorkoutActionSheet(
         Text(Format.workoutInstructions(workout.description, unit, workout.webWorkoutType != null), style = MaterialTheme.typography.bodyMedium)
         if (revisionlessWritesBlocked) {
             Text(
-                "This plan requires revision-checked edits, so completing, activity links, target edits" +
-                    " and deletes are unavailable on this device. Move the workout instead, or make those" +
-                    " changes on the web.",
+                "Deleting workouts on revision-protected plans is currently only available on the web.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1081,13 +1130,11 @@ internal fun WorkoutActionSheet(
             }
             ListItem(
                 onClick = { if (!workout.isCompleted) onComplete() else onUncomplete() },
-                enabled = writes,
                 leadingContent = {
                     Icon(
                         Icons.Outlined.CheckCircle,
                         contentDescription = null,
-                        tint = if (!writes) Color.Unspecified
-                        else if (workout.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (workout.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -1097,7 +1144,6 @@ internal fun WorkoutActionSheet(
             }
             ListItem(
                 onClick = onLinkActivity,
-                enabled = writes,
                 leadingContent = { Icon(Icons.Outlined.Link, contentDescription = null, tint = rowTint) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.fillMaxWidth(),
@@ -1106,7 +1152,6 @@ internal fun WorkoutActionSheet(
             }
             ListItem(
                 onClick = { editMode = true },
-                enabled = writes,
                 leadingContent = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = rowTint) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.fillMaxWidth(),
@@ -1116,7 +1161,6 @@ internal fun WorkoutActionSheet(
             if (type != WorkoutType.REST) {
                 ListItem(
                     onClick = onEditIntervals,
-                    enabled = writes,
                     leadingContent = { Icon(Icons.Outlined.Tune, contentDescription = null, tint = rowTint) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
@@ -1168,9 +1212,11 @@ internal fun WorkoutActionSheet(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             runCatching {
-                                val activeFtp = workout.targetPowerWatts?.let { w ->
-                                    workout.targetFtpPercent?.takeIf { it > 0 }?.let { pct -> (w * 100.0 / pct).toInt() }
-                                } ?: 200
+                                val activeFtp = ftpWatts.takeIf { it > 0 }
+                                    ?: workout.targetPowerWatts?.let { w ->
+                                        workout.targetFtpPercent?.takeIf { it > 0 }?.let { pct -> (w * 100.0 / pct).toInt() }
+                                    }
+                                    ?: 200
                                 val file = com.runflow2.app.core.export.PlanZwoExporter.exportToCache(context, workout, activeFtp, workspaceStorageKey)
                                 val uri = androidx.core.content.FileProvider.getUriForFile(
                                     context,
@@ -1204,7 +1250,12 @@ internal fun WorkoutActionSheet(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable {
                         runCatching {
-                            PlanFitExporter.share(context, workout, workspaceStorageKey = workspaceStorageKey)
+                            val activeFtp = ftpWatts.takeIf { it > 0 }
+                            ?: workout.targetPowerWatts?.let { w ->
+                                workout.targetFtpPercent?.takeIf { it > 0 }?.let { pct -> (w * 100.0 / pct).toInt() }
+                            }
+                            ?: 200
+                        PlanFitExporter.share(context, workout, ftpWatts = activeFtp, vdot = vdot, workspaceStorageKey = workspaceStorageKey)
                         }.onFailure {
                             Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
                         }
@@ -1243,7 +1294,7 @@ internal fun WorkoutActionSheet(
             }
             ListItem(
                 onClick = onDelete,
-                enabled = writes,
+                enabled = canDelete,
                 leadingContent = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = deleteTint) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.fillMaxWidth(),
@@ -1251,7 +1302,12 @@ internal fun WorkoutActionSheet(
                 Text("Delete workout", color = deleteTint)
             }
         } else {
-            EditWorkoutFields(workout = workout, onSave = onSaveEdit, onCancel = { editMode = false })
+            EditWorkoutFields(
+                workout = workout,
+                onSave = onSaveEdit,
+                onCancel = { editMode = false },
+                onEditIntervals = if (type != WorkoutType.REST) onEditIntervals else null,
+            )
         }
     }
 }
@@ -1261,6 +1317,7 @@ private fun EditWorkoutFields(
     workout: WorkoutEntity,
     onSave: (WorkoutEntity) -> Unit,
     onCancel: () -> Unit,
+    onEditIntervals: (() -> Unit)? = null,
 ) {
     var name by remember(workout.id) { mutableStateOf(workout.customName ?: "") }
     var desc by remember(workout.id) { mutableStateOf(workout.description) }
@@ -1313,6 +1370,16 @@ private fun EditWorkoutFields(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
+        if (onEditIntervals != null) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onEditIntervals,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Edit intervals (structured)")
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
                 Text("Cancel")

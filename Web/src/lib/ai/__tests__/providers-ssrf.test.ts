@@ -107,8 +107,8 @@ describe('SSRF Protection - URL Allowlist Validation', () => {
       expect(validateBaseUrl('http://192.168.1.1:8080/v1', ['http://192.168.1.1:8080/v1'])).toBe(false);
     });
 
-    it('should allow subdomain of extra allowed URL', () => {
-      expect(validateBaseUrl('https://api.my-custom-llm.example.com/v1', ['https://my-custom-llm.example.com/v1'])).toBe(true);
+    it('should reject subdomain of extra allowed URL', () => {
+      expect(validateBaseUrl('https://api.my-custom-llm.example.com/v1', ['https://my-custom-llm.example.com/v1'])).toBe(false);
     });
   });
 });

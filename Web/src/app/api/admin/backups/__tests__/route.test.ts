@@ -24,6 +24,7 @@ jest.mock('@/lib/backup/scheduler', () => ({
     restoreBackup: jest.fn(),
     listBackups: jest.fn(),
     cleanupOldBackups: jest.fn(),
+    isValidBackupFilename: jest.requireActual('@/lib/backup/scheduler').isValidBackupFilename,
 }));
 
 import { requireAdmin } from '@/lib/admin/auth';
@@ -264,6 +265,20 @@ describe('POST /api/admin/backups', () => {
         if (!response) throw new Error('Response is undefined');
 
         expect(response.status).toBe(400);
+    });
+
+    it('should return 400 for restore with invalid backupName', async () => {
+        const mockRequest = new NextRequest('http://localhost:3000/api/admin/backups', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'restore', backupName: '../evil.sql' }),
+        });
+
+        const response = await POST(mockRequest);
+        if (!response) throw new Error('Response is undefined');
+
+        expect(response.status).toBe(400);
+        expect(restoreBackup).not.toHaveBeenCalled();
     });
 
     it('should return 400 for restore without backupName', async () => {

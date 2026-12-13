@@ -605,10 +605,15 @@ class SyncManager(
                 val moves = repository.workoutMoves
                 val moveQueue = moves.ownsQueueType(item.entityType)
                 if (moveQueue && !moves.sendsQueueType(item.entityType)) continue
-                if (item.entityType in setOf(TYPE_WORKOUT_UPDATE, TYPE_WORKOUT_DELETE)) {
+                if (item.entityType == TYPE_WORKOUT_UPDATE) {
                     if (moves.hasActiveEdit(item.localId) ||
                         db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty() ||
                         db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, item.localId).any { it.id < item.id }
+                    ) continue
+                }
+                if (item.entityType == TYPE_WORKOUT_DELETE) {
+                    if (moves.hasActiveEdit(item.localId) ||
+                        db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty()
                     ) continue
                 }
                 val now = System.currentTimeMillis()
@@ -617,7 +622,7 @@ class SyncManager(
                     if (moveQueue) {
                         if (moves.push(item)) pushed++
                     } else {
-                        handleOutboxItem(item.id, item.entityType, item.localId, item.payloadJson)
+                        handleOutboxItem(item.id, item.entityType, item.localId, item.payloadJson, item.idempotencyKey)
                         db.syncQueueDao().markCompleted(item.id)
                         pushed++
                     }
@@ -649,12 +654,21 @@ class SyncManager(
                         // edits. Sending it again cannot succeed, but the edit
                         // is sound, so it is set aside rather than discarded.
                         markRevisionRequired(item, e, now)
+                    } else if (e.code() == 409 && item.entityType == TYPE_WORKOUT_UPDATE) {
+                        AppLog.w(TAG, "outbox workout_update(${item.localId}) revision conflict (HTTP 409); clearing dirty flag for refresh", e)
+                        markOutboxDead(item.id, item.entityType, item.localId, now)
+                        db.withTransaction {
+                            val newer = db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, item.localId).any { it.id != item.id }
+                            if (!newer && !repository.workoutMoves.hasActiveEdit(item.localId)) {
+                                db.workoutDao().byId(item.localId)?.let { db.workoutDao().upsert(it.copy(dirty = false)) }
+                            }
+                        }
                     } else if (e.code() in 400..499 && e.code() != 408) {
                         AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered: HTTP ${e.code()}", e)
-                        markOutboxDead(item.id, item.entityType, now)
+                        markOutboxDead(item.id, item.entityType, item.localId, now)
                     } else if (item.retryCount + 1 >= item.maxRetries) {
                         AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered after ${item.retryCount + 1} tries: HTTP ${e.code()}", e)
-                        markOutboxDead(item.id, item.entityType, now)
+                        markOutboxDead(item.id, item.entityType, item.localId, now)
                     } else {
                         db.syncQueueDao().incrementRetry(item.id, now)
                         AppLog.w(TAG, "outbox ${item.entityType}(${item.localId}) deferred: HTTP ${e.code()}", e)
@@ -827,6 +841,7 @@ class SyncManager(
         var uploaded = 0
         for (goal in goals) {
             if (uploaded >= MAX_PLAN_UPLOADS_PER_SYNC) break
+            if (goal.id in policy.rejectedLocalGoalIds) continue
             try {
                 when (val result = repository.uploadLocalPlan(goal.id)) {
                     is UploadResult.Success -> uploaded++
@@ -853,7 +868,7 @@ class SyncManager(
         if (uploaded > 0) AppLog.i(TAG, "uploaded $uploaded local plan(s)")
     }
 
-    private suspend fun handleOutboxItem(queueId: Long, type: String, localId: String, payloadJson: String) {
+    private suspend fun handleOutboxItem(queueId: Long, type: String, localId: String, payloadJson: String, idempotencyKey: String? = null) {
         val api = client.api()
         when (type) {
             TYPE_ACTIVITY_CREATE -> {
@@ -896,23 +911,62 @@ class SyncManager(
             }
             TYPE_WORKOUT_UPDATE -> {
                 var req = json.decodeFromString(PatchWorkoutRequest.serializer(), payloadJson)
+                var omitLinkedActivityId = false
                 if (req.linkedActivityId != null) {
                     val localAct = db.activityDao().byId(req.linkedActivityId!!)
                     if (localAct != null) {
                         if (localAct.serverId != null) {
                             req = req.copy(linkedActivityId = localAct.serverId)
                         } else {
-                            throw ActivityDependencyDeferred(localAct.id)
+                            val hasPendingCreate = db.syncQueueDao().pendingFor(TYPE_ACTIVITY_CREATE, localAct.id).isNotEmpty()
+                            val mayUpload = settings.settingsOnce().mayUploadActivity(localAct.startDate)
+                            if (hasPendingCreate && mayUpload) {
+                                throw ActivityDependencyDeferred(localAct.id)
+                            } else {
+                                // Local-only / Direct-Intervals activity (or activity uploads disabled):
+                                // omit linkedActivityId from the wire body so the workout edit/completion still syncs.
+                                req = req.copy(linkedActivityId = null)
+                                omitLinkedActivityId = true
+                            }
                         }
                     }
                 }
+                val localWorkout = db.workoutDao().byId(localId)
+                val parentGoal = localWorkout?.let { db.goalDao().byId(it.goalId) }
+                val useRevisioned = parentGoal?.requireWorkoutRevisions == true
+                if (useRevisioned && parentGoal?.planRevision != null && localWorkout?.revision != null) {
+                    req = req.copy(
+                        expectedPlanRevision = parentGoal.planRevision,
+                        expectedWorkoutRevision = localWorkout.revision,
+                    )
+                }
+                val requestKey = if (useRevisioned) (idempotencyKey ?: "workout-edit-$queueId") else null
                 if (db.syncQueueDao().markAttemptStarted(queueId, System.currentTimeMillis()) == 0) return
-                client.api().patchWorkout(localId, req.toWireBody())
+                val wireBody = req.toWireBody().let { body ->
+                    if (omitLinkedActivityId) kotlinx.serialization.json.JsonObject(body.filterKeys { it != "linkedActivityId" })
+                    else body
+                }
+                val resp = client.api().patchWorkout(localId, wireBody, requestKey)
                 db.withTransaction {
                     val newer = db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, localId).any { it.id != queueId }
                     if (!newer && !repository.workoutMoves.hasActiveEdit(localId)) {
-                        // A full-state edit has no verified plan/workout revision pair.
-                        db.workoutDao().byId(localId)?.let { db.workoutDao().upsert(it.copy(dirty = false, revision = null)) }
+                        db.workoutDao().byId(localId)?.let { current ->
+                            db.workoutDao().upsert(
+                                current.copy(
+                                    dirty = false,
+                                    revision = resp.revision ?: if (useRevisioned) current.revision else null,
+                                )
+                            )
+                        }
+                    } else if (resp.revision != null) {
+                        db.workoutDao().byId(localId)?.let { current ->
+                            db.workoutDao().upsert(current.copy(revision = resp.revision))
+                        }
+                    }
+                    if (resp.planRevision != null && parentGoal != null) {
+                        db.goalDao().byId(parentGoal.id)?.let { currentGoal ->
+                            db.goalDao().upsert(currentGoal.copy(planRevision = resp.planRevision))
+                        }
                     }
                     db.syncQueueDao().markCompleted(queueId)
                 }
@@ -954,9 +1008,11 @@ class SyncManager(
             }
             TYPE_WORKOUT_DELETE -> {
                 val payload = json.decodeFromString(WorkoutDeletePayload.serializer(), payloadJson)
+                db.syncQueueDao().deleteUnattemptedFor(TYPE_WORKOUT_UPDATE, localId)
                 val resp = api.deleteWorkout(payload.goalId, localId)
                 // 404 = already gone on the server: the delete still succeeded.
                 if (!resp.isSuccessful && resp.code() != 404) throw HttpException(resp)
+                db.syncQueueDao().deletePendingFor(TYPE_WORKOUT_UPDATE, localId)
             }
             TYPE_GOAL_UPDATE -> {
                 val req = json.decodeFromString(UpdateGoalRequest.serializer(), payloadJson)
@@ -1045,9 +1101,17 @@ class SyncManager(
         return pulled to pruned
     }
 
-    private suspend fun markOutboxDead(id: Long, type: String, now: Long) {
+    private suspend fun markOutboxDead(id: Long, type: String, localId: String, now: Long) {
         db.withTransaction {
             db.syncQueueDao().markDead(id, now)
+            if (type == TYPE_WORKOUT_CREATE) {
+                db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, localId).forEach {
+                    db.syncQueueDao().markDead(it.id, now)
+                }
+                db.syncQueueDao().pendingFor(TYPE_WORKOUT_DELETE, localId).forEach {
+                    db.syncQueueDao().markDead(it.id, now)
+                }
+            }
             // If a local deletion was rejected, its server row may have
             // been intentionally skipped earlier. Reconcile that history.
             if (type == TYPE_ACTIVITY_DELETE) {

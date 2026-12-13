@@ -69,7 +69,8 @@ fun MultiSportWeeklyVolumeBars(
     weeks: List<WeeklySportVolume>,
     modifier: Modifier = Modifier,
 ) {
-    val maxHours = (weeks.maxOfOrNull { it.totalHours } ?: 1.0).coerceAtLeast(0.5)
+    val peakHours = weeks.maxOfOrNull { it.totalHours } ?: 0.0
+    val scaleMaxHours = peakHours.coerceAtLeast(0.5)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val outline = MaterialTheme.colorScheme.outlineVariant
     val sem = MaterialTheme.semanticColors
@@ -89,7 +90,7 @@ fun MultiSportWeeklyVolumeBars(
         SportVolumeBucket.OTHER,
     )
     val activeSports = stackOrder.filter { sport ->
-        weeks.any { (it.hoursBySport[sport] ?: 0.0) > 0.01 }
+        weeks.any { (it.hoursBySport[sport] ?: 0.0) > 0.0 }
     }
     val latestHours = weeks.lastOrNull()?.totalHours ?: 0.0
 
@@ -99,7 +100,7 @@ fun MultiSportWeeklyVolumeBars(
                 .fillMaxWidth()
                 .height(120.dp)
                 .semantics {
-                    contentDescription = "Weekly multi-sport volume bar chart: latest ${formatHoursCompact(latestHours)}, max ${formatHoursCompact(maxHours)}"
+                    contentDescription = "Weekly multi-sport volume bar chart: latest ${formatHoursCompact(latestHours)}, max ${formatHoursCompact(peakHours)}"
                 },
         ) {
             val n = weeks.size.coerceAtLeast(1)
@@ -110,9 +111,9 @@ fun MultiSportWeeklyVolumeBars(
             val radius = (bw / 3f).coerceAtLeast(2f)
 
             weeks.forEachIndexed { i, wk ->
-                val totalFrac = (wk.totalHours / maxHours).toFloat().coerceIn(0f, 1f)
+                val totalFrac = (wk.totalHours / scaleMaxHours).toFloat().coerceIn(0f, 1f)
                 val totalBh = totalFrac * usableH
-                if (totalBh > 0.5f) {
+                if (totalBh > 0.5f && wk.totalHours > 0.0) {
                     val left = i * (bw + gap)
                     val top = base - totalBh
                     val alpha = if (i == weeks.lastIndex) 1f else 0.62f
@@ -130,18 +131,35 @@ fun MultiSportWeeklyVolumeBars(
                             ),
                         )
                     }
-                    clipPath(barPath) {
-                        var cursorY = base
-                        stackOrder.forEach { sport ->
-                            val hrs = wk.hoursBySport[sport] ?: 0.0
-                            if (hrs > 0.0) {
-                                val segH = ((hrs / maxHours).toFloat() * usableH).coerceAtLeast(1f)
-                                val segTop = (cursorY - segH).coerceAtLeast(top)
+                    val nonZero = stackOrder.mapNotNull { sport ->
+                        val hrs = wk.hoursBySport[sport] ?: 0.0
+                        if (hrs > 0.0) sport to hrs else null
+                    }
+                    if (nonZero.isNotEmpty()) {
+                        val minSeg = minOf(1f, totalBh / nonZero.size)
+                        val clamped = nonZero.map { (_, hrs) ->
+                            ((hrs / wk.totalHours) * totalBh).toFloat().coerceAtLeast(minSeg)
+                        }
+                        val excess = (clamped.sum() - totalBh).coerceAtLeast(0f)
+                        val reducible = clamped.sumOf { (it - minSeg).coerceAtLeast(0f).toDouble() }.toFloat()
+                        val finalHeights = if (excess > 0f && reducible > 0f) {
+                            clamped.map { h ->
+                                val above = (h - minSeg).coerceAtLeast(0f)
+                                h - excess * (above / reducible)
+                            }
+                        } else {
+                            clamped
+                        }
+                        clipPath(barPath) {
+                            var cursorY = base
+                            nonZero.forEachIndexed { idx, (sport, _) ->
+                                val segH = finalHeights[idx]
+                                val segTop = if (idx == nonZero.lastIndex) top else (cursorY - segH).coerceAtLeast(top)
                                 val color = sportColors[sport] ?: outline
                                 drawRect(
                                     color = color.copy(alpha = alpha),
                                     topLeft = Offset(left, segTop),
-                                    size = Size(bw, cursorY - segTop),
+                                    size = Size(bw, (cursorY - segTop).coerceAtLeast(0f)),
                                 )
                                 cursorY = segTop
                             }
@@ -160,7 +178,7 @@ fun MultiSportWeeklyVolumeBars(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                "max ${formatHoursCompact(maxHours)}",
+                "max ${formatHoursCompact(peakHours)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = labelColor,
             )

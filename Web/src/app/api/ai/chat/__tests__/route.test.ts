@@ -22,6 +22,8 @@ jest.mock('@/lib/db', () => ({
             findMany: jest.fn(),
             deleteMany: jest.fn(),
         },
+        $transaction: jest.fn(),
+        $executeRaw: jest.fn(),
         foodItem: {
             create: jest.fn(),
         },
@@ -135,6 +137,8 @@ describe('POST /api/ai/chat', () => {
             id: 'session-1',
             title: 'Test message',
         });
+        (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma));
+        (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
         (prisma.chatMessage.findMany as jest.Mock).mockResolvedValue([]);
         (prisma.foodItem.create as jest.Mock).mockResolvedValue({
             id: 'food-1',
@@ -432,7 +436,7 @@ describe('POST /api/ai/chat', () => {
             while (!(result = await reader.read()).done);
         }
 
-        expect(buildActivityContext).toHaveBeenCalledWith('act-1', 'user-1');
+        expect(buildActivityContext).toHaveBeenCalledWith('act-1', 'user-1', { accessHeartRateData: false });
 
         // The activity block reaches the model input for the session user only.
         const systemMessage = (streamChat as jest.Mock).mock.calls[0][1].find(
@@ -516,6 +520,7 @@ describe('POST /api/ai/chat', () => {
     });
 
     it('should normalize mealType to uppercase valid MealType defaulting to SNACK', async () => {
+        (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue({ accessNutritionLogs: true });
         (streamChat as jest.Mock).mockImplementationOnce(async function* () {
             yield 'Logged your breakfast! <!-- MEAL_LOGGED_WIDGET: {"name":"Oats","mealType":"breakfast","calories":350,"protein":12,"carbs":55,"fats":7} -->';
         });
@@ -545,7 +550,9 @@ describe('POST /api/ai/chat', () => {
         (reserveUsageSlot as jest.Mock).mockResolvedValue({ allowed: true, claimed: true, claimedAt: new Date() });
         (prisma.chatSession.create as jest.Mock).mockResolvedValue({ id: 'session-2', title: 'Test' });
         (prisma.globalAiSettings.findUnique as jest.Mock).mockResolvedValue({ systemPrompt: 'System' });
-        (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma));
+        (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+        (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue({ accessNutritionLogs: true });
         (prisma.foodItem.create as jest.Mock).mockResolvedValue({ id: 'food-2', calories: 200, protein: 5, carbs: 25, fats: 8 });
         (streamChat as jest.Mock).mockImplementationOnce(async function* () {
             yield 'Logged! <!-- MEAL_LOGGED_WIDGET: {"name":"Apple","calories":95,"protein":0,"carbs":25,"fats":0} -->';
@@ -584,6 +591,7 @@ describe('POST /api/ai/chat', () => {
     });
 
     it('scopes created FoodItem rows to the authenticated userId (RF-15)', async () => {
+        (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue({ accessNutritionLogs: true });
         (streamChat as jest.Mock).mockImplementationOnce(async function* () {
             yield 'Logged! <!-- MEAL_LOGGED_WIDGET: {"name":"Rice","calories":200,"protein":4,"carbs":44,"fats":0} -->';
         });

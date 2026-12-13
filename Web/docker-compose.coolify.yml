@@ -18,16 +18,13 @@ services:
       dockerfile: Dockerfile
       args:
         - NEXT_PUBLIC_VAPID_PUBLIC_KEY=${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
+        - BUILD_MAX_OLD_SPACE_SIZE=${BUILD_MAX_OLD_SPACE_SIZE:-4096}
+        - NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS:-2}
     command:
       - sh
       - -c
       - |
-          psql -h db -U ${POSTGRES_USER:-runflow} -d ${POSTGRES_DB:-runflow} -c "DELETE FROM public._prisma_migrations WHERE migration_name IN ('00000000000000_init', '20250212120000_optimize_activity_indexes', '20260513120000_add_advanced_plan_features');" 2>/dev/null || true
           node node_modules/prisma/build/index.js migrate deploy
-          if [ -n "$$PREVIEW_DEV_PASSWORD" ]; then
-            echo "[preview-seed] PREVIEW_DEV_PASSWORD is set; seeding preview QA account (qa@runflow.local)..."
-            ALLOW_QA_SEED=1 QA_PASSWORD="$$PREVIEW_DEV_PASSWORD" node node_modules/jiti/lib/jiti-cli.mjs scripts/seed-design-qa.ts || echo "[preview-seed] Warning: preview seed failed (continuing startup)"
-          fi
           exec node server.js
     # Coolify reads SERVICE_FQDN_APP to route external traffic here
     # Note: The healthcheck with a 300s start_period serves as a readiness check
@@ -36,11 +33,11 @@ services:
       - SERVICE_FQDN_APP=${SERVICE_FQDN_APP}
       - HOSTNAME=0.0.0.0
       - PORT=3000
-      - NODE_OPTIONS=--max-old-space-size=8192
-      - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-runflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-runflow}?schema=public
+      - NODE_OPTIONS=--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE:-2048}
+      - DATABASE_URL=postgresql://${APP_DB_USER:-${POSTGRES_USER:-runflow}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}}@db:5432/${POSTGRES_DB:-runflow}?schema=public
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
       - NEXTAUTH_URL=${NEXTAUTH_URL}
+      - AUTH_TRUST_HOST=true
       - STRAVA_CLIENT_ID=${STRAVA_CLIENT_ID}
       - STRAVA_CLIENT_SECRET=${STRAVA_CLIENT_SECRET}
       - STRAVA_VERIFY_TOKEN=${STRAVA_VERIFY_TOKEN}
@@ -49,9 +46,10 @@ services:
       - TRUSTED_PROXY_HOPS=${TRUSTED_PROXY_HOPS:-}
       - TRUSTED_PROXY_COUNT=${TRUSTED_PROXY_COUNT:-1}
       - ADMIN_USERNAME=${ADMIN_USERNAME}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-}
       - ALLOW_SIGNUPS=${ALLOW_SIGNUPS:-true}
-      - PREVIEW_DEV_PASSWORD=${PREVIEW_DEV_PASSWORD:-}
+      - DISABLE_IN_APP_BACKUP=true
       - JWT_SECRET=${JWT_SECRET}
       - JWT_ACCESS_EXPIRY=${JWT_ACCESS_EXPIRY:-24h}
       - JWT_REFRESH_EXPIRY=${JWT_REFRESH_EXPIRY:-30d}
@@ -98,10 +96,10 @@ services:
     deploy:
       resources:
         limits:
-          memory: 10G
+          memory: ${APP_MEMORY_LIMIT:-3G}
           cpus: "4.0"
         reservations:
-          memory: 2G
+          memory: ${APP_MEMORY_RESERVATION:-512M}
           cpus: "1.0"
     logging:
       driver: json-file

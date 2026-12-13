@@ -86,4 +86,23 @@ describe('RF-03 POST /api/admin/backups/upload', () => {
         expect(res!.status).toBe(200);
         expect(fs.writeFileSync).toHaveBeenCalledTimes(1);
     });
+
+    it('rejects uploads with disallowed filename characters or .dump extension', async () => {
+        const file = new File([Buffer.from('-- PostgreSQL\nSELECT 1;\n')], 'evil"name.sql', { type: 'application/sql' });
+        const formData = new FormData();
+        formData.append('file', file);
+        const req = { formData: async () => formData } as unknown as NextRequest;
+
+        const res = await POST(req);
+        expect(res!.status).toBe(400);
+        expect(fs.writeFileSync).not.toHaveBeenCalled();
+
+        const dumpFile = new File([Buffer.from('PGDMP')], 'backup.dump', { type: 'application/octet-stream' });
+        const dumpForm = new FormData();
+        dumpForm.append('file', dumpFile);
+        const dumpReq = { formData: async () => dumpForm } as unknown as NextRequest;
+
+        const dumpRes = await POST(dumpReq);
+        expect(dumpRes!.status).toBe(400);
+    });
 });

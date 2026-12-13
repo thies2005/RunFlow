@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.runflow2.app.data.db.WorkoutEntity
+import com.runflow2.app.domain.person.Personalization
 import com.runflow2.app.domain.plan.structured.Duration
 import com.runflow2.app.domain.plan.structured.RepeatGroup
 import com.runflow2.app.domain.plan.structured.StepNode
@@ -113,7 +114,78 @@ object PlanFitExporter {
         }
     }
 
-    fun buildStepDescriptors(workout: WorkoutEntity, ftpWatts: Int = 200): List<StepDescriptor> {
+    private fun resolvePaceZoneLabel(
+        zoneLabel: String,
+        isSwimPace: Boolean,
+        vdot: Double,
+    ): Pair<Double, Double>? {
+        val label = zoneLabel.trim().uppercase(Locale.ROOT)
+        if (label.isEmpty()) return null
+        val effectiveVdot = if (vdot.isFinite() && vdot > 0.0) vdot else 45.0
+
+        if (isSwimPace) {
+            val css = (180.0 - effectiveVdot * 1.5).roundToInt().coerceIn(80, 180).toDouble()
+            return when {
+                label == "E" || label.startsWith("EASY") || label.startsWith("Z1") || label.startsWith("REC") ->
+                    (css + 8.0) to (css + 10.0)
+                label == "M" || label.startsWith("STEADY") || label.startsWith("ENDUR") || label.startsWith("Z2") || label.startsWith("Z3") ->
+                    (css + 2.0) to (css + 5.0)
+                label == "T" || label.startsWith("CSS") || label.startsWith("THRESH") || label.startsWith("TEMPO") || label.startsWith("Z4") ->
+                    css to (css + 2.0)
+                label == "I" || label == "R" || label.startsWith("INT") || label.startsWith("REP") || label.startsWith("Z5") ->
+                    (css - 6.0).coerceAtLeast(30.0) to (css - 4.0).coerceAtLeast(30.0)
+                else -> null
+            }
+        }
+
+        val paces = Personalization.trainingPaces(effectiveVdot)
+        return when {
+            label == "E" || label.startsWith("EASY") || label.startsWith("Z1") || label.startsWith("Z2") || label.startsWith("REC") ->
+                paces.easy.minSecPerKm.toDouble() to paces.easy.maxSecPerKm.toDouble()
+            label == "M" || label.startsWith("MARATHON") || label.startsWith("Z3") ->
+                paces.marathon.toDouble() to paces.marathon.toDouble()
+            label == "T" || label.startsWith("THRESH") || label.startsWith("TEMPO") || label.startsWith("Z4") ->
+                paces.threshold.toDouble() to paces.threshold.toDouble()
+            label == "I" || label.startsWith("INT") || label.startsWith("VO2") || label.startsWith("Z5") ->
+                paces.interval.toDouble() to paces.interval.toDouble()
+            label == "R" || label.startsWith("REP") ->
+                paces.repetition.toDouble() to paces.repetition.toDouble()
+            else -> null
+        }
+    }
+
+    private val FTP_PCT_REGEX = Regex("(\\d+(?:\\.\\d+)?)\\s*%")
+
+    private fun resolvePowerZoneLabel(zoneLabel: String, ftpWatts: Int): Pair<Int, Int>? {
+        val label = zoneLabel.trim().uppercase(Locale.ROOT)
+        if (label.isEmpty() || ftpWatts <= 0) return null
+
+        FTP_PCT_REGEX.find(label)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { pct ->
+            if (pct.isFinite() && pct > 0.0) {
+                val w = (ftpWatts * pct / 100.0).roundToInt()
+                return w to w
+            }
+        }
+
+        val z1Max = (ftpWatts * 0.55).roundToInt()
+        val z2Max = (ftpWatts * 0.75).roundToInt()
+        val z3Max = (ftpWatts * 0.90).roundToInt()
+        val z4Max = (ftpWatts * 1.05).roundToInt()
+        val z5Max = (ftpWatts * 1.20).roundToInt()
+
+        return when {
+            label.startsWith("Z1") || label.contains("RECOVERY") -> 0 to z1Max
+            label.startsWith("Z2") || label.contains("ENDURANCE") -> (z1Max + 1) to z2Max
+            label.startsWith("Z3") || label.contains("TEMPO") -> (z2Max + 1) to z3Max
+            label.startsWith("Z4") || label.contains("THRESHOLD") || label.contains("SWEET SPOT") || label == "SS" -> (z3Max + 1) to z4Max
+            label.startsWith("Z5") || label.contains("VO2") -> (z4Max + 1) to z5Max
+            label.startsWith("Z6") || label.contains("ANAEROBIC") -> (ftpWatts * 1.21).roundToInt() to (ftpWatts * 1.50).roundToInt()
+            label.startsWith("Z7") || label.contains("NEUROMUSCULAR") || label.contains("SPRINT") -> (ftpWatts * 1.51).roundToInt() to (ftpWatts * 2.00).roundToInt()
+            else -> null
+        }
+    }
+
+    fun buildStepDescriptors(workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0): List<StepDescriptor> {
         val descriptors = mutableListOf<StepDescriptor>()
 
         val v2 = workout.structuredStepsJson?.let { raw ->
@@ -123,6 +195,26 @@ object PlanFitExporter {
         }
 
         if (v2 != null && v2.steps.isNotEmpty()) {
+            fun emitSetRest(rest: Duration) {
+                val (restType, restDur) = when (rest) {
+                    is Duration.Time -> DURATION_TIME to (rest.seconds * 1000L)
+                    is Duration.Distance -> DURATION_DISTANCE to (rest.meters * 100.0).roundToInt().toLong()
+                    is Duration.LapPress -> DURATION_OPEN to 0L
+                }
+                descriptors.add(
+                    StepDescriptor(
+                        name = "Set Rest",
+                        durationType = restType,
+                        durationValue = restDur,
+                        targetType = TARGET_OPEN,
+                        targetValue = 0L,
+                        targetLow = 0L,
+                        targetHigh = 0L,
+                        intensity = INTENSITY_REST,
+                    )
+                )
+            }
+
             fun emitStructuredStep(step: StructuredStep) {
                 var durType = DURATION_OPEN
                 var durVal = 0L
@@ -148,34 +240,57 @@ object PlanFitExporter {
 
                 when (val t = step.target) {
                     is Target.Pace -> {
-                        targetType = TARGET_SPEED
-                        val minPace = (t.min ?: t.max ?: 300.0).coerceAtLeast(60.0)
-                        val maxPace = (t.max ?: t.min ?: 300.0).coerceAtLeast(minPace)
-                        targetLow = (1_000_000.0 / maxPace).roundToInt().toLong()
-                        targetHigh = (1_000_000.0 / minPace).roundToInt().toLong()
+                        val isSwimPace = t.unit.equals("sec_per_100m", ignoreCase = true)
+                        val numerator = if (isSwimPace) 100_000.0 else 1_000_000.0
+                        val floorSec = if (isSwimPace) 30.0 else 60.0
+                        val resolvedBounds: Pair<Double, Double>? = when {
+                            t.min != null || t.max != null -> {
+                                val lo = t.min ?: t.max!!
+                                val hi = t.max ?: t.min!!
+                                lo to hi
+                            }
+                            !t.zoneLabel.isNullOrBlank() -> resolvePaceZoneLabel(t.zoneLabel, isSwimPace, vdot)
+                            else -> null
+                        }
+                        if (resolvedBounds != null) {
+                            targetType = TARGET_SPEED
+                            val minPace = resolvedBounds.first.coerceAtLeast(floorSec)
+                            val maxPace = resolvedBounds.second.coerceAtLeast(minPace)
+                            targetLow = (numerator / maxPace).roundToInt().toLong()
+                            targetHigh = (numerator / minPace).roundToInt().toLong()
+                        }
                     }
                     is Target.Hr -> {
                         targetType = TARGET_HEART_RATE
                         if (t.minBpm != null || t.maxBpm != null) {
-                            val minB = (t.minBpm ?: t.maxBpm ?: 140).toLong()
-                            val maxB = (t.maxBpm ?: t.minBpm ?: 160).toLong()
+                            val minB = (t.minBpm ?: t.maxBpm ?: 140.0).roundToInt().toLong()
+                            val maxB = (t.maxBpm ?: t.minBpm ?: 160.0).roundToInt().toLong().coerceAtLeast(minB)
                             targetLow = minB + 100L
                             targetHigh = maxB + 100L
                         } else if (t.zone != null) {
                             targetVal = t.zone.toLong()
+                        } else {
+                            targetType = TARGET_OPEN
                         }
                     }
                     is Target.Power -> {
-                        targetType = TARGET_POWER
                         if (t.minWatts != null || t.maxWatts != null) {
-                            val minW = (t.minWatts ?: t.maxWatts ?: 200).toLong()
-                            val maxW = (t.maxWatts ?: t.minWatts ?: 200).toLong()
+                            targetType = TARGET_POWER
+                            val minW = (t.minWatts ?: t.maxWatts ?: ftpWatts.toDouble()).roundToInt().toLong()
+                            val maxW = (t.maxWatts ?: t.minWatts ?: ftpWatts.toDouble()).roundToInt().toLong().coerceAtLeast(minW)
                             targetLow = minW + 1000L
                             targetHigh = maxW + 1000L
-                        } else if (t.ftpPercent != null && t.ftpPercent > 0) {
+                        } else if (t.ftpPercent != null && t.ftpPercent > 0.0) {
+                            targetType = TARGET_POWER
                             val w = (ftpWatts * t.ftpPercent / 100.0).roundToInt().toLong()
                             targetLow = w + 1000L
                             targetHigh = w + 1000L
+                        } else if (!t.zoneLabel.isNullOrBlank()) {
+                            resolvePowerZoneLabel(t.zoneLabel, ftpWatts)?.let { (lo, hi) ->
+                                targetType = TARGET_POWER
+                                targetLow = lo.toLong() + 1000L
+                                targetHigh = hi.toLong() + 1000L
+                            }
                         }
                     }
                     else -> {
@@ -207,12 +322,50 @@ object PlanFitExporter {
             fun emitNode(node: StepNode) {
                 when (node) {
                     is RepeatGroup -> {
-                        val startIndex = descriptors.size
-                        for (child in node.steps) {
-                            emitNode(child)
-                        }
                         val times = node.times.coerceAtLeast(1)
-                        if (times > 1) {
+                        if (times <= 1) {
+                            for (child in node.steps) {
+                                emitNode(child)
+                            }
+                            return
+                        }
+
+                        if (node.setRest != null) {
+                            if (times == 2) {
+                                for (child in node.steps) {
+                                    emitNode(child)
+                                }
+                                emitSetRest(node.setRest)
+                                for (child in node.steps) {
+                                    emitNode(child)
+                                }
+                            } else {
+                                val startIndex = descriptors.size
+                                for (child in node.steps) {
+                                    emitNode(child)
+                                }
+                                emitSetRest(node.setRest)
+                                descriptors.add(
+                                    StepDescriptor(
+                                        name = node.label ?: "Repeat",
+                                        durationType = DURATION_REPEAT_UNTIL_STEPS_CMPLT,
+                                        durationValue = startIndex.toLong(),
+                                        targetType = TARGET_OPEN,
+                                        targetValue = (times - 1).toLong(),
+                                        targetLow = 0L,
+                                        targetHigh = 0L,
+                                        intensity = INTENSITY_ACTIVE,
+                                    )
+                                )
+                                for (child in node.steps) {
+                                    emitNode(child)
+                                }
+                            }
+                        } else {
+                            val startIndex = descriptors.size
+                            for (child in node.steps) {
+                                emitNode(child)
+                            }
                             descriptors.add(
                                 StepDescriptor(
                                     name = node.label ?: "Repeat",
@@ -223,27 +376,6 @@ object PlanFitExporter {
                                     targetLow = 0L,
                                     targetHigh = 0L,
                                     intensity = INTENSITY_ACTIVE,
-                                )
-                            )
-                        }
-                        if (node.setRest != null) {
-                            val restDur = when (val r = node.setRest) {
-                                is Duration.Time -> (r.seconds * 1000L)
-                                is Duration.Distance -> (r.meters * 100.0).roundToInt().toLong()
-                                is Duration.LapPress -> 0L
-                                else -> 0L
-                            }
-                            val restType = if (node.setRest is Duration.Distance) DURATION_DISTANCE else DURATION_TIME
-                            descriptors.add(
-                                StepDescriptor(
-                                    name = "Set Rest",
-                                    durationType = restType,
-                                    durationValue = restDur,
-                                    targetType = TARGET_OPEN,
-                                    targetValue = 0L,
-                                    targetLow = 0L,
-                                    targetHigh = 0L,
-                                    intensity = INTENSITY_REST,
                                 )
                             )
                         }
@@ -278,8 +410,10 @@ object PlanFitExporter {
 
             if (pWatts > 0 || pMinWatts > 0) {
                 mainTargetType = TARGET_POWER
-                mainTargetLow = (pMinWatts.coerceAtLeast(pWatts) + 1000).toLong()
-                mainTargetHigh = (pMaxWatts.coerceAtLeast(pWatts) + 1000).toLong()
+                val lowW = if (pMinWatts > 0) pMinWatts else pWatts
+                val highW = if (pMaxWatts > 0) pMaxWatts.coerceAtLeast(lowW) else pWatts.coerceAtLeast(lowW)
+                mainTargetLow = (lowW + 1000).toLong()
+                mainTargetHigh = (highW + 1000).toLong()
             } else if (paceMin > 0.0) {
                 mainTargetType = TARGET_SPEED
                 mainTargetLow = (1_000_000.0 / paceMax.coerceAtLeast(paceMin)).roundToInt().toLong()
@@ -399,7 +533,7 @@ object PlanFitExporter {
     fun export(workout: WorkoutEntity, ftpWatts: Int = 200, vdot: Double = 45.0): ByteArray {
         val sport = resolveSport(workout.sport, workout.workoutType)
         val title = (workout.customName ?: workout.workoutType).take(15)
-        val steps = buildStepDescriptors(workout, ftpWatts)
+        val steps = buildStepDescriptors(workout, ftpWatts, vdot)
 
         val dataOut = ByteArrayOutputStream()
 

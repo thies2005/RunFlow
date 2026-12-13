@@ -46,44 +46,57 @@ function redirectedLocation(): URL {
     return new URL(redirects[0].url);
 }
 
+const TEST_PKCE_CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+const originalEncryptionKey = process.env.ENCRYPTION_KEY;
+
 beforeEach(() => {
     redirects.length = 0;
     process.env.NEXTAUTH_URL = 'https://runflow.schuelken.uk';
+    process.env.ENCRYPTION_KEY = Buffer.alloc(32, 0x61).toString('base64');
+});
+
+afterAll(() => {
+    if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
+    else process.env.ENCRYPTION_KEY = originalEncryptionKey;
 });
 
 describe('GET /api/auth/strava/callback — mobile branch state parsing', () => {
-    it('forwards code, state and scope for a fresh nonce-bound mobile state', async () => {
-        const state = `flutter_${Date.now()}_3fa9b2c1d4e5f60718293a4b5c6d7e8f`;
+    it('forwards encrypted pkce1 code, state and scope for a fresh PKCE-bound mobile state', async () => {
+        const state = `flutter_${Date.now()}_3fa9b2c1d4e5f60718293a4b5c6d7e8f_${TEST_PKCE_CHALLENGE}`;
 
         await GET(callbackRequest({ code: 'CODE', state, scope: 'read' }));
 
         expect(redirects[0].status).toBe(302);
         const location = redirectedLocation();
         expect(location.pathname).toBe('/auth/app-callback');
-        expect(location.searchParams.get('code')).toBe('CODE');
-        // the state (timestamp + nonce) must reach the app untouched: the
+        const wrappedCode = location.searchParams.get('code');
+        expect(wrappedCode).not.toBeNull();
+        expect(wrappedCode!.startsWith('pkce1.')).toBe(true);
+        // the state (timestamp + nonce + challenge) must reach the app untouched: the
         // app verifies the nonce against the in-flight flow
         expect(location.searchParams.get('state')).toBe(state);
         expect(location.searchParams.get('scope')).toBe('read');
     });
 
-    it('still routes legacy nonce-less mobile state (pre-binding app versions)', async () => {
+    it('rejects legacy mobile states missing PKCE challenge with invalid_state', async () => {
         const state = `flutter_${Date.now()}`;
 
         await GET(callbackRequest({ code: 'CODE', state }));
 
         const location = redirectedLocation();
         expect(location.pathname).toBe('/auth/app-callback');
-        expect(location.searchParams.get('code')).toBe('CODE');
-        expect(location.searchParams.get('state')).toBe(state);
+        expect(location.searchParams.get('error')).toBe('invalid_state');
+        expect(location.searchParams.get('code')).toBeNull();
     });
 
     it('routes the android_ prefix like flutter_', async () => {
-        const state = `android_${Date.now()}_deadbeef`;
+        const state = `android_${Date.now()}_deadbeef_${TEST_PKCE_CHALLENGE}`;
 
         await GET(callbackRequest({ code: 'CODE', state }));
 
-        expect(redirectedLocation().pathname).toBe('/auth/app-callback');
+        const location = redirectedLocation();
+        expect(location.pathname).toBe('/auth/app-callback');
+        expect(location.searchParams.get('code')?.startsWith('pkce1.')).toBe(true);
     });
 
     it('rejects a stale nonce-bound state with invalid_state', async () => {

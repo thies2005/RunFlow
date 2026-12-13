@@ -69,6 +69,7 @@ export default function OnboardingWizard() {
     });
 
     const [skipHistory, setSkipHistory] = useState(() => loadOnboardingState()?.skipHistory ?? false);
+    const [intervalsConnectedLocal, setIntervalsConnectedLocal] = useState(false);
 
     function continueWithoutHistory() {
         setSkipHistory(true);
@@ -163,6 +164,23 @@ export default function OnboardingWizard() {
         enabled: !!session,
     });
 
+    // Check Intervals.icu connection status so Intervals-only users can onboard without Strava
+    const { data: intervalsStatus } = useQuery({
+        queryKey: ['intervals-connection'],
+        queryFn: async () => {
+            const res = await fetch('/api/integrations/intervals/connection');
+            if (!res.ok) return { connected: false };
+            return res.json();
+        },
+        enabled: !!session,
+    });
+
+    const hasIntervals = Boolean(intervalsStatus?.connected || intervalsConnectedLocal);
+    const connectedPlatforms = [
+        ...(hasStrava ? ['strava'] : []),
+        ...(hasIntervals ? ['intervals'] : []),
+    ];
+
     return (
         <div className="min-h-screen bg-background text-foreground flex flex-col">
             {/* Progress Bar */}
@@ -214,7 +232,15 @@ export default function OnboardingWizard() {
                             <Link2 className="w-8 h-8" />
                         </div>
                         <SyncPlatformSelector
-                            connectedPlatforms={hasStrava ? ['strava'] : []}
+                            connectedPlatforms={connectedPlatforms}
+                            onIntervalsConnected={() => {
+                                setIntervalsConnectedLocal(true);
+                                setSkipHistory(false);
+                                queryClient.invalidateQueries({ queryKey: ['intervals-connection'] });
+                                queryClient.invalidateQueries({ queryKey: ['activities'] });
+                                queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
+                                setStep(2);
+                            }}
                             onSkip={continueWithoutHistory}
                             zoneSettings={profile ? {
                                 z1: profile.hrZone1Max,
@@ -225,6 +251,20 @@ export default function OnboardingWizard() {
                                 z6: profile.hrZone6Max,
                             } : undefined}
                         />
+                        {hasIntervals && !hasStrava && (
+                            <div className="mt-6 flex justify-center">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSkipHistory(false);
+                                        setStep(2);
+                                    }}
+                                    className="btn-primary py-3 px-8 flex items-center justify-center gap-2"
+                                >
+                                    Continue with Intervals.icu <ArrowRight className="w-4 h-4" />
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
 

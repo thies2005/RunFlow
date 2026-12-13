@@ -33,7 +33,7 @@ export async function PATCH(
             'FARTLEK',
             'REPETITIONS', 'RECOVERY', 'RACE',
             'REST', 'CROSS_TRAIN', 'RIDE', 'SWIM',
-            'STRENGTH', 'OTHER'
+            'STRENGTH', 'OTHER', 'BRICK'
         ];
 
         if (!trainingType || !validTypes.includes(trainingType)) {

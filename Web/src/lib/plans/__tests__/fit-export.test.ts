@@ -173,4 +173,171 @@ describe('FIT Workout Exporter (fit-export.ts)', () => {
         expect(resolveFitSport('SWIM')).toBe(5);
         expect(resolveFitSport('STRENGTH')).toBe(10);
     });
+
+    it('uses targetDistance in meters without 1000x inflation and multiplies only targetDistanceKm', () => {
+        const metersWorkout = {
+            workoutType: 'EASY',
+            sport: 'RUN',
+            targetDistance: 10000, // 10km in meters
+        };
+        const mSteps = buildFitStepDescriptors(metersWorkout);
+        const totalCmMeters = mSteps.reduce((acc, s) => acc + s.durationValue, 0);
+        expect(totalCmMeters).toBe(10000 * 100); // 1,000,000 cm = 10km
+
+        const kmWorkout = {
+            workoutType: 'EASY',
+            sport: 'RUN',
+            targetDistanceKm: 10, // 10km in km
+        };
+        const kmSteps = buildFitStepDescriptors(kmWorkout);
+        const totalCmKm = kmSteps.reduce((acc, s) => acc + s.durationValue, 0);
+        expect(totalCmKm).toBe(10000 * 100);
+    });
+
+    it('scales swim sec_per_100m pace to mm/s with 100_000 numerator and 30s floor', () => {
+        const swimWorkout = {
+            sport: 'SWIM',
+            workoutType: 'SWIM',
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                sport: 'SWIM',
+                steps: [
+                    {
+                        kind: 'work',
+                        label: '100m Fast',
+                        duration: { type: 'distance', meters: 100 },
+                        target: { type: 'pace', unit: 'sec_per_100m', min: 45, max: 100 },
+                    },
+                ],
+            },
+        };
+        const steps = buildFitStepDescriptors(swimWorkout);
+        expect(steps).toHaveLength(1);
+        expect(steps[0].targetType).toBe(FIT_TARGET_TYPE.SPEED);
+        expect(steps[0].targetLow).toBe(1000); // 100_000 / 100
+        expect(steps[0].targetHigh).toBe(Math.round(100_000 / 45)); // not clamped to 60s
+    });
+
+    it('handles RepeatGroup.setRest accurately for times <= 1, times === 2, times > 2, and lap_press', () => {
+        // times === 1 omits setRest
+        const single = buildFitStepDescriptors({
+            sport: 'RUN',
+            workoutType: 'INTERVALS',
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                steps: [
+                    {
+                        kind: 'repeat',
+                        times: 1,
+                        setRest: { type: 'time', seconds: 90 },
+                        steps: [{ kind: 'work', label: 'Rep', duration: { type: 'time', seconds: 60 } }],
+                    },
+                ],
+            },
+        });
+        expect(single).toHaveLength(1);
+        expect(single[0].name).toBe('Rep');
+
+        // times === 2 unrolls [work, setRest(OPEN for lap_press), work] with no trailing rest
+        const twice = buildFitStepDescriptors({
+            sport: 'RUN',
+            workoutType: 'INTERVALS',
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                steps: [
+                    {
+                        kind: 'repeat',
+                        times: 2,
+                        setRest: { type: 'lap_press' },
+                        steps: [{ kind: 'work', label: 'Rep', duration: { type: 'time', seconds: 60 } }],
+                    },
+                ],
+            },
+        });
+        expect(twice).toHaveLength(3);
+        expect(twice[0].name).toBe('Rep');
+        expect(twice[1].name).toBe('Set Rest');
+        expect(twice[1].durationType).toBe(FIT_DURATION_TYPE.OPEN);
+        expect(twice[1].durationValue).toBe(0);
+        expect(twice[2].name).toBe('Rep');
+
+        // times === 4 emits [work, setRest, REPEAT(3), work]
+        const fourTimes = buildFitStepDescriptors({
+            sport: 'RUN',
+            workoutType: 'INTERVALS',
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                steps: [
+                    {
+                        kind: 'repeat',
+                        times: 4,
+                        setRest: { type: 'time', seconds: 120 },
+                        steps: [{ kind: 'work', label: 'Rep', duration: { type: 'distance', meters: 400 } }],
+                    },
+                ],
+            },
+        });
+        expect(fourTimes).toHaveLength(4);
+        expect(fourTimes[0].name).toBe('Rep');
+        expect(fourTimes[1].name).toBe('Set Rest');
+        expect(fourTimes[1].durationType).toBe(FIT_DURATION_TYPE.TIME);
+        expect(fourTimes[1].durationValue).toBe(120000);
+        expect(fourTimes[2].durationType).toBe(FIT_DURATION_TYPE.REPEAT_UNTIL_STEPS_CMPLT);
+        expect(fourTimes[2].durationValue).toBe(0);
+        expect(fourTimes[2].targetValue).toBe(3); // times - 1
+        expect(fourTimes[3].name).toBe('Rep');
+    });
+
+    it('resolves zoneLabel targets using athlete VDOT, FTP, and HR zones options', () => {
+        const workout = {
+            sport: 'RUN',
+            workoutType: 'TEMPO',
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                steps: [
+                    {
+                        kind: 'work',
+                        label: 'Threshold',
+                        duration: { type: 'time', seconds: 1200 },
+                        target: { type: 'pace', unit: 'sec_per_km', zoneLabel: 'T' },
+                    },
+                    {
+                        kind: 'work',
+                        label: 'Bike Z4',
+                        duration: { type: 'time', seconds: 600 },
+                        target: { type: 'power', zoneLabel: 'Z4' },
+                    },
+                    {
+                        kind: 'recovery',
+                        label: 'HR Z2',
+                        duration: { type: 'time', seconds: 300 },
+                        target: { type: 'hr', zone: 2 },
+                    },
+                ],
+            },
+        };
+        const steps = buildFitStepDescriptors(workout, {
+            vdot: 55,
+            ftpWatts: 300,
+            hrZones: { 2: { min: 130, max: 145 } },
+        });
+        expect(steps).toHaveLength(3);
+        // VDOT 55 threshold pace is ~235 s/km (~4255 mm/s), far faster than 5:00/km (3333 mm/s)
+        expect(steps[0].targetType).toBe(FIT_TARGET_TYPE.SPEED);
+        expect(steps[0].targetHigh).toBeGreaterThan(4000);
+        // Bike Z4 at 300W FTP: 271..315W (+1000 offset)
+        expect(steps[1].targetType).toBe(FIT_TARGET_TYPE.POWER);
+        expect(steps[1].targetLow).toBe(1271);
+        expect(steps[1].targetHigh).toBe(1315);
+        // HR zone 2 resolved to custom BPM range (+100 offset)
+        expect(steps[2].targetType).toBe(FIT_TARGET_TYPE.HEART_RATE);
+        expect(steps[2].targetValue).toBe(0);
+        expect(steps[2].targetLow).toBe(230);
+        expect(steps[2].targetHigh).toBe(245);
+    });
 });

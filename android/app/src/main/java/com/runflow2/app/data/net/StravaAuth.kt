@@ -124,10 +124,6 @@ object StravaAuth {
     fun stateFor(flow: PendingFlow): String =
         "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}_${flow.codeChallenge}"
 
-    /** Legacy state without PKCE challenge (accepted if server echoed 3-part state). */
-    private fun legacyStateFor(flow: PendingFlow): String =
-        "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}"
-
     /**
      * Builds the Strava consent page URL for [flow]. The state embeds the
      * flow's nonce so the deep link can be bound back to this login attempt:
@@ -174,7 +170,7 @@ object StravaAuth {
             pendingFlow = null
             return null
         }
-        if (state != stateFor(flow) && state != legacyStateFor(flow)) return null
+        if (state != stateFor(flow)) return null
         pendingFlow = null
         return flow
     }
@@ -216,10 +212,10 @@ object StravaAuth {
         val state = query["state"]
         query["error"]?.let { return Callback.Failed(it, state) }
         val code = query["code"]
-        return if (code != null) {
-            Callback.Authorized(code, state)
-        } else {
-            Callback.Failed("missing_code", state)
+        return when {
+            code.isNullOrEmpty() -> Callback.Failed("missing_code", state)
+            !code.startsWith("pkce1.") -> Callback.Failed("invalid_code", state)
+            else -> Callback.Authorized(code, state)
         }
     }
 

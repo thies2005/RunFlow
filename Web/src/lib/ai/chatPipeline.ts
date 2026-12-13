@@ -24,6 +24,8 @@ import { handleError } from '@/lib/errors/handler';
 import { logger } from '@/lib/logging/logger';
 import { fenceUntrusted, stripWidgetMarkers } from '@/lib/ai/prompts';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 const MAX_CHAT_MESSAGE_LENGTH = 4000;
 const MAX_CHAT_HISTORY_CHARS = 12000;
@@ -32,6 +34,8 @@ interface UserAiSettingsAccess {
     accessAllActivities?: boolean;
     accessActivityHistory?: boolean;
     accessActivityLogs?: boolean;
+    accessNutritionLogs?: boolean;
+    accessHeartRateData?: boolean;
 }
 
 const mealWidgetItemSchema = z.object({
@@ -212,8 +216,16 @@ async function persistWidgetLogs(
     userId: string,
     sessionId: string,
     fullResponse: string,
-    clientLocalDate?: string
+    clientLocalDate?: string,
+    accessNutritionLogs = false
 ): Promise<void> {
+    if (!accessNutritionLogs) {
+        return;
+    }
+    if (await healthDataConsentWithdrawn(userId)) {
+        return;
+    }
+
     if (fullResponse.includes('<!-- MEAL_LOGGED_WIDGET:')) {
         const parsedRaw = extractWidgetJson(fullResponse, '<!-- MEAL_LOGGED_WIDGET:');
         if (parsedRaw != null) {
@@ -234,20 +246,51 @@ async function persistWidgetLogs(
 
                     const normalizedMealType = normalizeMealType(parsed.mealType);
 
-                    if (parsed.items && parsed.items.length > 0) {
-                        for (const item of parsed.items) {
-                            const dbFoodItem = await prisma.foodItem.create({
+                    const saved = await prisma.$transaction(async (tx) => {
+                        await lockHealthDataUser(tx, userId);
+                        if (await healthDataConsentWithdrawn(userId, tx)) {
+                            return false;
+                        }
+                        if (parsed.items && parsed.items.length > 0) {
+                            for (const item of parsed.items) {
+                                const dbFoodItem = await tx.foodItem.create({
+                                    data: {
+                                        userId,
+                                        name: item.name,
+                                        calories: item.calories,
+                                        protein: item.protein,
+                                        carbs: item.carbs,
+                                        fats: item.fats,
+                                        servingSize: item.estimatedGrams ? `${item.estimatedGrams}g` : '100g',
+                                    },
+                                });
+                                await tx.nutritionLog.create({
+                                    data: {
+                                        userId,
+                                        date: todayStr,
+                                        mealType: normalizedMealType,
+                                        quantity: 1.0,
+                                        calories: dbFoodItem.calories,
+                                        protein: dbFoodItem.protein,
+                                        carbs: dbFoodItem.carbs,
+                                        fats: dbFoodItem.fats,
+                                        foodItemId: dbFoodItem.id,
+                                    },
+                                });
+                            }
+                        } else {
+                            const dbFoodItem = await tx.foodItem.create({
                                 data: {
                                     userId,
-                                    name: item.name,
-                                    calories: item.calories,
-                                    protein: item.protein,
-                                    carbs: item.carbs,
-                                    fats: item.fats,
-                                    servingSize: item.estimatedGrams ? `${item.estimatedGrams}g` : '100g',
+                                    name: parsed.name || 'Logged Meal',
+                                    calories: parsed.calories ?? 0,
+                                    protein: parsed.protein ?? 0,
+                                    carbs: parsed.carbs ?? 0,
+                                    fats: parsed.fats ?? 0,
+                                    servingSize: '1 serving',
                                 },
                             });
-                            await prisma.nutritionLog.create({
+                            await tx.nutritionLog.create({
                                 data: {
                                     userId,
                                     date: todayStr,
@@ -261,33 +304,11 @@ async function persistWidgetLogs(
                                 },
                             });
                         }
-                    } else {
-                        const dbFoodItem = await prisma.foodItem.create({
-                            data: {
-                                userId,
-                                name: parsed.name || 'Logged Meal',
-                                calories: parsed.calories ?? 0,
-                                protein: parsed.protein ?? 0,
-                                carbs: parsed.carbs ?? 0,
-                                fats: parsed.fats ?? 0,
-                                servingSize: '1 serving',
-                            },
-                        });
-                        await prisma.nutritionLog.create({
-                            data: {
-                                userId,
-                                date: todayStr,
-                                mealType: normalizedMealType,
-                                quantity: 1.0,
-                                calories: dbFoodItem.calories,
-                                protein: dbFoodItem.protein,
-                                carbs: dbFoodItem.carbs,
-                                fats: dbFoodItem.fats,
-                                foodItemId: dbFoodItem.id,
-                            },
-                        });
+                        return true;
+                    });
+                    if (saved) {
+                        logger.info('AI Chat: Handled conversational food logging successfully', { userId, sessionId });
                     }
-                    logger.info('AI Chat: Handled conversational food logging successfully', { userId, sessionId });
                 }
             } catch (e) {
                 logger.error('AI Chat: Failed to parse conversational food log JSON', { error: String(e) });
@@ -318,32 +339,41 @@ async function persistWidgetLogs(
                         date = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
                     }
 
-                    const existing = await prisma.dailyHealthLog.findUnique({
-                        where: {
-                            userId_date: { userId, date },
-                        },
+                    const newAmount = await prisma.$transaction(async (tx) => {
+                        await lockHealthDataUser(tx, userId);
+                        if (await healthDataConsentWithdrawn(userId, tx)) {
+                            return null;
+                        }
+                        const existing = await tx.dailyHealthLog.findUnique({
+                            where: {
+                                userId_date: { userId, date },
+                            },
+                        });
+
+                        const computedAmount = Math.min(8000, Math.max(0, (existing?.waterIntake || 0) + amountMl));
+
+                        await tx.dailyHealthLog.upsert({
+                            where: {
+                                userId_date: { userId, date },
+                            },
+                            update: {
+                                waterIntake: computedAmount,
+                            },
+                            create: {
+                                userId,
+                                date,
+                                waterIntake: computedAmount,
+                            },
+                        });
+                        return computedAmount;
                     });
-
-                    const newAmount = Math.min(8000, Math.max(0, (existing?.waterIntake || 0) + amountMl));
-
-                    await prisma.dailyHealthLog.upsert({
-                        where: {
-                            userId_date: { userId, date },
-                        },
-                        update: {
-                            waterIntake: newAmount,
-                        },
-                        create: {
+                    if (newAmount !== null) {
+                        logger.info('AI Chat: Handled conversational water logging successfully', {
                             userId,
-                            date,
-                            waterIntake: newAmount,
-                        },
-                    });
-                    logger.info('AI Chat: Handled conversational water logging successfully', {
-                        userId,
-                        sessionId,
-                        amount: newAmount,
-                    });
+                            sessionId,
+                            amount: newAmount,
+                        });
+                    }
                 }
             } catch (e) {
                 logger.error('AI Chat: Failed to parse water log JSON', { error: String(e) });
@@ -593,14 +623,20 @@ export async function executeAiChatPipeline({
                 upstreamLlmSpent = true;
             });
             if (intent === 'HISTORY_QUERY') {
-                const extendedHistory = await buildExtendedHistoryContext(userId);
+                const extendedHistory = await buildExtendedHistoryContext(userId, {
+                    accessHeartRateData: Boolean(settingsAccess?.accessHeartRateData),
+                });
                 contextString += extendedHistory;
             }
         }
 
         if (attachedActivityIds.length > 0 && (settingsAccess?.accessActivityHistory || settingsAccess?.accessActivityLogs)) {
             const activityContexts = await Promise.all(
-                attachedActivityIds.map((id) => buildActivityContext(id, userId))
+                attachedActivityIds.map((id) =>
+                    buildActivityContext(id, userId, {
+                        accessHeartRateData: Boolean(settingsAccess?.accessHeartRateData),
+                    })
+                )
             );
             const validContexts = activityContexts.filter((c): c is NonNullable<typeof c> => c !== null);
             if (validContexts.length === 1) {
@@ -703,7 +739,13 @@ export async function executeAiChatPipeline({
                         controller.close();
 
                         try {
-                            await persistWidgetLogs(userId, sessionId!, fullResponse, clientLocalDate);
+                            await persistWidgetLogs(
+                                userId,
+                                sessionId!,
+                                fullResponse,
+                                clientLocalDate,
+                                Boolean(settingsAccess?.accessNutritionLogs)
+                            );
 
                             await prisma.chatMessage.create({
                                 data: { userId, role: 'assistant', content: fullResponse, activityId: primaryActivityId, sessionId },
@@ -1006,7 +1048,13 @@ export async function executeAiChatPipeline({
                     try {
                         // Bypass persistWidgetLogs when native tools already persisted meal/water logs (prevents double-logging)
                         if (!toolLoggedWidgets) {
-                            await persistWidgetLogs(userId, sessionId!, fullResponse, clientLocalDate);
+                            await persistWidgetLogs(
+                                userId,
+                                sessionId!,
+                                fullResponse,
+                                clientLocalDate,
+                                Boolean(settingsAccess?.accessNutritionLogs)
+                            );
                         }
 
                         await prisma.chatMessage.create({

@@ -215,25 +215,36 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const revisionedMove = useRevisionedCalendarMove(plan, activeGoal?.id);
     const isEnrolled = plan?.requireWorkoutRevisions === true || plan?.revisionedMoveAvailable === true;
 
-    // 3. Activities (completed training) — fetch a wide window for context
-    const from = useMemo(() => {
-        const d = new Date();
-        d.setMonth(d.getMonth() - 6); // 6 months back
+    // 3. Activities (completed training) — fetch a wide window that expands dynamically with cursor
+    const defaultFrom = useMemo(() => {
+        const d = subMonths(new Date(), 6);
         return startOfWeek(d, { weekStartsOn: 1 });
     }, []);
-    const to = useMemo(() => {
-        const d = new Date();
-        d.setMonth(d.getMonth() + 3); // 3 months ahead (planned)
+    const defaultTo = useMemo(() => {
+        const d = addMonths(new Date(), 3);
         return endOfWeek(d, { weekStartsOn: 1 });
     }, []);
+
+    const from = useMemo(() => {
+        const cursorFrom = startOfWeek(subMonths(cursor, 2), { weekStartsOn: 1 });
+        return cursorFrom < defaultFrom ? cursorFrom : defaultFrom;
+    }, [cursor, defaultFrom]);
+    const to = useMemo(() => {
+        const cursorTo = endOfWeek(addMonths(cursor, 2), { weekStartsOn: 1 });
+        return cursorTo > defaultTo ? cursorTo : defaultTo;
+    }, [cursor, defaultTo]);
 
     const { data: activitiesData, isLoading: activitiesLoading } = useQuery<{ activities: ActivityListItem[] }>({
         queryKey: ['activities', 'calendar', from.toISOString(), to.toISOString()],
         staleTime: 0,
         refetchOnWindowFocus: true,
         queryFn: async () => {
-            // Fetch up to 100 most recent; the API caps at 100 per request.
-            const res = await fetch('/api/activities?limit=100', { cache: 'no-store' });
+            const params = new URLSearchParams({
+                limit: '1000',
+                startDate: from.toISOString(),
+                endDate: to.toISOString(),
+            });
+            const res = await fetch(`/api/activities?${params.toString()}`, { cache: 'no-store' });
             if (!res.ok) throw new Error('Failed to load activities');
             return res.json();
         },

@@ -58,17 +58,25 @@ export async function POST(
             );
         }
 
-        // Invalidate active sessions/tokens and revoke MCP OAuth tokens/codes
+        // Invalidate active sessions/tokens and revoke mobile, MCP OAuth, and API key credentials
+        const now = new Date();
         await prisma.$transaction([
             prisma.user.update({
                 where: { id: userId },
                 data: { tokenVersion: { increment: 1 } },
             }),
+            prisma.mobileRefreshToken.updateMany({
+                where: { userId, revokedAt: null },
+                data: { revokedAt: now },
+            }),
             prisma.mcpOAuthToken.updateMany({
                 where: { userId, revokedAt: null },
-                data: { revokedAt: new Date() },
+                data: { revokedAt: now },
             }),
             prisma.mcpOAuthCode.deleteMany({
+                where: { userId },
+            }),
+            prisma.apiKey.deleteMany({
                 where: { userId },
             }),
         ]);

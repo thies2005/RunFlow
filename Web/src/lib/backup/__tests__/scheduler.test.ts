@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { createBackup, restoreBackup, listBackups, assertSafeSqlContent } from '../scheduler'
+import { createBackup, restoreBackup, listBackups, assertSafeSqlContent, isValidBackupFilename, startBackupScheduler } from '../scheduler'
 import * as child_process from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -232,5 +232,65 @@ describe('RF-03 Backup Restore Security Validators', () => {
       expect.arrayContaining(['--no-owner', '--no-privileges', '--single-transaction']),
       expect.any(Object)
     );
+  });
+
+  it('enforces standard_conforming_strings = on/true/1 while allowing standard pg_dump SET statements', () => {
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSET standard_conforming_strings = on;\nSELECT 1;\n')).not.toThrow();
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nSET standard_conforming_strings = 'on';\nSELECT 1;\n")).not.toThrow();
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSET standard_conforming_strings = true;\nSELECT 1;\n')).not.toThrow();
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSET standard_conforming_strings = 1;\nSELECT 1;\n')).not.toThrow();
+
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSET standard_conforming_strings = off;\n')).toThrow(/standard_conforming_strings/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nSET standard_conforming_strings = 'off';\n")).toThrow(/standard_conforming_strings/i);
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSET standard_conforming_strings = false;\n')).toThrow(/standard_conforming_strings/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nSET standard_conforming_strings TO '0';\n")).toThrow(/standard_conforming_strings/i);
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSET LOCAL "standard_conforming_strings" = off;\n')).toThrow(/standard_conforming_strings/i);
+  });
+
+  it('rejects COPY TO and non-stdin COPY FROM while allowing COPY ... FROM stdin', () => {
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nCOPY public."Users" ("id", "to") FROM stdin;\n1\tAlice\n\\.\n')).not.toThrow();
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nCOPY public.users TO '/tmp/out.csv';\n")).toThrow(/COPY TO/i);
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nCOPY (SELECT 1) TO stdout;\n')).toThrow(/COPY TO/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nCOPY public.users FROM '/etc/passwd';\n")).toThrow(/COPY/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nCOPY public.users FROM 'stdin';\n")).toThrow(/COPY/i);
+  });
+
+  it('rejects procedural and superuser SQL primitives', () => {
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nDO $$ BEGIN PERFORM 1; END $$;\n')).toThrow(/DO block/i);
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nCREATE FUNCTION evil() RETURNS void AS $$ SELECT 1; $$ LANGUAGE sql;\n')).toThrow(/CREATE FUNCTION/i);
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nCREATE OR REPLACE PROCEDURE p() LANGUAGE sql AS $$ SELECT 1; $$;\n')).toThrow(/CREATE FUNCTION\/PROCEDURE/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nALTER TYPE foo SET (LANGUAGE 'C');\n")).toThrow(/C language/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nLOAD '/tmp/evil.so';\n")).toThrow(/LOAD/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nALTER SYSTEM SET work_mem = '1GB';\n")).toThrow(/ALTER SYSTEM/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nSELECT pg_read_file('/etc/passwd');\n")).toThrow(/filesystem|large-object/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nSELECT lo_export(1234, '/tmp/x');\n")).toThrow(/filesystem|large-object/i);
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nSELECT "pg_read_file"(\'/etc/passwd\');\n')).toThrow(/filesystem|large-object/i);
+  });
+
+  it('validates backup filenames strictly via isValidBackupFilename and restoreBackup', async () => {
+    expect(isValidBackupFilename('runflow-2026-01-01.sql')).toBe(true);
+    expect(isValidBackupFilename('runflow_2026.sql.gz')).toBe(true);
+    expect(isValidBackupFilename('runflow.dump', { allowDump: false })).toBe(false);
+    expect(isValidBackupFilename('runflow.dump', { allowDump: true })).toBe(true);
+
+    expect(isValidBackupFilename('.hidden.sql')).toBe(false);
+    expect(isValidBackupFilename('../evil.sql')).toBe(false);
+    expect(isValidBackupFilename('a..b.sql')).toBe(false);
+    expect(isValidBackupFilename('bad name.sql')).toBe(false);
+    expect(isValidBackupFilename('bad"quote.sql')).toBe(false);
+    expect(isValidBackupFilename('not-a-backup.txt', { allowDump: true })).toBe(false);
+
+    await expect(restoreBackup('../evil;id.sql')).rejects.toThrow(/Invalid backup filename/i);
+  });
+
+  it('disables in-app backup scheduler when DISABLE_IN_APP_BACKUP=true', () => {
+    const prev = process.env.DISABLE_IN_APP_BACKUP;
+    process.env.DISABLE_IN_APP_BACKUP = 'true';
+    try {
+      expect(startBackupScheduler()).toBeNull();
+    } finally {
+      if (prev === undefined) delete process.env.DISABLE_IN_APP_BACKUP;
+      else process.env.DISABLE_IN_APP_BACKUP = prev;
+    }
   });
 });

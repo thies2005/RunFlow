@@ -30,6 +30,27 @@ function defaultTestModelForProvider(provider: AiProviderType): string {
     }
 }
 
+function defaultBaseUrlForProvider(provider: AiProviderType | null): string {
+    switch (provider) {
+        case 'google':
+            return 'https://generativelanguage.googleapis.com';
+        case 'anthropic':
+            return 'https://api.anthropic.com';
+        case 'openai':
+        default:
+            return 'https://api.openai.com/v1';
+    }
+}
+
+function normalizeEndpointUrl(rawUrl: string): string | null {
+    try {
+        const parsed = new URL(rawUrl);
+        return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+    } catch {
+        return null;
+    }
+}
+
 export async function POST(request: NextRequest) {
     const clientId = getClientIdentifier(request);
     const rl = await checkRateLimitAsync(clientId, RATE_LIMITS.settings);
@@ -83,6 +104,7 @@ export async function POST(request: NextRequest) {
 
         let storedProviderMeta: { baseUrl?: string; type?: string } | null = null;
         let resolvedApiKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : null;
+        let usedStoredKey = false;
         if (providerId) {
             if (!isAdmin) {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -100,6 +122,7 @@ export async function POST(request: NextRequest) {
                     return NextResponse.json({ error: 'Stored API key not found for provider' }, { status: 404 });
                 }
                 resolvedApiKey = tryDecryptAiKey(storedProvider.apiKey, 'test-key-provider', providerId);
+                usedStoredKey = true;
             }
         }
 
@@ -108,23 +131,40 @@ export async function POST(request: NextRequest) {
         }
 
         const requestedBaseUrl = typeof baseUrl === 'string' && baseUrl.trim() ? baseUrl.trim() : '';
-        const explicitProvider: AiProviderType | null = isValidProviderType(provider)
-            ? provider
-            : isValidProviderType(storedProviderMeta?.type)
+        const explicitProvider: AiProviderType | null = usedStoredKey
+            ? (isValidProviderType(storedProviderMeta?.type)
                 ? storedProviderMeta.type
-                : null;
+                : isValidProviderType(provider)
+                    ? provider
+                    : null)
+            : (isValidProviderType(provider)
+                ? provider
+                : isValidProviderType(storedProviderMeta?.type)
+                    ? storedProviderMeta.type
+                    : null);
 
-        const effectiveBaseUrl =
-            requestedBaseUrl ||
-            storedProviderMeta?.baseUrl?.trim() ||
-            (explicitProvider === 'google'
-                ? 'https://generativelanguage.googleapis.com'
-                : explicitProvider === 'anthropic'
-                    ? 'https://api.anthropic.com'
-                    : 'https://api.openai.com/v1');
+        const storedBaseUrl = storedProviderMeta?.baseUrl?.trim() || '';
+        const storedOrDefaultBaseUrl = storedBaseUrl || defaultBaseUrlForProvider(explicitProvider);
 
-        const adminAllowedUrls =
-            isAdmin && effectiveBaseUrl.startsWith('https://') ? [effectiveBaseUrl] : [];
+        if (usedStoredKey && requestedBaseUrl) {
+            const normalizedRequested = normalizeEndpointUrl(requestedBaseUrl);
+            const normalizedExpected = normalizeEndpointUrl(storedOrDefaultBaseUrl);
+            if (!normalizedRequested || !normalizedExpected || normalizedRequested !== normalizedExpected) {
+                return NextResponse.json(
+                    { valid: false, error: 'Base URL does not match stored provider configuration' },
+                    { status: 400 }
+                );
+            }
+        }
+
+        const effectiveBaseUrl = usedStoredKey
+            ? storedOrDefaultBaseUrl
+            : (requestedBaseUrl || storedOrDefaultBaseUrl);
+
+        const allowlistedBaseUrl = usedStoredKey
+            ? (storedBaseUrl.startsWith('https://') ? storedBaseUrl : '')
+            : (effectiveBaseUrl.startsWith('https://') ? effectiveBaseUrl : '');
+        const adminAllowedUrls = isAdmin && allowlistedBaseUrl ? [allowlistedBaseUrl] : [];
         if (!validateBaseUrl(effectiveBaseUrl, adminAllowedUrls)) {
             return NextResponse.json({ valid: false, error: 'Base URL must be a valid HTTPS AI provider endpoint' }, { status: 400 });
         }
@@ -153,7 +193,7 @@ export async function POST(request: NextRequest) {
 
         const result = await testAiConfig(config, {
             statusOnly: true,
-            allowedUrls: isAdmin && effectiveBaseUrl ? [effectiveBaseUrl] : undefined,
+            allowedUrls: isAdmin && allowlistedBaseUrl ? [allowlistedBaseUrl] : undefined,
         });
 
         if (result.success) {

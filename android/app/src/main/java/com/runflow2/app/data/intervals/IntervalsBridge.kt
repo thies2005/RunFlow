@@ -336,10 +336,11 @@ class IntervalsBridge(
             }
         }
 
-        if (imported > 0) {
+        val paired = if (imported > 0) {
             repository.refreshBodyFromData()
             repository.invalidateAnalyticsCache()
-        }
+            repository.matchWorkoutsWithActivities()
+        } else 0
         for (day in changedDays) {
             repository.recomputeDailyReadiness(day)
         }
@@ -352,7 +353,7 @@ class IntervalsBridge(
             activitiesImported = imported,
             activitiesDeduplicated = deduped,
             wellnessSynced = wellnessUpdated,
-            pairedWorkouts = 0,
+            pairedWorkouts = paired,
         )
     }
 }

@@ -74,7 +74,7 @@ export function appCallbackTrampoline(
     <div class="logo">🏃</div>
     <h1>${escapeHtml(title)}</h1>
     <p>${escapeHtml(message)}</p>
-    <a class="btn" href="${hrefEncoded}">Open the app</a>
+    <a id="open" class="btn" href="${hrefEncoded}">Open the app</a>
     <a class="web" href="${fallbackEncoded}">Continue on the website instead</a>
   </div>
 <script>
@@ -91,6 +91,7 @@ export function appCallbackTrampoline(
         headers: {
             'content-type': 'text/html; charset=utf-8',
             'cache-control': 'no-store, max-age=0',
+            'referrer-policy': 'no-referrer',
         },
     });
 }

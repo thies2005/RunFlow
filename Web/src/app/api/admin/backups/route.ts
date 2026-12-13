@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin/auth';
 import { validateCsrfToken, csrfValidationErrorResponse } from '@/lib/security/csrf';
 import { adminRateLimit, applyRateLimitHeaders } from '@/lib/rateLimitAdmin';
-import { createBackup, restoreBackup, listBackups, cleanupOldBackups } from '@/lib/backup/scheduler';
+import { createBackup, restoreBackup, listBackups, cleanupOldBackups, isValidBackupFilename } from '@/lib/backup/scheduler';
 import { handleError } from '@/lib/errors/handler';
 import { logAdminAction } from '@/lib/admin/auditLog';
 
@@ -110,9 +110,16 @@ export async function POST(request: NextRequest) {
         }
 
         if (action === 'restore') {
-            if (!backupName) {
+            if (!backupName || typeof backupName !== 'string') {
                 return NextResponse.json(
                     { error: 'backupName is required for restore' },
+                    { status: 400 }
+                );
+            }
+
+            if (!isValidBackupFilename(backupName, { allowDump: true })) {
+                return NextResponse.json(
+                    { error: 'Invalid backup filename' },
                     { status: 400 }
                 );
             }

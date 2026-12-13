@@ -4,10 +4,11 @@ import { useState, memo, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-    AreaChart, Area, LineChart, Line, PieChart, Pie, Cell
+    AreaChart, Area, LineChart, Line, PieChart, Pie, Cell, ReferenceLine
 } from 'recharts';
 import { chartAxis, chartGrid, SERIES_COLORS } from '@/components/charts/chartTheme';
-import { predictRaceTime, formatTime, formatPace } from '@/lib/metrics/vdot';
+import { predictRaceTime, formatTime } from '@/lib/metrics/vdot';
+import { useUnits, getDistanceUnit, formatPace as formatUnitPace } from '@/lib/units';
 import { calculateAllRacePredictions } from '@/lib/metrics/runalyze';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
@@ -51,7 +52,25 @@ const formatZoneTime = (minutes: number) => {
 };
 
 // Zone Trend Chart
-const ZoneTrendChart = memo(({ data }: { data: HistoryResponse['zoneTrend'] }) => (
+const ZoneTrendChart = memo(({ data }: { data: HistoryResponse['zoneTrend'] }) => {
+    const maxZoneMinutes = useMemo(() => {
+        return data.reduce((max, w) => {
+            const total = (w.Z1 || 0) + (w.Z2 || 0) + (w.Z3 || 0) + (w.Z4 || 0) + (w.Z5 || 0) + (w.Z6 || 0) + (w.Z7 || 0);
+            return total > max ? total : max;
+        }, 0);
+    }, [data]);
+
+    const formatZoneYAxisTick = (v: number) => {
+        if (!Number.isFinite(v) || v <= 0) return '0';
+        if (v < 60) return `${Math.round(v)}m`;
+        const hours = v / 60;
+        if (maxZoneMinutes < 300) {
+            return `${hours.toFixed(1).replace(/\.0$/, '')}h`;
+        }
+        return `${Math.round(hours)}h`;
+    };
+
+    return (
     <div className="glass-card p-6">
         <h3 className="text-lg font-semibold text-foreground mb-4">Training Zone Trend</h3>
         <div className="h-64" role="img" aria-label="Training Zone Trend Chart">
@@ -59,7 +78,7 @@ const ZoneTrendChart = memo(({ data }: { data: HistoryResponse['zoneTrend'] }) =
                 <AreaChart data={data}>
                     <CartesianGrid {...chartGrid} />
                     <XAxis {...chartAxis} fontSize={12} dataKey="date" />
-                    <YAxis {...chartAxis} fontSize={12} tickFormatter={(v) => v >= 60 ? `${Math.round(v / 60)}h` : `${v}m`} />
+                    <YAxis {...chartAxis} fontSize={12} allowDecimals={false} tickFormatter={formatZoneYAxisTick} />
                     <Tooltip content={<ChartTooltip formatter={(value: string | number) => {
                         const numVal = typeof value === 'number' ? value : parseFloat(String(value));
                         return formatZoneTime(numVal);
@@ -75,26 +94,36 @@ const ZoneTrendChart = memo(({ data }: { data: HistoryResponse['zoneTrend'] }) =
             </ResponsiveContainer>
         </div>
     </div>
-));
+    );
+});
 ZoneTrendChart.displayName = 'ZoneTrendChart';
 
 // Weekly Volume Chart
-const WeeklyVolumeChart = memo(({ data }: { data: HistoryResponse['weeklyVolume'] }) => (
-    <div className="glass-card p-6">
-        <h3 className="text-lg font-semibold text-foreground mb-4">Weekly Volume</h3>
-        <div className="h-64" role="img" aria-label="Weekly Volume Chart">
-            <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data}>
-                    <CartesianGrid {...chartGrid} />
-                    <XAxis {...chartAxis} fontSize={12} dataKey="date" />
-                    <YAxis {...chartAxis} fontSize={12} unit="km" />
-                    <Tooltip cursor={{ fill: 'var(--background-tertiary)' }} content={<ChartTooltip />} />
-                    <Bar dataKey="km" fill="var(--foreground-muted)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                </BarChart>
-            </ResponsiveContainer>
+const WeeklyVolumeChart = memo(({ data, useImperial }: { data: HistoryResponse['weeklyVolume']; useImperial: boolean }) => {
+    const distUnit = getDistanceUnit(useImperial);
+    const chartData = useMemo(() => (
+        useImperial
+            ? data.map((d) => ({ ...d, volume: Math.round(d.km * 0.621371 * 10) / 10 }))
+            : data.map((d) => ({ ...d, volume: d.km }))
+    ), [data, useImperial]);
+
+    return (
+        <div className="glass-card p-6">
+            <h3 className="text-lg font-semibold text-foreground mb-4">Weekly Volume</h3>
+            <div className="h-64" role="img" aria-label="Weekly Volume Chart">
+                <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                        <CartesianGrid {...chartGrid} />
+                        <XAxis {...chartAxis} fontSize={12} dataKey="date" />
+                        <YAxis {...chartAxis} fontSize={12} unit={distUnit} />
+                        <Tooltip cursor={{ fill: 'var(--background-tertiary)' }} content={<ChartTooltip formatter={(val: string | number) => `${val} ${distUnit}`} />} />
+                        <Bar dataKey="volume" name={`Volume (${distUnit})`} fill="var(--foreground-muted)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                    </BarChart>
+                </ResponsiveContainer>
+            </div>
         </div>
-    </div>
-));
+    );
+});
 WeeklyVolumeChart.displayName = 'WeeklyVolumeChart';
 
 // Zone Pie Chart
@@ -217,6 +246,7 @@ const FitnessTrendChart = memo(({ data }: { data: HistoryResponse['fitnessTrend'
                     <XAxis {...chartAxis} fontSize={12} dataKey="date" />
                     <YAxis {...chartAxis} fontSize={12} tickFormatter={(val) => Math.round(val).toString()} />
                     <Tooltip content={<ChartTooltip formatter={(value: string | number) => (typeof value === 'number' ? value : parseFloat(String(value))).toFixed(1)} />} />
+                    <ReferenceLine y={0} stroke="var(--foreground-muted)" strokeDasharray="3 3" strokeOpacity={0.5} />
                     <Line type="monotone" dataKey="ctl" stroke={SERIES_COLORS.ctl} strokeWidth={2} name="Fitness (CTL)" dot={false} isAnimationActive={false} />
                     <Line type="monotone" dataKey="atl" stroke={SERIES_COLORS.atl} strokeWidth={2} name="Fatigue (ATL)" dot={false} isAnimationActive={false} />
                     <Line type="monotone" dataKey="tsb" stroke={SERIES_COLORS.tsb} strokeWidth={2} name="Form (TSB)" dot={false} isAnimationActive={false} />
@@ -228,30 +258,34 @@ const FitnessTrendChart = memo(({ data }: { data: HistoryResponse['fitnessTrend'
 FitnessTrendChart.displayName = 'FitnessTrendChart';
 
 // Stats Grid
-const StatsGrid = memo(({ currentVdot, totals }: { currentVdot: number | null; totals: HistoryResponse['totals'] }) => (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="glass-card p-4 text-center">
-            <p className="text-foreground-muted text-sm mb-1">Current VDOT</p>
-            <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">{currentVdot?.toFixed(1) || '-'}</p>
+const StatsGrid = memo(({ currentVdot, totals, useImperial }: { currentVdot: number | null; totals: HistoryResponse['totals']; useImperial: boolean }) => {
+    const distUnit = getDistanceUnit(useImperial);
+    const totalDist = useImperial ? Math.round((totals?.distance || 0) * 0.621371) : (totals?.distance || 0);
+    return (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="glass-card p-4 text-center">
+                <p className="text-foreground-muted text-sm mb-1">Current VDOT</p>
+                <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">{currentVdot?.toFixed(1) || '-'}</p>
+            </div>
+            <div className="glass-card p-4 text-center">
+                <p className="text-foreground-muted text-sm mb-1">Total Distance</p>
+                <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">
+                    {totalDist}<span className="text-sm text-foreground-muted font-normal ml-1">{distUnit}</span>
+                </p>
+            </div>
+            <div className="glass-card p-4 text-center">
+                <p className="text-foreground-muted text-sm mb-1">Total Activities</p>
+                <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">{totals?.activities || 0}</p>
+            </div>
+            <div className="glass-card p-4 text-center">
+                <p className="text-foreground-muted text-sm mb-1">Avg Pace</p>
+                <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">
+                    {totals?.averagePace ? formatUnitPace(totals.averagePace, useImperial) : '-'}
+                </p>
+            </div>
         </div>
-        <div className="glass-card p-4 text-center">
-            <p className="text-foreground-muted text-sm mb-1">Total Distance</p>
-            <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">
-                {totals?.distance || 0}<span className="text-sm text-foreground-muted font-normal ml-1">km</span>
-            </p>
-        </div>
-        <div className="glass-card p-4 text-center">
-            <p className="text-foreground-muted text-sm mb-1">Total Activities</p>
-            <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">{totals?.activities || 0}</p>
-        </div>
-        <div className="glass-card p-4 text-center">
-            <p className="text-foreground-muted text-sm mb-1">Avg Pace</p>
-            <p className="text-xl sm:text-3xl font-semibold text-foreground font-mono tabular-nums">
-                {totals?.averagePace ? formatPace(totals.averagePace).replace('/km', '') : '-'}
-            </p>
-        </div>
-    </div>
-));
+    );
+});
 StatsGrid.displayName = 'StatsGrid';
 
 const RacePredictions = memo(({ currentVdot, effectiveVO2max, shapePercent }: {
@@ -287,7 +321,7 @@ const RacePredictions = memo(({ currentVdot, effectiveVO2max, shapePercent }: {
     return (
         <div className="glass-card p-6">
             <h3 className="text-lg font-semibold text-foreground mb-4">Race Predictions ({label})</h3>
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {racePredictions.map(p => (
                     <div key={p.race} className="text-center">
                         <p className="text-foreground-muted text-sm">{p.race}</p>
@@ -308,6 +342,7 @@ import { ChartErrorBoundary } from '@/components/ErrorBoundary';
 
 function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }: AnalyticsDashboardProps) {
     const [timeRange, setTimeRange] = useState('12_WEEKS');
+    const { useImperial } = useUnits();
 
     // Fetch Aggregated History
     const { data, isLoading } = useQuery<HistoryResponse>({
@@ -343,7 +378,7 @@ function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }:
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <ZoneTrendChart data={zoneTrend} />
-                <WeeklyVolumeChart data={weeklyVolume} />
+                <WeeklyVolumeChart data={weeklyVolume} useImperial={useImperial} />
             </div>
 
             {zoneTrend.length > 0 && (
@@ -352,7 +387,7 @@ function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }:
                 </LazyChartWrapper>
             )}
 
-            <StatsGrid currentVdot={currentVdot} totals={totals} />
+            <StatsGrid currentVdot={currentVdot} totals={totals} useImperial={useImperial} />
 
             {vdotTrend.length > 0 && (
                 <VDOTTrendChart data={vdotTrend} />

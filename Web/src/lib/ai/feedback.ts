@@ -324,7 +324,9 @@ export async function generateAndSaveActivityFeedback(
         },
         fn: async () => {
             const userContext = await buildUserContext(userId);
-            const activityContext = await buildActivityContext(activityId, userId);
+            const activityContext = await buildActivityContext(activityId, userId, {
+                accessHeartRateData: Boolean(userSettings?.accessHeartRateData),
+            });
 
             if (!activityContext) {
                 throw new Error('Could not load activity context');

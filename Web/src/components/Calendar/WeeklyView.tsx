@@ -25,13 +25,15 @@ export interface CalendarStatusTagItem {
 interface WeeklyViewProps {
     weeks: WeekEntry[];
     statusTags?: CalendarStatusTagItem[];
+    ftpWatts?: number;
+    vdot?: number;
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export function WeeklyView({ weeks, statusTags = [], onWorkoutClick, onActivityClick }: WeeklyViewProps) {
+export function WeeklyView({ weeks, statusTags = [], ftpWatts, vdot, onWorkoutClick, onActivityClick }: WeeklyViewProps) {
     if (weeks.length === 0) {
         return (
             <div className="flex items-center justify-center h-full text-foreground-muted text-sm">
@@ -51,6 +53,8 @@ export function WeeklyView({ weeks, statusTags = [], onWorkoutClick, onActivityC
                         week={week}
                         highlight={isCurrentWeek}
                         statusTags={statusTags}
+                        ftpWatts={ftpWatts}
+                        vdot={vdot}
                         onWorkoutClick={onWorkoutClick}
                         onActivityClick={onActivityClick}
                     />
@@ -64,12 +68,16 @@ function WeekCard({
     week,
     highlight,
     statusTags,
+    ftpWatts,
+    vdot,
     onWorkoutClick,
     onActivityClick,
 }: {
     week: WeekEntry;
     highlight: boolean;
     statusTags: CalendarStatusTagItem[];
+    ftpWatts?: number;
+    vdot?: number;
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }) {
@@ -100,6 +108,8 @@ function WeekCard({
                             dayName={DAY_NAMES[i]}
                             entry={dayEntry}
                             dayTags={dayTags}
+                            ftpWatts={ftpWatts}
+                            vdot={vdot ?? week.avgVdot ?? undefined}
                             onWorkoutClick={onWorkoutClick}
                             onActivityClick={onActivityClick}
                         />
@@ -209,6 +219,8 @@ function DayRow({
     dayName: _dayName,
     entry,
     dayTags = [],
+    ftpWatts,
+    vdot,
     onWorkoutClick,
     onActivityClick,
 }: {
@@ -216,6 +228,8 @@ function DayRow({
     dayName: string;
     entry?: import('./metrics').DayEntry;
     dayTags?: CalendarStatusTagItem[];
+    ftpWatts?: number;
+    vdot?: number;
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }) {
@@ -351,6 +365,8 @@ function DayRow({
                         key={w.id}
                         workout={w}
                         isPastMissed={isPastDay && w.type !== 'REST'}
+                        ftpWatts={ftpWatts}
+                        vdot={vdot}
                         onClick={() => onWorkoutClick?.(w)}
                     />
                 ))}
@@ -372,10 +388,14 @@ function DayRow({
 function DraggableWorkoutPill({
     workout,
     isPastMissed = false,
+    ftpWatts,
+    vdot,
     onClick,
 }: {
     workout: MockWorkout;
     isPastMissed?: boolean;
+    ftpWatts?: number;
+    vdot?: number;
     onClick?: () => void;
 }) {
     const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -402,7 +422,7 @@ function DraggableWorkoutPill({
     const handleExportFit = (e: React.MouseEvent) => {
         e.stopPropagation();
         try {
-            downloadWorkoutFit(workout);
+            downloadWorkoutFit(workout, undefined, { ftpWatts, vdot });
             toast.success('Downloaded .fit file');
         } catch {
             toast.error('Failed to export .fit file');

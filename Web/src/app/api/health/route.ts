@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getHealthStatus } from '@/lib/monitoring/health';
-import { verifyAdminToken } from '@/lib/admin/auth';
+import { requireAdmin, COOKIE_NAME } from '@/lib/admin/auth';
+import { prisma } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,10 +9,16 @@ export async function GET(request: NextRequest) {
     try {
         const health = await getHealthStatus();
 
-        // Check for admin authentication
+        // Check for admin authentication only when credentials are supplied
         const authHeader = request.headers.get('authorization');
-        const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        const isAdmin = token ? await verifyAdminToken(token) : null;
+        const hasAdminCredential = Boolean(
+            /^bearer\s+/i.test(authHeader ?? '') || request.cookies.get(COOKIE_NAME)?.value
+        );
+        let isAdmin = false;
+        if (hasAdminCredential) {
+            const adminResult = await requireAdmin(request);
+            isAdmin = 'admin' in adminResult;
+        }
 
         // For unauthenticated requests, return minimal info (for Docker/load balancer)
         if (!isAdmin) {
@@ -37,5 +44,19 @@ export async function GET(request: NextRequest) {
 }
 
 export async function HEAD() {
-    return new NextResponse(null, { status: 200 });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Database health check timed out')), 4500);
+        });
+        await Promise.race([
+            prisma.$queryRaw`SELECT 1`,
+            timeoutPromise,
+        ]);
+        return new NextResponse(null, { status: 200 });
+    } catch {
+        return new NextResponse(null, { status: 503 });
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
 }

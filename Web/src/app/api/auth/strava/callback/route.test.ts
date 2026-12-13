@@ -4,18 +4,40 @@ import { GET } from './route';
 import { GET as trampoline } from '@/app/auth/app-callback/route';
 
 describe('self-hosted mobile Strava callback', () => {
-    const original = process.env.NEXTAUTH_URL;
-    afterAll(() => { if (original === undefined) delete process.env.NEXTAUTH_URL; else process.env.NEXTAUTH_URL = original; });
-    it('routes a valid state through the configured host and custom scheme', async () => {
+    const originalNextAuthUrl = process.env.NEXTAUTH_URL;
+    const originalEncryptionKey = process.env.ENCRYPTION_KEY;
+    afterAll(() => {
+        if (originalNextAuthUrl === undefined) delete process.env.NEXTAUTH_URL;
+        else process.env.NEXTAUTH_URL = originalNextAuthUrl;
+        if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
+        else process.env.ENCRYPTION_KEY = originalEncryptionKey;
+    });
+    it('routes a valid PKCE state through the configured host and custom scheme', async () => {
         process.env.NEXTAUTH_URL = 'https://training.example.org';
-        const state = `android_${Date.now()}_abcdef`;
+        process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+        const challenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+        const state = `android_${Date.now()}_abcdef_${challenge}`;
         const response = await GET(new NextRequest(`https://training.example.org/api/auth/strava/callback?code=abc&state=${state}`));
         const location = response.headers.get('location')!;
-        expect(location).toBe(`https://training.example.org/auth/app-callback?code=abc&state=${state}`);
+        const url = new URL(location);
+        expect(url.origin).toBe('https://training.example.org');
+        expect(url.pathname).toBe('/auth/app-callback');
+        expect(url.searchParams.get('state')).toBe(state);
+        const wrappedCode = url.searchParams.get('code')!;
+        expect(wrappedCode.startsWith('pkce1.')).toBe(true);
         const page = await trampoline(new NextRequest(location));
+        expect(page.headers.get('referrer-policy')).toBe('no-referrer');
         const html = await page.text();
-        expect(html).toContain(`runflow2://auth/callback?code=abc&amp;state=${state}`);
+        expect(html).toContain('id="open"');
+        expect(html).toContain(`runflow2://auth/callback?code=${encodeURIComponent(wrappedCode)}&amp;state=${state}`);
         expect(html).toContain('https://training.example.org/login');
+    });
+    it('rejects 3-part legacy mobile state without PKCE challenge', async () => {
+        process.env.NEXTAUTH_URL = 'https://training.example.org';
+        process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+        const state = `android_${Date.now()}_abcdef`;
+        const response = await GET(new NextRequest(`https://training.example.org/api/auth/strava/callback?code=abc&state=${state}`));
+        expect(response.headers.get('location')).toContain('error=invalid_state');
     });
     it('rejects stale mobile state', async () => {
         process.env.NEXTAUTH_URL = 'https://training.example.org';

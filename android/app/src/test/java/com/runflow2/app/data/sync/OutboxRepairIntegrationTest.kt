@@ -190,29 +190,33 @@ class OutboxRepairIntegrationTest {
         assertEquals(0, db.syncQueueDao().pendingCount())
     }
 
-    @Test fun `denied activity and full batch of linked updates do not starve unrelated work`() = runBlocking {
+    @Test fun `linked update for local-only or upload-disabled activity omits linkedActivityId and syncs`() = runBlocking {
         settings.setUploadActivitiesEnabled(false)
-        repeat(101) { seedLinkedUpdate("linked-$it") }
-        seedActivityCreate()
-        queue(SyncManager.TYPE_WORKOUT_DELETE, "other", """{"goalId":"goal"}""")
-        server.enqueue(MockResponse().setResponseCode(204))
-        manager.pushPendingNow("blocked consent")
-        assertEquals(1, server.requestCount)
-        assertEquals("DELETE", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
-        assertEquals(102, db.syncQueueDao().pendingCount())
-        assertTrue(db.syncQueueDao().nextBatch(200).all { it.retryCount == 0 && it.lastAttemptAt == null })
-        assertTrue(manager.status.value.lastMessage!!.contains("enable activity uploads"))
-        assertEquals("local-activity", db.workoutDao().byId("linked-0")!!.activityId)
+        db.activityDao().upsert(activity())
+        seedLinkedUpdate("linked-local")
+        server.enqueue(MockResponse().setBody("""{"id":"linked-local"}"""))
+        manager.pushPendingNow("local-only linked activity")
+        val patch = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PATCH", patch.method)
+        val body = Api.json.parseToJsonElement(patch.body.readUtf8()).jsonObject
+        assertFalse("linkedActivityId" in body)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+        assertFalse(db.workoutDao().byId("linked-local")!!.dirty)
+        assertEquals("local-activity", db.workoutDao().byId("linked-local")!!.activityId)
     }
 
-    @Test fun `permanently failed activity leaves linked edit visibly blocked`() = runBlocking {
+    @Test fun `permanently failed activity does not deadlock linked workout update`() = runBlocking {
         seedLinkedUpdate()
         seedActivityCreate()
         server.enqueue(MockResponse().setResponseCode(422))
+        server.enqueue(MockResponse().setBody("""{"id":"linked"}"""))
         manager.pushPendingNow("invalid activity")
         assertEquals(1, db.syncQueueDao().failedCount())
-        assertEquals(0, db.syncQueueDao().pendingFor(SyncManager.TYPE_WORKOUT_UPDATE, "linked").single().retryCount)
-        assertTrue(manager.status.value.lastMessage!!.contains("retry the activity upload or unlink"))
+        assertEquals("POST", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
+        val patch = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PATCH", patch.method)
+        assertFalse("linkedActivityId" in Api.json.parseToJsonElement(patch.body.readUtf8()).jsonObject)
+        assertEquals(0, db.syncQueueDao().pendingCount())
     }
 
     @Test fun `real transport failure charges retry and stops the drain`() = runBlocking {
@@ -319,18 +323,14 @@ class OutboxRepairIntegrationTest {
 
     // ---- an explicit unlink releases the edits waiting on a consent-blocked link ----
 
-    @Test fun `unlink releases never attempted consent-blocked link edits so the workout drains`() = runBlocking {
-        settings.setUploadActivitiesEnabled(false)
+    @Test fun `unlink supersedes never attempted workout updates and sends explicit null linkedActivityId`() = runBlocking {
         db.goalDao().upsert(goal())
         db.activityDao().upsert(activity())
         db.workoutDao().upsert(workout(activityId = "local-activity"))
         val day = com.runflow2.app.core.util.Format.localDate(1800000000000L)
         repo.completeWorkoutWithActivity("local-workout", "local-activity")
         repo.shiftWorkoutDate("local-workout", 1)
-        manager.pushPendingNow("link blocked")
-        assertEquals(0, server.requestCount) // the linked activity cannot leave without consent
         assertEquals(2, db.syncQueueDao().pendingCount())
-        assertTrue(manager.status.value.lastMessage!!.contains("enable activity uploads"))
 
         repo.completeWorkoutWithActivity("local-workout", null)
         val replacement = db.syncQueueDao().pendingFor(SyncManager.TYPE_WORKOUT_UPDATE, "local-workout").single()
@@ -511,5 +511,80 @@ class OutboxRepairIntegrationTest {
         assertTrue(updateReq.path!!.contains("server-workout"))
         assertEquals(0, db.syncQueueDao().pendingCount())
         assertEquals(0, db.syncQueueDao().failedCount())
+    }
+
+    @Test fun `offline edits on synced rows queue while connectionEnabled is false and local-only rows stay local`() = runBlocking {
+        settings.setConnectionEnabled(false)
+        db.profileDao().upsert(ProfileEntity(name = "Athlete"))
+        repo.saveProfile(ProfileEntity(name = "Offline Rename"))
+        assertTrue(db.profileDao().get()!!.dirty)
+        assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1").size)
+
+        val syncedAct = activity().copy(id = "synced-act", serverId = "srv-act", dirty = false)
+        val localAct = activity().copy(id = "local-only-act", serverId = null, dirty = false)
+        db.activityDao().upsert(syncedAct)
+        db.activityDao().upsert(localAct)
+
+        repo.updateActivityDetails("synced-act", "Renamed Offline")
+        repo.updateActivityDetails("local-only-act", "Local Rename")
+        assertTrue(db.activityDao().byId("synced-act")!!.dirty)
+        assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_UPDATE, "synced-act").size)
+        assertEquals(0, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_UPDATE, "local-only-act").size)
+
+        repo.deleteActivity("synced-act")
+        repo.deleteActivity("local-only-act")
+        assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_DELETE, "synced-act").size)
+        assertEquals(0, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_DELETE, "local-only-act").size)
+    }
+
+    @Test fun `workout delete bypasses deferred workout update and cancels pending updates`() = runBlocking {
+        db.goalDao().upsert(goal())
+        val w = workout("w-del")
+        db.workoutDao().upsert(w)
+        val updId = queue(SyncManager.TYPE_WORKOUT_UPDATE, w.id,
+            Api.json.encodeToString(PatchWorkoutRequest.serializer(), w.toPatchRequest()))
+        // Simulate an already-attempted update that is still pending in the queue
+        db.syncQueueDao().markAttemptStarted(updId, 100L)
+        queue(SyncManager.TYPE_WORKOUT_DELETE, w.id,
+            Api.json.encodeToString(WorkoutDeletePayload.serializer(), WorkoutDeletePayload("goal")))
+
+        // Server returns 503 for the stale update, then 204 for the delete
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setResponseCode(204))
+        manager.pushPendingNow("delete bypasses deferred update")
+        val first = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val second = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PATCH", first.method)
+        assertEquals("DELETE", second.method)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
+    @Test fun `dead-lettering workout create cascades to dependent workout update and delete`() = runBlocking {
+        seedCreatedWorkout()
+        queue(SyncManager.TYPE_WORKOUT_DELETE, "local-workout",
+            Api.json.encodeToString(WorkoutDeletePayload.serializer(), WorkoutDeletePayload("goal")))
+        server.enqueue(MockResponse().setResponseCode(422))
+        manager.pushPendingNow("permanent create failure")
+        assertEquals(1, server.requestCount)
+        assertEquals("POST", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+        assertEquals(3, db.syncQueueDao().failedCount())
+    }
+
+    @Test fun `permanent 4xx on uploadLocalPlan persists rejection and clears on local edit`() = runBlocking {
+        settings.setUploadExistingPlansEnabled(true)
+        val created = repo.createPlanOffline(spec())
+        server.enqueue(MockResponse().setResponseCode(422))
+        assertEquals(UploadResult.Rejected(422), repo.uploadLocalPlan(created))
+        assertTrue(created in settings.settingsOnce().rejectedLocalGoalIds)
+
+        // Subsequent upload attempt is skipped without hitting the server
+        assertEquals(UploadResult.Skipped, repo.uploadLocalPlan(created))
+        assertEquals(1, server.requestCount)
+
+        // Editing a workout in the local plan clears the rejection so it can retry
+        val firstWorkout = db.workoutDao().forGoal(created).first()
+        repo.saveWorkout(firstWorkout.copy(description = "Fixed locally"))
+        assertFalse(created in settings.settingsOnce().rejectedLocalGoalIds)
     }
 }

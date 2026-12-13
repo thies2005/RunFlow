@@ -627,4 +627,59 @@ class ApiContractTest {
         job.cancel()
     }
 
+    @Test
+    fun `normalizeServerUrl preserves explicit http for RFC1918 and Tailscale IPs and upgrades public hosts`() {
+        // RFC 1918 private LAN and Tailscale CGNAT (100.64.0.0/10) preserve explicit http://
+        assertEquals("http://10.0.0.1:3000", Api.normalizeServerUrl("http://10.0.0.1:3000"))
+        assertEquals("http://172.16.0.5:8080", Api.normalizeServerUrl("http://172.16.0.5:8080"))
+        assertEquals("http://172.31.255.254", Api.normalizeServerUrl("http://172.31.255.254"))
+        assertEquals("http://192.168.1.50:3000", Api.normalizeServerUrl("http://192.168.1.50:3000"))
+        assertEquals("http://100.64.0.1:3000", Api.normalizeServerUrl("http://100.64.0.1:3000"))
+        assertEquals("http://100.127.255.254:8080", Api.normalizeServerUrl("http://100.127.255.254:8080"))
+
+        // Bare private IPs without scheme still default to https://
+        assertEquals("https://192.168.1.50:3000", Api.normalizeServerUrl("192.168.1.50:3000"))
+        assertEquals("https://100.64.1.2", Api.normalizeServerUrl("100.64.1.2"))
+
+        // Out-of-range / public IPs and domains upgrade http:// to https://
+        assertEquals("https://172.15.0.1", Api.normalizeServerUrl("http://172.15.0.1"))
+        assertEquals("https://172.32.0.1", Api.normalizeServerUrl("http://172.32.0.1"))
+        assertEquals("https://192.169.1.1", Api.normalizeServerUrl("http://192.169.1.1"))
+        assertEquals("https://100.63.255.255", Api.normalizeServerUrl("http://100.63.255.255"))
+        assertEquals("https://100.128.0.1", Api.normalizeServerUrl("http://100.128.0.1"))
+        assertEquals("https://intervals.icu", Api.normalizeServerUrl("http://intervals.icu"))
+        assertEquals("https://localhost.evil.com", Api.normalizeServerUrl("http://localhost.evil.com"))
+
+        // Strict IPv4 octet check rejects leading-zero octal tricks
+        assertTrue(!Api.isCleartextAllowedHost("010.0.0.1"))
+        assertTrue(!Api.isCleartextAllowedHost("192.168.1.1.evil.com"))
+    }
+
+    @Test
+    fun `CleartextGuardInterceptor rejects http to public hosts and allows loopback`() {
+        val guardClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor(com.runflow2.app.data.net.CleartextGuardInterceptor)
+            .addNetworkInterceptor(com.runflow2.app.data.net.CleartextGuardInterceptor)
+            .build()
+
+        // Public hosts over cleartext HTTP must fail closed with IOException
+        listOf("http://intervals.icu/api/v1/athlete", "http://www.strava.com/oauth/token", "http://100.128.0.1/api").forEach { badUrl ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                guardClient.newCall(okhttp3.Request.Builder().url(badUrl).build()).execute()
+            }
+        }
+
+        // Loopback MockWebServer over cleartext HTTP succeeds
+        server.enqueue(MockResponse().setBody("ok"))
+        guardClient.newCall(okhttp3.Request.Builder().url(server.url("/ping")).build()).execute().use { resp ->
+            assertEquals(200, resp.code)
+        }
+
+        // 302 redirect from loopback to public cleartext HTTP must also fail closed
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "http://intervals.icu/leak"))
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            guardClient.newCall(okhttp3.Request.Builder().url(server.url("/redirect")).build()).execute().use {}
+        }
+    }
+
 }

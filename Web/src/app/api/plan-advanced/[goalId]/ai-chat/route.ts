@@ -19,6 +19,7 @@ import { fenceUntrusted } from '@/lib/ai/prompts';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { detectImageMime } from '@/lib/utils/imageMagic';
 import { logger } from '@/lib/logging/logger';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,6 +139,12 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         }
 
         const userId = session.user.id;
+        if (await healthDataConsentWithdrawn(userId)) {
+            return new Response(JSON.stringify({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
 
         const { canUsePlanBuilder } = await checkPlanBuilderEligibility(userId);
         if (!canUsePlanBuilder) {

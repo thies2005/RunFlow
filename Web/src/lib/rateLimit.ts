@@ -231,27 +231,28 @@ export function getClientIdentifier(request: Request): string {
     //    reachable except through that proxy.
     const trustedHeaderName = process.env.TRUSTED_CLIENT_IP_HEADER?.trim();
     if (trustedHeaderName) {
-        ipAddress = headers.get(trustedHeaderName.toLowerCase())?.trim() || null;
-    }
+        // Fail closed when TRUSTED_CLIENT_IP_HEADER is configured but absent
+        ipAddress = headers.get(trustedHeaderName.toLowerCase())?.trim() || 'anonymous';
+    } else {
+        // 2. x-vercel-forwarded-for is only meaningful on Vercel, where the edge
+        //    overwrites it. Everywhere else it is a plain client-settable header
+        //    and must be ignored.
+        if (process.env.VERCEL) {
+            ipAddress = extractTrustedForwardedIp(headers.get('x-vercel-forwarded-for'), 1);
+        }
 
-    // 2. x-vercel-forwarded-for is only meaningful on Vercel, where the edge
-    //    overwrites it. Everywhere else it is a plain client-settable header
-    //    and must be ignored.
-    if (!ipAddress && process.env.VERCEL) {
-        ipAddress = extractTrustedForwardedIp(headers.get('x-vercel-forwarded-for'), 1);
-    }
+        // 3. X-Forwarded-For: use the entry appended by our trusted proxies (see
+        //    extractTrustedForwardedIp). The FIRST entry is client-controlled and
+        //    must never be used for rate-limit identity.
+        if (!ipAddress) {
+            ipAddress = extractTrustedForwardedIp(headers.get('x-forwarded-for'), getTrustedProxyHops());
+        }
 
-    // 3. X-Forwarded-For: use the entry appended by our trusted proxies (see
-    //    extractTrustedForwardedIp). The FIRST entry is client-controlled and
-    //    must never be used for rate-limit identity.
-    if (!ipAddress) {
-        ipAddress = extractTrustedForwardedIp(headers.get('x-forwarded-for'), getTrustedProxyHops());
-    }
-
-    // 4. x-real-ip is only trustworthy when set by a trusted proxy (Vercel
-    //    sets it; otherwise configure TRUSTED_CLIENT_IP_HEADER=X-Real-Ip).
-    if (!ipAddress && process.env.VERCEL) {
-        ipAddress = headers.get('x-real-ip')?.trim() || null;
+        // 4. x-real-ip is only trustworthy when set by a trusted proxy (Vercel
+        //    sets it; otherwise configure TRUSTED_CLIENT_IP_HEADER=X-Real-Ip).
+        if (!ipAddress && process.env.VERCEL) {
+            ipAddress = headers.get('x-real-ip')?.trim() || null;
+        }
     }
 
     if (!ipAddress) {

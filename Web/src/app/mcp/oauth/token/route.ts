@@ -127,6 +127,18 @@ export async function POST(request: NextRequest) {
             }
         }
 
+        if (
+            (grantType === 'authorization_code' || grantType === 'refresh_token') &&
+            oauthClient &&
+            Array.isArray(oauthClient.grantTypes) &&
+            !oauthClient.grantTypes.includes(grantType)
+        ) {
+            return NextResponse.json(
+                { error: 'unauthorized_client', error_description: `Client is not authorized for grant_type "${grantType}"` },
+                { status: 400, headers: TOKEN_RESPONSE_HEADERS }
+            );
+        }
+
         if (grantType === 'authorization_code') {
             const code = params.code;
             const redirectUri = params.redirect_uri;

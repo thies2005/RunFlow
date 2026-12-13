@@ -163,20 +163,23 @@ export async function generateMealSuggestion(
             });
         },
         fn: async ({ markSpent }) => {
-            const [savedMeals, frequentGroup] = await Promise.all([
-                prisma.savedMeal.findMany({
-                    where: { userId },
-                    include: { items: true },
-                    take: 20,
-                }),
-                prisma.nutritionLog.groupBy({
-                    by: ['foodItemId'],
-                    where: { userId },
-                    _count: { foodItemId: true },
-                    orderBy: { _count: { foodItemId: 'desc' } },
-                    take: 15,
-                }),
-            ]);
+            const allowNutritionLogs = Boolean(userSettings.accessNutritionLogs);
+            const [savedMeals, frequentGroup] = allowNutritionLogs
+                ? await Promise.all([
+                      prisma.savedMeal.findMany({
+                          where: { userId },
+                          include: { items: true },
+                          take: 20,
+                      }),
+                      prisma.nutritionLog.groupBy({
+                          by: ['foodItemId'],
+                          where: { userId },
+                          _count: { foodItemId: true },
+                          orderBy: { _count: { foodItemId: 'desc' } },
+                          take: 15,
+                      }),
+                  ])
+                : [[], []];
 
             let frequentFoodsText = '';
             if (frequentGroup.length > 0) {

@@ -52,6 +52,22 @@ export async function POST(request: Request) {
             }
         }
 
+        // Verify every distinct foodItemId exists and is accessible (global or owned by user)
+        const distinctFoodItemIds = Array.from(new Set(items.map((item: { foodItemId: string }) => item.foodItemId)));
+        const accessibleFoods = await prisma.foodItem.findMany({
+            where: {
+                id: { in: distinctFoodItemIds },
+                OR: [{ userId: null }, { userId }],
+            },
+            select: { id: true },
+        });
+        if (accessibleFoods.length !== distinctFoodItemIds.length) {
+            return NextResponse.json(
+                { error: 'One or more food items were not found or are inaccessible' },
+                { status: 404 }
+            );
+        }
+
         // Map items to Prisma's create format
         // The items array should contain the necessary data to create new NutritionLogs
         // We assume items[] contains { quantity, foodItemId, calories, protein, carbs, fats, etc }

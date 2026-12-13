@@ -293,4 +293,42 @@ describe('RF-03 Backup Restore Security Validators', () => {
       else process.env.DISABLE_IN_APP_BACKUP = prev;
     }
   });
+
+  it('hardens SQL restore validator against long dollar-quotes, unclosed EOF state, and dangerous DDL/functions', () => {
+    const longTag = '$' + 'a'.repeat(70) + '$';
+    expect(() => assertSafeSqlContent(`-- PostgreSQL\nSELECT ${longTag}hello${longTag};\n`)).toThrow(/dollar-quote/i);
+
+    // Unclosed COPY stdin or unclosed string at EOF must fail closed
+    expect(() => assertSafeSqlContent('-- PostgreSQL\nCOPY public.t FROM stdin;\n1\tfoo\n')).toThrow(/COPY stdin|unterminated/i);
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nINSERT INTO t VALUES ('unterminated")).toThrow(/unterminated/i);
+
+    // Standard pg_dump search_path reset is allowed, while other set_config calls are rejected
+    expect(() => assertSafeSqlContent("-- PostgreSQL\nSELECT pg_catalog.set_config('search_path', '', false);\n")).not.toThrow();
+
+    // Rejected statements & functions
+    const blockedPayloads = [
+      "SELECT set_config('log_statement', 'none', false);",
+      "SELECT pg_catalog.set_config('search_path', 'evil', false);",
+      "SELECT pg_catalog.set_config('search_path', '', true);",
+      "RESET ALL;",
+      "ALTER ROLE postgres SUPERUSER;",
+      "ALTER DATABASE runflow SET session_replication_role = replica;",
+      "SELECT U&'\\0070g_read_file'('/etc/passwd');",
+      "CREATE EXTENSION plpython3u;",
+      "CREATE TRIGGER evil AFTER INSERT ON users EXECUTE FUNCTION foo();",
+      "CREATE EVENT TRIGGER evil ON ddl_command_start EXECUTE FUNCTION foo();",
+      "CREATE RULE r AS ON SELECT TO users DO INSTEAD NOTHING;",
+      "CREATE FOREIGN DATA WRAPPER fdw;",
+      "CREATE SERVER srv FOREIGN DATA WRAPPER fdw;",
+      "CREATE FOREIGN TABLE ft (id int) SERVER srv;",
+      "SET session_replication_role = 'replica';",
+      "SELECT dblink_exec('host=evil', 'SELECT 1');",
+      "SELECT lo_import('/etc/passwd');",
+      "SELECT pg_ls_dir('/etc');",
+      "SELECT pg_file_write('/tmp/x', 'y', false);",
+    ];
+    for (const stmt of blockedPayloads) {
+      expect(() => assertSafeSqlContent(`-- PostgreSQL\n${stmt}\n`)).toThrow();
+    }
+  });
 });

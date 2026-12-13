@@ -202,23 +202,45 @@ export function assertSafeSqlContent(content: string): void {
       }
     }
 
-    // Reject set_config('standard_conforming_strings', ...) unless set to on/true/1
-    const setConfigScsMatch = normalized.match(
-      /\bset_config\s*\(\s*['"]standard_conforming_strings['"]\s*,\s*['"]?([^'",)]+)['"]?/i
-    )
-    if (setConfigScsMatch) {
-      const rawVal = setConfigScsMatch[1].trim().toLowerCase()
-      if (rawVal !== 'on' && rawVal !== 'true' && rawVal !== '1') {
-        throw new Error(`Rejected unsafe set_config(standard_conforming_strings) in backup at line ${currentLine}`)
+    // Allow only the exact standard pg_dump search_path reset; reject all other set_config() calls
+    if (/(?:\b|")set_config"?\s*\(/i.test(normalized)) {
+      if (!/^\s*SELECT\s+pg_catalog\.set_config\s*\(\s*'search_path'\s*,\s*''\s*,\s*false\s*\)\s*$/i.test(normalized)) {
+        throw new Error(`Rejected unsafe set_config() call in backup at line ${currentLine}`)
       }
     }
 
-    // Reject procedural and superuser primitives
+    // Reject RESET, ALTER ROLE/DATABASE, SET session_replication_role, and U& Unicode escapes
+    if (/^\s*RESET\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe RESET statement in backup at line ${currentLine}`)
+    }
+    if (/^\s*ALTER\s+(?:ROLE|DATABASE)\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe ALTER ROLE/DATABASE statement in backup at line ${currentLine}`)
+    }
+    if (/^\s*SET\s+(?:(?:SESSION|LOCAL)\s+)?['"]?session_replication_role['"]?\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe SET session_replication_role statement in backup at line ${currentLine}`)
+    }
+    if (/(?:^|[^A-Za-z0-9_])U&/i.test(normalized)) {
+      throw new Error(`Rejected unsafe Unicode escape (U&) in backup at line ${currentLine}`)
+    }
+
+    // Reject procedural, extension, trigger, rule, FDW, and superuser primitives
     if (/^\s*DO\b/i.test(normalized)) {
       throw new Error(`Rejected unsafe DO block in backup at line ${currentLine}`)
     }
     if (/\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i.test(normalized)) {
       throw new Error(`Rejected unsafe CREATE FUNCTION/PROCEDURE statement in backup at line ${currentLine}`)
+    }
+    if (/\bCREATE\s+EXTENSION\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe CREATE EXTENSION statement in backup at line ${currentLine}`)
+    }
+    if (/\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+|EVENT\s+)?TRIGGER\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe CREATE TRIGGER statement in backup at line ${currentLine}`)
+    }
+    if (/\bCREATE\s+(?:OR\s+REPLACE\s+)?RULE\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe CREATE RULE statement in backup at line ${currentLine}`)
+    }
+    if (/\bCREATE\s+(?:FOREIGN\s+DATA\s+WRAPPER|SERVER|FOREIGN\s+TABLE)\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe CREATE FOREIGN/SERVER statement in backup at line ${currentLine}`)
     }
     if (/\bLANGUAGE\s+['"]?C['"]?\b/i.test(normalized)) {
       throw new Error(`Rejected unsafe C language clause in backup at line ${currentLine}`)
@@ -229,8 +251,8 @@ export function assertSafeSqlContent(content: string): void {
     if (/^\s*ALTER\s+SYSTEM\b/i.test(normalized)) {
       throw new Error(`Rejected unsafe ALTER SYSTEM statement in backup at line ${currentLine}`)
     }
-    if (/(?:\b|")(?:pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|lo_import|lo_export)"?\s*\(/i.test(normalized)) {
-      throw new Error(`Rejected unsafe PostgreSQL filesystem/large-object function in backup at line ${currentLine}`)
+    if (/(?:\b|")(?:pg_read_file|pg_read_binary_file|pg_stat_file|pg_ls_[A-Za-z0-9_]*|pg_file_[A-Za-z0-9_]*|lo_[A-Za-z0-9_]*|dblink[A-Za-z0-9_]*)"?\s*\(/i.test(normalized)) {
+      throw new Error(`Rejected unsafe PostgreSQL filesystem/large-object/dblink function in backup at line ${currentLine}`)
     }
 
     // Restrict COPY to only COPY ... FROM stdin (reject COPY ... TO ... and non-stdin COPY ... FROM ...)
@@ -308,7 +330,7 @@ export function assertSafeSqlContent(content: string): void {
         if (content[i + 1] === "'") {
           i++ // escaped ''
         } else {
-          const preserved = /^(?:on|off|true|false|0|1|c|standard_conforming_strings)$/i.test(state.buf) ? state.buf : '_'
+          const preserved = state.buf === '' || /^(?:on|off|true|false|0|1|c|standard_conforming_strings|search_path)$/i.test(state.buf) ? state.buf : '_'
           state = { kind: 'CODE' }
           codeStmt += `'${preserved}'`
         }
@@ -323,11 +345,11 @@ export function assertSafeSqlContent(content: string): void {
         if (content[i + 1] === '"') {
           i++
         } else {
-          const preserved = /^(?:c|standard_conforming_strings|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|lo_import|lo_export)$/i.test(state.buf) ? state.buf : '_'
+          const preserved = /^(?:c|standard_conforming_strings|session_replication_role|set_config|pg_read_file|pg_read_binary_file|pg_stat_file|pg_ls_[a-z0-9_]*|pg_file_[a-z0-9_]*|lo_[a-z0-9_]*|dblink[a-z0-9_]*)$/i.test(state.buf) ? state.buf : '_'
           state = { kind: 'CODE' }
           codeStmt += `"${preserved}"`
         }
-      } else if (state.buf.length < 32) {
+      } else if (state.buf.length < 64) {
         state.buf += ch
       }
       continue
@@ -377,13 +399,26 @@ export function assertSafeSqlContent(content: string): void {
     }
 
     if (ch === '$') {
-      const slice = content.slice(i, i + 64)
-      const tagMatch = slice.match(/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/)
-      if (tagMatch) {
-        state = { kind: 'DOLLAR_QUOTE', tag: tagMatch[0] }
-        i += tagMatch[0].length - 1
+      if (content[i + 1] === '$') {
+        state = { kind: 'DOLLAR_QUOTE', tag: '$$' }
+        i += 1
         atLineStart = false
         continue
+      }
+      if (i + 1 < len && /[A-Za-z_]/.test(content[i + 1])) {
+        let j = i + 2
+        while (j < len && /[A-Za-z0-9_]/.test(content[j])) {
+          j++
+          if (j - (i + 1) > 62) {
+            throw new Error(`Rejected overly long dollar-quote tag in backup at line ${lineNo}`)
+          }
+        }
+        if (j < len && content[j] === '$') {
+          state = { kind: 'DOLLAR_QUOTE', tag: content.slice(i, j + 1) }
+          i = j
+          atLineStart = false
+          continue
+        }
       }
     }
 
@@ -398,6 +433,16 @@ export function assertSafeSqlContent(content: string): void {
       atLineStart = false
     }
     codeStmt += ch
+  }
+
+  if (inCopyStdin && lineBuffer.replace(/\r$/, '') === '\\.') {
+    inCopyStdin = false
+  }
+  if (inCopyStdin) {
+    throw new Error(`Rejected unterminated COPY FROM stdin block in backup at line ${lineNo}`)
+  }
+  if (state.kind !== 'CODE') {
+    throw new Error(`Rejected unterminated ${state.kind.toLowerCase()} in backup at line ${lineNo}`)
   }
 
   if (codeStmt.trim()) {
@@ -565,8 +610,9 @@ export async function restoreBackup(backupPath: string): Promise<void> {
         throw new Error('Rejected empty or invalid custom dump archive TOC')
       }
 
+      const allowedTocEntryPattern = /^\d+;\s+\d+\s+\d+\s+(?:TABLE\s+DATA|TABLE|SEQUENCE\s+SET|SEQUENCE|INDEX|FK\s+CONSTRAINT|CONSTRAINT|DEFAULT|TYPE|DOMAIN|SCHEMA|COMMENT|ACL|ENCODING|STDSTRINGS|SEARCHPATH|DATABASE\s+PROPERTIES|DATABASE|MATERIALIZED\s+VIEW|VIEW)(?:\s|$)/i
       for (const tocLine of tocLines) {
-        if (/\bPROGRAM\b/i.test(tocLine) || /\b(?:EVENT\s+TRIGGER|FOREIGN\s+DATA\s+WRAPPER|USER\s+MAPPING)\b/i.test(tocLine)) {
+        if (/\bPROGRAM\b/i.test(tocLine) || !allowedTocEntryPattern.test(tocLine)) {
           throw new Error(`Rejected unsafe custom dump TOC entry: ${tocLine.slice(0, 80)}`)
         }
       }
@@ -635,7 +681,7 @@ export async function cleanupOldBackups(): Promise<{ deleted: number; kept: numb
       .slice(0, 1)
 
     const toKeep = new Set([...dailyBackups, ...weeklyBackups, ...monthlyBackups].map(f => f.path))
-    const toDelete = files.filter(f => !toKeep.has(f.path) && f.stats.mtime < monthlyCutoff)
+    const toDelete = files.filter(f => !toKeep.has(f.path))
 
     let deleted = 0
     for (const file of toDelete) {

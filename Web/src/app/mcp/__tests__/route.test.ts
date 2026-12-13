@@ -98,6 +98,7 @@ jest.mock('@/lib/db', () => {
             count: jest.fn().mockResolvedValue(0),
             deleteMany: jest.fn(),
         },
+        $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(async (cbOrArray: any) => {
             if (Array.isArray(cbOrArray)) {
                 return Promise.all(cbOrArray);
@@ -140,6 +141,7 @@ function makeRequest(url: string, method: string, body?: any, headers?: Record<s
 describe('Paid-Premium MCP Suite (/mcp)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockDb.$queryRaw.mockResolvedValue([{ requireWorkoutRevisions: false }]);
         process.env.NEXTAUTH_URL = 'https://runflow.schuelken.uk';
         process.env.NEXT_PUBLIC_APP_URL = 'https://runflow.schuelken.uk';
     });
@@ -331,11 +333,11 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(isAllowedMcpRedirectUri('https://claude.ai/../evil')).toBe(false);
             expect(isAllowedMcpRedirectUri('https://claude.ai/%2e%2e/evil')).toBe(false);
 
-            // Universal https policy (Task 1.1): the only https gate is "hostname
-            // contains a dot", so dotted-quad IPv4 hosts (incl. private ranges)
-            // are accepted by design.
-            expect(isAllowedMcpRedirectUri('https://10.0.0.1/cb')).toBe(true);
-            expect(isAllowedMcpRedirectUri('https://192.168.1.1/cb')).toBe(true);
+            // IPv4 and IPv6 literals are rejected for https: redirect URIs.
+            expect(isAllowedMcpRedirectUri('https://10.0.0.1/cb')).toBe(false);
+            expect(isAllowedMcpRedirectUri('https://192.168.1.1/cb')).toBe(false);
+            expect(isAllowedMcpRedirectUri('https://[::1]/cb')).toBe(false);
+            expect(isAllowedMcpRedirectUri('https://[2001:db8::1]/cb')).toBe(false);
         });
 
         it('resolves public origin properly via getPublicOrigin with reverse-proxy headers when env unset', () => {

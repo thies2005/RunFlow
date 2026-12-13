@@ -11,6 +11,8 @@ import { AiProviderError, toSafeUserError } from '@/lib/ai/errors';
 import { fenceUntrusted } from '@/lib/ai/prompts';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { logger } from '@/lib/logging/logger';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 
@@ -176,6 +178,9 @@ export async function GET(req: Request, ctx: RouteContext) {
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
 
         const { canUsePlanBuilder } = await checkPlanBuilderEligibility(session.user.id);
         if (!canUsePlanBuilder) {
@@ -251,6 +256,9 @@ export async function POST(req: Request, ctx: RouteContext) {
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const { canUsePlanBuilder } = await checkPlanBuilderEligibility(session.user.id);
@@ -445,32 +453,42 @@ export async function POST(req: Request, ctx: RouteContext) {
             };
         }
 
-        const analysis = await prisma.aiPlanAnalysis.upsert({
-            where: { goalId },
-            create: {
-                goalId,
-                overallScore: typeof analysisData.overallScore === 'number' ? analysisData.overallScore : null,
-                overallSummary: typeof analysisData.overallSummary === 'string' ? analysisData.overallSummary : result,
-                weekAnalyses: analysisData.weekAnalyses || [],
-                riskFlags: analysisData.riskFlags || [],
-                raceReadiness: analysisData.raceReadiness || {},
-                suggestions: analysisData.suggestions || [],
-                modelUsed: `${targetUsed.model}:v${PROMPT_VERSION}`,
-                inputTokens: inputTokensEstimate,
-                outputTokens: outputTokensEstimate,
-            },
-            update: {
-                overallScore: typeof analysisData.overallScore === 'number' ? analysisData.overallScore : null,
-                overallSummary: typeof analysisData.overallSummary === 'string' ? analysisData.overallSummary : result,
-                weekAnalyses: analysisData.weekAnalyses || [],
-                riskFlags: analysisData.riskFlags || [],
-                raceReadiness: analysisData.raceReadiness || {},
-                suggestions: analysisData.suggestions || [],
-                modelUsed: `${targetUsed.model}:v${PROMPT_VERSION}`,
-                inputTokens: inputTokensEstimate,
-                outputTokens: outputTokensEstimate,
-            },
+        const analysis = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                return null;
+            }
+            return tx.aiPlanAnalysis.upsert({
+                where: { goalId },
+                create: {
+                    goalId,
+                    overallScore: typeof analysisData.overallScore === 'number' ? analysisData.overallScore : null,
+                    overallSummary: typeof analysisData.overallSummary === 'string' ? analysisData.overallSummary : result,
+                    weekAnalyses: analysisData.weekAnalyses || [],
+                    riskFlags: analysisData.riskFlags || [],
+                    raceReadiness: analysisData.raceReadiness || {},
+                    suggestions: analysisData.suggestions || [],
+                    modelUsed: `${targetUsed.model}:v${PROMPT_VERSION}`,
+                    inputTokens: inputTokensEstimate,
+                    outputTokens: outputTokensEstimate,
+                },
+                update: {
+                    overallScore: typeof analysisData.overallScore === 'number' ? analysisData.overallScore : null,
+                    overallSummary: typeof analysisData.overallSummary === 'string' ? analysisData.overallSummary : result,
+                    weekAnalyses: analysisData.weekAnalyses || [],
+                    riskFlags: analysisData.riskFlags || [],
+                    raceReadiness: analysisData.raceReadiness || {},
+                    suggestions: analysisData.suggestions || [],
+                    modelUsed: `${targetUsed.model}:v${PROMPT_VERSION}`,
+                    inputTokens: inputTokensEstimate,
+                    outputTokens: outputTokensEstimate,
+                },
+            });
         });
+
+        if (!analysis) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
 
         return NextResponse.json({ analysis });
     } catch (error) {

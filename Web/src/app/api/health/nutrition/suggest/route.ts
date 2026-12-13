@@ -3,12 +3,16 @@ import { auth } from '@/auth';
 import { generateMealSuggestion, mealSuggestErrorResponse } from '@/lib/ai/mealSuggest';
 import { checkRateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 export async function POST(request: Request) {
     try {
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const rateLimitResult = await checkRateLimitAsync(session.user.id, {

@@ -187,4 +187,21 @@ describe('Admin Auth', () => {
             select: { isAdmin: true, passwordHash: true }
         });
     });
+
+    test('verifyAdminCredentials never falls back to plaintext ADMIN_PASSWORD when ADMIN_PASSWORD_HASH is set', async () => {
+        const prevHash = process.env.ADMIN_PASSWORD_HASH;
+        const prevPass = process.env.ADMIN_PASSWORD;
+        process.env.ADMIN_PASSWORD_HASH = '$2a$10$validbcryptplaceholderhash000000000000000000000000000';
+        process.env.ADMIN_PASSWORD = 'plaintext-secret';
+        (verifyPassword as jest.Mock).mockResolvedValue(false);
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+        try {
+            expect(await verifyAdminCredentials('admin', 'plaintext-secret')).toBe(false);
+        } finally {
+            if (prevHash === undefined) delete process.env.ADMIN_PASSWORD_HASH;
+            else process.env.ADMIN_PASSWORD_HASH = prevHash;
+            if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+            else process.env.ADMIN_PASSWORD = prevPass;
+        }
+    });
 });

@@ -5,6 +5,8 @@ import { calculateTrainingPaces, calculateVdot, predictRaceTime, formatPace, for
 import { calculateBikeZones, estimateBikeFtpFromVdot } from '@/lib/plans/bike-zones';
 import { calculateSwimPaces, estimateSwimPaceFromVdot } from '@/lib/plans/swim-pace';
 import { RaceType } from '@/generated/prisma/browser';
+import { serverOrigin } from '@/lib/server-origin';
+import { getPublicOrigin } from '@/lib/mcp/oauth';
 
 const ALL_17_RACE_TYPES = [
     'FIVE_K', 'TEN_K', 'HALF_MARATHON', 'MARATHON',
@@ -613,25 +615,37 @@ export const exportPlanUrlTool: McpTool = {
         if (args.customDistanceM) params.set('customDistanceM', String(args.customDistanceM));
 
         let origin = '';
-        if (process.env.NEXTAUTH_URL && !process.env.NEXTAUTH_URL.includes('0.0.0.0')) {
+        try {
+            const canonical = serverOrigin();
+            if (canonical && !canonical.includes('0.0.0.0')) {
+                origin = canonical;
+            }
+        } catch {}
+        if (!origin && process.env.NEXTAUTH_URL && !process.env.NEXTAUTH_URL.includes('0.0.0.0')) {
             try { origin = new URL(process.env.NEXTAUTH_URL).origin; } catch {}
         }
         if (!origin && process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes('0.0.0.0')) {
             try { origin = new URL(process.env.NEXT_PUBLIC_APP_URL).origin; } catch {}
         }
         if (!origin) {
-            const rawHost = context?.request?.headers?.get('x-forwarded-host')?.split(',')[0]?.trim()
-                || context?.request?.headers?.get('host')?.split(',')[0]?.trim();
-            if (rawHost) {
-                const normalizedHost = rawHost.replace(/^(0\.0\.0\.0|\[::\]|::)(?=:|$)/, 'localhost');
-                const isLocal = normalizedHost.startsWith('localhost') || normalizedHost.startsWith('127.0.0.1');
-                const proto = context?.request?.headers?.get('x-forwarded-proto')?.split(',')[0]?.trim()
-                    || (isLocal ? 'http' : 'https');
-                origin = sanitizePublicOrigin(`${proto}://${normalizedHost}`);
-            } else if (context?.request?.nextUrl?.origin) {
-                origin = sanitizePublicOrigin(context.request.nextUrl.origin);
+            if (process.env.NODE_ENV === 'production') {
+                origin = context?.request
+                    ? sanitizePublicOrigin(getPublicOrigin(context.request))
+                    : 'https://runflow.schuelken.uk';
             } else {
-                origin = 'https://runflow.schuelken.uk';
+                const rawHost = context?.request?.headers?.get('x-forwarded-host')?.split(',')[0]?.trim()
+                    || context?.request?.headers?.get('host')?.split(',')[0]?.trim();
+                if (rawHost) {
+                    const normalizedHost = rawHost.replace(/^(0\.0\.0\.0|\[::\]|::)(?=:|$)/, 'localhost');
+                    const isLocal = normalizedHost.startsWith('localhost') || normalizedHost.startsWith('127.0.0.1');
+                    const proto = context?.request?.headers?.get('x-forwarded-proto')?.split(',')[0]?.trim()
+                        || (isLocal ? 'http' : 'https');
+                    origin = sanitizePublicOrigin(`${proto}://${normalizedHost}`);
+                } else if (context?.request?.nextUrl?.origin) {
+                    origin = sanitizePublicOrigin(context.request.nextUrl.origin);
+                } else {
+                    origin = 'https://runflow.schuelken.uk';
+                }
             }
         }
 

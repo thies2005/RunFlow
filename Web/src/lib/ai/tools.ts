@@ -505,7 +505,7 @@ export async function executeCoachTool(
                             location: a.locationLabel,
                             aerobicDecouplingPct: settings.accessHeartRateData ? a.aerobicDecoupling : null,
                             efficiencyFactor: settings.accessHeartRateData ? a.efficiencyFactor : null,
-                            tss: Math.round(a.runningTss ?? a.bikeTss ?? a.trimp ?? 0) || null,
+                            tss: Math.round(a.runningTss ?? a.bikeTss ?? (settings.accessHeartRateData ? a.trimp : null) ?? 0) || null,
                         };
                     }),
                 },
@@ -578,7 +578,7 @@ export async function executeCoachTool(
                     averageWatts: act.averageWatts ? Math.round(act.averageWatts) : null,
                     npWatts: act.npWatts ? Math.round(act.npWatts) : null,
                     intensityFactor: act.intensityFactor,
-                    tss: Math.round(act.runningTss ?? act.bikeTss ?? act.trimp ?? 0) || null,
+                    tss: Math.round(act.runningTss ?? act.bikeTss ?? (settings.accessHeartRateData ? act.trimp : null) ?? 0) || null,
                     aerobicDecouplingPct: settings.accessHeartRateData ? derived.aerobicDecoupling : null,
                     efficiencyFactor: settings.accessHeartRateData ? derived.efficiencyFactor : null,
                     efficiencyUnit: act.type === 'RIDE' || act.type === 'VIRTUAL_RIDE' ? 'W/bpm' : 'm/min/bpm',

@@ -57,10 +57,13 @@ export async function DELETE(
             );
         }
 
-        // Delete user (cascades to related records based on Prisma schema)
-        await prisma.user.delete({
-            where: { id: userId }
-        });
+        // Delete user and non-FK user-scoped telemetry/log rows atomically
+        await prisma.$transaction([
+            prisma.apiRouteMetric.deleteMany({ where: { userId } }),
+            prisma.errorLog.deleteMany({ where: { userId } }),
+            prisma.sessionReplay.deleteMany({ where: { userId } }),
+            prisma.user.delete({ where: { id: userId } }),
+        ]);
 
         logger.info('User deleted', { userId, userName: user.name, userEmail: user.email });
 

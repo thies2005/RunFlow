@@ -75,9 +75,7 @@ export async function verifyAdminCredentials(username: string, password: string)
                 if (await bcrypt.compare(password, adminPasswordHash)) {
                     return true;
                 }
-            }
-
-            if (adminPassword) {
+            } else if (adminPassword) {
                 const passwordValid = safeCompare(password, adminPassword);
                 if (passwordValid) return true;
             }

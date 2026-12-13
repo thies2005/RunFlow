@@ -14,14 +14,25 @@ jest.mock('@/lib/rateLimitAdmin', () => ({
     applyRateLimitHeaders: jest.fn((response) => response),
 }));
 
-jest.mock('@/lib/db', () => ({
-    prisma: {
+jest.mock('@/lib/db', () => {
+    const prisma: any = {
         user: {
             findUnique: jest.fn(),
             delete: jest.fn(),
         },
-    },
-}));
+        apiRouteMetric: {
+            deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+        errorLog: {
+            deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+        sessionReplay: {
+            deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+    };
+    prisma.$transaction = jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg)));
+    return { prisma };
+});
 
 import { requireAdmin } from '@/lib/admin/auth';
 import { adminRateLimit, applyRateLimitHeaders } from '@/lib/rateLimitAdmin';
@@ -120,6 +131,10 @@ describe('DELETE /api/admin/users/[id]', () => {
 
         const response = await DELETE(mockRequest, { params: Promise.resolve({ id: 'user-1' }) });
 
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(prisma.apiRouteMetric.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+        expect(prisma.errorLog.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+        expect(prisma.sessionReplay.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
         expect(prisma.user.delete).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: { id: 'user-1' },

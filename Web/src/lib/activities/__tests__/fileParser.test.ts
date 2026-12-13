@@ -159,4 +159,20 @@ describe('zero-dependency activity file parser', () => {
         expect(parsedGpx.name).toBe('Evening Ride');
         expect(parsedGpx.type).toBe('RIDE');
     });
+
+    it('handles pathological unclosed <Track> and <![CDATA[ sequences in linear time without ReDoS', () => {
+        const unclosedTracks = '<Track>'.repeat(5000);
+        const tcxPayload = `<TrainingCenterDatabase><Activities><Activity Sport="Running"><Lap StartTime="2026-12-10T10:00:00Z"><TotalTimeSeconds>600</TotalTimeSeconds><DistanceMeters>2000</DistanceMeters>${unclosedTracks}</Lap></Activity></Activities></TrainingCenterDatabase>`;
+        const t0 = Date.now();
+        const parsedTcx = parseTcxContent(tcxPayload);
+        expect(Date.now() - t0).toBeLessThan(1000);
+        expect(parsedTcx.laps).toHaveLength(1);
+
+        const unclosedCdata = '<![CDATA['.repeat(5000);
+        const gpxPayload = `<gpx version="1.1"><trk><trkseg><trkpt lat="46.77" lon="23.59"><time>2026-12-10T10:00:00Z</time></trkpt><trkpt lat="46.78" lon="23.59"><time>2026-12-10T10:05:00Z</time></trkpt></trkseg><name>${unclosedCdata}Run</name></trk></gpx>`;
+        const t1 = Date.now();
+        const parsedGpx = parseGpxContent(gpxPayload);
+        expect(Date.now() - t1).toBeLessThan(1000);
+        expect(parsedGpx.distance).toBeGreaterThan(0);
+    });
 });

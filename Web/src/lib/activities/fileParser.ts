@@ -185,9 +185,116 @@ function* iterateXmlElements(
     }
 }
 
+function stripCdata(text: string): string {
+    const openMarker = '<![CDATA[';
+    const closeMarker = ']]>';
+    let pos = 0;
+    let out = '';
+    while (pos < text.length) {
+        const start = text.indexOf(openMarker, pos);
+        if (start === -1) {
+            out += text.slice(pos);
+            break;
+        }
+        const contentStart = start + openMarker.length;
+        const end = text.indexOf(closeMarker, contentStart);
+        if (end === -1) {
+            out += text.slice(pos);
+            break;
+        }
+        out += text.slice(pos, start) + text.slice(contentStart, end);
+        pos = end + closeMarker.length;
+    }
+    return out;
+}
+
+function stripTrackElements(lapBody: string): string {
+    // ASCII-only lowercasing preserves 1:1 UTF-16 code-unit indices (avoids Unicode expansion like 'İ')
+    const lower = lapBody.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+    let pos = 0;
+    let out = '';
+    const missingCloseTags = new Set<string>();
+
+    while (pos < lapBody.length) {
+        const lt = lower.indexOf('<', pos);
+        if (lt === -1) {
+            out += lapBody.slice(pos);
+            break;
+        }
+        let nameEnd = lt + 1;
+        while (nameEnd < lower.length && /[a-z0-9_:-]/.test(lower[nameEnd])) {
+            nameEnd++;
+        }
+        const fullName = lower.slice(lt + 1, nameEnd);
+        const colonIdx = fullName.indexOf(':');
+        const localName = colonIdx === -1 ? fullName : fullName.slice(colonIdx + 1);
+        const nextCh = lower[nameEnd] ?? '';
+        const isTrackOpen = localName === 'track' && (nextCh === '>' || nextCh === '/' || /\s/.test(nextCh));
+
+        if (!isTrackOpen) {
+            out += lapBody.slice(pos, lt + 1);
+            pos = lt + 1;
+            continue;
+        }
+
+        const gt = lower.indexOf('>', nameEnd);
+        if (gt === -1) {
+            out += lapBody.slice(pos);
+            break;
+        }
+
+        if (lower[gt - 1] === '/') {
+            out += lapBody.slice(pos, lt);
+            pos = gt + 1;
+            continue;
+        }
+
+        if (missingCloseTags.has(fullName)) {
+            out += lapBody.slice(pos, gt + 1);
+            pos = gt + 1;
+            continue;
+        }
+
+        const closePrefix = `</${fullName}`;
+        let searchFrom = gt + 1;
+        let closeEnd = -1;
+        while (searchFrom < lower.length) {
+            const closeIdx = lower.indexOf(closePrefix, searchFrom);
+            if (closeIdx === -1) {
+                break;
+            }
+            let afterClose = closeIdx + closePrefix.length;
+            while (afterClose < lower.length && /\s/.test(lower[afterClose])) {
+                afterClose++;
+            }
+            if (lower[afterClose] === '>') {
+                closeEnd = afterClose + 1;
+                break;
+            }
+            searchFrom = closeIdx + closePrefix.length;
+        }
+
+        if (closeEnd === -1) {
+            missingCloseTags.add(fullName);
+            if (missingCloseTags.size >= 8) {
+                out += lapBody.slice(pos);
+                break;
+            }
+            out += lapBody.slice(pos, gt + 1);
+            pos = gt + 1;
+            continue;
+        }
+
+        out += lapBody.slice(pos, lt);
+        pos = closeEnd;
+    }
+
+    return out;
+}
+
 function extractTagText(block: string, tagName: string): string | null {
     for (const el of iterateXmlElements(block, tagName, 1)) {
-        const text = el.body.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
+        const text = stripCdata(el.body).trim();
         return text.length > 0 ? text : null;
     }
     return null;
@@ -536,7 +643,7 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
         const startDate = startStr ? new Date(startStr) : new Date(NaN);
         // Strip <Track>...</Track> (including optional namespace prefixes) so we read
         // lap-level DistanceMeters from the header AND lap-level Extensions/AvgWatts after </Track>.
-        const lapWithoutTracks = lapBody.replace(/<(?:[a-z0-9_-]+:)?track\b[^>]*>[\s\S]*?<\/(?:[a-z0-9_-]+:)?track\s*>/gi, '');
+        const lapWithoutTracks = stripTrackElements(lapBody);
         const totalTime = parseNumberTag(lapWithoutTracks, 'TotalTimeSeconds') ?? 0;
         const dist = parseNumberTag(lapWithoutTracks, 'DistanceMeters') ?? 0;
         const avgHr = extractNestedTagNumber(lapWithoutTracks, 'AverageHeartRateBpm', 'Value');

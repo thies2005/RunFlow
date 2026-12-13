@@ -13,6 +13,8 @@ import { AiProviderError } from '@/lib/ai/errors';
 import { executeCompletionWithFallback } from '@/lib/ai/executor';
 import { countTokens, estimateChatTokens } from '@/lib/ai/tokenCounter';
 import { incrementUsage, stripAiReasoningBlocks, withDailyFeatureQuota } from '@/lib/ai/usage';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 /**
  * Normalize LaTeX-style section headers that some models (DeepSeek/Kimi/Qwen
@@ -181,8 +183,12 @@ export async function enqueueFeedbackJobsForUser(userId: string, afterDate?: Dat
 /**
  * Formats activity details into a string block for the AI prompt.
  */
-export function formatActivityForAi(ctx: NonNullable<Awaited<ReturnType<typeof buildActivityContext>>>): string {
+export function formatActivityForAi(
+    ctx: NonNullable<Awaited<ReturnType<typeof buildActivityContext>>>,
+    options?: { accessHeartRateData?: boolean }
+): string {
     const a = ctx.activity;
+    const allowHr = options ? options.accessHeartRateData === true : true;
     const isRide = a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE';
     const titleWattsMatch = isRide ? (a.name || '').match(/\b(\d{2,4})\s*w(?:atts)?\b/i) : null;
     const titleWatts = titleWattsMatch ? parseInt(titleWattsMatch[1], 10) : null;
@@ -201,13 +207,13 @@ export function formatActivityForAi(ctx: NonNullable<Awaited<ReturnType<typeof b
         str += `Pace: ${Math.floor(a.pace / 60)}:${Math.floor(a.pace % 60).toString().padStart(2, '0')}/km\n`;
     }
 
-    if (a.avgHr) str += `Avg HR: ${a.avgHr.toFixed(0)} bpm\n`;
-    if (a.maxHr) str += `Max HR: ${a.maxHr} bpm\n`;
+    if (allowHr && a.avgHr) str += `Avg HR: ${a.avgHr.toFixed(0)} bpm\n`;
+    if (allowHr && a.maxHr) str += `Max HR: ${a.maxHr} bpm\n`;
     if (a.elevationGain) str += `Elevation Gain: ${a.elevationGain.toFixed(0)}m\n`;
-    if (a.trimp) str += `TRIMP: ${a.trimp.toFixed(1)}\n`;
+    if (allowHr && a.trimp) str += `TRIMP: ${a.trimp.toFixed(1)}\n`;
     if (a.tss) str += `TSS: ${a.tss.toFixed(1)}\n`;
 
-    if (a.hrZones && a.hrZones.length > 0) {
+    if (allowHr && a.hrZones && a.hrZones.length > 0) {
         str += `HR Zone breakdown: ${a.hrZones.map(z => `Z${z.zone}: ${Math.round(z.seconds / 60)}min`).join(', ')}\n`;
     }
 
@@ -233,6 +239,16 @@ export async function generateAndSaveActivityFeedback(
     regenerate: boolean = false,
     signal?: AbortSignal
 ) {
+    if (await healthDataConsentWithdrawn(userId)) {
+        throw new AiProviderError({
+            code: 'AI_DISABLED',
+            httpStatus: 403,
+            userMessage: HEALTH_DATA_WITHDRAWN_MESSAGE,
+            shouldFallback: false,
+            retryable: false,
+        });
+    }
+
     const activity = await prisma.activity.findFirst({
         where: { id: activityId, userId },
     });
@@ -333,7 +349,7 @@ export async function generateAndSaveActivityFeedback(
             }
 
             const baseContext = formatContextForAi(userContext);
-            const activityStr = formatActivityForAi(activityContext);
+            const activityStr = formatActivityForAi(activityContext, { accessHeartRateData: Boolean(userSettings?.accessHeartRateData) });
 
             // Generate all feedback in a single AI request
             const systemPromptMessage: string = `You are a running coach analyzing an athlete's activity.\n\n--- Athlete Profile ---\n${baseContext}\n\n${ACTIVITY_FEEDBACK_PROMPTS.combined}`;
@@ -431,21 +447,33 @@ export async function generateAndSaveActivityFeedback(
                 progressAnalysis = cleaned.trim();
             }
 
-            // Upsert into DB
-            const feedback = await prisma.activityAiFeedback.upsert({
-                where: { activityId },
-                create: {
-                    activityId,
-                    plannedComparison,
-                    progressAnalysis,
-                    goalTrajectory,
-                },
-                update: {
-                    plannedComparison,
-                    progressAnalysis,
-                    goalTrajectory,
-                    generatedAt: new Date(),
-                },
+            // Upsert into DB under health-data user lock so concurrent consent withdrawal cannot race
+            const feedback = await prisma.$transaction(async (tx) => {
+                await lockHealthDataUser(tx, userId);
+                if (await healthDataConsentWithdrawn(userId, tx)) {
+                    throw new AiProviderError({
+                        code: 'AI_DISABLED',
+                        httpStatus: 403,
+                        userMessage: HEALTH_DATA_WITHDRAWN_MESSAGE,
+                        shouldFallback: false,
+                        retryable: false,
+                    });
+                }
+                return tx.activityAiFeedback.upsert({
+                    where: { activityId },
+                    create: {
+                        activityId,
+                        plannedComparison,
+                        progressAnalysis,
+                        goalTrajectory,
+                    },
+                    update: {
+                        plannedComparison,
+                        progressAnalysis,
+                        goalTrajectory,
+                        generatedAt: new Date(),
+                    },
+                });
             });
 
             try {

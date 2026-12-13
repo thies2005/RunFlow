@@ -37,10 +37,8 @@ export function getClientIP(request: Request): string {
     //    reachable except through that proxy.
     const trustedHeaderName = process.env.TRUSTED_CLIENT_IP_HEADER?.trim();
     if (trustedHeaderName) {
-        const trusted = request.headers.get(trustedHeaderName.toLowerCase())?.trim();
-        if (trusted) {
-            return trusted;
-        }
+        // Fail closed when TRUSTED_CLIENT_IP_HEADER is configured but absent
+        return request.headers.get(trustedHeaderName.toLowerCase())?.trim() || 'unknown';
     }
 
     const trustedProxies = getTrustedProxyHops(0);
@@ -53,11 +51,6 @@ export function getClientIP(request: Request): string {
     const forwardedIp = extractTrustedForwardedIp(request.headers.get('x-forwarded-for'), trustedProxies);
     if (forwardedIp) {
         return forwardedIp;
-    }
-
-    const realIp = request.headers.get('x-real-ip');
-    if (realIp) {
-        return realIp.trim();
     }
 
     return 'unknown';
@@ -88,12 +81,16 @@ async function isIPBlockedRedis(client: RedisClient, ip: string): Promise<boolea
         const raw = await client.get(key);
         const count = raw ? parseInt(raw, 10) : 0;
         if (!Number.isFinite(count) || count < VIOLATION_THRESHOLD) {
-            return false;
+            return isIPBlocked(ip);
         }
         const ttl = await client.ttl(key);
-        return ttl > 0;
+        if (ttl === -1) {
+            await client.expire(key, Math.ceil(BLOCK_DURATION / 1000)).catch(() => {});
+            return isIPBlocked(ip) || true;
+        }
+        return ttl > 0 || isIPBlocked(ip);
     } catch {
-        return false;
+        return isIPBlocked(ip);
     }
 }
 
@@ -117,7 +114,7 @@ async function recordViolationRedis(client: RedisClient, ip: string): Promise<vo
         await client.incr(key);
         await client.expire(key, Math.ceil(BLOCK_DURATION / 1000));
     } catch {
-        // Silently fail - in-memory will handle it
+        recordViolation(ip);
     }
 }
 
@@ -183,7 +180,12 @@ async function adminRateLimitRedis(
             await client.expire(key, Math.ceil(config.window / 1000));
         }
 
-        const ttl = await client.ttl(key);
+        let ttl = await client.ttl(key);
+        if (ttl === -1) {
+            const windowSec = Math.ceil(config.window / 1000);
+            await client.expire(key, windowSec).catch(() => {});
+            ttl = windowSec;
+        }
         const resetAt = Date.now() + (ttl > 0 ? ttl * 1000 : config.window);
 
         if (count > config.limit) {

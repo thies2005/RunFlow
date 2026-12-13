@@ -66,11 +66,8 @@ export async function POST(request: NextRequest) {
         );
 
         let isAdmin = false;
-        let userId: string | null = null;
 
-        const requiresStrictAdmin = Boolean(providerId) || Boolean(request.headers.get('x-csrf-token'));
-
-        if (requiresStrictAdmin && hasAdminCredential) {
+        if (providerId || (hasAdminCredential && Boolean(request.headers.get('x-csrf-token')))) {
             const adminResult = await requireAdmin(request);
             if ('admin' in adminResult) {
                 isAdmin = true;
@@ -80,12 +77,9 @@ export async function POST(request: NextRequest) {
         } else {
             const authUser = await getAuthenticatedUser(request);
             if (authUser?.id) {
-                userId = authUser.id;
-                const user = await prisma.user.findUnique({
-                    where: { id: userId },
-                    select: { isAdmin: true },
-                });
-                isAdmin = Boolean(user?.isAdmin);
+                // Never grant isAdmin = true from a NextAuth session cookie
+                // without requireAdmin(request) + CSRF validation.
+                isAdmin = false;
             } else if (hasAdminCredential) {
                 const adminResult = await requireAdmin(request);
                 if ('admin' in adminResult) {

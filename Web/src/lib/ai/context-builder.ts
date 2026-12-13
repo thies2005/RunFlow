@@ -278,7 +278,7 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
             elevationGain: a.totalElevation || undefined,
             cadence: a.averageCadence || undefined,
             tss: a.runningTss || a.bikeTss || undefined,
-            trimp: a.trimp || undefined,
+            trimp: settings.accessHeartRateData ? (a.trimp || undefined) : undefined,
             aerobicDecoupling: settings.accessHeartRateData ? (a.aerobicDecoupling ?? undefined) : undefined,
             locationLabel: a.locationLabel || undefined,
         }));
@@ -625,7 +625,7 @@ export async function buildActivityContext(
 
     if (!activity) return null;
 
-    const allowHr = options?.accessHeartRateData !== false;
+    const allowHr = options?.accessHeartRateData === true;
     const activityDate = activity.startDate;
 
     // Find any planned workout for this date
@@ -662,7 +662,7 @@ export async function buildActivityContext(
                       { zone: 7, seconds: activity.hrZone7Time || 0 },
                   ].filter((z) => z.seconds > 0)
                 : undefined,
-            trimp: activity.trimp || undefined,
+            trimp: allowHr ? (activity.trimp || undefined) : undefined,
             tss: activity.runningTss || activity.bikeTss || undefined,
             aerobicDecoupling: allowHr ? (activity.aerobicDecoupling ?? undefined) : undefined,
             efficiencyFactor: allowHr ? (activity.efficiencyFactor ?? undefined) : undefined,
@@ -676,7 +676,7 @@ export async function buildActivityContext(
                 targetDistance: plannedWorkout.targetDistance || undefined,
                 targetDuration: plannedWorkout.targetDuration || undefined,
                 targetPace: plannedWorkout.targetPace || undefined,
-                targetHrZone: plannedWorkout.targetHrZone || undefined,
+                targetHrZone: allowHr ? (plannedWorkout.targetHrZone || undefined) : undefined,
             }
             : undefined,
     };
@@ -911,7 +911,7 @@ export async function buildExtendedHistoryContext(
     userId: string,
     options?: { accessHeartRateData?: boolean }
 ): Promise<string> {
-    const allowHr = options?.accessHeartRateData !== false;
+    const allowHr = options?.accessHeartRateData === true;
     const activities = await prisma.activity.findMany({
         where: { userId },
         orderBy: { startDate: 'desc' },

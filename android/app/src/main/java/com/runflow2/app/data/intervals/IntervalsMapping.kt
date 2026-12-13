@@ -1,6 +1,8 @@
 package com.runflow2.app.data.intervals
 
+import com.runflow2.app.core.math.TrainingPaces
 import com.runflow2.app.core.util.Format
+import com.runflow2.app.domain.model.PaceZone
 import com.runflow2.app.data.db.ActivityEntity
 import com.runflow2.app.data.db.DailyEntryEntity
 import com.runflow2.app.data.db.WorkoutEntity
@@ -250,7 +252,42 @@ object IntervalsMapping {
         }
     }
 
-    fun buildEventPayload(workout: WorkoutEntity, zone: ZoneId = ZoneId.systemDefault()): IntervalsEventPayload {
+    enum class IntervalsTargetMode { PACE, HR, POWER, NOTES }
+
+    private val WALK_REGEX = Regex("\\bwalk(?:ing)?\\b", RegexOption.IGNORE_CASE)
+    private const val WALK_PACE_RANGE = "12:00-9:30/km Pace"
+
+    private val NEWLINE_TAB_REGEX = Regex("[\\r\\n\\t]+")
+    private val BANG_DIRECTIVE_REGEX = Regex("<!>")
+    private val RAMP_PREFIX_REGEX = Regex("\\b\\d+\\^")
+    private val LEADING_BULLET_REGEX = Regex("^[\\s\\-#*•]+")
+    private val TRAILING_REPEAT_REGEX = Regex("\\b\\d+\\s*[x×]\\s*$", RegexOption.IGNORE_CASE)
+    private val REPEAT_PAREN_REGEX = Regex("\\b\\d+\\s*[x×]\\s*(?=\\()", RegexOption.IGNORE_CASE)
+    private val REPEAT_TOKEN_REGEX = Regex("\\b\\d+\\s*[x×]\\s*\\d+(?:\\.\\d+)?\\s*(?:km|mtr|meters?|mi|yds?|y|mins?|secs?|hrs?|[hms])?\\b", RegexOption.IGNORE_CASE)
+    private val COMPOUND_HMS_REGEX = Regex("\\b\\d+h\\d+m(?:\\d+s)?\\b", RegexOption.IGNORE_CASE)
+    private val COMPOUND_MS_REGEX = Regex("\\b\\d+m\\d+s?\\b", RegexOption.IGNORE_CASE)
+    private val PRIME_MIN_REGEX = Regex("\\b\\d+'\\d*\"?", RegexOption.IGNORE_CASE)
+    private val DOUBLE_PRIME_SEC_REGEX = Regex("\\b\\d+\"")
+    private val MEASURE_TOKEN_REGEX = Regex("\\b\\d+(?:\\.\\d+)?[-\\s]*(?:km|mtr|meters?|mi|yds?|y|mins?|secs?|hrs?|[hms])\\b", RegexOption.IGNORE_CASE)
+    private val PACE_TOKEN_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?:\\s*[-–]\\s*\\d{1,2}:\\d{2})?(?:/(?:km|mi|100m|100y|500m|400m|250m))?\\b", RegexOption.IGNORE_CASE)
+    private val UNIT_SLASH_REGEX = Regex("/(?:km|mi|100m|100y|500m|400m|250m)\\b", RegexOption.IGNORE_CASE)
+    private val ZONE_TOKEN_REGEX = Regex("\\bZ[1-7](?:\\s*[-–]\\s*Z?[1-7])?\\b", RegexOption.IGNORE_CASE)
+    private val DANIELS_PACE_REGEX = Regex("\\b[EMTIR]\\s+pace\\b", RegexOption.IGNORE_CASE)
+    private val POWER_HR_CADENCE_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:%|(?:watts?|w|rpm|bpm)\\b)", RegexOption.IGNORE_CASE)
+    private val SMOOTHING_DIRECTIVE_REGEX = Regex("\\b(?:hr|power|pace)=\\d+s\\b", RegexOption.IGNORE_CASE)
+    private val PARSER_KEYWORD_REGEX = Regex("\\b(?:LTHR|MMP|FTP|maxeffort|free)\\b", RegexOption.IGNORE_CASE)
+    private val EMPTY_PARENS_REGEX = Regex("\\(\\s*\\)")
+    private val TRAILING_SEP_REGEX = Regex("\\s*[-–/]+\\s*$")
+    private val LEADING_SEP_REGEX = Regex("^\\s*[-–/]+\\s*")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val RPE_IN_LABEL_REGEX = Regex("\\bRPE\\s+\\d", RegexOption.IGNORE_CASE)
+    private val VALID_ZONE_KEY_REGEX = Regex("^Z[1-6]$")
+
+    fun buildEventPayload(
+        workout: WorkoutEntity,
+        zone: ZoneId = ZoneId.systemDefault(),
+        trainingPaces: TrainingPaces? = null,
+    ): IntervalsEventPayload {
         val dateIso = workout.scheduledDateLocal?.takeIf { it.length >= 10 }?.substring(0, 10)
             ?: Instant.ofEpochMilli(workout.scheduledDate).atZone(zone).toLocalDate().toString()
         val title = (workout.customName?.takeIf { it.isNotBlank() } ?: workout.description.ifBlank { workout.workoutType })
@@ -261,85 +298,470 @@ object IntervalsMapping {
             startDateLocal = "${dateIso}T07:00:00",
             type = intervalsWorkoutType(workout),
             name = title,
-            description = formatWorkoutForIntervals(workout),
+            description = formatWorkoutForIntervals(workout, trainingPaces),
             externalId = "runflow-${workout.id}",
         )
     }
 
-    fun formatWorkoutForIntervals(workout: WorkoutEntity): String {
+    fun formatWorkoutForIntervals(
+        workout: WorkoutEntity,
+        trainingPaces: TrainingPaces? = null,
+    ): String {
+        val intervalsType = intervalsWorkoutType(workout)
         val structured = workout.structuredStepsJson?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { Api.json.decodeFromString(StructuredWorkoutV2.serializer(), raw) }.getOrNull()
         }
         if (structured != null && structured.steps.isNotEmpty()) {
-            val isSwim = intervalsWorkoutType(workout) == "Swim"
-            return structured.steps.joinToString("\n") { formatNode(it, isSwim, depth = 0) }.trim()
+            return renderStepsToIntervalsText(
+                steps = structured.steps,
+                intervalsType = intervalsType,
+                trainingPaces = trainingPaces,
+                fallbackDescription = workout.description.ifBlank { workout.customName ?: workout.workoutType },
+            )
         }
-        val label = sanitizeIntervalsLabel(workout.description, workout.workoutType.ifBlank { "Workout" }).take(80)
+        if (intervalsType == "WeightTraining") {
+            return (workout.description.ifBlank { workout.customName ?: workout.workoutType.ifBlank { "Strength" } }).trim()
+        }
+        val label = sanitizeIntervalsLabel(
+            workout.description.ifBlank { workout.customName },
+            workout.workoutType.ifBlank { "Workout" },
+        ).take(80)
+        val defaultTarget = if (intervalsType == "Ride") "65%" else "Z2 HR"
         val durSec = workout.targetDurationSec ?: 0
         if (durSec > 0) {
             val mins = (durSec / 60).coerceAtLeast(1)
-            return "- $label ${mins}m"
+            return "- $label ${mins}m $defaultTarget"
         }
         val distKm = workout.targetDistanceKm ?: 0.0
         if (distKm > 0.0) {
-            return "- $label ${formatDistanceForIntervals(distKm * 1000.0)}"
+            return "- $label ${formatDistanceForIntervals(distKm * 1000.0)} $defaultTarget"
         }
-        return "- $label 45m"
+        return "- $label 45m $defaultTarget"
     }
 
-    private val REPEAT_TOKEN_REGEX = Regex("\\b\\d+\\s*[x×]\\s*\\d+(?:\\.\\d+)?\\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])?\\b", RegexOption.IGNORE_CASE)
-    private val MEASURE_TOKEN_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])\\b", RegexOption.IGNORE_CASE)
-    private val PACE_TOKEN_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?:/(?:km|mi|100m))?\\b", RegexOption.IGNORE_CASE)
-    private val MULTI_SPACE_REGEX = Regex("\\s+")
-
     /**
-     * Strips duration/distance/repeat/pace tokens (e.g. "6x800m", "400m", "10km")
-     * from step labels so Intervals.icu never misparses a bare "m" in the label as minutes.
+     * Strips any token Intervals.icu's plain-text parser treats as a target, duration,
+     * distance, cadence, ramp, or directive so cue text never hijacks parsed steps.
      */
-    private fun sanitizeIntervalsLabel(raw: String?, fallback: String): String {
+    fun sanitizeIntervalsLabel(raw: String?, fallback: String): String {
         if (raw.isNullOrBlank()) return fallback
         val cleaned = raw
+            .replace(NEWLINE_TAB_REGEX, " ")
+            .replace(BANG_DIRECTIVE_REGEX, " ")
+            .replace(RAMP_PREFIX_REGEX, " ")
+            .replace(LEADING_BULLET_REGEX, "")
+            .replace(TRAILING_REPEAT_REGEX, "")
+            .replace(SMOOTHING_DIRECTIVE_REGEX, " ")
+            .replace(REPEAT_PAREN_REGEX, " ")
             .replace(REPEAT_TOKEN_REGEX, " ")
+            .replace(COMPOUND_HMS_REGEX, " ")
+            .replace(COMPOUND_MS_REGEX, " ")
+            .replace(PRIME_MIN_REGEX, " ")
+            .replace(DOUBLE_PRIME_SEC_REGEX, " ")
             .replace(MEASURE_TOKEN_REGEX, " ")
             .replace(PACE_TOKEN_REGEX, " ")
+            .replace(UNIT_SLASH_REGEX, " ")
+            .replace(ZONE_TOKEN_REGEX, " ")
+            .replace(DANIELS_PACE_REGEX, " ")
+            .replace(POWER_HR_CADENCE_REGEX, " ")
+            .replace(PARSER_KEYWORD_REGEX, " ")
             .replace('+', ' ')
             .replace('@', ' ')
+            .replace(EMPTY_PARENS_REGEX, " ")
+            .replace(TRAILING_SEP_REGEX, "")
+            .replace(LEADING_SEP_REGEX, "")
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()
         return cleaned.ifBlank { fallback }
     }
 
-    private fun formatNode(node: StepNode, isSwim: Boolean, depth: Int): String = when (node) {
-        is StructuredStep -> formatStep(node, isSwim)
-        is RepeatGroup -> {
-            if (depth >= 3) ""
-            else buildString {
-                append("\n${node.times}x\n")
-                append(node.steps.joinToString("\n") { formatNode(it, isSwim, depth + 1) })
-                if (node.times > 1) {
-                    node.setRest?.let { rest ->
-                        append("\n- Recovery ${formatDuration(rest)}")
-                    }
-                }
-                append("\n")
+    private fun isWalkStep(step: StructuredStep): Boolean {
+        val combined = "${step.label.orEmpty()} ${step.note.orEmpty()}"
+        return WALK_REGEX.containsMatchIn(combined)
+    }
+
+    private fun defaultStepLabel(kind: String): String = when (kind.lowercase()) {
+        "warmup" -> "Warmup"
+        "work" -> "Work"
+        "recovery" -> "Recovery"
+        "cooldown" -> "Cooldown"
+        "steady" -> "Steady"
+        "transition" -> "Transition"
+        else -> kind.lowercase().replaceFirstChar { it.uppercase() }
+    }
+
+    private fun rpeToHrZone(rpe: Double): Int = when {
+        rpe <= 3.0 -> 1
+        rpe <= 5.0 -> 2
+        rpe <= 7.0 -> 3
+        rpe <= 8.0 -> 4
+        else -> 5
+    }
+
+    private fun collectAllSteps(nodes: List<StepNode>): List<StructuredStep> {
+        val out = mutableListOf<StructuredStep>()
+        for (n in nodes) {
+            when (n) {
+                is StructuredStep -> out.add(n)
+                is RepeatGroup -> out.addAll(collectAllSteps(n.steps))
+            }
+        }
+        return out
+    }
+
+    private fun hasExplicitPaceTarget(step: StructuredStep): Boolean {
+        val t = step.target as? Target.Pace ?: return false
+        return t.min != null || t.max != null || !t.zoneLabel.isNullOrBlank()
+    }
+
+    private fun hasExplicitPowerTarget(step: StructuredStep): Boolean {
+        val t = step.target as? Target.Power ?: return false
+        return t.ftpPercent != null || t.minWatts != null || t.maxWatts != null
+    }
+
+    fun resolveWorkoutTargetMode(steps: List<StepNode>, intervalsType: String): IntervalsTargetMode {
+        if (intervalsType == "WeightTraining") return IntervalsTargetMode.NOTES
+        val all = collectAllSteps(steps)
+        val main = all.filter { it.kind.equals("work", true) || it.kind.equals("steady", true) }
+        val pool = main.ifEmpty { all }
+
+        return when (intervalsType) {
+            "Ride" -> if (pool.any(::hasExplicitPowerTarget) || all.any(::hasExplicitPowerTarget)) {
+                IntervalsTargetMode.POWER
+            } else {
+                IntervalsTargetMode.HR
+            }
+            "Swim" -> if (pool.any(::hasExplicitPaceTarget) || all.any(::hasExplicitPaceTarget)) {
+                IntervalsTargetMode.PACE
+            } else {
+                IntervalsTargetMode.HR
+            }
+            else -> {
+                if (pool.any(::hasExplicitPaceTarget)) return IntervalsTargetMode.PACE
+                val mainHasAnyTarget = pool.any { (it.target != null && it.target !is Target.Free) || it.hrZone != null }
+                if (!mainHasAnyTarget && all.any(::hasExplicitPaceTarget)) IntervalsTargetMode.PACE else IntervalsTargetMode.HR
             }
         }
     }
 
-    private fun formatStep(step: StructuredStep, isSwim: Boolean): String {
-        val fallback = step.kind.lowercase().replaceFirstChar { it.uppercase() }
-        val label = sanitizeIntervalsLabel(step.label, fallback)
+    private fun findSlowestWorkPaceSec(steps: List<StepNode>): Double? {
+        var slowest: Double? = null
+        for (s in collectAllSteps(steps)) {
+            if ((s.kind.equals("work", true) || s.kind.equals("steady", true))) {
+                val p = s.target as? Target.Pace ?: continue
+                if (p.unit.equals("sec_per_100m", ignoreCase = true)) continue
+                val cand = p.max ?: p.min ?: continue
+                if (cand > 0.0) {
+                    slowest = if (slowest == null) cand else maxOf(slowest, cand)
+                }
+            }
+        }
+        return slowest
+    }
+
+    private fun formatPaceRange(secA: Double, secB: Double, isSwim: Boolean): String {
+        val slowerSec = maxOf(secA.roundToInt(), secB.roundToInt()).coerceAtLeast(1)
+        val fasterSec = minOf(secA.roundToInt(), secB.roundToInt()).coerceAtLeast(1)
+        val slower = formatPace(slowerSec)
+        val faster = formatPace(fasterSec)
+        return if (isSwim) {
+            if (slower == faster) "$faster/100m Pace" else "$slower/100m-$faster/100m Pace"
+        } else {
+            if (slower == faster) "$faster/km Pace" else "$slower-$faster/km Pace"
+        }
+    }
+
+    private fun resolvePaceZoneLabel(
+        rawLabel: String,
+        isSwim: Boolean,
+        trainingPaces: TrainingPaces?,
+    ): String {
+        val key = rawLabel.trim().uppercase(Locale.US).replace(Regex("\\s+PACE$"), "")
+        if (!isSwim && trainingPaces != null && trainingPaces.vdot > 0.0) {
+            val (easyFast, easySlow) = trainingPaces.range(PaceZone.EASY)
+            if (easySlow > 0.0 && easyFast > 0.0) {
+                when (key) {
+                    "Z1", "RECOVERY", "REC" -> return formatPaceRange(easySlow * 1.12, easySlow, false)
+                    "E", "Z2", "EASY" -> return formatPaceRange(easySlow, easyFast, false)
+                    "M", "Z3", "MARATHON" -> {
+                        val m = trainingPaces.mid(PaceZone.MARATHON)
+                        return formatPaceRange(m + 5.0, m - 5.0, false)
+                    }
+                    "T", "Z4", "THRESHOLD", "TEMPO" -> {
+                        val t = trainingPaces.mid(PaceZone.THRESHOLD)
+                        return formatPaceRange(t + 5.0, t - 5.0, false)
+                    }
+                    "I", "Z5", "INTERVAL", "VO2" -> {
+                        val i = trainingPaces.mid(PaceZone.INTERVAL)
+                        return formatPaceRange(i + 5.0, i - 5.0, false)
+                    }
+                    "R", "Z6", "REPETITION", "REP" -> {
+                        val r = trainingPaces.mid(PaceZone.REPETITION)
+                        return formatPaceRange(r + 5.0, r - 5.0, false)
+                    }
+                }
+            }
+        }
+        return when (key) {
+            "E", "EASY" -> "Z2 Pace"
+            "M", "MARATHON" -> "Z3 Pace"
+            "T", "THRESHOLD", "TEMPO" -> "Z4 Pace"
+            "I", "INTERVAL" -> "Z5 Pace"
+            "R", "REPETITION" -> "Z6 Pace"
+            else -> if (VALID_ZONE_KEY_REGEX.matches(key)) "$key Pace" else "Z2 Pace"
+        }
+    }
+
+    private fun resolveAnalyticsJogRecoveryPace(
+        trainingPaces: TrainingPaces?,
+        slowestWorkPaceSec: Double?,
+        isSwim: Boolean,
+    ): String {
+        if (isSwim) return "Z1 Pace"
+        if (trainingPaces != null && trainingPaces.vdot > 0.0) {
+            val easySlow = trainingPaces.range(PaceZone.EASY).second
+            if (easySlow > 0.0) {
+                return formatPaceRange(easySlow * 1.12, easySlow, false)
+            }
+        }
+        if (slowestWorkPaceSec != null && slowestWorkPaceSec > 0.0) {
+            val fast = (slowestWorkPaceSec * 1.25).roundToInt().coerceIn(360, 780)
+            val slow = maxOf(fast + 15, (slowestWorkPaceSec * 1.55).roundToInt()).coerceAtMost(780)
+            return formatPaceRange(slow.toDouble(), fast.toDouble(), false)
+        }
+        return "Z1 Pace"
+    }
+
+    private fun resolveAnalyticsEasyPace(
+        trainingPaces: TrainingPaces?,
+        slowestWorkPaceSec: Double?,
+        isSwim: Boolean,
+    ): String {
+        if (isSwim) return "Z2 Pace"
+        if (trainingPaces != null && trainingPaces.vdot > 0.0) {
+            val (easyFast, easySlow) = trainingPaces.range(PaceZone.EASY)
+            if (easySlow > 0.0 && easyFast > 0.0) {
+                return formatPaceRange(easySlow, easyFast, false)
+            }
+        }
+        if (slowestWorkPaceSec != null && slowestWorkPaceSec > 0.0) {
+            val fast = (slowestWorkPaceSec * 1.20).roundToInt().coerceIn(360, 780)
+            val slow = maxOf(fast + 15, (slowestWorkPaceSec * 1.38).roundToInt()).coerceAtMost(780)
+            return formatPaceRange(slow.toDouble(), fast.toDouble(), false)
+        }
+        return "Z2 Pace"
+    }
+
+    private fun coerceTargetForMode(
+        step: StructuredStep,
+        mode: IntervalsTargetMode,
+        isSwim: Boolean,
+        trainingPaces: TrainingPaces?,
+        slowestWorkPaceSec: Double?,
+    ): String {
+        when (mode) {
+            IntervalsTargetMode.POWER -> {
+                val t = step.target as? Target.Power
+                if (t != null) {
+                    when {
+                        t.ftpPercent != null -> return "${formatNum(t.ftpPercent)}%"
+                        t.minWatts != null && t.maxWatts != null -> {
+                            val lo = minOf(t.minWatts, t.maxWatts)
+                            val hi = maxOf(t.minWatts, t.maxWatts)
+                            return if (lo == hi) "${formatNum(lo)}w" else "${formatNum(lo)}-${formatNum(hi)}w"
+                        }
+                        t.minWatts != null -> return "${formatNum(t.minWatts)}w"
+                        t.maxWatts != null -> return "${formatNum(t.maxWatts)}w"
+                    }
+                }
+                return when (step.kind.lowercase()) {
+                    "recovery", "transition" -> "50%"
+                    "warmup", "cooldown" -> "55%"
+                    else -> "65%"
+                }
+            }
+            IntervalsTargetMode.HR -> {
+                val t = step.target as? Target.Hr
+                if (t != null) {
+                    when {
+                        t.minBpm != null && t.maxBpm != null -> {
+                            val lo = minOf(t.minBpm, t.maxBpm)
+                            val hi = maxOf(t.minBpm, t.maxBpm)
+                            return if (lo == hi) "${formatNum(lo)}bpm HR" else "${formatNum(lo)}-${formatNum(hi)}bpm HR"
+                        }
+                        t.minBpm != null -> return "${formatNum(t.minBpm)}bpm HR"
+                        t.maxBpm != null -> return "${formatNum(t.maxBpm)}bpm HR"
+                        t.zone != null -> return "Z${t.zone} HR"
+                    }
+                }
+                step.hrZone?.let { return "Z${it} HR" }
+                val rpe = step.target as? Target.Rpe
+                if (rpe != null) return "Z${rpeToHrZone(rpe.value)} HR"
+                return if (
+                    step.kind.equals("warmup", true) ||
+                    step.kind.equals("cooldown", true) ||
+                    step.kind.equals("recovery", true) ||
+                    step.kind.equals("transition", true) ||
+                    isWalkStep(step)
+                ) "Z1 HR" else "Z2 HR"
+            }
+            IntervalsTargetMode.PACE -> {
+                val t = step.target as? Target.Pace
+                if (t != null) {
+                    val stepIsSwim = isSwim || t.unit.equals("sec_per_100m", ignoreCase = true)
+                    when {
+                        t.min != null && t.max != null -> return formatPaceRange(t.min, t.max, stepIsSwim)
+                        t.min != null -> return formatPaceRange(t.min, t.min, stepIsSwim)
+                        t.max != null -> return formatPaceRange(t.max, t.max, stepIsSwim)
+                        !t.zoneLabel.isNullOrBlank() -> return resolvePaceZoneLabel(t.zoneLabel, stepIsSwim, trainingPaces)
+                    }
+                }
+                if (!isSwim && isWalkStep(step)) return WALK_PACE_RANGE
+                if (step.kind.equals("recovery", true) || step.kind.equals("transition", true)) {
+                    return resolveAnalyticsJogRecoveryPace(trainingPaces, slowestWorkPaceSec, isSwim)
+                }
+                if (step.kind.equals("warmup", true) || step.kind.equals("cooldown", true)) {
+                    return resolveAnalyticsEasyPace(trainingPaces, slowestWorkPaceSec, isSwim)
+                }
+                val zoneHint = (step.target as? Target.Hr)?.zone
+                    ?: step.hrZone
+                    ?: (step.target as? Target.Rpe)?.let { rpeToHrZone(it.value) }
+                if (zoneHint != null) {
+                    return resolvePaceZoneLabel("Z${zoneHint.coerceIn(1, 6)}", isSwim, trainingPaces)
+                }
+                return resolveAnalyticsEasyPace(trainingPaces, slowestWorkPaceSec, isSwim)
+            }
+            IntervalsTargetMode.NOTES -> return ""
+        }
+    }
+
+    private fun makeSetRestStep(duration: Duration): StructuredStep = StructuredStep(
+        kind = "recovery",
+        label = "Recovery",
+        duration = duration,
+    )
+
+    private fun normalizeRepeatNodes(nodes: List<StepNode>, depth: Int = 0): List<StepNode> {
+        if (depth > 4) return emptyList()
+        val out = mutableListOf<StepNode>()
+        for (node in nodes) {
+            if (node !is RepeatGroup) {
+                out.add(node)
+                continue
+            }
+            val times = node.times.coerceIn(1, 100)
+            val normalizedChildren = normalizeRepeatNodes(node.steps, depth + 1)
+
+            if (normalizedChildren.any { it is RepeatGroup }) {
+                for (i in 0 until times) {
+                    out.addAll(normalizedChildren)
+                    if (i < times - 1 && node.setRest != null) {
+                        out.add(makeSetRestStep(node.setRest))
+                    }
+                }
+                continue
+            }
+
+            if (times <= 1 || normalizedChildren.size <= 1) {
+                for (i in 0 until times) {
+                    out.addAll(normalizedChildren)
+                    if (i < times - 1 && node.setRest != null) {
+                        out.add(makeSetRestStep(node.setRest))
+                    }
+                }
+                continue
+            }
+
+            val groupSteps = if (node.setRest != null) {
+                normalizedChildren + makeSetRestStep(node.setRest)
+            } else {
+                normalizedChildren
+            }
+            out.add(RepeatGroup(times = times, steps = groupSteps, label = node.label))
+        }
+        return out
+    }
+
+    private fun formatStrengthNotes(steps: List<StepNode>, fallbackDescription: String): String {
+        val flat = collectAllSteps(steps)
+        if (flat.isEmpty()) return fallbackDescription.trim()
+        return flat.joinToString("\n") { s ->
+            val label = (s.label?.takeIf { it.isNotBlank() } ?: defaultStepLabel(s.kind))
+                .replace(NEWLINE_TAB_REGEX, " ")
+                .trim()
+            val dur = when (val d = s.duration) {
+                is Duration.Time -> formatSeconds(d.seconds.coerceAtLeast(1))
+                is Duration.Distance -> formatDistanceForIntervals(d.meters)
+                Duration.LapPress -> "lap"
+            }
+            val note = s.note?.takeIf { it.isNotBlank() }?.let { " (${it.replace(NEWLINE_TAB_REGEX, " ").trim()})" } ?: ""
+            "$label $dur$note"
+        }.trim()
+    }
+
+    private fun renderSingleStep(
+        step: StructuredStep,
+        mode: IntervalsTargetMode,
+        isSwim: Boolean,
+        trainingPaces: TrainingPaces?,
+        slowestWorkPaceSec: Double?,
+    ): String {
+        var label = sanitizeIntervalsLabel(step.label, defaultStepLabel(step.kind))
+        val rpe = step.target as? Target.Rpe
+        if (rpe != null && !RPE_IN_LABEL_REGEX.containsMatchIn(label)) {
+            label = "$label RPE ${formatNum(rpe.value)}"
+        }
         val measure = formatDuration(step.duration)
-        val target = step.target?.let { formatTarget(it, isSwim) }
-            ?: step.hrZone?.let { "Z${it} HR" }
-        val targetSuffix = target?.let { " $it" } ?: ""
-        return "- $label $measure$targetSuffix"
+        val target = coerceTargetForMode(step, mode, isSwim, trainingPaces, slowestWorkPaceSec)
+        val isRest = step.kind.equals("recovery", true) || step.kind.equals("transition", true)
+        val restSuffix = if (isRest) " intensity=rest" else ""
+        return "- $label $measure $target$restSuffix"
+    }
+
+    private fun renderStepsToIntervalsText(
+        steps: List<StepNode>,
+        intervalsType: String,
+        trainingPaces: TrainingPaces?,
+        fallbackDescription: String,
+    ): String {
+        val mode = resolveWorkoutTargetMode(steps, intervalsType)
+        if (mode == IntervalsTargetMode.NOTES) {
+            return formatStrengthNotes(steps, fallbackDescription)
+        }
+        val isSwim = intervalsType == "Swim"
+        val slowestWorkPaceSec = if (mode == IntervalsTargetMode.PACE && !isSwim) findSlowestWorkPaceSec(steps) else null
+        val normalized = normalizeRepeatNodes(steps)
+
+        val blocks = mutableListOf<String>()
+        val currentFlat = mutableListOf<String>()
+        fun flushFlat() {
+            if (currentFlat.isNotEmpty()) {
+                blocks.add(currentFlat.joinToString("\n"))
+                currentFlat.clear()
+            }
+        }
+        for (node in normalized) {
+            when (node) {
+                is RepeatGroup -> {
+                    flushFlat()
+                    val childLines = node.steps.filterIsInstance<StructuredStep>().map { s ->
+                        renderSingleStep(s, mode, isSwim, trainingPaces, slowestWorkPaceSec)
+                    }
+                    blocks.add("${node.times}x\n${childLines.joinToString("\n")}")
+                }
+                is StructuredStep -> {
+                    currentFlat.add(renderSingleStep(node, mode, isSwim, trainingPaces, slowestWorkPaceSec))
+                }
+            }
+        }
+        flushFlat()
+        return blocks.joinToString("\n\n").trim()
     }
 
     private fun formatDuration(d: Duration): String = when (d) {
         is Duration.Time -> formatSeconds(d.seconds.coerceAtLeast(1))
         is Duration.Distance -> formatDistanceForIntervals(d.meters)
-        Duration.LapPress -> "10m"
+        Duration.LapPress -> "press lap 10m"
     }
 
     private fun formatDistanceForIntervals(meters: Double): String {
@@ -363,42 +785,6 @@ object IntervalsMapping {
 
     private fun formatNum(value: Double): String =
         if (value % 1.0 == 0.0) value.roundToInt().toString() else String.format(Locale.US, "%.1f", value)
-
-    private fun formatTarget(t: Target, isSwim: Boolean): String? = when (t) {
-        is Target.Power -> when {
-            t.ftpPercent != null -> "${formatNum(t.ftpPercent)}%"
-            t.minWatts != null && t.maxWatts != null && t.minWatts != t.maxWatts -> "${formatNum(t.minWatts)}-${formatNum(t.maxWatts)}w"
-            t.minWatts != null -> "${formatNum(t.minWatts)}w"
-            t.maxWatts != null -> "${formatNum(t.maxWatts)}w"
-            else -> null
-        }
-        is Target.Hr -> when {
-            t.minBpm != null && t.maxBpm != null && t.minBpm != t.maxBpm -> "${formatNum(t.minBpm)}-${formatNum(t.maxBpm)}bpm HR"
-            t.minBpm != null -> "${formatNum(t.minBpm)}bpm HR"
-            t.maxBpm != null -> "${formatNum(t.maxBpm)}bpm HR"
-            t.zone != null -> "Z${t.zone} HR"
-            else -> null
-        }
-        is Target.Pace -> {
-            val unit = if (isSwim || t.unit.equals("sec_per_100m", ignoreCase = true)) "/100m Pace" else "/km Pace"
-            val minSec = t.min?.roundToInt()
-            val maxSec = t.max?.roundToInt()
-            when {
-                minSec != null && maxSec != null -> {
-                    val slower = formatPace(maxOf(minSec, maxSec))
-                    val faster = formatPace(minOf(minSec, maxSec))
-                    // Intervals.icu expects pace ranges as slower-faster (low to high intensity)
-                    if (slower == faster) "$faster$unit" else "$slower-$faster$unit"
-                }
-                minSec != null -> "${formatPace(minSec)}$unit"
-                maxSec != null -> "${formatPace(maxSec)}$unit"
-                !t.zoneLabel.isNullOrBlank() -> "${t.zoneLabel} Pace"
-                else -> null
-            }
-        }
-        is Target.Rpe -> "RPE ${formatNum(t.value)}"
-        Target.Free -> null
-    }
 
     private fun formatPace(sec: Int): String {
         val m = sec / 60

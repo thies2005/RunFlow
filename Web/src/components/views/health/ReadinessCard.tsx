@@ -99,15 +99,32 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
     });
     const isLoading = deferFetch || isDailyQueryLoading;
 
-    const { data: history = [] } = useQuery({
+    const { data: history = [], isLoading: isHistoryLoading } = useQuery({
         queryKey: ['readiness-history', startKey, today],
         queryFn: async () => {
             const res = await fetch(`/api/health/readiness/history?start=${startKey}&end=${today}`);
             if (!res.ok) throw new Error('Failed to fetch history');
             return res.json() as Promise<DailyReadiness[]>;
         },
-        enabled: Boolean(daily),
+        enabled: !deferFetch,
+        staleTime: 60_000,
     });
+
+    const isScoredRecord = (rec: DailyReadiness | null | undefined): rec is DailyReadiness =>
+        Boolean(
+            rec &&
+            rec.state?.toLowerCase() !== 'unavailable' &&
+            typeof rec.compositeScore === 'number' &&
+            Number.isFinite(rec.compositeScore) &&
+            rec.compositeScore > 0
+        );
+
+    const latestScoredHistory = [...history].reverse().find(isScoredRecord) ?? null;
+    const effectiveDaily: DailyReadiness | null = isScoredRecord(daily)
+        ? daily
+        : latestScoredHistory;
+    const effectiveDateKey = effectiveDaily?.date?.slice(0, 10) ?? null;
+    const isFromPriorDay = Boolean(effectiveDateKey && effectiveDateKey !== today);
 
     const { data: adaptation } = useQuery({
         queryKey: ['readiness-adaptation', today],
@@ -122,7 +139,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
             }
         },
         retry: false,
-        enabled: Boolean(daily),
+        enabled: Boolean(effectiveDaily),
     });
 
     const adaptMutation = useMutation({
@@ -157,7 +174,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         },
     });
 
-    if (isLoading) {
+    if (isLoading || (!isScoredRecord(daily) && isHistoryLoading)) {
         return (
             <div className="glass-card p-5">
                 <div className="flex items-center gap-2 mb-4">
@@ -206,7 +223,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         );
     }
 
-    if (!daily) {
+    if (!effectiveDaily) {
         const canEstimateFromLoad =
             typeof tsb === 'number' &&
             Number.isFinite(tsb) &&
@@ -268,8 +285,8 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         );
     }
 
-    const score = daily.compositeScore;
-    const components = (daily.componentScores || {}) as Record<string, unknown>;
+    const score = effectiveDaily.compositeScore;
+    const components = (effectiveDaily.componentScores || {}) as Record<string, unknown>;
     // The mobile app sends componentScores values as { score, isAvailable, reason? }
     // (see ReadinessJson.kt); older records may store plain numbers.
     const componentValue = (keys: string[]): number | null => {
@@ -288,14 +305,23 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
     const sleepScore = componentValue(['sleep', 'SLEEP', 'sleepQuality']);
     const loadScore = componentValue(['load', 'LOAD']);
     const feelScore = componentValue(['subjective', 'SUBJECTIVE']);
-    const todayHrv = daily.hrvJson?.todayHrv ?? daily.hrvJson?.rmssdMs ?? null;
+    const todayHrv =
+        daily?.hrvJson?.todayHrv ??
+        daily?.hrvJson?.rmssdMs ??
+        effectiveDaily.hrvJson?.todayHrv ??
+        effectiveDaily.hrvJson?.rmssdMs ??
+        null;
 
-    const chartData = history.map((r) => ({
-        date: r.date.slice(5),
-        score: r.compositeScore,
-    }));
+    const chartData = history
+        .filter(isScoredRecord)
+        .map((r) => ({
+            date: r.date.slice(5),
+            score: r.compositeScore,
+        }));
 
     const chartColor = getChartStroke(score);
+    const yesterdayKey = toUtcDayKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1)));
+    const priorDayLabel = effectiveDateKey === yesterdayKey ? 'Yesterday' : effectiveDateKey;
 
     return (
         <div className="glass-card p-5">
@@ -303,14 +329,19 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                 <div className="flex items-center gap-2">
                     <Heart className="w-4 h-4 text-negative" />
                     <h4 className="text-xs font-semibold text-foreground-muted">Readiness</h4>
+                    {isFromPriorDay && priorDayLabel && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-background-tertiary text-foreground-muted font-medium">
+                            {priorDayLabel}
+                        </span>
+                    )}
                 </div>
                 <div className="flex items-center gap-2">
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-background-tertiary text-foreground-muted font-medium capitalize">
-                        {daily.confidence}
+                        {effectiveDaily.confidence}
                     </span>
-                    {daily.syncedAt && (
+                    {effectiveDaily.syncedAt && (
                         <span className="text-[10px] font-mono text-foreground-secondary">
-                            Synced {new Date(daily.syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            Synced {new Date(effectiveDaily.syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
                     )}
                     <button
@@ -319,7 +350,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                             openCoach({
                                 title: 'Readiness & recovery',
                                 contextType: 'readiness',
-                                prompt: `My readiness today is ${Math.round(score)}/100 (${STATE_LABELS[daily.state] || daily.state}${todayHrv !== null ? `, HRV ${Math.round(todayHrv)} ms` : ''}). How should I approach training and recovery today?`,
+                                prompt: `My readiness ${isFromPriorDay && priorDayLabel ? `(${priorDayLabel})` : 'today'} is ${Math.round(score)}/100 (${STATE_LABELS[effectiveDaily.state] || effectiveDaily.state}${todayHrv !== null ? `, HRV ${Math.round(todayHrv)} ms` : ''}). How should I approach training and recovery today?`,
                                 autoSend: true,
                             })
                         }
@@ -337,10 +368,10 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                 </div>
                 <div>
                     <p className={`text-lg font-semibold ${getScoreColor(score)}`}>
-                        {STATE_LABELS[daily.state] || daily.state}
+                        {STATE_LABELS[effectiveDaily.state] || effectiveDaily.state}
                     </p>
-                    {daily.reasons && Array.isArray(daily.reasons) && daily.reasons.length > 0 && (
-                        <p className="text-xs text-foreground-muted mt-1 leading-relaxed">{daily.reasons[0]}</p>
+                    {effectiveDaily.reasons && Array.isArray(effectiveDaily.reasons) && effectiveDaily.reasons.length > 0 && (
+                        <p className="text-xs text-foreground-muted mt-1 leading-relaxed">{effectiveDaily.reasons[0]}</p>
                     )}
                 </div>
             </div>

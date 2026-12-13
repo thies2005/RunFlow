@@ -40,6 +40,23 @@ function formatPacePerKm(secPerKm: number): string {
     return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+/**
+ * Strips duration/distance/repeat/pace tokens (e.g. "6x800m", "400m", "10km", "30s", "5:00")
+ * from free-form step labels or workout descriptions so Intervals.icu never misparses a bare
+ * "m" inside the label as minutes (which would turn "800m" into an 800-minute workout).
+ */
+function sanitizeIntervalsLabel(raw: string | null | undefined, fallback: string): string {
+    if (!raw) return fallback;
+    const cleaned = raw
+        .replace(/\b\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])?\b/gi, ' ')
+        .replace(/\b\d+(?:\.\d+)?\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])\b/gi, ' ')
+        .replace(/\b\d{1,2}:\d{2}(?:\/(?:km|mi|100m))?\b/gi, ' ')
+        .replace(/[+@]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return cleaned || fallback;
+}
+
 function renderStepsToIntervalsText(steps: StepNode[]): string[] {
     const lines: string[] = [];
     for (const node of steps) {
@@ -89,23 +106,29 @@ function renderStepsToIntervalsText(steps: StepNode[]): string[] {
                 }
             } else if (node.target?.type === 'pace') {
                 const unitSuffix = node.target.unit === 'sec_per_100m' ? '/100m' : '/km';
-                const lo = node.target.min != null ? formatPacePerKm(node.target.min) : null;
-                const hi = node.target.max != null ? formatPacePerKm(node.target.max) : null;
-                if (lo != null && hi != null) {
-                    target = lo === hi
-                        ? ` ${lo}${unitSuffix} Pace`
-                        : ` ${lo}-${hi}${unitSuffix} Pace`;
-                } else if (lo != null) {
-                    target = ` ${lo}${unitSuffix} Pace`;
-                } else if (hi != null) {
-                    target = ` ${hi}${unitSuffix} Pace`;
+                const minSec = node.target.min;
+                const maxSec = node.target.max;
+                if (minSec != null && maxSec != null) {
+                    const slowerSec = Math.max(minSec, maxSec);
+                    const fasterSec = Math.min(minSec, maxSec);
+                    const slower = formatPacePerKm(slowerSec);
+                    const faster = formatPacePerKm(fasterSec);
+                    // Intervals.icu expects pace ranges as slower-faster (low to high intensity)
+                    target = slower === faster
+                        ? ` ${faster}${unitSuffix} Pace`
+                        : ` ${slower}-${faster}${unitSuffix} Pace`;
+                } else if (minSec != null) {
+                    target = ` ${formatPacePerKm(minSec)}${unitSuffix} Pace`;
+                } else if (maxSec != null) {
+                    target = ` ${formatPacePerKm(maxSec)}${unitSuffix} Pace`;
                 } else if (node.target.zoneLabel) {
                     target = ` ${node.target.zoneLabel} Pace`;
                 }
             } else if (node.target?.type === 'rpe' && node.target.value != null) {
                 target = ` RPE ${node.target.value}`;
             }
-            lines.push(`- ${node.label || node.kind} ${dur}${target}`);
+            const label = sanitizeIntervalsLabel(node.label, node.kind);
+            lines.push(`- ${label} ${dur}${target}`);
         }
     }
     return lines;
@@ -116,6 +139,7 @@ export function formatWorkoutForIntervals(workout: {
     workoutType: string;
     sport?: string | null;
     targetDuration?: number | null;
+    targetDistance?: number | null;
     structuredSteps?: unknown;
 }): string {
     const parsed = workout.structuredSteps
@@ -124,6 +148,13 @@ export function formatWorkoutForIntervals(workout: {
     if (parsed && parsed.steps.length > 0) {
         return renderStepsToIntervalsText(parsed.steps).join('\n').trim();
     }
-    const mins = workout.targetDuration ? Math.max(10, Math.round(workout.targetDuration / 60)) : 45;
-    return `- ${workout.description || workout.workoutType} ${mins}m`;
+    const label = sanitizeIntervalsLabel(workout.description, workout.workoutType || 'Workout');
+    if (workout.targetDuration && workout.targetDuration > 0) {
+        const mins = Math.max(1, Math.round(workout.targetDuration / 60));
+        return `- ${label} ${mins}m`;
+    }
+    if (workout.targetDistance && workout.targetDistance > 0) {
+        return `- ${label} ${formatDistanceForIntervals(workout.targetDistance)}`;
+    }
+    return `- ${label} 45m`;
 }

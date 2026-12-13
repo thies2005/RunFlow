@@ -190,6 +190,11 @@ fun PlanScreen(
         intervalsConnected = runCatching { container.intervalsBridge.status().connected }.getOrDefault(false)
         pushedToIntervalsIds = runCatching { container.intervalsBridge.pushedWorkoutIds() }.getOrDefault(emptySet())
     }
+    LaunchedEffect(selectedWorkoutId) {
+        if (selectedWorkoutId != null) {
+            pushedToIntervalsIds = runCatching { container.intervalsBridge.pushedWorkoutIds() }.getOrDefault(emptySet())
+        }
+    }
 
     val listState = rememberLazyListState()
     val grouped = remember(workouts) {
@@ -1177,8 +1182,39 @@ internal fun WorkoutActionSheet(
                 }
             }
             if (intervalsConnected && onPushToIntervals != null && type != WorkoutType.REST) {
+                var showAlreadyPushedDialog by remember { mutableStateOf(false) }
+                if (showAlreadyPushedDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showAlreadyPushedDialog = false },
+                        title = { Text("Already pushed to Intervals.icu") },
+                        text = {
+                            Text("This workout was already pushed to Intervals.icu. Do you want to update it with the latest version?")
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showAlreadyPushedDialog = false
+                                    onPushToIntervals()
+                                },
+                            ) {
+                                Text("Update")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showAlreadyPushedDialog = false }) {
+                                Text("Cancel")
+                            }
+                        },
+                    )
+                }
                 ListItem(
-                    onClick = onPushToIntervals,
+                    onClick = {
+                        if (alreadyPushedToIntervals) {
+                            showAlreadyPushedDialog = true
+                        } else {
+                            onPushToIntervals()
+                        }
+                    },
                     enabled = !pushingToIntervals,
                     leadingContent = {
                         if (pushingToIntervals) {

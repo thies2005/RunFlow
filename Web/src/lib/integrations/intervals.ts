@@ -472,6 +472,7 @@ interface PushableWorkout {
     scheduledDate: Date;
     scheduledDateLocal: Date | null;
     targetDuration: number | null;
+    targetDistance?: number | null;
     structuredSteps: unknown;
 }
 
@@ -524,6 +525,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
             scheduledDate: true,
             scheduledDateLocal: true,
             targetDuration: true,
+            targetDistance: true,
             structuredSteps: true,
         },
     });
@@ -637,6 +639,7 @@ export async function pushUpcomingWorkoutsToIntervals(
             scheduledDate: true,
             scheduledDateLocal: true,
             targetDuration: true,
+            targetDistance: true,
             structuredSteps: true,
         },
         orderBy: { scheduledDate: 'asc' },

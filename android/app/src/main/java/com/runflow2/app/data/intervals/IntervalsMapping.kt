@@ -274,9 +274,39 @@ object IntervalsMapping {
             val isSwim = intervalsWorkoutType(workout) == "Swim"
             return structured.steps.joinToString("\n") { formatNode(it, isSwim, depth = 0) }.trim()
         }
-        val mins = ((workout.targetDurationSec ?: 0) / 60).takeIf { it > 0 }?.coerceAtLeast(10) ?: 45
-        val label = workout.description.trim().ifBlank { workout.workoutType }.take(80)
-        return "- $label ${mins}m"
+        val label = sanitizeIntervalsLabel(workout.description, workout.workoutType.ifBlank { "Workout" }).take(80)
+        val durSec = workout.targetDurationSec ?: 0
+        if (durSec > 0) {
+            val mins = (durSec / 60).coerceAtLeast(1)
+            return "- $label ${mins}m"
+        }
+        val distKm = workout.targetDistanceKm ?: 0.0
+        if (distKm > 0.0) {
+            return "- $label ${formatDistanceForIntervals(distKm * 1000.0)}"
+        }
+        return "- $label 45m"
+    }
+
+    private val REPEAT_TOKEN_REGEX = Regex("\\b\\d+\\s*[x×]\\s*\\d+(?:\\.\\d+)?\\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])?\\b", RegexOption.IGNORE_CASE)
+    private val MEASURE_TOKEN_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])\\b", RegexOption.IGNORE_CASE)
+    private val PACE_TOKEN_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?:/(?:km|mi|100m))?\\b", RegexOption.IGNORE_CASE)
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
+    /**
+     * Strips duration/distance/repeat/pace tokens (e.g. "6x800m", "400m", "10km")
+     * from step labels so Intervals.icu never misparses a bare "m" in the label as minutes.
+     */
+    private fun sanitizeIntervalsLabel(raw: String?, fallback: String): String {
+        if (raw.isNullOrBlank()) return fallback
+        val cleaned = raw
+            .replace(REPEAT_TOKEN_REGEX, " ")
+            .replace(MEASURE_TOKEN_REGEX, " ")
+            .replace(PACE_TOKEN_REGEX, " ")
+            .replace('+', ' ')
+            .replace('@', ' ')
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        return cleaned.ifBlank { fallback }
     }
 
     private fun formatNode(node: StepNode, isSwim: Boolean, depth: Int): String = when (node) {
@@ -297,7 +327,8 @@ object IntervalsMapping {
     }
 
     private fun formatStep(step: StructuredStep, isSwim: Boolean): String {
-        val label = step.label?.takeIf { it.isNotBlank() } ?: step.kind.lowercase().replaceFirstChar { it.uppercase() }
+        val fallback = step.kind.lowercase().replaceFirstChar { it.uppercase() }
+        val label = sanitizeIntervalsLabel(step.label, fallback)
         val measure = formatDuration(step.duration)
         val target = step.target?.let { formatTarget(it, isSwim) }
             ?: step.hrZone?.let { "Z${it} HR" }
@@ -350,12 +381,17 @@ object IntervalsMapping {
         }
         is Target.Pace -> {
             val unit = if (isSwim || t.unit.equals("sec_per_100m", ignoreCase = true)) "/100m Pace" else "/km Pace"
-            val lo = t.min?.roundToInt()?.let { formatPace(it) }
-            val hi = t.max?.roundToInt()?.let { formatPace(it) }
+            val minSec = t.min?.roundToInt()
+            val maxSec = t.max?.roundToInt()
             when {
-                lo != null && hi != null && lo != hi -> "$lo-$hi$unit"
-                lo != null -> "$lo$unit"
-                hi != null -> "$hi$unit"
+                minSec != null && maxSec != null -> {
+                    val slower = formatPace(maxOf(minSec, maxSec))
+                    val faster = formatPace(minOf(minSec, maxSec))
+                    // Intervals.icu expects pace ranges as slower-faster (low to high intensity)
+                    if (slower == faster) "$faster$unit" else "$slower-$faster$unit"
+                }
+                minSec != null -> "${formatPace(minSec)}$unit"
+                maxSec != null -> "${formatPace(maxSec)}$unit"
                 !t.zoneLabel.isNullOrBlank() -> "${t.zoneLabel} Pace"
                 else -> null
             }

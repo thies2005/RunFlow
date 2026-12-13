@@ -819,15 +819,30 @@ class SyncManager(
             end = today.toString(),
             scope = ReadinessRequestScope(generation, scope.origin, scope.userId),
         )
+        val daysNeedingScore = mutableListOf<LocalDate>()
         applyReadinessResponse(scope, generation) {
             db.withTransaction {
                 for (dto in history) {
                     val current = db.dailyEntryDao().byDate(dto.date)
                     val merged = reconcileReadiness(scope.storageKey, current, dto)
-                    if (merged != null && merged != current) db.dailyEntryDao().upsert(merged)
+                    if (merged != null && merged != current) {
+                        db.dailyEntryDao().upsert(merged)
+                    }
+                    val effective = merged ?: current
+                    if (effective != null && effective.score == null &&
+                        (effective.restingHr != null || effective.hrvMs != null || effective.sleepMinutes != null)
+                    ) {
+                        runCatching { LocalDate.parse(effective.date) }.getOrNull()?.let { daysNeedingScore += it }
+                    }
                 }
             }
             settings.markReadinessHistoryPulled(scope.storageKey, System.currentTimeMillis())
+        }
+        if (daysNeedingScore.isNotEmpty()) {
+            val series = repository.dailyLoadSeries()
+            for (day in daysNeedingScore.distinct()) {
+                repository.recomputeDailyReadiness(day, loadSeries = series)
+            }
         }
         if (uploadsAllowed()) pushDirtyReadiness()
     }

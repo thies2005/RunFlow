@@ -295,4 +295,45 @@ class IntervalsBridgeTest {
         assertFalse(Regex("\\b100m\\b").containsMatchIn(desc))
         assertFalse(Regex("\\b50m\\b").containsMatchIn(desc))
     }
+
+    @Test
+    fun `formatWorkoutForIntervals sanitizes meter tokens from labels and orders pace ranges slower-faster`() {
+        val structured = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(
+                    kind = "work",
+                    label = "800m interval",
+                    duration = Duration.Distance(800.0),
+                    target = Target.Pace(unit = "sec_per_km", min = 300.0, max = 330.0),
+                ),
+            ),
+        )
+        val workout = WorkoutEntity(
+            id = "wk-45",
+            goalId = "g1",
+            scheduledDate = 1_796_889_600_000L,
+            scheduledDateLocal = "2026-12-20",
+            workoutType = "INTERVALS",
+            sport = "RUN",
+            description = "6x800m Intervals",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), structured),
+            phase = "BUILD",
+            targetDistanceKm = 8.0,
+            targetPaceSecPerKm = null,
+            targetDurationSec = 2700,
+        )
+        val desc = IntervalsMapping.formatWorkoutForIntervals(workout)
+        assertEquals("- interval 800mtr 5:30-5:00/km Pace", desc)
+
+        val fallbackWorkout = workout.copy(
+            id = "wk-46",
+            description = "Easy 8km + 4x100m Strides",
+            structuredStepsJson = null,
+            targetDurationSec = null,
+            targetDistanceKm = 8.0,
+        )
+        val fallbackDesc = IntervalsMapping.formatWorkoutForIntervals(fallbackWorkout)
+        assertEquals("- Easy Strides 8km", fallbackDesc)
+        assertFalse(Regex("\\b100m\\b").containsMatchIn(fallbackDesc))
+    }
 }

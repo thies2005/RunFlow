@@ -164,6 +164,11 @@ fun DashboardScreen(
         intervalsConnected = runCatching { container.intervalsBridge.status().connected }.getOrDefault(false)
         pushedToIntervalsIds = runCatching { container.intervalsBridge.pushedWorkoutIds() }.getOrDefault(emptySet())
     }
+    LaunchedEffect(selectedWorkoutId) {
+        if (selectedWorkoutId != null) {
+            pushedToIntervalsIds = runCatching { container.intervalsBridge.pushedWorkoutIds() }.getOrDefault(emptySet())
+        }
+    }
     val now = remember { System.currentTimeMillis() }
     val showLoginPrompt = auth.initialized && !loginPromptHidden && LoginPrompt.shouldShow(
         loggedIn = auth.loggedIn,
@@ -177,8 +182,25 @@ fun DashboardScreen(
         value = container.repository.analytics(365)
     }
 
-    // ---- recovery square input: today's entry ----
-    val todayEntry by container.repository.dailyEntryFlow(today).collectAsState(initial = null)
+    // ---- recovery square input: today's entry (or latest recent synced entry, matching RecoveryAnalyticsTab) ----
+    val recentDailyEntries by container.repository.dailyEntryRangeFlow(today.minusDays(7), today)
+        .collectAsState(initial = emptyList())
+    val todayEntry = remember(recentDailyEntries, today) {
+        recentDailyEntries.find { it.date == today.toString() }
+            ?: recentDailyEntries.lastOrNull {
+                it.score != null || it.restingHr != null || it.hrvMs != null || it.sleepMinutes != null
+            }
+    }
+    LaunchedEffect(todayEntry?.date, todayEntry?.score, todayEntry?.updatedAt) {
+        val e = todayEntry ?: return@LaunchedEffect
+        val hasBiometrics = e.restingHr != null || e.hrvMs != null || e.sleepMinutes != null ||
+            e.exhaustionLevel != null || e.muscleSoreness != null || e.stressLevel != null
+        if (e.score == null && hasBiometrics) {
+            runCatching { LocalDate.parse(e.date) }.getOrNull()?.let { day ->
+                container.repository.recomputeDailyReadiness(day)
+            }
+        }
+    }
 
     var hidePlanReminder by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val weekStart = today.with(DayOfWeek.MONDAY)
@@ -331,12 +353,23 @@ fun DashboardScreen(
                                 Text(
                                     when {
                                         entry == null -> "Tap to log how you feel"
-                                        entry.restingHr != null || entry.hrvMs != null ->
-                                            listOfNotNull(
+                                        else -> {
+                                            val dayPrefix = when (entry.date) {
+                                                today.toString() -> null
+                                                today.minusDays(1).toString() -> "Yesterday"
+                                                else -> runCatching { Format.date(LocalDate.parse(entry.date)) }.getOrNull()
+                                            }
+                                            val vitals = listOfNotNull(
                                                 entry.restingHr?.let { "$it bpm" },
                                                 entry.hrvMs?.let { "${it.roundToInt()} ms" },
                                             ).joinToString(" · ")
-                                        else -> "No vitals yet"
+                                            when {
+                                                dayPrefix != null && vitals.isNotEmpty() -> "$dayPrefix · $vitals"
+                                                vitals.isNotEmpty() -> vitals
+                                                dayPrefix != null -> "$dayPrefix · tap for details"
+                                                else -> "Tap for recovery details"
+                                            }
+                                        }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

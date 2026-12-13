@@ -183,4 +183,39 @@ describe('Intervals.icu integration helpers', () => {
         expect(text).not.toMatch(/\b400m\b/);
         expect(text).not.toMatch(/\b100m\b/);
     });
+
+    it('sanitizes bare meter/duration tokens from labels & fallback descriptions and orders pace ranges slower-faster', () => {
+        const structuredText = formatWorkoutForIntervals({
+            description: '6x800m Intervals',
+            workoutType: 'INTERVALS',
+            sport: 'RUN',
+            targetDuration: 2700,
+            structuredSteps: {
+                version: 2,
+                source: 'builder',
+                sport: 'RUN',
+                steps: [
+                    {
+                        kind: 'work',
+                        label: '800m interval',
+                        duration: { type: 'distance', meters: 800 },
+                        target: { type: 'pace', unit: 'sec_per_km', min: 300, max: 330 },
+                    },
+                ],
+            },
+        });
+        expect(structuredText).toContain('- interval 800mtr 5:30-5:00/km Pace');
+        expect(structuredText).not.toMatch(/\b800m\b/);
+
+        const fallbackText = formatWorkoutForIntervals({
+            description: 'Easy 8km + 4x100m Strides',
+            workoutType: 'EASY',
+            sport: 'RUN',
+            targetDuration: null,
+            targetDistance: 8000,
+            structuredSteps: null,
+        });
+        expect(fallbackText).toBe('- Easy Strides 8km');
+        expect(fallbackText).not.toMatch(/\b100m\b/);
+    });
 });

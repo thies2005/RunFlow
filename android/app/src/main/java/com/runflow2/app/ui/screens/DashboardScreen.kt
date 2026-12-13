@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DirectionsRun
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Flag
@@ -40,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -98,6 +100,7 @@ import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.plan.AdaptationMode
 import com.runflow2.app.domain.plan.SmartScheduler
 import com.runflow2.app.domain.plan.TriathlonTimeEstimator
+import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import com.runflow2.app.domain.readiness.DataConfidence
 import com.runflow2.app.domain.readiness.ReadinessResult
 import com.runflow2.app.domain.readiness.ReadinessScoring
@@ -152,6 +155,7 @@ fun DashboardScreen(
     var showCustomization by remember { mutableStateOf(false) }
     var showCompleteSheetForWorkout by remember { mutableStateOf<com.runflow2.app.data.db.WorkoutEntity?>(null) }
     var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteConfirmWorkout by remember { mutableStateOf<com.runflow2.app.data.db.WorkoutEntity?>(null) }
     var intervalsConnected by remember { mutableStateOf(false) }
     var pushingToIntervals by remember { mutableStateOf(false) }
 
@@ -609,7 +613,11 @@ fun DashboardScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            if (w.adaptationType == "REDUCE") "Adapted: Volume reduced (-25%)" else "Adapted: Rescheduled",
+                                            when {
+                                                w.adaptationType == "REDUCE" && w.description.startsWith("[Swapped to Easy]") -> "Adapted: Swapped to Easy"
+                                                w.adaptationType == "REDUCE" -> "Adapted: Volume reduced (-25%)"
+                                                else -> "Adapted: Rescheduled"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.Medium,
                                             modifier = Modifier.weight(1f),
@@ -667,6 +675,19 @@ fun DashboardScreen(
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                        }
+                                        if (type != WorkoutType.REST) {
+                                            IconButton(
+                                                onClick = { onEditIntervals(w.id) },
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.Edit,
+                                                    contentDescription = "Edit intervals",
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -750,12 +771,15 @@ fun DashboardScreen(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
+                                                    val isSwapToEasy = readinessResult.adaptationType == com.runflow2.app.domain.readiness.AdaptationType.SWAP_TO_EASY
                                                     OutlinedButton(
                                                         onClick = {
                                                             scope.launch {
-                                                                container.repository.applyWorkoutAdaptation(w.id, AdaptationMode.REDUCE)
+                                                                val adaptMode = if (isSwapToEasy) AdaptationMode.SWAP_TO_EASY else AdaptationMode.REDUCE
+                                                                val snackbarMsg = if (isSwapToEasy) "Swapped to Easy" else "Workout volume reduced by 25%"
+                                                                container.repository.applyWorkoutAdaptation(w.id, adaptMode)
                                                                 val res = snackbarHostState.showSnackbar(
-                                                                    message = "Workout volume reduced by 25%",
+                                                                    message = snackbarMsg,
                                                                     actionLabel = "Undo",
                                                                     duration = SnackbarDuration.Short,
                                                                 )
@@ -1011,11 +1035,16 @@ fun DashboardScreen(
         val revisioned = activeGoal?.let { it.isLocalOnly || it.revisionedMoveAvailable } == true
         val legacyShift = activeGoal?.requireWorkoutRevisions == false && !revisioned
         val revisionlessWritesBlocked = activeGoal?.requireWorkoutRevisions == true && activeGoal?.isLocalOnly != true
+        val activeVdot = activeGoal?.vdotAtCreation
+            ?: profile?.let { vdotFromThresholdPaceSecPerKm(it.thresholdPaceSecPerKm.toDouble()) }
+            ?: 45.0
         ModalBottomSheet(onDismissRequest = { selectedWorkoutId = null }) {
             WorkoutActionSheet(
                 workspaceStorageKey = container.workspace.storageKey,
                 workout = liveWorkout,
                 unit = unit,
+                ftpWatts = settings.ftpWatts,
+                vdot = activeVdot,
                 onStart = {
                     selectedWorkoutId = null
                     onStartWorkout(liveWorkout.id)
@@ -1052,7 +1081,7 @@ fun DashboardScreen(
                     else -> null
                 },
                 onDelete = {
-                    scope.launch { container.repository.deleteWorkout(liveWorkout.id) }
+                    deleteConfirmWorkout = liveWorkout
                     selectedWorkoutId = null
                 },
                 onSaveEdit = { updated ->
@@ -1092,6 +1121,29 @@ fun DashboardScreen(
                 revisionlessWritesBlocked = revisionlessWritesBlocked,
             )
         }
+    }
+
+    deleteConfirmWorkout?.let { target ->
+        val label = target.customName?.takeIf { it.isNotBlank() }
+            ?: runCatching { WorkoutType.valueOf(target.workoutType).label }.getOrDefault(target.workoutType)
+        AlertDialog(
+            onDismissRequest = { deleteConfirmWorkout = null },
+            title = { Text("Delete workout?") },
+            text = { Text("Remove \"$label\" from your training plan?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteConfirmWorkout = null
+                        scope.launch { container.repository.deleteWorkout(target.id) }
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmWorkout = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 

@@ -285,6 +285,26 @@ object IntervalsMapping {
     private val RPE_IN_LABEL_REGEX = Regex("\\bRPE\\s+\\d", RegexOption.IGNORE_CASE)
     private val VALID_ZONE_KEY_REGEX = Regex("^Z[1-6]$")
 
+    fun resolveIntervalsEventTarget(workout: WorkoutEntity): String? {
+        val intervalsType = intervalsWorkoutType(workout)
+        val structured = workout.structuredStepsJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { Api.json.decodeFromString(StructuredWorkoutV2.serializer(), raw) }.getOrNull()
+        }
+        if (structured != null && structured.steps.isNotEmpty()) {
+            return when (resolveWorkoutTargetMode(structured.steps, intervalsType)) {
+                IntervalsTargetMode.PACE -> "PACE"
+                IntervalsTargetMode.HR -> "HR"
+                IntervalsTargetMode.POWER -> "POWER"
+                IntervalsTargetMode.NOTES -> null
+            }
+        }
+        return when (intervalsType) {
+            "WeightTraining" -> null
+            "Ride" -> "POWER"
+            else -> "HR"
+        }
+    }
+
     fun buildEventPayload(
         workout: WorkoutEntity,
         zone: ZoneId = ZoneId.systemDefault(),
@@ -306,6 +326,7 @@ object IntervalsMapping {
             type = intervalsWorkoutType(workout),
             name = title,
             description = formatWorkoutForIntervals(workout, trainingPaces),
+            target = resolveIntervalsEventTarget(workout),
             externalId = "runflow-${workout.id}",
         )
     }

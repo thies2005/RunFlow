@@ -460,5 +460,11 @@ class IntervalsBridgeTest {
             targetDistanceKm = null,
         )
         assertEquals("- Quick Shakeout 2m Z2 HR", IntervalsMapping.formatWorkoutForIntervals(fallback90s))
+
+        // Event payload sets explicit Intervals.icu `target` enum ("PACE" | "HR" | "POWER" | null)
+        assertEquals("PACE", IntervalsMapping.buildEventPayload(baseWorkout, trainingPaces = TrainingPaces(45.0)).target)
+        assertEquals("HR", IntervalsMapping.buildEventPayload(fallback90s).target)
+        assertEquals("POWER", IntervalsMapping.buildEventPayload(fallback90s.copy(sport = "BIKE", workoutType = "RIDE")).target)
+        assertEquals(null, IntervalsMapping.buildEventPayload(strengthWorkout).target)
     }
 }

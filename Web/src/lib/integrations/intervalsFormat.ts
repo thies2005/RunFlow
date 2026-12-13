@@ -605,6 +605,33 @@ function renderStepsToIntervalsText(
     return blocks.join('\n\n').trim();
 }
 
+export type IntervalsEventTarget = 'PACE' | 'HR' | 'POWER';
+
+/**
+ * Resolves the Intervals.icu Event `target` enum ("PACE" | "HR" | "POWER")
+ * matching the single-target mode emitted by `formatWorkoutForIntervals`.
+ * Returns undefined for Strength ("notes") workouts so no bogus target is sent.
+ */
+export function resolveIntervalsEventTarget(workout: {
+    workoutType: string;
+    sport?: string | null;
+    structuredSteps?: unknown;
+}): IntervalsEventTarget | undefined {
+    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    const parsed = workout.structuredSteps
+        ? parseStructuredWorkout(workout.structuredSteps, resolvedSport)
+        : null;
+    if (parsed && parsed.steps.length > 0) {
+        const mode = resolveWorkoutTargetMode(parsed.steps, resolvedSport);
+        if (mode === 'pace') return 'PACE';
+        if (mode === 'hr') return 'HR';
+        if (mode === 'power') return 'POWER';
+        return undefined;
+    }
+    if (resolvedSport === 'STRENGTH') return undefined;
+    return resolvedSport === 'BIKE' ? 'POWER' : 'HR';
+}
+
 export function formatWorkoutForIntervals(
     workout: {
         description: string;

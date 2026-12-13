@@ -78,8 +78,56 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             type: 'Ride',
             name: 'Easy Z2 Spin',
             description: '- Spin 40m 60%',
+            target: 'POWER',
             external_id: 'runflow-w_123',
         });
+
+        const paceRunPayload = buildIntervalsEventPayload({
+            id: 'w_run_pace',
+            description: 'Walk-Run',
+            workoutType: 'INTERVALS',
+            sport: 'RUN',
+            scheduledDate: new Date('2026-12-19T00:00:00Z'),
+            scheduledDateLocal: new Date('2026-12-19T00:00:00Z'),
+            targetDuration: 1920,
+            targetDistance: 4000,
+            structuredSteps: {
+                version: 2,
+                source: 'mcp',
+                sport: 'RUN',
+                steps: [
+                    { kind: 'work', label: 'Easy Run', duration: { type: 'distance', meters: 400 }, target: { type: 'pace', unit: 'sec_per_km', min: 320, max: 355 } },
+                    { kind: 'recovery', label: 'Walk', duration: { type: 'distance', meters: 100 }, target: { type: 'hr', zone: 1 } },
+                ],
+            },
+        });
+        expect(paceRunPayload.target).toBe('PACE');
+
+        const hrRunPayload = buildIntervalsEventPayload({
+            id: 'w_run_hr',
+            description: 'Easy HR Run',
+            workoutType: 'EASY',
+            sport: 'RUN',
+            scheduledDate: new Date('2026-12-20T00:00:00Z'),
+            scheduledDateLocal: new Date('2026-12-20T00:00:00Z'),
+            targetDuration: 1800,
+            targetDistance: null,
+            structuredSteps: null,
+        });
+        expect(hrRunPayload.target).toBe('HR');
+
+        const strengthPayload = buildIntervalsEventPayload({
+            id: 'w_str',
+            description: 'Core',
+            workoutType: 'STRENGTH',
+            sport: 'STRENGTH',
+            scheduledDate: new Date('2026-12-21T00:00:00Z'),
+            scheduledDateLocal: new Date('2026-12-21T00:00:00Z'),
+            targetDuration: 1800,
+            targetDistance: null,
+            structuredSteps: null,
+        });
+        expect('target' in strengthPayload).toBe(false);
     });
 
     it('pushes upcoming non-REST workouts via single bulk upsert request within exact 14-day window', async () => {

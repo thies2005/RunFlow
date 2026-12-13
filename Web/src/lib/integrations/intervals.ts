@@ -17,9 +17,10 @@ import {
     validateIntervalsAthleteId,
     mapIntervalsSport,
     formatWorkoutForIntervals,
+    resolveIntervalsEventTarget,
 } from '@/lib/integrations/intervalsFormat';
 
-export { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals };
+export { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals, resolveIntervalsEventTarget };
 
 const INTERVALS_BASE = 'https://intervals.icu';
 const INTERVALS_ALLOWED_URLS = [INTERVALS_BASE];
@@ -546,12 +547,15 @@ export function buildIntervalsEventPayload(
         .trim()
         .slice(0, 120);
 
+    const target = resolveIntervalsEventTarget(workout);
+
     return {
         category: 'WORKOUT' as const,
         start_date_local: `${dateIso}T07:00:00`,
         type,
         name: title,
         description: formatWorkoutForIntervals(workout, { trainingPaces }),
+        ...(target ? { target } : {}),
         external_id: `runflow-${workout.id}`,
     };
 }

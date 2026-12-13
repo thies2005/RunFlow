@@ -61,6 +61,7 @@ data class IntervalsEventPayload(
     val type: String,
     val name: String,
     val description: String,
+    val target: String? = null,
     @SerialName("external_id") val externalId: String,
 )
 

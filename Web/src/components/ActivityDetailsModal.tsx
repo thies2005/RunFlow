@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import type { ActivityListItem, WorkoutType, Activity } from '@/lib/types';
 import InteractiveStreamsChart from './InteractiveStreamsChart';
 import ActivityRoute from './ActivityRoute';
@@ -77,6 +78,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     const [isEditingName, setIsEditingName] = useState(false);
     const [name, setName] = useState('');
     const [isSavingName, setIsSavingName] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
     const [detailedActivity, setDetailedActivity] = useState<Activity | null>(null);
     const [cyclingSettings, setCyclingSettings] = useState<{ weightKg: number | null; ftpWatts: number | null } | null>(null);
     const [isLoadingDetails, setIsLoadingDetails] = useState(true);
@@ -106,6 +108,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
             setIsLoadingFeedback(false);
             setIsGeneratingFeedback(false);
             setFeedbackError(null);
+            setSaveError(null);
             // Prevent body scroll when modal is open
             document.body.style.overflow = 'hidden';
 
@@ -183,6 +186,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     const handleTypeChange = useCallback(async (newType: WorkoutType) => {
         if (!activity) return;
         const previousType = trainingType;
+        setSaveError(null);
         setTrainingType(newType); // Optimistic update
         setIsUpdatingType(true);
         try {
@@ -191,10 +195,16 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ trainingType: newType }),
             });
-            if (!res.ok) throw new Error('Failed to update type');
+            if (!res.ok) {
+                const errData = await res.json().catch(() => null);
+                throw new Error(errData?.error || 'Failed to update workout type');
+            }
         } catch (error) {
             console.error('Failed to update training type:', error);
             setTrainingType(previousType); // Revert on error
+            const msg = error instanceof Error ? error.message : 'Failed to update workout type';
+            setSaveError(msg);
+            toast.error(msg);
         } finally {
             setIsUpdatingType(false);
         }
@@ -203,6 +213,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     const handleSaveName = useCallback(async () => {
         if (!activity || !name.trim()) return;
 
+        setSaveError(null);
         setIsSavingName(true);
         try {
             const res = await fetch(`/api/activities/${activity.id}`, {
@@ -211,13 +222,18 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                 body: JSON.stringify({ name: name.trim() }),
             });
 
-            if (!res.ok) throw new Error('Failed to update name');
+            if (!res.ok) {
+                const errData = await res.json().catch(() => null);
+                throw new Error(errData?.error || 'Failed to update activity name');
+            }
 
             setIsEditingName(false);
             router.refresh(); // Refresh server components to show new name globally
         } catch (error) {
             console.error('Failed to update name:', error);
-            // Optionally add toast here
+            const msg = error instanceof Error ? error.message : 'Failed to update activity name';
+            setSaveError(msg);
+            toast.error(msg);
         } finally {
             setIsSavingName(false);
         }
@@ -332,7 +348,8 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     if (!isOpen || !activity || !mounted) return null;
 
     const WORKOUT_TYPES: WorkoutType[] = [
-        'EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'FARTLEK', 'REPETITIONS', 'RECOVERY', 'RACE', 'REST'
+        'EASY', 'LONG_RUN', 'TEMPO', 'INTERVALS', 'FARTLEK', 'REPETITIONS',
+        'RECOVERY', 'RACE', 'REST', 'RIDE', 'SWIM', 'STRENGTH', 'BRICK', 'OTHER',
     ];
 
     // Helper to format duration
@@ -440,6 +457,14 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                 </div>
 
                 <div className="p-6 overflow-y-auto custom-scrollbar">
+                    {saveError && (
+                        <div className="mb-4 p-3 bg-negative/10 border border-negative/20 text-negative text-sm rounded-md flex items-center justify-between" role="alert">
+                            <span>{saveError}</span>
+                            <button onClick={() => setSaveError(null)} className="hover:bg-negative/20 p-1 rounded-md transition-colors" aria-label="Dismiss error">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                    )}
                     {/* Actions Row */}
                     <div className="flex flex-wrap items-center gap-4 mb-6">
                         <Link
@@ -481,13 +506,9 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                                 >
                                     {WORKOUT_TYPES.map(type => (
                                         <option key={type} value={type} className="bg-background-secondary text-foreground">
-                                            {type.replace('_', ' ')}
+                                            {type.replace(/_/g, ' ')}
                                         </option>
                                     ))}
-                                    <option value="RIDE" className="bg-background-secondary text-foreground">RIDE</option>
-                                    <option value="SWIM" className="bg-background-secondary text-foreground">SWIM</option>
-                                    <option value="STRENGTH" className="bg-background-secondary text-foreground">STRENGTH</option>
-                                    <option value="OTHER" className="bg-background-secondary text-foreground">OTHER</option>
                                 </select>
                             </div>
                         </div>

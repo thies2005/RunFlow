@@ -21,7 +21,7 @@ type ActivityWhereClause = {
     userId: string;
     type?: ActivityType;
     distance?: { gte: number };
-    startDate?: { gte: Date };
+    startDate?: { gte?: Date; lte?: Date };
     stravaId?: { gt?: bigint; lt?: bigint };
     source?: string | { in: string[] };
     OR?: Array<Record<string, unknown>>;
@@ -56,6 +56,8 @@ export async function GET(request: NextRequest) {
         const type = searchParams.get('type');
         const raceEligible = searchParams.get('raceEligible') === 'true';
         const source = searchParams.get('source');
+        const startDateParam = searchParams.get('startDate');
+        const endDateParam = searchParams.get('endDate');
 
         const where: ActivityWhereClause = { userId: session.user.id };
         if (source === 'strava') where.stravaId = { gt: BigInt(0) };
@@ -69,6 +71,25 @@ export async function GET(request: NextRequest) {
             const upperType = type.toUpperCase() as ActivityType;
             if (validTypes.includes(upperType)) {
                 where.type = upperType;
+            }
+        }
+
+        if (startDateParam || endDateParam) {
+            const dateFilter: { gte?: Date; lte?: Date } = {};
+            if (startDateParam) {
+                const parsedStart = new Date(startDateParam);
+                if (!Number.isNaN(parsedStart.getTime())) {
+                    dateFilter.gte = parsedStart;
+                }
+            }
+            if (endDateParam) {
+                const parsedEnd = new Date(endDateParam);
+                if (!Number.isNaN(parsedEnd.getTime())) {
+                    dateFilter.lte = parsedEnd;
+                }
+            }
+            if (dateFilter.gte || dateFilter.lte) {
+                where.startDate = dateFilter;
             }
         }
 

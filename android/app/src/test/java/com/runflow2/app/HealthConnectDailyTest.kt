@@ -259,6 +259,40 @@ class HealthConnectDailyTest {
         assertEquals(6 * 60, agg[wake]!!.lightMinutes)
     }
 
+    @Test
+    fun `split overnight sleep segments coalesce across a 35 minute gap while isolated afternoon nap stays dropped`() {
+        val wake = LocalDate.parse("2026-10-07")
+        val firstHalf = HealthConnectMapping.toSleepSession(
+            startEpochMs = ms("2026-10-06", 23, 0),
+            endEpochMs = ms("2026-10-07", 1, 30), // 2.5 h (< 3 h alone)
+            stages = listOf(
+                HcSleepStage(ms("2026-10-06", 23, 0), ms("2026-10-07", 0, 30), HcSleepStageKind.DEEP),
+                HcSleepStage(ms("2026-10-07", 0, 30), ms("2026-10-07", 1, 30), HcSleepStageKind.LIGHT),
+            ),
+        )
+        val secondHalf = HealthConnectMapping.toSleepSession(
+            startEpochMs = ms("2026-10-07", 2, 5), // 35 min gap
+            endEpochMs = ms("2026-10-07", 4, 35),  // 2.5 h (< 3 h alone)
+            stages = listOf(
+                HcSleepStage(ms("2026-10-07", 2, 5), ms("2026-10-07", 3, 5), HcSleepStageKind.REM),
+                HcSleepStage(ms("2026-10-07", 3, 5), ms("2026-10-07", 4, 35), HcSleepStageKind.LIGHT),
+            ),
+        )
+        val afternoonNap = HealthConnectMapping.toSleepSession(
+            startEpochMs = ms("2026-10-07", 15, 0),
+            endEpochMs = ms("2026-10-07", 16, 0), // 1 h nap, > 90 min gap
+            stages = listOf(
+                HcSleepStage(ms("2026-10-07", 15, 0), ms("2026-10-07", 16, 0), HcSleepStageKind.LIGHT),
+            ),
+        )
+        val agg = HealthConnectMapping.aggregateSleep(listOf(secondHalf, afternoonNap, firstHalf), utc)
+        assertEquals(setOf(wake), agg.keys)
+        assertEquals(300, agg[wake]!!.sleepMinutes)
+        assertEquals(90, agg[wake]!!.deepMinutes)
+        assertEquals(60, agg[wake]!!.remMinutes)
+        assertEquals(150, agg[wake]!!.lightMinutes)
+    }
+
     // ---- mergeIntoEntry ----
 
     private val day = LocalDate.parse("2026-10-07")

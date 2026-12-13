@@ -458,6 +458,7 @@ fun buildStructuredStepsForWorkout(
         return StructuredWorkoutV2(
             version = 2,
             source = "engine",
+            sport = "BIKE",
             steps = listOf(
                 StructuredStep(
                     kind = "steady",
@@ -495,6 +496,7 @@ fun buildStructuredStepsForWorkout(
         return StructuredWorkoutV2(
             version = 2,
             source = "engine",
+            sport = "BIKE",
             steps = listOf(
                 StructuredStep(
                     kind = "warmup",

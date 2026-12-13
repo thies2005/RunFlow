@@ -14,7 +14,7 @@ describe('self-hosted mobile Strava callback', () => {
     });
     it('routes a valid PKCE state through the configured host and custom scheme', async () => {
         process.env.NEXTAUTH_URL = 'https://training.example.org';
-        process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+        process.env.ENCRYPTION_KEY = Buffer.alloc(32, 0x61).toString('base64');
         const challenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
         const state = `android_${Date.now()}_abcdef_${challenge}`;
         const response = await GET(new NextRequest(`https://training.example.org/api/auth/strava/callback?code=abc&state=${state}`));
@@ -34,7 +34,7 @@ describe('self-hosted mobile Strava callback', () => {
     });
     it('rejects 3-part legacy mobile state without PKCE challenge', async () => {
         process.env.NEXTAUTH_URL = 'https://training.example.org';
-        process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+        process.env.ENCRYPTION_KEY = Buffer.alloc(32, 0x61).toString('base64');
         const state = `android_${Date.now()}_abcdef`;
         const response = await GET(new NextRequest(`https://training.example.org/api/auth/strava/callback?code=abc&state=${state}`));
         expect(response.headers.get('location')).toContain('error=invalid_state');

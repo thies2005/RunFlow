@@ -135,7 +135,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                     }
                     controller.gpsSmoothingEnabled = smoothing
                     controller.start(workout, resolvedSteps = steps)
-                    startGps()
+                    if (sportType != "WORKOUT") startGps()
                     startStepSensor()
                     startTicker()
                     collectVoice()

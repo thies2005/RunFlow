@@ -49,8 +49,10 @@ export async function HEAD() {
         const timeoutPromise = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error('Database health check timed out')), 4500);
         });
+        const queryPromise = prisma.$queryRaw`SELECT 1`;
+        queryPromise.catch(() => {});
         await Promise.race([
-            prisma.$queryRaw`SELECT 1`,
+            queryPromise,
             timeoutPromise,
         ]);
         return new NextResponse(null, { status: 200 });

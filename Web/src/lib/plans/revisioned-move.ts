@@ -75,7 +75,7 @@ export function revisionedMoveAvailable(goal: { requireWorkoutRevisions?: boolea
 }
 
 export function revisionedEditAvailable(goal: { requireWorkoutRevisions?: boolean }) {
-    return goal.requireWorkoutRevisions === true || process.env.RUNFLOW_REVISIONED_WORKOUT_MOVE === 'true';
+    return revisionedMoveAvailable(goal);
 }
 
 export function goalScheduleFields(goal: {

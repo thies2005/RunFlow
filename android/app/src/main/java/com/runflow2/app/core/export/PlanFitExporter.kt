@@ -264,7 +264,7 @@ object PlanFitExporter {
                         targetType = TARGET_HEART_RATE
                         if (t.minBpm != null || t.maxBpm != null) {
                             val minB = (t.minBpm ?: t.maxBpm ?: 140.0).roundToInt().toLong()
-                            val maxB = (t.maxBpm ?: t.minBpm ?: 160.0).roundToInt().toLong()
+                            val maxB = (t.maxBpm ?: t.minBpm ?: 160.0).roundToInt().toLong().coerceAtLeast(minB)
                             targetLow = minB + 100L
                             targetHigh = maxB + 100L
                         } else if (t.zone != null) {
@@ -277,7 +277,7 @@ object PlanFitExporter {
                         if (t.minWatts != null || t.maxWatts != null) {
                             targetType = TARGET_POWER
                             val minW = (t.minWatts ?: t.maxWatts ?: ftpWatts.toDouble()).roundToInt().toLong()
-                            val maxW = (t.maxWatts ?: t.minWatts ?: ftpWatts.toDouble()).roundToInt().toLong()
+                            val maxW = (t.maxWatts ?: t.minWatts ?: ftpWatts.toDouble()).roundToInt().toLong().coerceAtLeast(minW)
                             targetLow = minW + 1000L
                             targetHigh = maxW + 1000L
                         } else if (t.ftpPercent != null && t.ftpPercent > 0.0) {

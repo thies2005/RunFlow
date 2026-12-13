@@ -525,7 +525,8 @@ describe('buildUserContext permission gating', () => {
         expect(ctx.healthRecovery?.readiness?.compositeScore).toBe(79);
         expect(ctx.healthRecovery?.readiness?.hrv).toBe(64);
         expect(ctx.healthRecovery?.readiness?.sleepHours).toBe(7.2);
-        expect(ctx.healthRecovery?.readiness?.restingHr).toBe(49);
+        // accessHeartRateData is false above, so restingHr must be withheld
+        expect(ctx.healthRecovery?.readiness?.restingHr).toBeUndefined();
         expect(ctx.healthRecovery?.dailyHealth?.steps).toBe(8200);
         expect(ctx.healthRecovery?.dailyHealth?.waterIntake).toBe(1750);
         expect(ctx.healthRecovery?.fasting?.isActive).toBe(true);

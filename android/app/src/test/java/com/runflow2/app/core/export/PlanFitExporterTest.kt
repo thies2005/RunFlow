@@ -191,10 +191,18 @@ class PlanFitExporterTest {
             }
         """.trimIndent()
         val single = PlanFitExporter.buildStepDescriptors(
-            targetDistanceKm = null,
-            targetPaceSecPerKm = null,
-            targetDurationSec = null,
-            WorkoutEntity(id = "r1", goalId = "g1", scheduledDate = 0L, workoutType = "INTERVALS", phase = "BUILD", description = "", structuredStepsJson = jsonSingle)
+            WorkoutEntity(
+                id = "r1",
+                goalId = "g1",
+                scheduledDate = 0L,
+                workoutType = "INTERVALS",
+                phase = "BUILD",
+                description = "",
+                targetDistanceKm = null,
+                targetPaceSecPerKm = null,
+                targetDurationSec = null,
+                structuredStepsJson = jsonSingle,
+            )
         )
         assertEquals(1, single.size)
         assertEquals("Rep", single[0].name)
@@ -214,10 +222,18 @@ class PlanFitExporterTest {
             }
         """.trimIndent()
         val twice = PlanFitExporter.buildStepDescriptors(
-            targetDistanceKm = null,
-            targetPaceSecPerKm = null,
-            targetDurationSec = null,
-            WorkoutEntity(id = "r2", goalId = "g1", scheduledDate = 0L, workoutType = "INTERVALS", phase = "BUILD", description = "", structuredStepsJson = jsonTwice)
+            WorkoutEntity(
+                id = "r2",
+                goalId = "g1",
+                scheduledDate = 0L,
+                workoutType = "INTERVALS",
+                phase = "BUILD",
+                description = "",
+                targetDistanceKm = null,
+                targetPaceSecPerKm = null,
+                targetDurationSec = null,
+                structuredStepsJson = jsonTwice,
+            )
         )
         assertEquals(3, twice.size)
         assertEquals("Set Rest", twice[1].name)
@@ -240,10 +256,18 @@ class PlanFitExporterTest {
             }
         """.trimIndent()
         val four = PlanFitExporter.buildStepDescriptors(
-            targetDistanceKm = null,
-            targetPaceSecPerKm = null,
-            targetDurationSec = null,
-            WorkoutEntity(id = "r4", goalId = "g1", scheduledDate = 0L, workoutType = "INTERVALS", phase = "BUILD", description = "", structuredStepsJson = jsonFour)
+            WorkoutEntity(
+                id = "r4",
+                goalId = "g1",
+                scheduledDate = 0L,
+                workoutType = "INTERVALS",
+                phase = "BUILD",
+                description = "",
+                targetDistanceKm = null,
+                targetPaceSecPerKm = null,
+                targetDurationSec = null,
+                structuredStepsJson = jsonFour,
+            )
         )
         assertEquals(4, four.size)
         assertEquals("Set Rest", four[1].name)

@@ -202,6 +202,17 @@ export function assertSafeSqlContent(content: string): void {
       }
     }
 
+    // Reject set_config('standard_conforming_strings', ...) unless set to on/true/1
+    const setConfigScsMatch = normalized.match(
+      /\bset_config\s*\(\s*['"]standard_conforming_strings['"]\s*,\s*['"]?([^'",)]+)['"]?/i
+    )
+    if (setConfigScsMatch) {
+      const rawVal = setConfigScsMatch[1].trim().toLowerCase()
+      if (rawVal !== 'on' && rawVal !== 'true' && rawVal !== '1') {
+        throw new Error(`Rejected unsafe set_config(standard_conforming_strings) in backup at line ${currentLine}`)
+      }
+    }
+
     // Reject procedural and superuser primitives
     if (/^\s*DO\b/i.test(normalized)) {
       throw new Error(`Rejected unsafe DO block in backup at line ${currentLine}`)
@@ -297,7 +308,7 @@ export function assertSafeSqlContent(content: string): void {
         if (content[i + 1] === "'") {
           i++ // escaped ''
         } else {
-          const preserved = /^(?:on|off|true|false|0|1|c)$/i.test(state.buf) ? state.buf : '_'
+          const preserved = /^(?:on|off|true|false|0|1|c|standard_conforming_strings)$/i.test(state.buf) ? state.buf : '_'
           state = { kind: 'CODE' }
           codeStmt += `'${preserved}'`
         }
@@ -404,7 +415,7 @@ function assertSafeSqlRestoreFile(sqlFilePath: string): void {
 }
 
 async function prepareRestoreFile(fullPath: string): Promise<{ restorePath: string; cleanupPath: string | null }> {
-  if (!fullPath.endsWith('.gz')) {
+  if (!fullPath.toLowerCase().endsWith('.gz')) {
     assertSafeSqlRestoreFile(fullPath)
     return { restorePath: fullPath, cleanupPath: null }
   }
@@ -531,7 +542,7 @@ export async function restoreBackup(backupPath: string): Promise<void> {
   logger.info('[Backup] Restoring backup', { backupPath: fullPath, db: safeDbName })
 
   try {
-    if (fullPath.endsWith('.dump')) {
+    if (fullPath.toLowerCase().endsWith('.dump')) {
       const dumpStats = fs.statSync(fullPath)
       if (dumpStats.size > MAX_RESTORE_UNCOMPRESSED_BYTES) {
         throw new Error('Custom dump backup exceeds maximum restore size (500MB)')

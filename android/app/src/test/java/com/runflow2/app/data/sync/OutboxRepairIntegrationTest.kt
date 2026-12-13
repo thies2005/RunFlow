@@ -324,6 +324,7 @@ class OutboxRepairIntegrationTest {
     // ---- an explicit unlink releases the edits waiting on a consent-blocked link ----
 
     @Test fun `unlink supersedes never attempted workout updates and sends explicit null linkedActivityId`() = runBlocking {
+        settings.setUploadActivitiesEnabled(false)
         db.goalDao().upsert(goal())
         db.activityDao().upsert(activity())
         db.workoutDao().upsert(workout(activityId = "local-activity"))

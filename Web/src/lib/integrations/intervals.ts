@@ -404,7 +404,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
             : 'Sync failed';
         await prisma.syncConnection.update({
             where: { id: conn.id },
-            data: { lastSyncStatus: `ERROR: ${safeMsg}` },
+            data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${safeMsg}` },
         }).catch(() => {});
         throw err;
     }

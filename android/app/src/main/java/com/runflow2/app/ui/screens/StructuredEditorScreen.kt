@@ -1,6 +1,7 @@
 package com.runflow2.app.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -87,10 +89,42 @@ import com.runflow2.app.domain.plan.toDraft
 import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import com.runflow2.app.ui.theme.semanticColors
 import kotlinx.coroutines.launch
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class EditorNode(
+    val id: Long,
+    val node: StepNode,
+)
+
+private fun validateStepNodes(nodes: List<StepNode>): String? {
+    if (nodes.isEmpty()) return "Add at least one step before saving."
+    for (node in nodes) {
+        when (node) {
+            is StructuredStep -> {
+                when (val d = node.duration) {
+                    is Duration.Time -> if (d.seconds <= 0) return "Every time step must have duration > 0 seconds."
+                    is Duration.Distance -> if (d.meters <= 0.0) return "Every distance step must have distance > 0 meters."
+                    is Duration.LapPress -> Unit
+                }
+            }
+            is RepeatGroup -> {
+                if (node.times <= 0) return "Repeat count must be at least 1."
+                if (node.steps.isEmpty()) return "Every repeat block must contain at least one step."
+                when (val r = node.setRest) {
+                    is Duration.Time -> if (r.seconds <= 0) return "Set rest duration must be > 0 seconds."
+                    is Duration.Distance -> if (r.meters <= 0.0) return "Set rest distance must be > 0 meters."
+                    is Duration.LapPress, null -> Unit
+                }
+                validateStepNodes(node.steps)?.let { return it }
+            }
+        }
+    }
+    return null
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSerializationApi::class)
 @Composable
 fun StructuredEditorScreen(
     container: AppContainer,
@@ -105,8 +139,29 @@ fun StructuredEditorScreen(
     var found by remember { mutableStateOf(true) }
     var vdot by remember { mutableStateOf(50.0) }
     var ftpWatts by remember { mutableStateOf(200) }
-    var rootNodes by remember { mutableStateOf<List<StepNode>>(emptyList()) }
+    var preservedSport by remember { mutableStateOf<String?>(null) }
+    var preservedLockedPlannedTss by remember { mutableStateOf<Double?>(null) }
+    var nextNodeId by remember { mutableStateOf(1L) }
+    var editorNodes by remember { mutableStateOf<List<EditorNode>>(emptyList()) }
+    var initialNodes by remember { mutableStateOf<List<StepNode>>(emptyList()) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+
+    val rootNodes = remember(editorNodes) { editorNodes.map { it.node } }
+    val isDirty = loaded && found && rootNodes != initialNodes
+    val validationError = remember(rootNodes) { validateStepNodes(rootNodes) }
+
+    fun handleBack() {
+        if (isDirty && !saving) {
+            showDiscardDialog = true
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler(enabled = isDirty && !saving) {
+        showDiscardDialog = true
+    }
 
     LaunchedEffect(workoutId) {
         val workout = container.repository.workout(workoutId)
@@ -130,8 +185,11 @@ fun StructuredEditorScreen(
             }.getOrNull()
         } else null
 
-        if (decodedV2 != null && decodedV2.steps.isNotEmpty()) {
-            rootNodes = decodedV2.steps
+        preservedSport = decodedV2?.sport ?: workout.sport.takeIf { it.isNotBlank() }
+        preservedLockedPlannedTss = decodedV2?.lockedPlannedTss
+
+        val loadedSteps: List<StepNode> = if (decodedV2 != null && decodedV2.steps.isNotEmpty()) {
+            decodedV2.steps
         } else {
             // Check legacy builder draft or initialize defaults
             val paceTable = PACE_LETTERS.associateWith { Personalization.trainingPaces(v).target(it) }
@@ -140,9 +198,9 @@ fun StructuredEditorScreen(
             } else null
             val draft = legacyDraft ?: Personalization.structuredEditorDefaults(v).toDraft()
 
-            val initialNodes = mutableListOf<StepNode>()
+            val initialBuilt = mutableListOf<StepNode>()
             if (draft.warmup.distanceM > 0) {
-                initialNodes.add(
+                initialBuilt.add(
                     StructuredStep(
                         kind = "warmup",
                         label = "Warm-up",
@@ -170,7 +228,7 @@ fun StructuredEditorScreen(
                         )
                     )
                 }
-                initialNodes.add(
+                initialBuilt.add(
                     RepeatGroup(
                         times = m.reps.coerceAtLeast(1),
                         steps = innerSteps,
@@ -178,7 +236,7 @@ fun StructuredEditorScreen(
                 )
             }
             if (draft.cooldown.distanceM > 0) {
-                initialNodes.add(
+                initialBuilt.add(
                     StructuredStep(
                         kind = "cooldown",
                         label = "Cool-down",
@@ -187,8 +245,12 @@ fun StructuredEditorScreen(
                     )
                 )
             }
-            rootNodes = initialNodes
+            initialBuilt
         }
+        var idCounter = 1L
+        editorNodes = loadedSteps.map { EditorNode(idCounter++, it) }
+        nextNodeId = idCounter
+        initialNodes = loadedSteps
         loaded = true
     }
 
@@ -196,8 +258,14 @@ fun StructuredEditorScreen(
         PACE_LETTERS.associateWith { Personalization.trainingPaces(vdot).target(it) }
     }
 
-    val currentWorkoutV2 = remember(rootNodes) {
-        StructuredWorkoutV2(version = 2, source = "manual", steps = rootNodes)
+    val currentWorkoutV2 = remember(rootNodes, preservedSport, preservedLockedPlannedTss) {
+        StructuredWorkoutV2(
+            version = 2,
+            source = "editor",
+            sport = preservedSport,
+            lockedPlannedTss = preservedLockedPlannedTss,
+            steps = rootNodes,
+        )
     }
 
     // Live summary: total distance, duration, estimated TSS
@@ -205,22 +273,47 @@ fun StructuredEditorScreen(
         calculateSummary(currentWorkoutV2, paceTargets, ftpWatts)
     }
 
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Discard unsaved changes?") },
+            text = { Text("You have unsaved edits to this structured workout. Leave without saving?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        onBack()
+                    },
+                ) {
+                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text("Keep editing")
+                }
+            },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Structured Workout Editor") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = ::handleBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
                     TextButton(
                         onClick = {
+                            if (validationError != null) return@TextButton
                             saving = true
                             val jsonString = Json {
                                 ignoreUnknownKeys = true
                                 encodeDefaults = true
+                                explicitNulls = false
                             }.encodeToString(StructuredWorkoutV2.serializer(), currentWorkoutV2)
 
                             scope.launch {
@@ -234,7 +327,7 @@ fun StructuredEditorScreen(
                                 }
                             }
                         },
-                        enabled = !saving && rootNodes.isNotEmpty(),
+                        enabled = !saving && validationError == null,
                     ) {
                         Text(if (saving) "Saving…" else "Save", fontWeight = FontWeight.Bold)
                     }
@@ -314,36 +407,56 @@ fun StructuredEditorScreen(
                 }
             }
 
+            if (validationError != null) {
+                item(key = "validation_error") {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = validationError,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+
             // Steps Tree
-            itemsIndexed(rootNodes) { index, node ->
-                when (node) {
+            itemsIndexed(editorNodes, key = { _, item -> item.id }) { index, editorItem ->
+                when (val node = editorItem.node) {
                     is StructuredStep -> {
                         StepCard(
                             step = node,
                             paceTargets = paceTargets,
                             canMoveUp = index > 0,
-                            canMoveDown = index < rootNodes.lastIndex,
+                            canMoveDown = index < editorNodes.lastIndex,
                             onMoveUp = {
-                                val list = rootNodes.toMutableList()
+                                val list = editorNodes.toMutableList()
                                 val item = list.removeAt(index)
                                 list.add(index - 1, item)
-                                rootNodes = list
+                                editorNodes = list
                             },
                             onMoveDown = {
-                                val list = rootNodes.toMutableList()
+                                val list = editorNodes.toMutableList()
                                 val item = list.removeAt(index)
                                 list.add(index + 1, item)
-                                rootNodes = list
+                                editorNodes = list
                             },
                             onDelete = {
-                                val list = rootNodes.toMutableList()
+                                val list = editorNodes.toMutableList()
                                 list.removeAt(index)
-                                rootNodes = list
+                                editorNodes = list
                             },
                             onChange = { updated ->
-                                val list = rootNodes.toMutableList()
-                                list[index] = updated
-                                rootNodes = list
+                                val list = editorNodes.toMutableList()
+                                list[index] = editorItem.copy(node = updated)
+                                editorNodes = list
                             },
                         )
                     }
@@ -352,28 +465,28 @@ fun StructuredEditorScreen(
                             group = node,
                             paceTargets = paceTargets,
                             canMoveUp = index > 0,
-                            canMoveDown = index < rootNodes.lastIndex,
+                            canMoveDown = index < editorNodes.lastIndex,
                             onMoveUp = {
-                                val list = rootNodes.toMutableList()
+                                val list = editorNodes.toMutableList()
                                 val item = list.removeAt(index)
                                 list.add(index - 1, item)
-                                rootNodes = list
+                                editorNodes = list
                             },
                             onMoveDown = {
-                                val list = rootNodes.toMutableList()
+                                val list = editorNodes.toMutableList()
                                 val item = list.removeAt(index)
                                 list.add(index + 1, item)
-                                rootNodes = list
+                                editorNodes = list
                             },
                             onDelete = {
-                                val list = rootNodes.toMutableList()
+                                val list = editorNodes.toMutableList()
                                 list.removeAt(index)
-                                rootNodes = list
+                                editorNodes = list
                             },
                             onChange = { updated ->
-                                val list = rootNodes.toMutableList()
-                                list[index] = updated
-                                rootNodes = list
+                                val list = editorNodes.toMutableList()
+                                list[index] = editorItem.copy(node = updated)
+                                editorNodes = list
                             },
                         )
                     }
@@ -394,7 +507,8 @@ fun StructuredEditorScreen(
                                 duration = Duration.Distance(1000.0),
                                 target = Target.Pace(zoneLabel = "M"),
                             )
-                            rootNodes = rootNodes + newStep
+                            val id = nextNodeId++
+                            editorNodes = editorNodes + EditorNode(id, newStep)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -422,7 +536,8 @@ fun StructuredEditorScreen(
                                     ),
                                 ),
                             )
-                            rootNodes = rootNodes + newRepeat
+                            val id = nextNodeId++
+                            editorNodes = editorNodes + EditorNode(id, newRepeat)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -492,8 +607,8 @@ private fun calculateSummary(
         val durHr = s / 3600.0
         val tss = when (val t = step.target) {
             is Target.Power -> {
-                val watts = t.minWatts ?: t.maxWatts ?: (t.ftpPercent?.let { it * ftpWatts / 100 }) ?: (ftpWatts * 0.75).toInt()
-                val ifFact = watts.toDouble() / ftpWatts.toDouble().coerceAtLeast(100.0)
+                val watts = t.minWatts ?: t.maxWatts ?: (t.ftpPercent?.let { it * ftpWatts / 100.0 }) ?: (ftpWatts * 0.75)
+                val ifFact = watts / ftpWatts.toDouble().coerceAtLeast(100.0)
                 durHr * (ifFact * ifFact) * 100.0
             }
             is Target.Pace -> {
@@ -799,10 +914,10 @@ private fun TargetEditor(
                                 currentType = t
                                 when (t) {
                                     "Pace" -> onTargetChange(Target.Pace(zoneLabel = "M"))
-                                    "PowerWatts" -> onTargetChange(Target.Power(minWatts = 200, maxWatts = 220))
-                                    "PowerFtpPercent" -> onTargetChange(Target.Power(ftpPercent = 90))
+                                    "PowerWatts" -> onTargetChange(Target.Power(minWatts = 200.0, maxWatts = 220.0))
+                                    "PowerFtpPercent" -> onTargetChange(Target.Power(ftpPercent = 90.0))
                                     "HrZone" -> onTargetChange(Target.Hr(zone = 2))
-                                    "HrBpm" -> onTargetChange(Target.Hr(minBpm = 140, maxBpm = 155))
+                                    "HrBpm" -> onTargetChange(Target.Hr(minBpm = 140.0, maxBpm = 155.0))
                                     "Open" -> onTargetChange(Target.Free)
                                 }
                             },
@@ -830,14 +945,14 @@ private fun TargetEditor(
             }
             "PowerWatts" -> {
                 val p = target as? Target.Power
-                var minW by remember(p?.minWatts) { mutableStateOf(p?.minWatts?.toString() ?: "200") }
-                var maxW by remember(p?.maxWatts) { mutableStateOf(p?.maxWatts?.toString() ?: "220") }
+                var minW by remember(p?.minWatts) { mutableStateOf(p?.minWatts?.roundToInt()?.toString() ?: "200") }
+                var maxW by remember(p?.maxWatts) { mutableStateOf(p?.maxWatts?.roundToInt()?.toString() ?: "220") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minW,
                         onValueChange = {
                             minW = it.filter(Char::isDigit)
-                            onTargetChange(Target.Power(minWatts = minW.toIntOrNull(), maxWatts = maxW.toIntOrNull()))
+                            onTargetChange(Target.Power(minWatts = minW.toDoubleOrNull(), maxWatts = maxW.toDoubleOrNull()))
                         },
                         label = { Text("Min Watts") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -847,7 +962,7 @@ private fun TargetEditor(
                         value = maxW,
                         onValueChange = {
                             maxW = it.filter(Char::isDigit)
-                            onTargetChange(Target.Power(minWatts = minW.toIntOrNull(), maxWatts = maxW.toIntOrNull()))
+                            onTargetChange(Target.Power(minWatts = minW.toDoubleOrNull(), maxWatts = maxW.toDoubleOrNull()))
                         },
                         label = { Text("Max Watts") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -857,12 +972,12 @@ private fun TargetEditor(
             }
             "PowerFtpPercent" -> {
                 val p = target as? Target.Power
-                var pct by remember(p?.ftpPercent) { mutableStateOf(p?.ftpPercent?.toString() ?: "90") }
+                var pct by remember(p?.ftpPercent) { mutableStateOf(p?.ftpPercent?.roundToInt()?.toString() ?: "90") }
                 OutlinedTextField(
                     value = pct,
                     onValueChange = {
                         pct = it.filter(Char::isDigit).take(3)
-                        onTargetChange(Target.Power(ftpPercent = pct.toIntOrNull() ?: 90))
+                        onTargetChange(Target.Power(ftpPercent = pct.toDoubleOrNull() ?: 90.0))
                     },
                     label = { Text("Target % FTP") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -886,14 +1001,14 @@ private fun TargetEditor(
             }
             "HrBpm" -> {
                 val h = target as? Target.Hr
-                var minBpm by remember(h?.minBpm) { mutableStateOf(h?.minBpm?.toString() ?: "140") }
-                var maxBpm by remember(h?.maxBpm) { mutableStateOf(h?.maxBpm?.toString() ?: "155") }
+                var minBpm by remember(h?.minBpm) { mutableStateOf(h?.minBpm?.roundToInt()?.toString() ?: "140") }
+                var maxBpm by remember(h?.maxBpm) { mutableStateOf(h?.maxBpm?.roundToInt()?.toString() ?: "155") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minBpm,
                         onValueChange = {
                             minBpm = it.filter(Char::isDigit).take(3)
-                            onTargetChange(Target.Hr(minBpm = minBpm.toIntOrNull(), maxBpm = maxBpm.toIntOrNull()))
+                            onTargetChange(Target.Hr(minBpm = minBpm.toDoubleOrNull(), maxBpm = maxBpm.toDoubleOrNull()))
                         },
                         label = { Text("Min BPM") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -903,7 +1018,7 @@ private fun TargetEditor(
                         value = maxBpm,
                         onValueChange = {
                             maxBpm = it.filter(Char::isDigit).take(3)
-                            onTargetChange(Target.Hr(minBpm = minBpm.toIntOrNull(), maxBpm = maxBpm.toIntOrNull()))
+                            onTargetChange(Target.Hr(minBpm = minBpm.toDoubleOrNull(), maxBpm = maxBpm.toDoubleOrNull()))
                         },
                         label = { Text("Max BPM") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

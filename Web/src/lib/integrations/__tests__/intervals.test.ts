@@ -58,4 +58,63 @@ describe('Intervals.icu integration helpers', () => {
         expect(text).toContain('3x');
         expect(text).toContain('- Threshold 10m 98%');
     });
+
+    it('formats sub-1000m distances in meters, deduplicates min==max, preserves single bounds, and guards setRest on times > 1', () => {
+        const text = formatWorkoutForIntervals({
+            description: 'Swim & Run Parity',
+            workoutType: 'INTERVALS',
+            sport: 'SWIM',
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                sport: 'SWIM',
+                steps: [
+                    {
+                        kind: 'work',
+                        label: 'Sprint',
+                        duration: { type: 'distance', meters: 25 },
+                        target: { type: 'pace', unit: 'sec_per_100m', min: 90, max: 90 },
+                    },
+                    {
+                        kind: 'work',
+                        label: 'Single Power',
+                        duration: { type: 'time', seconds: 180 },
+                        target: { type: 'power', maxWatts: 250 },
+                    },
+                    {
+                        kind: 'work',
+                        label: 'Single HR',
+                        duration: { type: 'time', seconds: 300 },
+                        target: { type: 'hr', maxBpm: 155 },
+                    },
+                    {
+                        kind: 'work',
+                        label: 'Single Pace',
+                        duration: { type: 'distance', meters: 400 },
+                        target: { type: 'pace', unit: 'sec_per_km', min: 270 },
+                    },
+                    {
+                        kind: 'repeat',
+                        times: 1,
+                        setRest: { type: 'distance', meters: 50 },
+                        steps: [{ kind: 'work', label: 'Solo', duration: { type: 'distance', meters: 100 } }],
+                    },
+                    {
+                        kind: 'repeat',
+                        times: 3,
+                        setRest: { type: 'distance', meters: 50 },
+                        steps: [{ kind: 'work', label: 'Set', duration: { type: 'distance', meters: 200 } }],
+                    },
+                ],
+            },
+        });
+        expect(text).toContain('- Sprint 25m 1:30/100m Pace');
+        expect(text).not.toContain('1:30-1:30');
+        expect(text).toContain('- Single Power 3m 250w');
+        expect(text).toContain('- Single HR 5m 155bpm HR');
+        expect(text).toContain('- Single Pace 400m 4:30/km Pace');
+        // times === 1 must not emit setRest, while times === 3 emits '- Recovery 50m'
+        expect(text).toContain('- Recovery 50m');
+        expect(text.match(/- Recovery 50m/g)).toHaveLength(1);
+    });
 });

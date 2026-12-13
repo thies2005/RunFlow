@@ -63,9 +63,27 @@ it('skips import and analysis for an email-only account and proceeds to plan set
 
     expect(screen.getByRole('heading', { name: 'Build Your Plan' })).toBeInTheDocument();
     expect(screen.getByText('Starting VDOT 0')).toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/settings/profile']);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/settings/profile', '/api/integrations/intervals/connection']);
 
     await user.click(screen.getByRole('button', { name: 'Finish plan setup' }));
     expect(mockPush).toHaveBeenCalledWith('/');
     expect(localStorage.getItem('runflow_onboarding_state')).toBeNull();
+});
+
+it('allows an Intervals.icu-only user to connect and advance to analysis without Strava', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    fetchMock.mockImplementation(async (url: string) => {
+        if (url === '/api/integrations/intervals/connection') {
+            return { ok: true, json: async () => ({ connected: true }) };
+        }
+        return { ok: true, json: async () => ({}) };
+    });
+
+    render(<QueryClientProvider client={client}><OnboardingWizard /></QueryClientProvider>);
+
+    const continueBtn = await screen.findByRole('button', { name: /Continue with Intervals\.icu/i });
+    await user.click(continueBtn);
+
+    expect(screen.getByRole('heading', { name: 'Your Running Profile' })).toBeInTheDocument();
 });

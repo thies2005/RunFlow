@@ -32,6 +32,7 @@ import {
     buildIntervalsEventPayload,
     pushUpcomingWorkoutsToIntervals,
     runScheduledIntervalsAutoPush,
+    runScheduledIntervalsSync,
     updateIntervalsConnectionSettings,
 } from '../intervals';
 
@@ -251,6 +252,48 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             expect.objectContaining({
                 take: 10,
                 orderBy: [{ lastSyncAt: { sort: 'asc', nulls: 'first' } }],
+            })
+        );
+        errorSpy.mockRestore();
+    });
+
+    it('runs pull and push in a single pass with independent error isolation in runScheduledIntervalsSync', async () => {
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        mockSyncConnection.findMany.mockResolvedValue([
+            { userId: 'u_both', autoPullActivities: true, autoPushWorkouts: true },
+        ] as never);
+        // Pull fails (findUnique returns null), push succeeds (0 upcoming workouts)
+        mockSyncConnection.findUnique
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({
+                id: 'conn_both',
+                userId: 'u_both',
+                provider: 'INTERVALS_ICU',
+                externalAthleteId: 'i123',
+                encryptedApiKey: 'enc:key',
+                autoPushWorkouts: true,
+                autoPullActivities: true,
+            } as never);
+        mockWorkout.findMany.mockResolvedValue([] as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+
+        const result = await runScheduledIntervalsSync({ daysBack: 14, daysAhead: 14 });
+        expect(result.failedPulls).toBe(1);
+        expect(result.failedPushes).toBe(0);
+        expect(result.processed).toBe(1);
+        expect(mockSyncConnection.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    provider: 'INTERVALS_ICU',
+                    AND: expect.arrayContaining([
+                        expect.objectContaining({
+                            OR: [
+                                { autoPullActivities: true },
+                                { autoPushWorkouts: true },
+                            ],
+                        }),
+                    ]),
+                }),
             })
         );
         errorSpy.mockRestore();

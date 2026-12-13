@@ -1,5 +1,6 @@
 package com.runflow2.app.data.intervals
 
+import com.runflow2.app.core.math.TrainingPaces
 import com.runflow2.app.core.util.AppLog
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.ConnectIntervalsRequest
@@ -211,7 +212,8 @@ class IntervalsBridge(
                 val (rawAthleteId, apiKey) = credentialStore.credentials()
                     ?: throw IllegalStateException("Intervals.icu is not connected.")
                 val athleteId = IntervalsMapping.validateAthleteId(rawAthleteId)
-                val payload = IntervalsMapping.buildEventPayload(workout)
+                val trainingPaces = resolveAnalyticsTrainingPaces()
+                val payload = IntervalsMapping.buildEventPayload(workout, trainingPaces = trainingPaces)
                 val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
                 val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = listOf(payload))
                 credentialStore.recordAutoPushResult(System.currentTimeMillis())
@@ -294,6 +296,15 @@ class IntervalsBridge(
         return shouldRetry
     }
 
+    private suspend fun resolveAnalyticsTrainingPaces(): TrainingPaces? = try {
+        val vdot = repository.analytics(rangeDays = 90).effectiveVdot
+        if (vdot != null && vdot.isFinite() && vdot > 0.0) TrainingPaces(vdot) else null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     private suspend fun pushUpcomingDirect(daysAhead: Int): PushIntervalsResponse {
         val (rawAthleteId, apiKey) = credentialStore.credentials()
             ?: throw IllegalStateException("Intervals.icu is not connected.")
@@ -305,7 +316,8 @@ class IntervalsBridge(
             return PushIntervalsResponse(pushed = 0, failed = 0, total = 0, daysAhead = clampedDays)
         }
         val previouslyPushed = credentialStore.pushedWorkoutIds()
-        val payloads = workouts.map { IntervalsMapping.buildEventPayload(it) }
+        val trainingPaces = resolveAnalyticsTrainingPaces()
+        val payloads = workouts.map { IntervalsMapping.buildEventPayload(it, trainingPaces = trainingPaces) }
         val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
         val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = payloads)
         credentialStore.recordAutoPushResult(System.currentTimeMillis())

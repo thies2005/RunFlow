@@ -573,9 +573,9 @@ private fun classifySportBucket(activityType: String): SportVolumeBucket {
         "RIDE", "VIRTUAL_RIDE", "VIRTUALRIDE", "GRAVEL_RIDE", "GRAVELRIDE",
         "MOUNTAIN_BIKE_RIDE", "MOUNTAINBIKERIDE", "E_BIKE_RIDE", "EBIKERIDE",
         "CYCLING", "BIKE", "HANDCYCLE", "VELOMOBILE" -> SportVolumeBucket.RIDE
-        "SWIM", "OPEN_WATER_SWIM", "OPENWATERSWIM" -> SportVolumeBucket.SWIM
+        "SWIM", "OPEN_WATER_SWIM", "OPENWATERSWIM", "SWIM_DRILL" -> SportVolumeBucket.SWIM
         "WEIGHT_TRAINING", "WEIGHTTRAINING", "WORKOUT", "STRENGTH",
-        "CROSSFIT", "YOGA", "PILATES" -> SportVolumeBucket.STRENGTH
+        "CORE", "GYM", "CROSSFIT", "YOGA", "PILATES" -> SportVolumeBucket.STRENGTH
         else -> SportVolumeBucket.OTHER
     }
 }

@@ -276,9 +276,13 @@ fun HrZonesScreen(
                         { v -> z1 = v }, { v -> z2 = v }, { v -> z3 = v },
                         { v -> z4 = v }, { v -> z5 = v }, { v -> z6 = v },
                     )
+                    val sliderMax = (p.hrMax - 2).toFloat().coerceAtLeast(101f)
                     labels.forEachIndexed { i, (label, min) ->
                         val color = MaterialTheme.semanticColors.zones[i]
                         val value = bounds[i]
+                        val rangeMin = min.coerceAtMost(sliderMax - 1f)
+                        val rangeMax = sliderMax.coerceAtLeast(rangeMin + 1f)
+                        val clampedValue = value.coerceIn(rangeMin, rangeMax)
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = color)
@@ -288,9 +292,9 @@ fun HrZonesScreen(
                                 )
                             }
                             Slider(
-                                value = value,
+                                value = clampedValue,
                                 onValueChange = zoneSliders[i],
-                                valueRange = min..(p.hrMax - 2).toFloat(),
+                                valueRange = rangeMin..rangeMax,
                                 colors = androidx.compose.material3.SliderDefaults.colors(
                                     thumbColor = color,
                                     activeTrackColor = color,
@@ -301,7 +305,7 @@ fun HrZonesScreen(
 
                     // zone preview bars
                     Text("7-Zone HR Preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    val starts = listOf(0f, z1, z2, z3, z4, z5)
+                    val starts = listOf(0f, z1, z2, z3, z4, z5, z6)
                     val ends = bounds + p.hrMax.toFloat()
                     ZonePreview(starts = starts, ends = ends, hrMax = p.hrMax)
 
@@ -474,7 +478,7 @@ private fun ZonePreview(
 ) {
     val zones = MaterialTheme.semanticColors.zones
     starts.zip(ends).forEachIndexed { i, (s, e) ->
-        val zoneColor = zones[i]
+        val zoneColor = zones.getOrElse(i) { MaterialTheme.colorScheme.primary }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -490,7 +494,7 @@ private fun ZonePreview(
                     zoneColor.copy(alpha = 0.3f),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()),
                 )
-                val frac = ((e - s) / hrMax).coerceIn(0.02f, 1f)
+                val frac = ((e - s) / hrMax.coerceAtLeast(1)).coerceIn(0.02f, 1f)
                 drawRoundRect(
                     zoneColor,
                     size = androidx.compose.ui.geometry.Size(size.width * frac, size.height),

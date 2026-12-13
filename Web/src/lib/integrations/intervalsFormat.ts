@@ -1,6 +1,14 @@
 import type { ActivityType } from '@/generated/prisma/browser';
-import { parseStructuredWorkout, type StepNode } from '@/lib/plans/structured';
+import {
+    parseStructuredWorkout,
+    resolveWorkoutSport,
+    type Duration,
+    type RepeatGroup,
+    type StepNode,
+    type StructuredStep,
+} from '@/lib/plans/structured';
 import { normalizeActivitySport } from '@/lib/activities/sport';
+import type { TrainingPaces } from '@/lib/metrics/vdot';
 
 // Strict athleteId regex to prevent path traversal or SSRF path injection
 export const ATHLETE_ID_RE = /^(0|i\d{1,12}|\d{1,12})$/;
@@ -16,6 +24,15 @@ export function validateIntervalsAthleteId(athleteId: string): string {
 export function mapIntervalsSport(rawType: string | null | undefined): { type: ActivityType; sportType: string } {
     return normalizeActivitySport(rawType, { type: 'OTHER', sportType: rawType || 'Other' });
 }
+
+export type IntervalsTargetMode = 'pace' | 'hr' | 'power' | 'notes';
+
+export interface FormatIntervalsOptions {
+    trainingPaces?: TrainingPaces | null;
+}
+
+const WALK_RE = /\bwalk(?:ing)?\b/i;
+const WALK_PACE_RANGE = '12:00-9:30/km Pace';
 
 function formatDurationForIntervals(seconds: number): string {
     const s = Math.max(1, Math.round(seconds));
@@ -33,128 +50,571 @@ function formatDistanceForIntervals(meters: number): string {
     return `${Number((m / 1000).toFixed(2))}km`;
 }
 
-function formatPacePerKm(secPerKm: number): string {
-    const rounded = Math.max(1, Math.round(secPerKm));
+function formatPaceMMSS(sec: number): string {
+    const rounded = Math.max(1, Math.round(sec));
     const mins = Math.floor(rounded / 60);
     const secs = rounded % 60;
     return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatPaceRange(secA: number, secB: number, isSwim: boolean): string {
+    const slowerSec = Math.max(Math.round(secA), Math.round(secB));
+    const fasterSec = Math.min(Math.round(secA), Math.round(secB));
+    const slower = formatPaceMMSS(slowerSec);
+    const faster = formatPaceMMSS(fasterSec);
+    if (isSwim) {
+        // Swim pace ranges require /100m on BOTH bounds for Intervals.icu parser reliability
+        return slower === faster
+            ? `${faster}/100m Pace`
+            : `${slower}/100m-${faster}/100m Pace`;
+    }
+    return slower === faster
+        ? `${faster}/km Pace`
+        : `${slower}-${faster}/km Pace`;
+}
+
+function formatDurationToken(duration: Duration): string {
+    if (duration.type === 'time') return formatDurationForIntervals(duration.seconds);
+    if (duration.type === 'distance') return formatDistanceForIntervals(duration.meters);
+    // Garmin honors open lap press; Huawei falls back to the 10m duration
+    return 'press lap 10m';
+}
+
+function isWalkStep(step: StructuredStep): boolean {
+    const combined = `${step.label ?? ''} ${step.note ?? ''}`;
+    return WALK_RE.test(combined);
+}
+
+function defaultStepLabel(kind: StructuredStep['kind']): string {
+    switch (kind) {
+        case 'warmup':
+            return 'Warmup';
+        case 'work':
+            return 'Work';
+        case 'recovery':
+            return 'Recovery';
+        case 'cooldown':
+            return 'Cooldown';
+        case 'steady':
+            return 'Steady';
+        case 'transition':
+            return 'Transition';
+    }
+}
+
 /**
- * Strips duration/distance/repeat/pace tokens (e.g. "6x800m", "400m", "10km", "30s", "5:00")
- * from free-form step labels or workout descriptions so Intervals.icu never misparses a bare
- * "m" inside the label as minutes (which would turn "800m" into an 800-minute workout).
+ * Strips any token Intervals.icu's plain-text workout parser treats as a target,
+ * duration, distance, cadence, ramp, or directive (e.g. "Z2", "6x800m", "400m",
+ * "5'", "30\"", "90 rpm", "100 w", "70%", "LTHR", "free", "maxeffort") so cue text
+ * can never hijack a step's parsed duration or target.
  */
-function sanitizeIntervalsLabel(raw: string | null | undefined, fallback: string): string {
+export function sanitizeIntervalsLabel(raw: string | null | undefined, fallback: string): string {
     if (!raw) return fallback;
     const cleaned = raw
-        .replace(/\b\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])?\b/gi, ' ')
-        .replace(/\b\d+(?:\.\d+)?\s*(?:km|mtr|meters?|mi|yd|min|sec|hrs?|[hms])\b/gi, ' ')
-        .replace(/\b\d{1,2}:\d{2}(?:\/(?:km|mi|100m))?\b/gi, ' ')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/<!>/g, ' ')
+        .replace(/\b\d+\^/g, ' ')
+        .replace(/^[\s\-#*•]+/, '')
+        .replace(/\b\d+\s*[x×]\s*$/i, '')
+        // Smoothing directives first so "hr=10s" isn't left as "hr="
+        .replace(/\b(?:hr|power|pace)=\d+s\b/gi, ' ')
+        // Repeat expressions like 6x800m, 4x5mins, 8x(400m/100m)
+        .replace(/\b\d+\s*[x×]\s*(?=\()/gi, ' ')
+        .replace(/\b\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:km|mtr|meters?|mi|yds?|y|mins?|secs?|hrs?|[hms])?\b/gi, ' ')
+        // Compound durations like 1h2m30s, 1m30s, 1m30, 5'30", 5', 30"
+        .replace(/\b\d+h\d+m(?:\d+s)?\b/gi, ' ')
+        .replace(/\b\d+m\d+s?\b/gi, ' ')
+        .replace(/\b\d+'\d*"?/g, ' ')
+        .replace(/\b\d+"/g, ' ')
+        // Bare durations/distances like 400m, 5-min, 5 min, 10km, 200 meters, 4.5mi, 100yd
+        .replace(/\b\d+(?:\.\d+)?[-\s]*(?:km|mtr|meters?|mi|yds?|y|mins?|secs?|hrs?|[hms])\b/gi, ' ')
+        // Pace ranges or single paces like 5:30-5:00/km, 5:00/100m
+        .replace(/\b\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?(?:\/(?:km|mi|100m|100y|500m|400m|250m))?\b/gi, ' ')
+        .replace(/\/(?:km|mi|100m|100y|500m|400m|250m)\b/gi, ' ')
+        // Zone markers like Z2, Z1-Z2, Z3-4
+        .replace(/\bZ[1-7](?:\s*[-–]\s*Z?[1-7])?\b/gi, ' ')
+        // Daniels single-letter pace labels when followed by "pace"
+        .replace(/\b[EMTIR]\s+pace\b/gi, ' ')
+        // Power / HR / cadence / percentage tokens like 100w, 90 rpm, 70%, 150 bpm
+        .replace(/\b\d+(?:\.\d+)?\s*(?:%|(?:watts?|w|rpm|bpm)\b)/gi, ' ')
+        // Remaining parser keywords (and bare FTP left over after stripping % FTP)
+        .replace(/\b(?:LTHR|MMP|FTP|maxeffort|free)\b/gi, ' ')
         .replace(/[+@]/g, ' ')
+        .replace(/\(\s*\)/g, ' ')
+        .replace(/\s*[-–/]+\s*$/g, '')
+        .replace(/^\s*[-–/]+\s*/g, '')
         .replace(/\s+/g, ' ')
         .trim();
     return cleaned || fallback;
 }
 
-function renderStepsToIntervalsText(steps: StepNode[]): string[] {
-    const lines: string[] = [];
-    for (const node of steps) {
-        if (node.kind === 'repeat') {
-            lines.push(`\n${node.times}x`);
-            lines.push(...renderStepsToIntervalsText(node.steps));
-            if (node.times > 1 && node.setRest) {
-                const restDur = node.setRest.type === 'time'
-                    ? formatDurationForIntervals(node.setRest.seconds)
-                    : node.setRest.type === 'distance'
-                        ? formatDistanceForIntervals(node.setRest.meters)
-                        : '2m';
-                lines.push(`- Recovery ${restDur}`);
-            }
-            lines.push('');
-        } else {
-            let dur = '10m';
-            if (node.duration.type === 'time') {
-                dur = formatDurationForIntervals(node.duration.seconds);
-            } else if (node.duration.type === 'distance') {
-                dur = formatDistanceForIntervals(node.duration.meters);
-            }
-            let target = '';
-            if (node.target?.type === 'power') {
-                if (node.target.ftpPercent != null) {
-                    target = ` ${node.target.ftpPercent}%`;
-                } else if (node.target.minWatts != null && node.target.maxWatts != null) {
-                    target = node.target.minWatts === node.target.maxWatts
-                        ? ` ${node.target.minWatts}w`
-                        : ` ${node.target.minWatts}-${node.target.maxWatts}w`;
-                } else if (node.target.minWatts != null) {
-                    target = ` ${node.target.minWatts}w`;
-                } else if (node.target.maxWatts != null) {
-                    target = ` ${node.target.maxWatts}w`;
-                }
-            } else if (node.target?.type === 'hr') {
-                if (node.target.zone != null) {
-                    target = ` Z${node.target.zone} HR`;
-                } else if (node.target.minBpm != null && node.target.maxBpm != null) {
-                    target = node.target.minBpm === node.target.maxBpm
-                        ? ` ${node.target.minBpm}bpm HR`
-                        : ` ${node.target.minBpm}-${node.target.maxBpm}bpm HR`;
-                } else if (node.target.minBpm != null) {
-                    target = ` ${node.target.minBpm}bpm HR`;
-                } else if (node.target.maxBpm != null) {
-                    target = ` ${node.target.maxBpm}bpm HR`;
-                }
-            } else if (node.target?.type === 'pace') {
-                const unitSuffix = node.target.unit === 'sec_per_100m' ? '/100m' : '/km';
-                const minSec = node.target.min;
-                const maxSec = node.target.max;
-                if (minSec != null && maxSec != null) {
-                    const slowerSec = Math.max(minSec, maxSec);
-                    const fasterSec = Math.min(minSec, maxSec);
-                    const slower = formatPacePerKm(slowerSec);
-                    const faster = formatPacePerKm(fasterSec);
-                    // Intervals.icu expects pace ranges as slower-faster (low to high intensity)
-                    target = slower === faster
-                        ? ` ${faster}${unitSuffix} Pace`
-                        : ` ${slower}-${faster}${unitSuffix} Pace`;
-                } else if (minSec != null) {
-                    target = ` ${formatPacePerKm(minSec)}${unitSuffix} Pace`;
-                } else if (maxSec != null) {
-                    target = ` ${formatPacePerKm(maxSec)}${unitSuffix} Pace`;
-                } else if (node.target.zoneLabel) {
-                    target = ` ${node.target.zoneLabel} Pace`;
-                }
-            } else if (node.target?.type === 'rpe' && node.target.value != null) {
-                target = ` RPE ${node.target.value}`;
-            }
-            const label = sanitizeIntervalsLabel(node.label, node.kind);
-            lines.push(`- ${label} ${dur}${target}`);
-        }
-    }
-    return lines;
+function rpeToHrZone(rpe: number): number {
+    if (rpe <= 3) return 1;
+    if (rpe <= 5) return 2;
+    if (rpe <= 7) return 3;
+    if (rpe <= 8) return 4;
+    return 5;
 }
 
-export function formatWorkoutForIntervals(workout: {
-    description: string;
-    workoutType: string;
-    sport?: string | null;
-    targetDuration?: number | null;
-    targetDistance?: number | null;
-    structuredSteps?: unknown;
-}): string {
+function collectAllSteps(nodes: StepNode[]): StructuredStep[] {
+    const out: StructuredStep[] = [];
+    for (const n of nodes) {
+        if (n.kind === 'repeat') {
+            out.push(...collectAllSteps(n.steps));
+        } else {
+            out.push(n);
+        }
+    }
+    return out;
+}
+
+function hasExplicitPaceTarget(step: StructuredStep): boolean {
+    if (step.target?.type !== 'pace') return false;
+    return (
+        step.target.min != null ||
+        step.target.max != null ||
+        Boolean(step.target.zoneLabel && step.target.zoneLabel.trim().length > 0)
+    );
+}
+
+function hasExplicitPowerTarget(step: StructuredStep): boolean {
+    if (step.target?.type !== 'power') return false;
+    return (
+        step.target.ftpPercent != null ||
+        step.target.minWatts != null ||
+        step.target.maxWatts != null
+    );
+}
+
+/**
+ * Resolves a single target mode for the entire workout so Huawei, COROS, Wahoo,
+ * and Garmin watches never receive mixed HR + Pace or Power + Pace targets.
+ */
+export function resolveWorkoutTargetMode(
+    steps: StepNode[],
+    resolvedSport: 'RUN' | 'BIKE' | 'SWIM' | 'STRENGTH'
+): IntervalsTargetMode {
+    if (resolvedSport === 'STRENGTH') return 'notes';
+    const all = collectAllSteps(steps);
+    const main = all.filter((s) => s.kind === 'work' || s.kind === 'steady');
+    const pool = main.length > 0 ? main : all;
+
+    if (resolvedSport === 'BIKE') {
+        if (pool.some(hasExplicitPowerTarget) || all.some(hasExplicitPowerTarget)) {
+            return 'power';
+        }
+        return 'hr';
+    }
+    if (resolvedSport === 'SWIM') {
+        if (pool.some(hasExplicitPaceTarget) || all.some(hasExplicitPaceTarget)) {
+            return 'pace';
+        }
+        return 'hr';
+    }
+    // RUN / WALK / HIKE
+    if (pool.some(hasExplicitPaceTarget)) return 'pace';
+    // If main steps had no explicit target at all, check remaining steps for pace
+    const mainHasAnyTarget = pool.some(
+        (s) => (s.target != null && s.target.type !== 'free') || s.hrZone != null
+    );
+    if (!mainHasAnyTarget && all.some(hasExplicitPaceTarget)) return 'pace';
+    return 'hr';
+}
+
+function findSlowestWorkPaceSec(steps: StepNode[]): number | null {
+    const all = collectAllSteps(steps);
+    let slowest: number | null = null;
+    for (const s of all) {
+        if ((s.kind === 'work' || s.kind === 'steady') && s.target?.type === 'pace' && s.target.unit !== 'sec_per_100m') {
+            const candidate = s.target.max ?? s.target.min ?? null;
+            if (candidate != null && candidate > 0) {
+                slowest = slowest == null ? candidate : Math.max(slowest, candidate);
+            }
+        }
+    }
+    return slowest;
+}
+
+/**
+ * Resolves a Daniels letter (E/M/T/I/R) or zone label (Z1-Z6) into either
+ * the athlete's real Analytics TrainingPaces range (preferred) or a valid
+ * Intervals.icu `Z# Pace` fallback when no athlete TrainingPaces are available.
+ */
+function resolvePaceZoneLabel(
+    rawLabel: string,
+    isSwim: boolean,
+    trainingPaces?: TrainingPaces | null
+): string {
+    const key = rawLabel.trim().toUpperCase().replace(/\s+PACE$/i, '');
+    if (!isSwim && trainingPaces && trainingPaces.easy.max > 0 && trainingPaces.easy.min > 0) {
+        switch (key) {
+            case 'Z1':
+            case 'RECOVERY':
+            case 'REC': {
+                const easySlow = trainingPaces.easy.max;
+                return formatPaceRange(Math.round(easySlow * 1.12), easySlow, false);
+            }
+            case 'E':
+            case 'Z2':
+            case 'EASY':
+                return formatPaceRange(trainingPaces.easy.max, trainingPaces.easy.min, false);
+            case 'M':
+            case 'Z3':
+            case 'MARATHON':
+                return formatPaceRange(trainingPaces.marathon + 5, trainingPaces.marathon - 5, false);
+            case 'T':
+            case 'Z4':
+            case 'THRESHOLD':
+            case 'TEMPO':
+                return formatPaceRange(trainingPaces.threshold + 5, trainingPaces.threshold - 5, false);
+            case 'I':
+            case 'Z5':
+            case 'INTERVAL':
+            case 'VO2':
+                return formatPaceRange(trainingPaces.interval + 5, trainingPaces.interval - 5, false);
+            case 'R':
+            case 'Z6':
+            case 'REPETITION':
+            case 'REP':
+                return formatPaceRange(trainingPaces.repetition + 5, trainingPaces.repetition - 5, false);
+        }
+    }
+    switch (key) {
+        case 'E':
+        case 'EASY':
+            return 'Z2 Pace';
+        case 'M':
+        case 'MARATHON':
+            return 'Z3 Pace';
+        case 'T':
+        case 'THRESHOLD':
+        case 'TEMPO':
+            return 'Z4 Pace';
+        case 'I':
+        case 'INTERVAL':
+            return 'Z5 Pace';
+        case 'R':
+        case 'REPETITION':
+            return 'Z6 Pace';
+        default:
+            if (/^Z[1-6]$/.test(key)) return `${key} Pace`;
+            return 'Z2 Pace';
+    }
+}
+
+function resolveAnalyticsJogRecoveryPace(
+    trainingPaces: TrainingPaces | null | undefined,
+    slowestWorkPaceSec: number | null,
+    isSwim: boolean
+): string {
+    if (isSwim) return 'Z1 Pace';
+    if (trainingPaces && trainingPaces.easy.max > 0) {
+        const easySlow = trainingPaces.easy.max;
+        const recSlow = Math.round(easySlow * 1.12);
+        return formatPaceRange(recSlow, easySlow, false);
+    }
+    if (slowestWorkPaceSec != null && slowestWorkPaceSec > 0) {
+        const fast = Math.min(780, Math.max(360, Math.round(slowestWorkPaceSec * 1.25)));
+        const slow = Math.min(780, Math.max(fast + 15, Math.round(slowestWorkPaceSec * 1.55)));
+        return formatPaceRange(slow, fast, false);
+    }
+    return 'Z1 Pace';
+}
+
+function resolveAnalyticsEasyPace(
+    trainingPaces: TrainingPaces | null | undefined,
+    slowestWorkPaceSec: number | null,
+    isSwim: boolean
+): string {
+    if (isSwim) return 'Z2 Pace';
+    if (trainingPaces && trainingPaces.easy.max > 0 && trainingPaces.easy.min > 0) {
+        return formatPaceRange(trainingPaces.easy.max, trainingPaces.easy.min, false);
+    }
+    if (slowestWorkPaceSec != null && slowestWorkPaceSec > 0) {
+        const fast = Math.min(780, Math.max(360, Math.round(slowestWorkPaceSec * 1.2)));
+        const slow = Math.min(780, Math.max(fast + 15, Math.round(slowestWorkPaceSec * 1.38)));
+        return formatPaceRange(slow, fast, false);
+    }
+    return 'Z2 Pace';
+}
+
+function coerceTargetForMode(
+    step: StructuredStep,
+    mode: IntervalsTargetMode,
+    isSwim: boolean,
+    trainingPaces: TrainingPaces | null | undefined,
+    slowestWorkPaceSec: number | null
+): string {
+    if (mode === 'power') {
+        if (step.target?.type === 'power') {
+            if (step.target.ftpPercent != null) return `${step.target.ftpPercent}%`;
+            if (step.target.minWatts != null && step.target.maxWatts != null) {
+                return step.target.minWatts === step.target.maxWatts
+                    ? `${step.target.minWatts}w`
+                    : `${Math.min(step.target.minWatts, step.target.maxWatts)}-${Math.max(step.target.minWatts, step.target.maxWatts)}w`;
+            }
+            if (step.target.minWatts != null) return `${step.target.minWatts}w`;
+            if (step.target.maxWatts != null) return `${step.target.maxWatts}w`;
+        }
+        if (step.kind === 'recovery' || step.kind === 'transition') return '50%';
+        if (step.kind === 'warmup' || step.kind === 'cooldown') return '55%';
+        return '65%';
+    }
+
+    if (mode === 'hr') {
+        if (step.target?.type === 'hr') {
+            if (step.target.minBpm != null && step.target.maxBpm != null) {
+                const lo = Math.min(step.target.minBpm, step.target.maxBpm);
+                const hi = Math.max(step.target.minBpm, step.target.maxBpm);
+                return lo === hi ? `${lo}bpm HR` : `${lo}-${hi}bpm HR`;
+            }
+            if (step.target.minBpm != null) return `${step.target.minBpm}bpm HR`;
+            if (step.target.maxBpm != null) return `${step.target.maxBpm}bpm HR`;
+            if (step.target.zone != null) return `Z${step.target.zone} HR`;
+        }
+        if (step.hrZone != null) return `Z${step.hrZone} HR`;
+        if (step.target?.type === 'rpe' && step.target.value != null) {
+            return `Z${rpeToHrZone(step.target.value)} HR`;
+        }
+        if (step.kind === 'warmup' || step.kind === 'cooldown' || step.kind === 'recovery' || step.kind === 'transition' || isWalkStep(step)) {
+            return 'Z1 HR';
+        }
+        return 'Z2 HR';
+    }
+
+    // mode === 'pace'
+    if (step.target?.type === 'pace') {
+        const stepIsSwim = isSwim || step.target.unit === 'sec_per_100m';
+        const minSec = step.target.min;
+        const maxSec = step.target.max;
+        if (minSec != null && maxSec != null) {
+            return formatPaceRange(minSec, maxSec, stepIsSwim);
+        }
+        if (minSec != null) return formatPaceRange(minSec, minSec, stepIsSwim);
+        if (maxSec != null) return formatPaceRange(maxSec, maxSec, stepIsSwim);
+        if (step.target.zoneLabel) {
+            return resolvePaceZoneLabel(step.target.zoneLabel, stepIsSwim, trainingPaces);
+        }
+    }
+
+    // Coerce non-pace step in a Pace-locked run
+    if (!isSwim && isWalkStep(step)) {
+        return WALK_PACE_RANGE;
+    }
+    if (step.kind === 'recovery' || step.kind === 'transition') {
+        return resolveAnalyticsJogRecoveryPace(trainingPaces, slowestWorkPaceSec, isSwim);
+    }
+    if (step.kind === 'warmup' || step.kind === 'cooldown') {
+        return resolveAnalyticsEasyPace(trainingPaces, slowestWorkPaceSec, isSwim);
+    }
+    // Work / steady step with HR or RPE hint in a Pace-locked run -> map to Analytics pace zone
+    const zoneHint =
+        step.target?.type === 'hr' && step.target.zone != null
+            ? step.target.zone
+            : step.hrZone ?? (step.target?.type === 'rpe' ? rpeToHrZone(step.target.value) : null);
+    if (zoneHint != null) {
+        return resolvePaceZoneLabel(`Z${Math.min(6, Math.max(1, zoneHint))}`, isSwim, trainingPaces);
+    }
+    return resolveAnalyticsEasyPace(trainingPaces, slowestWorkPaceSec, isSwim);
+}
+
+function makeSetRestStep(duration: Duration): StructuredStep {
+    return {
+        kind: 'recovery',
+        label: 'Recovery',
+        duration,
+    };
+}
+
+function containsNestedRepeat(nodes: StepNode[]): boolean {
+    return nodes.some((n) => n.kind === 'repeat');
+}
+
+/**
+ * Normalizes repeat groups for Intervals.icu + Huawei compatibility:
+ * - Flattens nested repeats (Intervals.icu does not support nested repeat blocks)
+ *   while preserving innermost 2+ step repeat blocks and inserting setRest between sets.
+ * - Unrolls 1-step repeat blocks and times <= 1 repeats (Huawei ignores repeat counts on 1-step blocks).
+ */
+function normalizeRepeatNodes(nodes: StepNode[], depth = 0): StepNode[] {
+    if (depth > 4) return [];
+    const out: StepNode[] = [];
+    for (const node of nodes) {
+        if (node.kind !== 'repeat') {
+            out.push(node);
+            continue;
+        }
+        const times = Math.max(1, Math.min(100, Math.round(node.times)));
+        const normalizedChildren = normalizeRepeatNodes(node.steps, depth + 1);
+
+        // If children contain a repeat (nested repeat), unroll this outer repeat
+        if (containsNestedRepeat(normalizedChildren)) {
+            for (let i = 0; i < times; i++) {
+                out.push(...normalizedChildren);
+                if (i < times - 1 && node.setRest) {
+                    out.push(makeSetRestStep(node.setRest));
+                }
+            }
+            continue;
+        }
+
+        // Single-rep or single-step repeat -> unroll into flat steps (Huawei drops 1-step repeat counts)
+        if (times <= 1 || normalizedChildren.length <= 1) {
+            for (let i = 0; i < times; i++) {
+                out.push(...normalizedChildren);
+                if (i < times - 1 && node.setRest) {
+                    out.push(makeSetRestStep(node.setRest));
+                }
+            }
+            continue;
+        }
+
+        // Clean 2+ step repeat with times >= 2
+        if (node.setRest) {
+            // Intervals.icu repeats don't have a native "between-sets rest" field;
+            // append setRest as a recovery step inside the repeat block so recovery is preserved.
+            const group: RepeatGroup = {
+                kind: 'repeat',
+                times,
+                steps: [...normalizedChildren, makeSetRestStep(node.setRest)],
+                label: node.label,
+            };
+            out.push(group);
+        } else {
+            out.push({
+                kind: 'repeat',
+                times,
+                steps: normalizedChildren,
+                label: node.label,
+            });
+        }
+    }
+    return out;
+}
+
+function formatStrengthNotes(steps: StepNode[], fallbackDescription: string): string {
+    const flat = collectAllSteps(steps);
+    if (flat.length === 0) return fallbackDescription.trim();
+    return flat
+        .map((s) => {
+            const label = (s.label || defaultStepLabel(s.kind)).replace(/[\r\n]+/g, ' ').trim();
+            const dur =
+                s.duration.type === 'time'
+                    ? formatDurationForIntervals(s.duration.seconds)
+                    : s.duration.type === 'distance'
+                      ? formatDistanceForIntervals(s.duration.meters)
+                      : 'lap';
+            const note = s.note ? ` (${s.note.replace(/[\r\n]+/g, ' ').trim()})` : '';
+            return `${label} ${dur}${note}`;
+        })
+        .join('\n')
+        .trim();
+}
+
+function renderSingleStep(
+    step: StructuredStep,
+    mode: IntervalsTargetMode,
+    isSwim: boolean,
+    trainingPaces: TrainingPaces | null | undefined,
+    slowestWorkPaceSec: number | null
+): string {
+    let label = sanitizeIntervalsLabel(step.label, defaultStepLabel(step.kind));
+    if (step.target?.type === 'rpe' && step.target.value != null && !/\bRPE\s+\d/i.test(label)) {
+        label = `${label} RPE ${formatNumForRpe(step.target.value)}`;
+    }
+    const dur = formatDurationToken(step.duration);
+    const target = coerceTargetForMode(step, mode, isSwim, trainingPaces, slowestWorkPaceSec);
+    const isRestStep = step.kind === 'recovery' || step.kind === 'transition';
+    const restSuffix = isRestStep ? ' intensity=rest' : '';
+    return `- ${label} ${dur} ${target}${restSuffix}`;
+}
+
+function formatNumForRpe(value: number): string {
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function renderStepsToIntervalsText(
+    steps: StepNode[],
+    resolvedSport: 'RUN' | 'BIKE' | 'SWIM' | 'STRENGTH',
+    trainingPaces?: TrainingPaces | null,
+    fallbackDescription = ''
+): string {
+    const mode = resolveWorkoutTargetMode(steps, resolvedSport);
+    if (mode === 'notes') {
+        return formatStrengthNotes(steps, fallbackDescription);
+    }
+
+    const isSwim = resolvedSport === 'SWIM';
+    const slowestWorkPaceSec = mode === 'pace' && !isSwim ? findSlowestWorkPaceSec(steps) : null;
+    const normalized = normalizeRepeatNodes(steps);
+
+    const blocks: string[] = [];
+    let currentFlat: string[] = [];
+
+    const flushFlat = () => {
+        if (currentFlat.length > 0) {
+            blocks.push(currentFlat.join('\n'));
+            currentFlat = [];
+        }
+    };
+
+    for (const node of normalized) {
+        if (node.kind === 'repeat') {
+            flushFlat();
+            const childLines = (node.steps as StructuredStep[]).map((s) =>
+                renderSingleStep(s, mode, isSwim, trainingPaces, slowestWorkPaceSec)
+            );
+            blocks.push(`${node.times}x\n${childLines.join('\n')}`);
+        } else {
+            currentFlat.push(renderSingleStep(node, mode, isSwim, trainingPaces, slowestWorkPaceSec));
+        }
+    }
+    flushFlat();
+
+    return blocks.join('\n\n').trim();
+}
+
+export function formatWorkoutForIntervals(
+    workout: {
+        description: string;
+        customName?: string | null;
+        workoutType: string;
+        sport?: string | null;
+        targetDuration?: number | null;
+        targetDistance?: number | null;
+        structuredSteps?: unknown;
+    },
+    options?: FormatIntervalsOptions
+): string {
+    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
     const parsed = workout.structuredSteps
-        ? parseStructuredWorkout(workout.structuredSteps, workout.sport || workout.workoutType)
+        ? parseStructuredWorkout(workout.structuredSteps, resolvedSport)
         : null;
     if (parsed && parsed.steps.length > 0) {
-        return renderStepsToIntervalsText(parsed.steps).join('\n').trim();
+        return renderStepsToIntervalsText(
+            parsed.steps,
+            resolvedSport,
+            options?.trainingPaces,
+            workout.description || workout.customName || workout.workoutType
+        );
     }
-    const label = sanitizeIntervalsLabel(workout.description, workout.workoutType || 'Workout');
+
+    if (resolvedSport === 'STRENGTH') {
+        return (workout.description || workout.customName || workout.workoutType || 'Strength').trim();
+    }
+
+    const label = sanitizeIntervalsLabel(
+        workout.description || workout.customName,
+        workout.workoutType || 'Workout'
+    ).slice(0, 80);
+
+    const defaultTarget = resolvedSport === 'BIKE' ? '65%' : 'Z2 HR';
     if (workout.targetDuration && workout.targetDuration > 0) {
         const mins = Math.max(1, Math.round(workout.targetDuration / 60));
-        return `- ${label} ${mins}m`;
+        return `- ${label} ${mins}m ${defaultTarget}`;
     }
     if (workout.targetDistance && workout.targetDistance > 0) {
-        return `- ${label} ${formatDistanceForIntervals(workout.targetDistance)}`;
+        return `- ${label} ${formatDistanceForIntervals(workout.targetDistance)} ${defaultTarget}`;
     }
-    return `- ${label} 45m`;
+    return `- ${label} 45m ${defaultTarget}`;
 }

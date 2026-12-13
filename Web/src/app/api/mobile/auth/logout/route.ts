@@ -26,14 +26,23 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // In the future, we could:
-        // - Add the token to a blacklist
-        // - Clear any server-side user state
-        // - Log the logout event
+        // Parse optional JSON body { revokeAllIntegrations?: boolean } safely
+        let revokeAllIntegrations = false;
+        try {
+            const rawBody = await request.text();
+            if (rawBody.trim().length > 0) {
+                const parsed = JSON.parse(rawBody);
+                if (parsed && typeof parsed === 'object' && parsed.revokeAllIntegrations === true) {
+                    revokeAllIntegrations = true;
+                }
+            }
+        } catch {
+            // Ignore empty or invalid JSON body
+        }
 
-        // Bump tokenVersion and revoke all active mobile refresh tokens for this user.
+        // Bump tokenVersion and revoke active mobile refresh tokens and MCP OAuth tokens/codes.
         const now = new Date();
-        await prisma.$transaction([
+        const ops = [
             prisma.user.update({
                 where: { id: user.id },
                 data: { tokenVersion: { increment: 1 } }
@@ -42,7 +51,24 @@ export async function POST(request: NextRequest) {
                 where: { userId: user.id, revokedAt: null },
                 data: { revokedAt: now },
             }),
-        ]);
+            ...(prisma.mcpOAuthToken?.updateMany ? [
+                prisma.mcpOAuthToken.updateMany({
+                    where: { userId: user.id, revokedAt: null },
+                    data: { revokedAt: now },
+                }),
+            ] : []),
+            ...(prisma.mcpOAuthCode?.deleteMany ? [
+                prisma.mcpOAuthCode.deleteMany({
+                    where: { userId: user.id },
+                }),
+            ] : []),
+            ...(revokeAllIntegrations && prisma.apiKey?.deleteMany ? [
+                prisma.apiKey.deleteMany({
+                    where: { userId: user.id },
+                }),
+            ] : []),
+        ];
+        await prisma.$transaction(ops);
 
         return NextResponse.json({
             success: true,

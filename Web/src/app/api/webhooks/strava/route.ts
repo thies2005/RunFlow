@@ -37,16 +37,13 @@ function verifyWebhookSignature(rawBody: string, signature: string | null): bool
         .digest('hex');
 
     // Constant-time comparison to prevent timing attacks
-    if (signature.length !== expectedSignature.length) {
+    const signatureBuf = Buffer.from(signature, 'utf8');
+    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
+    if (signatureBuf.length !== expectedBuf.length) {
         return false;
     }
 
-    let result = 0;
-    for (let i = 0; i < signature.length; i++) {
-        result |= signature.charCodeAt(i) ^ expectedSignature.charCodeAt(i);
-    }
-
-    return result === 0;
+    return timingSafeEqual(signatureBuf, expectedBuf);
 }
 
 /**

@@ -155,7 +155,7 @@ export async function autoPairActivitiesToWorkouts(
         for (const w of candidateWorkouts) {
             const wDay = w.scheduledDateLocal
                 ? utcDateKey(w.scheduledDateLocal)
-                : localDateKey(w.scheduledDate, timeZone);
+                : utcDateKey(w.scheduledDate);
             const wSport = resolveWorkoutSport(w.workoutType, w.sport);
             const key = `${wDay}:${wSport}`;
             daySportCounts.set(key, (daySportCounts.get(key) ?? 0) + 1);
@@ -173,7 +173,7 @@ export async function autoPairActivitiesToWorkouts(
                 if (claimedWorkoutIds.has(w.id)) return false;
                 const wDay = w.scheduledDateLocal
                     ? utcDateKey(w.scheduledDateLocal)
-                    : localDateKey(w.scheduledDate, timeZone);
+                    : utcDateKey(w.scheduledDate);
                 if (wDay !== actDay) return false;
                 const wSport = resolveWorkoutSport(w.workoutType, w.sport);
                 return wSport === actSport;

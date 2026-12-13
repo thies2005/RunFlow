@@ -119,6 +119,7 @@ export async function POST(request: NextRequest) {
 
         const enrichedGoal = {
             ...goal,
+            ...goalScheduleFields(goal),
             ...(goal.workouts && { workouts: goal.workouts.map(enrichWorkoutForResponse) }),
         };
 

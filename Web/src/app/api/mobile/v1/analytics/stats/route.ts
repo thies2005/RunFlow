@@ -11,6 +11,7 @@ import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { AnalyticsService } from '@/lib/services/analytics';
 import { computeCoreMetrics } from '@/lib/metrics/coreMetrics';
+import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { cachedResponse, errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { getRedisClient } from '@/lib/redis';
@@ -86,7 +87,8 @@ export async function GET(request: NextRequest) {
         const goalUpdate = activeGoal?.updatedAt?.getTime() || 0;
         const activityUpdate = lastActivityUpdate?.updatedAt?.getTime() || 0;
 
-        const cacheKey = `analytics:stats:${user.id}:v3:${userUpdate}:${goalUpdate}:${activityUpdate}:${activityCount}`;
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const cacheKey = `analytics:stats:${user.id}:v4:${todayIso}:${userUpdate}:${goalUpdate}:${activityUpdate}:${activityCount}`;
 
         if (redis) {
             try {
@@ -153,7 +155,37 @@ export async function GET(request: NextRequest) {
             includeCrossTraining ? crossTrainingActivities : [],
             aerobicVo2max
         );
-        const { ctl, atl, tsb, workloadRatio } = AnalyticsService.calculateFitnessMetrics(runActivities);
+        try {
+            await ensureFitnessCacheUpToDate(user.id);
+        } catch {
+            // Best-effort cache refresh; fall back to existing DailyFitness or activities below
+        }
+
+        const latestFitness = await prisma.dailyFitness.findFirst({
+            where: { userId: user.id },
+            orderBy: { date: 'desc' },
+            select: { ctl: true, atl: true, tsb: true },
+        });
+
+        let ctl: number;
+        let atl: number;
+        let tsb: number;
+        let workloadRatio: number;
+
+        if (latestFitness) {
+            ctl = Math.round(latestFitness.ctl);
+            atl = Math.round(latestFitness.atl);
+            tsb = Math.round(latestFitness.tsb);
+            workloadRatio = latestFitness.ctl > 0
+                ? parseFloat((latestFitness.atl / latestFitness.ctl).toFixed(2))
+                : 0;
+        } else {
+            const fallback = AnalyticsService.calculateFitnessMetrics(activities);
+            ctl = fallback.ctl;
+            atl = fallback.atl;
+            tsb = fallback.tsb;
+            workloadRatio = fallback.workloadRatio;
+        }
         const easyTrimp = AnalyticsService.calculateEasyTrimp(runActivities);
 
         const responseData = {

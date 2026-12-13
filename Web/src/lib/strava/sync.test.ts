@@ -319,4 +319,17 @@ describe('single-activity webhook import', () => {
         await expect(syncActivityById(job, lease)).resolves.toBeNull();
         expect(prisma.activity.update).not.toHaveBeenCalled();
     });
+
+    it('selects active non-deleted goals when enriching webhook activities', async () => {
+        await syncActivityById(job, lease);
+        expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+            select: expect.objectContaining({
+                goals: {
+                    where: { isActive: true, deletedAt: null },
+                    select: { currentVdot: true, isActive: true },
+                    take: 1,
+                },
+            }),
+        }));
+    });
 });

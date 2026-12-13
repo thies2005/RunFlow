@@ -471,4 +471,49 @@ describe('POST /api/plans/import', () => {
         expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
     });
 
+    it('preserves cycling power, cadence, RPE, TSS fields and accepts weeklyMileageGoal: 0', async () => {
+        const body = validBody({
+            sport: 'TRIATHLON',
+            weeklyMileageGoal: 0,
+            workouts: [
+                {
+                    localId: 'bike-1',
+                    scheduledDate: '2026-06-02',
+                    workoutType: 'RIDE_INTERVALS',
+                    phase: 'BUILD',
+                    sport: 'BIKE',
+                    targetDuration: 3600,
+                    targetPowerWatts: 240,
+                    targetPowerMinWatts: 225,
+                    targetPowerMaxWatts: 255,
+                    targetPowerZone: 4,
+                    targetFtpPercent: 95,
+                    targetCadenceRpm: 90,
+                    targetRpe: 8,
+                    plannedTss: 82.5,
+                },
+            ],
+        });
+
+        const response = await POST(buildRequest(body, 'bike-fields-key'));
+        expect(response.status).toBe(201);
+        expect(prisma.goal.create).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({
+                weeklyMileageGoal: null,
+            }),
+        }));
+        expect(prisma.workout.create).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({
+                targetPowerWatts: 240,
+                targetPowerMinWatts: 225,
+                targetPowerMaxWatts: 255,
+                targetPowerZone: 4,
+                targetFtpPercent: 95,
+                targetCadenceRpm: 90,
+                targetRpe: 8,
+                plannedTss: 82.5,
+            }),
+        }));
+    });
+
 });

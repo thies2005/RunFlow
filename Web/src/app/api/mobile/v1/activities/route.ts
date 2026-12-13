@@ -14,6 +14,7 @@ import { lockActivityImportUser, findDuplicateActivity } from '@/lib/activities/
 import { lockHealthDataUser } from '@/lib/readiness/write';
 import { mobileActivitySelect, serializeMobileActivity } from '@/lib/mobile/activityList';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { logger } from '@/lib/logging/logger';
 
 type ActivityWhereClause = {
     userId: string;
@@ -263,6 +264,12 @@ export async function POST(request: NextRequest) {
                     hrZone4Max: true,
                     hrZone5Max: true,
                     hrZone6Max: true,
+                    ftpWatts: true,
+                    goals: {
+                        where: { isActive: true, deletedAt: null },
+                        select: { currentVdot: true, isActive: true },
+                        take: 1,
+                    },
                 },
             });
 
@@ -270,13 +277,19 @@ export async function POST(request: NextRequest) {
                 const stravaType = STRAVA_TYPE_MAP[data.type] ?? 'Workout';
                 const metricsInput: MetricsInput = {
                     activity: {
+                        name: data.name,
                         moving_time: data.movingTime,
                         distance: data.distance,
                         average_speed: data.averageSpeed ?? 0,
                         type: stravaType,
+                        sport_type: stravaType,
                         has_heartrate: data.hasHeartrate ?? false,
                         average_heartrate: data.averageHr ?? null,
+                        total_elevation_gain: data.totalElevation ?? 0,
                         calories: data.calories ?? null,
+                        average_watts: data.averageWatts ?? undefined,
+                        weighted_average_watts: data.npWatts ?? undefined,
+                        device_watts: Boolean(data.averageWatts || data.npWatts || data.streams?.watts?.length),
                     } as MetricsInput['activity'],
                     user: {
                         hrMax: dbUser.hrMax,
@@ -290,11 +303,21 @@ export async function POST(request: NextRequest) {
                         hrZone4Max: dbUser.hrZone4Max,
                         hrZone5Max: dbUser.hrZone5Max,
                         hrZone6Max: dbUser.hrZone6Max,
+                        ftpWatts: dbUser.ftpWatts ?? null,
                     },
                     currentHrMax: dbUser.hrMax,
                     streams: data.streams
-                        ? { time: data.streams.time ?? [], heartrate: data.streams.heartrate, velocity_smooth: data.streams.velocity_smooth, altitude: data.streams.altitude, cadence: data.streams.cadence }
+                        ? {
+                            time: data.streams.time ?? [],
+                            heartrate: data.streams.heartrate,
+                            velocity_smooth: data.streams.velocity_smooth,
+                            altitude: data.streams.altitude,
+                            cadence: data.streams.cadence,
+                            watts: data.streams.watts,
+                            latlng: data.streams.latlng,
+                        }
                         : null,
+                    goals: dbUser.goals,
                 };
 
                 const metrics = enrichActivityMetrics(metricsInput);
@@ -313,10 +336,29 @@ export async function POST(request: NextRequest) {
                         hrZone5Time: data.hrZone5Time ?? (metrics.zoneTimes.z5 || null),
                         hrZone6Time: data.hrZone6Time ?? (metrics.zoneTimes.z6 || null),
                         hrZone7Time: data.hrZone7Time ?? (metrics.zoneTimes.z7 || null),
+                        npWatts: metrics.npWatts ?? data.npWatts ?? data.averageWatts ?? null,
+                        intensityFactor: metrics.intensityFactor,
+                        variabilityIndex: metrics.variabilityIndex,
+                        bikeTss: metrics.bikeTss,
+                        efficiencyFactor: metrics.efficiencyFactor,
+                        aerobicDecoupling: metrics.aerobicDecoupling,
+                        locationLabel: metrics.locationLabel,
+                        powerZone1Time: metrics.powerZoneTimes?.[0] ?? null,
+                        powerZone2Time: metrics.powerZoneTimes?.[1] ?? null,
+                        powerZone3Time: metrics.powerZoneTimes?.[2] ?? null,
+                        powerZone4Time: metrics.powerZoneTimes?.[3] ?? null,
+                        powerZone5Time: metrics.powerZoneTimes?.[4] ?? null,
+                        powerZone6Time: metrics.powerZoneTimes?.[5] ?? null,
+                        powerZone7Time: metrics.powerZoneTimes?.[6] ?? null,
                     },
                 });
             }
-        } catch {
+        } catch (enrichErr) {
+            logger.warn('Mobile activity enrichment failed', {
+                userId: user.id,
+                activityId: activity.id,
+                error: enrichErr instanceof Error ? enrichErr.message : String(enrichErr),
+            });
         }
 
         const enriched = await prisma.activity.findUnique({

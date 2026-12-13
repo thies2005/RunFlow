@@ -22,7 +22,7 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, resolveStravaGear, persistActivityLaps, type WebhookActivityJob } from './persistence';
+import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
 import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
@@ -85,7 +85,7 @@ export async function syncUserActivities(
                 ftpWatts: true,
                 autoEstimateFtp: true,
                 goals: {
-                    where: { isActive: true },
+                    where: { isActive: true, deletedAt: null },
                     select: { currentVdot: true, isActive: true },
                     take: 1
                 },
@@ -227,7 +227,7 @@ export async function syncUserActivities(
                             needsUpdate = true;
                         }
 
-                        if (existing.type === 'RUN' && existing.hasHeartrate && existing.estimatedVdot === null) {
+                        if (existing.type === 'RUN' && existing.sportType !== 'TrailRun' && existing.hasHeartrate && existing.estimatedVdot === null) {
                             needsUpdate = true;
                         }
 
@@ -304,8 +304,9 @@ export async function syncUserActivities(
 
                     const savedId = await healthWrite(userId, assertLease, async tx => {
                         const gearId = await resolveStravaGear(userId, activity, tx);
+                        const safeType = validateActivityType(activityData.type);
                         const dup = isNew ? await findDuplicateActivity(tx, {
-                            userId, type: activityData.type, startDate: activityData.startDate,
+                            userId, type: safeType, startDate: activityData.startDate,
                             movingTime: activityData.movingTime, distance: activityData.distance,
                         }) : existing;
                         if (dup && ((isNew && dup.source === 'STRAVA') || !shouldEnrichExisting(dup.source, 'STRAVA'))) {
@@ -315,7 +316,7 @@ export async function syncUserActivities(
                             return null;
                         }
                         const data = {
-                            ...activityData, stravaId: BigInt(activity.id), source: 'STRAVA' as const,
+                            ...activityData, type: safeType, stravaId: BigInt(activity.id), source: 'STRAVA' as const,
                             externalId: String(activity.id), ...(gearId ? { gearId } : {}),
                         };
                         const saved = dup
@@ -515,6 +516,11 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: Syn
             hrZone6Max: true,
             ftpWatts: true,
             autoEstimateFtp: true,
+            goals: {
+                where: { isActive: true, deletedAt: null },
+                select: { currentVdot: true, isActive: true },
+                take: 1,
+            },
         },
     });
 
@@ -549,6 +555,7 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: Syn
         },
         currentHrMax: user.hrMax,
         streams,
+        goals: user.goals,
     };
 
     const metrics = enrichActivityMetrics(metricsInput);

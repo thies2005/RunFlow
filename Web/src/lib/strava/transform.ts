@@ -137,9 +137,9 @@ export function mapActivityType(stravaType: string): ActivityType {
         'Hike': ActivityType.HIKE,
         'Swim': ActivityType.SWIM,
         'Workout': ActivityType.WORKOUT,
-        'Rowing': 'ROWING' as ActivityType,
-        'Elliptical': 'ELLIPTICAL' as ActivityType,
-        'StairStepper': 'STAIR_STEPPER' as ActivityType,
+        'Rowing': ActivityType.WORKOUT,
+        'Elliptical': ActivityType.WORKOUT,
+        'StairStepper': ActivityType.WORKOUT,
     };
     return typeMap[stravaType] || ActivityType.OTHER;
 }
@@ -149,17 +149,18 @@ function determineWorkoutType(activity: StravaActivity): WorkoutType {
     if (activity.workout_type === 2) return 'LONG_RUN';
     if (activity.workout_type === 3) return 'INTERVALS';
 
-    if (activity.type === 'Run' || activity.type === 'VirtualRun' || activity.type === 'TrailRun') {
+    const rawSport = activity.sport_type || activity.type;
+    if (rawSport === 'Run' || rawSport === 'VirtualRun' || rawSport === 'TrailRun') {
         const distKm = activity.distance / 1000;
         if (distKm >= 15) return 'LONG_RUN';
         return 'EASY';
     }
 
     if (
-        activity.type === 'Ride' ||
-        activity.type === 'VirtualRide' ||
-        activity.type === 'GravelRide' ||
-        activity.type === 'MountainBikeRide'
+        rawSport === 'Ride' ||
+        rawSport === 'VirtualRide' ||
+        rawSport === 'GravelRide' ||
+        rawSport === 'MountainBikeRide'
     ) {
         const name = activity.name || '';
         if (/\bftp\s*test\b|\bramp\s*test\b|\brace\b/i.test(name)) return 'RACE';
@@ -168,8 +169,8 @@ function determineWorkoutType(activity: StravaActivity): WorkoutType {
         if ((activity.moving_time ?? 0) >= 7200) return 'LONG_RIDE';
         return 'RIDE';
     }
-    if (activity.type === 'Swim') return 'SWIM';
-    if (activity.type === 'WeightTraining') return 'STRENGTH';
+    if (rawSport === 'Swim') return 'SWIM';
+    if (rawSport === 'WeightTraining') return 'STRENGTH';
 
     return 'OTHER';
 }
@@ -225,7 +226,7 @@ export function enrichActivityMetrics(input: MetricsInput): {
     const { activity, user, currentHrMax, streams, goals } = input;
     const effectiveHrMax = currentHrMax || DEFAULT_HR_MAX;
     const effectiveHrRest = user.hrRest || DEFAULT_HR_REST;
-    const mappedType = mapActivityType(activity.type);
+    const mappedType = mapActivityType(activity.sport_type || activity.type);
 
     let trimp: number | null = null;
     if (activity.has_heartrate && activity.average_heartrate) {
@@ -271,8 +272,9 @@ export function enrichActivityMetrics(input: MetricsInput): {
         );
     }
 
+    const rawSport = activity.sport_type || activity.type;
     let estimatedVdot: number | null = null;
-    if ((activity.type === 'Run' || activity.type === 'VirtualRun') && activity.has_heartrate && activity.average_heartrate) {
+    if ((rawSport === 'Run' || rawSport === 'VirtualRun') && activity.has_heartrate && activity.average_heartrate) {
         const maxHrForCalc = effectiveHrMax;
         const result = calculateEffectiveVO2max(
             activity.distance,
@@ -306,15 +308,16 @@ export function enrichActivityMetrics(input: MetricsInput): {
     let powerZoneTimes: number[] | null = null;
 
     const isCycling = mappedType === ActivityType.RIDE || mappedType === ActivityType.VIRTUAL_RIDE;
+    const isEbike = rawSport === 'EBikeRide' || rawSport === 'EMountainBikeRide';
     const titleWattsMatch = isCycling ? (activity.name || '').match(/\b(\d{2,4})\s*w(?:atts)?\b/i) : null;
     const parsedTitleWatts = titleWattsMatch ? parseInt(titleWattsMatch[1], 10) : null;
     const fallbackTitleWatts = parsedTitleWatts && parsedTitleWatts >= 40 && parsedTitleWatts <= 1500 ? parsedTitleWatts : undefined;
     const effectiveAvgWatts = activity.average_watts ?? fallbackTitleWatts;
     const isRun = mappedType === ActivityType.RUN;
-    const hasWattsData = isCycling || (!isRun && Boolean(effectiveAvgWatts || activity.device_watts || streams?.watts));
+    const hasWattsData = isCycling || (!isRun && !isEbike && Boolean(effectiveAvgWatts || activity.device_watts || streams?.watts));
 
     if (hasWattsData) {
-        const ftpWatts = user.ftpWatts ?? fallbackTitleWatts ?? null;
+        const ftpWatts = user.ftpWatts ?? null;
 
         if (streams?.watts && streams.watts.length > 0) {
             npWatts = calculateNormalizedPower(
@@ -395,7 +398,7 @@ export function transformActivityData(
     activity: StravaActivity,
     metrics: ReturnType<typeof enrichActivityMetrics>
 ): ActivityData {
-    const mappedType = mapActivityType(activity.type);
+    const mappedType = mapActivityType(activity.sport_type || activity.type);
     const isFootSport = mappedType === ActivityType.RUN || mappedType === ActivityType.WALK || mappedType === ActivityType.HIKE;
     const isCycling = mappedType === ActivityType.RIDE || mappedType === ActivityType.VIRTUAL_RIDE;
     const titleWattsMatch = isCycling ? (activity.name || '').match(/\b(\d{2,4})\s*w(?:atts)?\b/i) : null;

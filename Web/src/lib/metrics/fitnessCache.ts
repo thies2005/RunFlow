@@ -86,7 +86,7 @@ export async function updateFitnessCache(
 
         // Bound the rebuild horizon so a single ancient activity date cannot
         // turn this into a multi-decade day-by-day recompute.
-        const earliestAllowed = new Date(Date.now() - MAX_REBUILD_LOOKBACK_MS);
+        const earliestAllowed = toUtcMidnight(new Date(Date.now() - MAX_REBUILD_LOOKBACK_MS));
         if (startDate.getTime() < earliestAllowed.getTime()) {
             startDate = new Date(earliestAllowed);
         }

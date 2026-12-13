@@ -51,6 +51,14 @@ const ImportWorkoutSchema = z.object({
     targetHrMaxBpm: z.number().int().min(60).max(250).nullable().optional(),
     targetPaceMinSecondsPerKm: z.number().nonnegative().nullable().optional(),
     targetPaceMaxSecondsPerKm: z.number().nonnegative().nullable().optional(),
+    targetPowerWatts: z.number().int().nonnegative().nullable().optional(),
+    targetPowerMinWatts: z.number().int().nonnegative().nullable().optional(),
+    targetPowerMaxWatts: z.number().int().nonnegative().nullable().optional(),
+    targetPowerZone: z.number().int().min(1).max(7).nullable().optional(),
+    targetFtpPercent: z.number().int().nonnegative().nullable().optional(),
+    targetCadenceRpm: z.number().int().nonnegative().nullable().optional(),
+    targetRpe: z.number().int().min(1).max(10).nullable().optional(),
+    plannedTss: z.number().nonnegative().nullable().optional(),
     structuredSteps: jsonValueSchema.nullable().optional(),
     order: z.number().int().nonnegative().optional(),
 });
@@ -67,7 +75,7 @@ const ImportPlanSchema = z.object({
     peakWeeks: z.number().int().nonnegative().nullable().optional(),
     buildWeeks: z.number().int().nonnegative().nullable().optional(),
     currentVdot: z.number().min(20).max(100).nullable().optional(),
-    weeklyMileageGoal: z.number().int().positive().nullable().optional(), // meters
+    weeklyMileageGoal: z.number().int().min(0).nullable().optional(), // meters
     runsPerWeek: z.number().int().nonnegative().max(7).nullable().optional(),
     ridesPerWeek: z.number().int().nonnegative().max(7).nullable().optional(),
     swimsPerWeek: z.number().int().nonnegative().max(7).nullable().optional(),
@@ -168,7 +176,9 @@ export async function POST(request: NextRequest) {
 
             // Unit guard, same as PlanCreateInputSchema: weeklyMileageGoal is
             // stored in meters; values below 200 were almost certainly sent in km.
-            let weeklyMileageGoal = input.weeklyMileageGoal ?? null;
+            let weeklyMileageGoal = input.weeklyMileageGoal && input.weeklyMileageGoal > 0
+                ? input.weeklyMileageGoal
+                : null;
             if (weeklyMileageGoal !== null && weeklyMileageGoal > 0 && weeklyMileageGoal < 200) {
                 weeklyMileageGoal = weeklyMileageGoal * 1000;
             }
@@ -250,6 +260,14 @@ export async function POST(request: NextRequest) {
                         targetHrMaxBpm: w.targetHrMaxBpm ?? null,
                         targetPaceMinSecondsPerKm: w.targetPaceMinSecondsPerKm ?? null,
                         targetPaceMaxSecondsPerKm: w.targetPaceMaxSecondsPerKm ?? null,
+                        targetPowerWatts: w.targetPowerWatts ?? null,
+                        targetPowerMinWatts: w.targetPowerMinWatts ?? null,
+                        targetPowerMaxWatts: w.targetPowerMaxWatts ?? null,
+                        targetPowerZone: w.targetPowerZone ?? null,
+                        targetFtpPercent: w.targetFtpPercent ?? null,
+                        targetCadenceRpm: w.targetCadenceRpm ?? null,
+                        targetRpe: w.targetRpe ?? null,
+                        plannedTss: w.plannedTss ?? null,
                         structuredSteps: (w.structuredSteps ?? undefined) as Prisma.InputJsonValue | undefined,
                     },
                 });

@@ -17,13 +17,30 @@ export function isValidIsoDate(val: unknown): val is string {
 }
 
 export type ReadinessState = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'REDUCED' | 'REST';
+export type ReadinessConfidence = 'full' | 'partial' | 'estimated' | 'unavailable';
 
 export function deriveReadinessState(score: number): ReadinessState {
-  if (score >= 85) return 'EXCELLENT';
-  if (score >= 70) return 'GOOD';
-  if (score >= 55) return 'MODERATE';
-  if (score >= 40) return 'REDUCED';
+  if (score >= 80) return 'EXCELLENT';
+  if (score >= 65) return 'GOOD';
+  if (score >= 50) return 'MODERATE';
+  if (score >= 35) return 'REDUCED';
   return 'REST';
+}
+
+export function normalizeReadinessConfidence(raw?: string | null): ReadinessConfidence {
+  switch (raw?.trim().toLowerCase()) {
+    case 'full':
+    case 'high':
+      return 'full';
+    case 'partial':
+    case 'medium':
+      return 'partial';
+    case 'estimated':
+    case 'low':
+      return 'estimated';
+    default:
+      return 'unavailable';
+  }
 }
 
 export const READINESS_WRITE_CONTRACT_HEADER = 'Readiness-Conditional-Writes';
@@ -60,7 +77,7 @@ export function serializeDailyRecord(record: {
     date: toDateOnlyKey(record.date),
     compositeScore: record.compositeScore,
     state: record.state,
-    confidence: record.confidence,
+    confidence: normalizeReadinessConfidence(record.confidence),
     componentScores: record.componentScores,
     reasons: record.reasons,
     rhrJson: record.rhrJson,

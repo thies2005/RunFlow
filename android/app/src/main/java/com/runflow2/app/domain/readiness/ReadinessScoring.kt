@@ -210,7 +210,7 @@ object ReadinessScoring {
         val components = listOf(hrrScore, hrvScore, sleepScore, loadScore, subjectiveScore)
         val availableComponents = components.filter { it.isAvailable }
 
-        if (availableComponents.size < 3) {
+        if (availableComponents.isEmpty()) {
             return ReadinessResult(
                 compositeScore = 0.0,
                 state = ReadinessState.UNAVAILABLE,
@@ -225,7 +225,20 @@ object ReadinessScoring {
         val compositeScore = computeComposite(availableComponents, config)
         val state = determineState(compositeScore, config)
         val adaptationType = determineAdaptation(state, loadScore)
-        val reasons = availableComponents.mapNotNull { it.reason }
+        val reasons = buildList {
+            addAll(availableComponents.mapNotNull { it.reason })
+            if (availableComponents.size < 3) {
+                val missingLabels = buildList {
+                    if (!hrrScore.isAvailable) add("RHR")
+                    if (!hrvScore.isAvailable) add("HRV")
+                    if (!sleepScore.isAvailable) add("sleep")
+                    if (!loadScore.isAvailable) add("load")
+                }
+                if (missingLabels.isNotEmpty()) {
+                    add("Estimated — missing ${missingLabels.joinToString(", ")}")
+                }
+            }
+        }
 
         return ReadinessResult(
             compositeScore = compositeScore,
@@ -411,12 +424,12 @@ object ReadinessScoring {
 
     /**
      * Five-component availability ladder: 5 available = FULL, 4 = PARTIAL,
-     * 3 = ESTIMATED, fewer = UNAVAILABLE (the score() gate above).
+     * 1..3 = ESTIMATED (with a missing-data note when < 3), 0 = UNAVAILABLE.
      */
     private fun determineConfidence(availableCount: Int): DataConfidence = when (availableCount) {
         5 -> DataConfidence.FULL
         4 -> DataConfidence.PARTIAL
-        3 -> DataConfidence.ESTIMATED
+        1, 2, 3 -> DataConfidence.ESTIMATED
         else -> DataConfidence.UNAVAILABLE
     }
 

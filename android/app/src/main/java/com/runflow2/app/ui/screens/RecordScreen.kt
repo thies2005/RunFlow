@@ -8,6 +8,7 @@ package com.runflow2.app.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -62,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -193,6 +195,9 @@ fun RecordScreen(
             },
             onLap = {
                 RecordingService.lap(context, container.activationId)
+            },
+            onSkipStep = {
+                RecordingService.skipStep(context, container.activationId)
             },
         )
     }
@@ -460,6 +465,7 @@ private fun RecordRunning(
     onPauseResume: () -> Unit,
     onStop: () -> Unit,
     onLap: () -> Unit,
+    onSkipStep: () -> Unit,
 ) {
     Column(
         Modifier
@@ -524,7 +530,21 @@ private fun RecordRunning(
         }
 
         if (rec.sportType == "RUN" || rec.sportType == "WALK") {
-            PaceZoneIndicator(rec.paceZone, rec.targetPaceSecPerKm, unit)
+            val activeTargetPace = if (rec.steps.isNotEmpty()) {
+                rec.steps.getOrNull(rec.activeStepIndex)?.let { step ->
+                    val minP = step.minPaceSecPerKm
+                    val maxP = step.maxPaceSecPerKm
+                    step.targetPaceSecPerKm
+                        ?: if (minP != null && maxP != null) {
+                            (minP + maxP) / 2.0
+                        } else {
+                            null
+                        }
+                }
+            } else {
+                rec.targetPaceSecPerKm
+            }
+            PaceZoneIndicator(rec.paceZone, activeTargetPace, unit)
         }
 
         // metric grid
@@ -578,6 +598,7 @@ private fun RecordRunning(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val active = rec.steps.getOrNull(rec.activeStepIndex)
                     if (active != null) {
+                        var lastSkipTapMs by remember { mutableLongStateOf(0L) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Flag, null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(8.dp))
@@ -588,6 +609,17 @@ private fun RecordRunning(
                             )
                             rec.currentStepRemaining?.let { remaining ->
                                 InfoChip(stepRemainingLabel(active, remaining, unit))
+                            }
+                            TextButton(
+                                onClick = {
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now - lastSkipTapMs >= 600L) {
+                                        lastSkipTapMs = now
+                                        onSkipStep()
+                                    }
+                                },
+                            ) {
+                                Text("Skip")
                             }
                         }
                         LinearProgressIndicator(
@@ -710,7 +742,8 @@ private fun RecordRunning(
                     ) {
                         Icon(Icons.Outlined.Flag, null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (rec.steps.isNotEmpty() && rec.activeStepIndex < rec.steps.size) "Lap / Next" else "Lap", maxLines = 1)
+                        val hasActiveStep = rec.steps.getOrNull(rec.activeStepIndex) != null
+                        Text(if (hasActiveStep) "Lap / Next" else "Lap", maxLines = 1)
                     }
                     androidx.compose.material3.OutlinedButton(
                         onClick = onStop,

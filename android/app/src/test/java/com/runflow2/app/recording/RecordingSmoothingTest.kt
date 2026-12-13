@@ -1,6 +1,8 @@
 package com.runflow2.app.recording
 
 import com.runflow2.app.core.gps.GpsSample
+import com.runflow2.app.data.repo.GpsSmoothingMode
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,5 +161,46 @@ class RecordingSmoothingTest {
         val jumped = controller.state.value
         assertEquals(32, jumped.points.size)
         assertEquals(spiked.distanceM, jumped.distanceM, 0.001)
+    }
+
+    @Test
+    fun `LOW mode 8s pace window responds rapidly on walk-to-run transition and keeps walking pace non-null`() {
+        val controller = RecordingController().apply {
+            gpsSmoothingMode = GpsSmoothingMode.LOW
+            start(null, countdownSec = 1)
+            beginCountdownTick()
+        }
+        // 10 s of slow walking at 1.1 m/s (~15:09 /km)
+        var eastM = 0.0
+        for (i in 0 until 10) {
+            controller.onLocation(
+                lat = START_LAT,
+                lng = START_LON + eastM / METERS_PER_DEG_LON,
+                ele = 100.0,
+                speed = 1.1,
+                accuracy = 5f,
+                t = T0 + i * 1000L,
+            )
+            eastM += 1.1
+        }
+        val walkPace = controller.state.value.currentPaceSecPerKm
+        assertNotNull("walking interval should not drop live pace to null", walkPace)
+        assertTrue("walk pace $walkPace should be ~909 s/km", walkPace!! in 750.0..1100.0)
+
+        // Accelerate to 4.0 m/s (250 s/km) for 8 s
+        for (i in 10 until 18) {
+            eastM += 4.0
+            controller.onLocation(
+                lat = START_LAT,
+                lng = START_LON + eastM / METERS_PER_DEG_LON,
+                ele = 100.0,
+                speed = 4.0,
+                accuracy = 5f,
+                t = T0 + i * 1000L,
+            )
+        }
+        val runPace = controller.state.value.currentPaceSecPerKm
+        assertNotNull(runPace)
+        assertTrue("8s LOW pace $runPace should converge near 250 s/km", runPace!! in 220.0..300.0)
     }
 }

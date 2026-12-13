@@ -203,6 +203,9 @@ object HealthConnectMapping {
     /** Sessions shorter than this are naps — they don't count as nightly sleep. */
     const val MIN_SLEEP_SESSION_MINUTES = 180
 
+    /** Adjacent sleep segments separated by at most 60 min coalesce into one night. */
+    const val SLEEP_COALESCE_GAP_MS = 60 * 60 * 1000L
+
     /** Per-day resting HR: the MINIMUM reading of the day (lowest = most rested). */
     fun aggregateRestingHr(samples: List<HcRhrSample>): Map<LocalDate, Double> =
         samples.groupBy { it.day }.mapValues { (_, day) -> day.minOf { it.bpm } }
@@ -231,13 +234,33 @@ object HealthConnectMapping {
     }
 
     /**
-     * Per-day sleep aggregation. Sessions shorter than [MIN_SLEEP_SESSION_MINUTES]
-     * are naps and dropped; a session belongs ENTIRELY to the local calendar
-     * date of its END (wake-morning attribution) — the night's sleep shows up
-     * on the morning you woke, so sessions crossing midnight are not split.
+     * Per-day sleep aggregation. Adjacent segments separated by at most
+     * [SLEEP_COALESCE_GAP_MS] are coalesced into a single sleep episode first
+     * so split overnight recordings are not dropped as naps; remaining episodes
+     * shorter than [MIN_SLEEP_SESSION_MINUTES] are dropped as naps. Each
+     * episode belongs ENTIRELY to the local calendar date of its END
+     * (wake-morning attribution).
      */
-    fun aggregateSleep(sessions: List<HcSleepSession>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, HcSleepAggregate> =
-        sessions.asSequence()
+    fun aggregateSleep(sessions: List<HcSleepSession>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, HcSleepAggregate> {
+        if (sessions.isEmpty()) return emptyMap()
+        val sorted = sessions.sortedBy { it.startEpochMs }
+        val merged = mutableListOf<HcSleepSession>()
+        for (s in sorted) {
+            val last = merged.lastOrNull()
+            if (last != null && s.startEpochMs - last.endEpochMs <= SLEEP_COALESCE_GAP_MS) {
+                merged[merged.lastIndex] = HcSleepSession(
+                    startEpochMs = last.startEpochMs,
+                    endEpochMs = max(last.endEpochMs, s.endEpochMs),
+                    deepMinutes = last.deepMinutes + s.deepMinutes,
+                    remMinutes = last.remMinutes + s.remMinutes,
+                    lightMinutes = last.lightMinutes + s.lightMinutes,
+                    totalMinutes = last.totalMinutes + s.totalMinutes,
+                )
+            } else {
+                merged += s
+            }
+        }
+        return merged.asSequence()
             .filter { it.totalMinutes >= MIN_SLEEP_SESSION_MINUTES }
             .groupBy { Instant.ofEpochMilli(it.endEpochMs).atZone(zone).toLocalDate() }
             .mapValues { (_, day) ->
@@ -248,6 +271,7 @@ object HealthConnectMapping {
                     lightMinutes = day.sumOf { it.lightMinutes },
                 )
             }
+    }
 
     /**
      * Merges one day's Health-Connect aggregates into a daily entry, returning

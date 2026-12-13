@@ -182,17 +182,19 @@ fun DashboardScreen(
         value = container.repository.analytics(365)
     }
 
-    // ---- recovery square input: today's entry (or latest recent synced entry, matching RecoveryAnalyticsTab) ----
+    // ---- recovery square input: keep todayRow separate from fallback displayEntry ----
     val recentDailyEntries by container.repository.dailyEntryRangeFlow(today.minusDays(7), today)
         .collectAsState(initial = emptyList())
-    val todayEntry = remember(recentDailyEntries, today) {
+    val todayRow = remember(recentDailyEntries, today) {
         recentDailyEntries.find { it.date == today.toString() }
-            ?: recentDailyEntries.lastOrNull {
-                it.score != null || it.restingHr != null || it.hrvMs != null || it.sleepMinutes != null
-            }
     }
-    LaunchedEffect(todayEntry?.date, todayEntry?.score, todayEntry?.updatedAt) {
-        val e = todayEntry ?: return@LaunchedEffect
+    val displayEntry = remember(recentDailyEntries, todayRow) {
+        todayRow?.takeIf { it.score != null }
+            ?: recentDailyEntries.lastOrNull { it.score != null }
+            ?: todayRow
+    }
+    LaunchedEffect(todayRow?.date, todayRow?.score, todayRow?.updatedAt) {
+        val e = todayRow ?: return@LaunchedEffect
         val hasBiometrics = e.restingHr != null || e.hrvMs != null || e.sleepMinutes != null ||
             e.exhaustionLevel != null || e.muscleSoreness != null || e.stressLevel != null
         if (e.score == null && hasBiometrics) {
@@ -296,7 +298,7 @@ fun DashboardScreen(
                 // ---- Recovery + Form quick squares ----
                 if (DashboardWidget.RECOVERY in settings.customization.visibleWidgets || DashboardWidget.FORM in settings.customization.visibleWidgets) item {
                     val a = analytics
-                    val entry = todayEntry
+                    val entry = displayEntry
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Recovery — today's readiness; tap for the detailed trends
                         val stateColor = readinessColor(entry?.state)
@@ -359,13 +361,26 @@ fun DashboardScreen(
                                                 today.minusDays(1).toString() -> "Yesterday"
                                                 else -> runCatching { Format.date(LocalDate.parse(entry.date)) }.getOrNull()
                                             }
+                                            val isEstimated = entry.confidence.equals("estimated", ignoreCase = true)
                                             val vitals = listOfNotNull(
                                                 entry.restingHr?.let { "$it bpm" },
                                                 entry.hrvMs?.let { "${it.roundToInt()} ms" },
                                             ).joinToString(" · ")
+                                            val missing = if (entry.score != null && (isEstimated || entry.sleepMinutes == null || entry.hrvMs == null)) {
+                                                buildList {
+                                                    if (entry.sleepMinutes == null) add("sleep")
+                                                    if (entry.hrvMs == null) add("HRV")
+                                                    if (entry.restingHr == null) add("RHR")
+                                                }
+                                            } else emptyList()
+                                            val parts = buildList {
+                                                if (dayPrefix != null) add(dayPrefix)
+                                                if (isEstimated) add("Est.")
+                                                if (vitals.isNotEmpty()) add(vitals)
+                                                if (missing.isNotEmpty()) add("missing ${missing.joinToString(" & ")}")
+                                            }
                                             when {
-                                                dayPrefix != null && vitals.isNotEmpty() -> "$dayPrefix · $vitals"
-                                                vitals.isNotEmpty() -> vitals
+                                                parts.isNotEmpty() -> parts.joinToString(" · ")
                                                 dayPrefix != null -> "$dayPrefix · tap for details"
                                                 else -> "Tap for recovery details"
                                             }
@@ -373,7 +388,7 @@ fun DashboardScreen(
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -582,7 +597,7 @@ fun DashboardScreen(
                         todayWorkouts.forEach { w ->
                             val type = runCatching { WorkoutType.valueOf(w.workoutType) }.getOrDefault(WorkoutType.EASY)
                             val visual = WorkoutVisuals.themedForType(type)
-                            val readinessScore = todayEntry?.score
+                            val readinessScore = todayRow?.score
                             val isUncompletedNonRest = !w.isCompleted && type != WorkoutType.REST
 
                             // Auto-link confirmation banner (Decision U2)

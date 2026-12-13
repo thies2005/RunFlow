@@ -136,9 +136,9 @@ class AppContainer internal constructor(
         // Leave the engine marker unchanged on failure so the next startup retries.
         appScope.launch {
             try {
-                if (settings.readinessScoreEngine() < 2) {
+                if (settings.readinessScoreEngine() < 3) {
                     repository.recomputeAllReadinessScores()
-                    settings.setReadinessScoreEngine(2)
+                    settings.setReadinessScoreEngine(3)
                 }
             } catch (e: CancellationException) {
                 throw e

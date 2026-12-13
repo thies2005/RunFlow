@@ -144,6 +144,7 @@ fun PlanScreen(
     onEditIntervals: (String) -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val auth by container.authStore.state.collectAsState()
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
     val scope = rememberCoroutineScope()
     val today = rememberPlanToday()
@@ -171,6 +172,11 @@ fun PlanScreen(
         remember(g.id, container) { container.repository.revisionRequiredEdits(g.id) }
             .collectAsState(initial = emptyList()).value
     }.orEmpty()
+    val localPendingCount = remember(workouts, auth.loggedIn, goal?.isLocalOnly, settings.uploadPlansEnabled) {
+        if (auth.loggedIn && goal?.isLocalOnly != true && !settings.uploadPlansEnabled) {
+            workouts.count { it.dirty }
+        } else 0
+    }
 
     var selectedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
     var moveWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -206,7 +212,7 @@ fun PlanScreen(
             val currentMonday = today.with(DayOfWeek.MONDAY)
             val targetMonday = grouped.keys.firstOrNull { !it.isBefore(currentMonday) } ?: grouped.keys.lastOrNull()
             if (targetMonday != null) {
-                val baseHeaderCount = 2 + moveStates.size + revisionRequired.size
+                val baseHeaderCount = 2 + moveStates.size + revisionRequired.size + if (localPendingCount > 0) 1 else 0
                 var targetIndex = baseHeaderCount
                 for ((weekMonday, weekWorkouts) in grouped) {
                     if (weekMonday == targetMonday) break
@@ -439,6 +445,26 @@ fun PlanScreen(
                     }
                 }
 
+                if (localPendingCount > 0) {
+                    item(key = "local_pending_sync_banner") {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val label = if (localPendingCount == 1) "1 workout edit" else "$localPendingCount workout edits"
+                            Text(
+                                "$label saved locally — enable Plan & workout sync in Settings to upload.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+
                 val firstWeek = grouped.keys.firstOrNull()
                 grouped.forEach { (weekMonday, weekWorkouts) ->
                     item(key = "week_$weekMonday") {
@@ -470,6 +496,7 @@ fun PlanScreen(
                                 unit = unit,
                                 onClick = { selectedWorkoutId = w.id },
                                 onEditIntervals = { onEditIntervals(w.id) },
+                                showLocalPendingBadge = auth.loggedIn && g.isLocalOnly != true && !settings.uploadPlansEnabled && w.dirty,
                             )
                         }
                     }
@@ -951,6 +978,7 @@ private fun WorkoutCard(
     unit: DistanceUnit,
     onClick: () -> Unit,
     onEditIntervals: (() -> Unit)? = null,
+    showLocalPendingBadge: Boolean = false,
 ) {
     val type = runCatching { WorkoutType.valueOf(workout.workoutType) }.getOrDefault(WorkoutType.EASY)
     val visual = WorkoutVisuals.themedForType(type)
@@ -1006,6 +1034,9 @@ private fun WorkoutCard(
                     }
                     Format.paceLabelFor(workout.workoutType, workout.targetPaceSecPerKm?.toDouble(), unit)?.let {
                         InfoChip(it)
+                    }
+                    if (showLocalPendingBadge) {
+                        InfoChip("Local edit")
                     }
                 }
             }

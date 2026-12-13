@@ -39,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +86,7 @@ import com.runflow2.app.AppContainer
 import com.runflow2.app.BuildConfig
 import com.runflow2.app.core.export.LocalBackupManager
 import com.runflow2.app.data.repo.AppSettings
+import com.runflow2.app.data.repo.GpsSmoothingMode
 import com.runflow2.app.data.repo.ThemeMode
 import com.runflow2.app.data.repo.ThemePreset
 import com.runflow2.app.data.sync.profileRecoveryDirectory
@@ -504,12 +506,27 @@ fun SettingsScreen(
                     checked = settings.autoPause,
                     onCheckedChange = { scope.launch { container.settings.setAutoPause(it) } },
                 )
-                SwitchRow(
-                    title = "GPS-Smoothing (Kalman)",
-                    subtitle = "Smooth noisy fixes and drop GPS spikes from distance & route",
-                    checked = settings.gpsSmoothing,
-                    onCheckedChange = { scope.launch { container.settings.setGpsSmoothing(it) } },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("GPS smoothing", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Low (default) responds faster on intervals; High smooths noisy GPS routes",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "Off" to GpsSmoothingMode.OFF,
+                            "Low" to GpsSmoothingMode.LOW,
+                            "High" to GpsSmoothingMode.HIGH,
+                        ).forEach { (label, mode) ->
+                            FilterChip(
+                                selected = settings.gpsSmoothingMode == mode,
+                                onClick = { scope.launch { container.settings.setGpsSmoothingMode(mode) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
             }
 
             // The cycling FTP card itself lives on the athlete screen; the
@@ -1020,12 +1037,30 @@ fun SettingsScreen(
                     TextButton(onClick = ::disconnect) { Text("Disconnect") }
                 }
                 if (auth.loggedIn) {
-                    SwitchRow(title = "Upload new activities", subtitle = "Upload activities started after enabling this option", checked = settings.uploadActivitiesEnabled,
-                        onChecked = { scope.launch { container.settings.setUploadActivitiesEnabled(it) } })
+                    SwitchRow(
+                        title = "Upload new activities",
+                        subtitle = "Upload activities started after enabling this option",
+                        checked = settings.uploadActivitiesEnabled,
+                        onChecked = { enabled ->
+                            scope.launch {
+                                container.settings.setUploadActivitiesEnabled(enabled)
+                                if (enabled) container.syncManager.triggerFastPush("upload_consent")
+                            }
+                        },
+                    )
                     SwitchRow(title = "Upload existing activities", subtitle = "Also upload earlier and restored activities, including Health Connect imports", checked = settings.uploadExistingActivitiesEnabled,
                         onChecked = { if (settings.uploadActivitiesEnabled) scope.launch { container.settings.setUploadExistingActivitiesEnabled(it) } })
-                    SwitchRow(title = "Upload new plans and profile", subtitle = "Upload plans created after enabling this option, and profile changes", checked = settings.uploadPlansEnabled,
-                        onChecked = { scope.launch { container.settings.setUploadPlansEnabled(it) } })
+                    SwitchRow(
+                        title = "Sync plans, workout edits & profile",
+                        subtitle = "Upload workout & interval edits, moves, profile changes, and new plans created after enabling",
+                        checked = settings.uploadPlansEnabled,
+                        onChecked = { enabled ->
+                            scope.launch {
+                                container.settings.setUploadPlansEnabled(enabled)
+                                if (enabled) container.syncManager.triggerFastPush("upload_consent")
+                            }
+                        },
+                    )
                     SwitchRow(title = "Upload existing plans", subtitle = "Also upload plans already on this device, including restored plans", checked = settings.uploadExistingPlansEnabled,
                         onChecked = { if (settings.uploadPlansEnabled) scope.launch { container.settings.setUploadExistingPlansEnabled(it) } })
                 }

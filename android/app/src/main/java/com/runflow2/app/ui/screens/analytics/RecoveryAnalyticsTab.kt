@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,8 +83,24 @@ fun RecoveryAnalyticsTab(
             .collect { value = it }
     }
 
-    val todayEntry = remember(entries, today) {
-        entries.find { it.date == today.toString() } ?: entries.lastOrNull()
+    val todayRow = remember(entries, today) {
+        entries.find { it.date == today.toString() }
+    }
+    val displayEntry = remember(entries, todayRow) {
+        todayRow?.takeIf { it.score != null }
+            ?: entries.lastOrNull { it.score != null }
+            ?: todayRow
+    }
+
+    LaunchedEffect(todayRow?.date, todayRow?.score, todayRow?.updatedAt) {
+        val e = todayRow ?: return@LaunchedEffect
+        val hasBiometrics = e.restingHr != null || e.hrvMs != null || e.sleepMinutes != null ||
+            e.exhaustionLevel != null || e.muscleSoreness != null || e.stressLevel != null
+        if (e.score == null && hasBiometrics) {
+            runCatching { LocalDate.parse(e.date) }.getOrNull()?.let { day ->
+                container.repository.recomputeDailyReadiness(day)
+            }
+        }
     }
 
     Column(
@@ -91,10 +108,10 @@ fun RecoveryAnalyticsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 1. Daily Readiness Composite Card with State & Confidence
-        DailyReadinessCompositeCard(entry = todayEntry, container = container)
+        DailyReadinessCompositeCard(entry = displayEntry, today = today, container = container)
 
         // 2. 5-Component Breakdown Bars
-        ComponentScoresBreakdownCard(entry = todayEntry)
+        ComponentScoresBreakdownCard(entry = displayEntry)
 
         // 3. Resting HR & HRV Trends Card
         val healthEntries = remember(entries, healthRange) {
@@ -123,6 +140,7 @@ fun RecoveryAnalyticsTab(
 @Composable
 private fun DailyReadinessCompositeCard(
     entry: DailyEntryEntity?,
+    today: LocalDate,
     container: AppContainer,
     modifier: Modifier = Modifier,
 ) {
@@ -166,8 +184,21 @@ private fun DailyReadinessCompositeCard(
         ),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val datePrefix = when {
+                entry == null || entry.date == today.toString() -> null
+                entry.date == today.minusDays(1).toString() -> "Yesterday"
+                else -> runCatching { Format.date(LocalDate.parse(entry.date)) }.getOrNull()
+            }
+            val missingSignals = if (entry != null && score != null && (confidence == DataConfidence.ESTIMATED || entry.sleepMinutes == null || entry.hrvMs == null)) {
+                buildList {
+                    if (entry.sleepMinutes == null) add("sleep")
+                    if (entry.hrvMs == null) add("HRV")
+                    if (entry.restingHr == null) add("RHR")
+                }
+            } else emptyList()
+
             SectionTitle(
-                text = "Daily Readiness",
+                text = if (datePrefix != null) "Daily Readiness · $datePrefix" else "Daily Readiness",
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -235,6 +266,18 @@ private fun DailyReadinessCompositeCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (missingSignals.isNotEmpty()) {
+                        val notePrefix = if (confidence == DataConfidence.ESTIMATED) {
+                            "Estimated from partial data"
+                        } else {
+                            "Partial data"
+                        }
+                        Text(
+                            "$notePrefix (missing ${missingSignals.joinToString(", ")})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

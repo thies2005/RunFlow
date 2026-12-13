@@ -1,5 +1,6 @@
 package com.runflow2.app.core.gps
 
+import com.runflow2.app.data.repo.GpsSmoothingMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -347,5 +348,35 @@ class LocationFilterTest {
         val truthDist = trackDistanceM(cleanTrack(300))
         val dist = trackDistanceM(out)
         assertTrue("distance $dist vs truth $truthDist", abs(dist - truthDist) / truthDist < 0.05)
+    }
+
+    @Test
+    fun `forMode LOW and HIGH both keep noisy distance accurate and beat raw track`() {
+        val truth = cleanTrack(1000)
+        val noisy = noisyTrack(1000)
+        val truthDist = trackDistanceM(truth)
+        val rawDist = trackDistanceM(noisy)
+        val rawErr = abs(rawDist - truthDist)
+
+        val lowFilter = LocationFilter.forMode(GpsSmoothingMode.LOW)
+        val highFilter = LocationFilter.forMode(GpsSmoothingMode.HIGH)
+        val defaultFilter = LocationFilter()
+
+        val lowOut = noisy.mapNotNull { lowFilter.filter(it) }
+        val highOut = noisy.mapNotNull { highFilter.filter(it) }
+        val defaultOut = noisy.mapNotNull { defaultFilter.filter(it) }
+
+        assertEquals(defaultOut, highOut)
+        assertTrue("LOW accepted ${lowOut.size}/1000", lowOut.size > 950)
+        assertTrue("HIGH accepted ${highOut.size}/1000", highOut.size > 950)
+
+        val lowDist = trackDistanceM(lowOut)
+        val highDist = trackDistanceM(highOut)
+        val lowErr = abs(lowDist - truthDist)
+        val highErr = abs(highDist - truthDist)
+
+        assertTrue("HIGH distance $highDist vs truth $truthDist", highErr / truthDist < 0.02)
+        assertTrue("LOW distance $lowDist vs truth $truthDist", lowErr / truthDist < 0.05)
+        assertTrue("raw error $rawErr should exceed LOW error $lowErr", rawErr > lowErr)
     }
 }

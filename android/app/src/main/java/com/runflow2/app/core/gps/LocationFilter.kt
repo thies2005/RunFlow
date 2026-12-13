@@ -1,5 +1,6 @@
 package com.runflow2.app.core.gps
 
+import com.runflow2.app.data.repo.GpsSmoothingMode
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -48,48 +49,59 @@ data class GpsSample(
  * - a first fix with accuracy > 10 m starts a 5-sample warm-up in which the
  *   position is updated measurement-only (no velocity extrapolation in predict).
  */
-class LocationFilter {
+class LocationFilter(
+    private val sigmaA: Double = SIGMA_A_MPS2,
+    private val outEmaAlpha: Double = OUT_EMA_ALPHA,
+) {
 
-    private companion object {
-        const val EARTH_RADIUS_M = 6371000.0
+    companion object {
+        private const val EARTH_RADIUS_M = 6371000.0
 
         // Hard gates.
-        const val MAX_ACCURACY_M = 100.0f
-        const val FIRST_FIX_MAX_ACCURACY_M = 50.0f
+        private const val MAX_ACCURACY_M = 100.0f
+        private const val FIRST_FIX_MAX_ACCURACY_M = 50.0f
 
         // Spike rejection.
-        const val SPIKE_MIN_JUMP_M = 30.0
-        const val SPIKE_ACCURACY_FACTOR = 3.0
-        const val SPEED_CEILING_MPS = 12.0
-        const val RECOVERY_ACCURACY_FACTOR = 0.5
+        private const val SPIKE_MIN_JUMP_M = 30.0
+        private const val SPIKE_ACCURACY_FACTOR = 3.0
+        private const val SPEED_CEILING_MPS = 12.0
+        private const val RECOVERY_ACCURACY_FACTOR = 0.5
 
         // Reset triggers.
-        const val GAP_RESET_MS = 15_000L
-        const val MAX_CONSECUTIVE_REJECTIONS = 5
+        private const val GAP_RESET_MS = 15_000L
+        private const val MAX_CONSECUTIVE_REJECTIONS = 5
 
         // Kalman tuning.
-        const val MEAS_VAR_FLOOR_M2 = 3.0
-        const val ACCURACY_TO_SIGMA = 0.5
+        private const val MEAS_VAR_FLOOR_M2 = 3.0
+        private const val ACCURACY_TO_SIGMA = 0.5
         const val SIGMA_A_MPS2 = 0.1
-        const val INITIAL_VELOCITY_VAR_M2 = 4.0
-        const val INNOVATION_CLAMP_SIGMAS = 3.0
+        const val SIGMA_A_LOW_MPS2 = 0.25
+        private const val INITIAL_VELOCITY_VAR_M2 = 4.0
+        private const val INNOVATION_CLAMP_SIGMAS = 3.0
 
         // Output smoothing (does not feed back into the Kalman state).
         const val OUT_EMA_ALPHA = 0.3
+        const val OUT_EMA_ALPHA_LOW = 0.45
 
         // Altitude smoothing.
-        const val ALT_EMA_ALPHA = 0.15
-        const val ALT_OUTLIER_JUMP_M = 15.0
-        const val ALT_OUTLIER_REANCHOR_STREAK = 5
+        private const val ALT_EMA_ALPHA = 0.15
+        private const val ALT_OUTLIER_JUMP_M = 15.0
+        private const val ALT_OUTLIER_REANCHOR_STREAK = 5
 
         // Post-reset baseline sanity: a fresh baseline far from the last known
         // position is only trusted with a genuinely good fix (e.g. tunnel exit).
-        const val POST_RESET_MAX_JUMP_M = 150.0
-        const val POST_RESET_GOOD_ACCURACY_M = 15.0f
+        private const val POST_RESET_MAX_JUMP_M = 150.0
+        private const val POST_RESET_GOOD_ACCURACY_M = 15.0f
 
         // First-fix warm-up.
-        const val WARMUP_ACCURACY_M = 10.0f
-        const val WARMUP_SAMPLES = 5
+        private const val WARMUP_ACCURACY_M = 10.0f
+        private const val WARMUP_SAMPLES = 5
+
+        fun forMode(mode: GpsSmoothingMode): LocationFilter = when (mode) {
+            GpsSmoothingMode.LOW -> LocationFilter(sigmaA = SIGMA_A_LOW_MPS2, outEmaAlpha = OUT_EMA_ALPHA_LOW)
+            GpsSmoothingMode.HIGH -> LocationFilter(sigmaA = SIGMA_A_MPS2, outEmaAlpha = OUT_EMA_ALPHA)
+            GpsSmoothingMode.OFF -> LocationFilter()
+        }
     }
 
     private var hasBaseline = false
@@ -154,8 +166,8 @@ class LocationFilter {
 
         // Kalman predict + update in the local meter frame.
         val extrapolate = warmUpRemaining == 0
-        kfX.predict(dt, extrapolate)
-        kfY.predict(dt, extrapolate)
+        kfX.predict(dt, extrapolate, sigmaA)
+        kfY.predict(dt, extrapolate, sigmaA)
         val measVar = measurementVariance(acc)
         kfX.update(x, measVar)
         kfY.update(y, measVar)
@@ -185,8 +197,8 @@ class LocationFilter {
         // Output-side smoothing: EMA over the posterior position. This removes
         // the residual per-step Kalman jitter that inflates point-to-point arc
         // length; the internal state estimate is unaffected.
-        outEmaX += OUT_EMA_ALPHA * (kfX.p - outEmaX)
-        outEmaY += OUT_EMA_ALPHA * (kfY.p - outEmaY)
+        outEmaX += outEmaAlpha * (kfX.p - outEmaX)
+        outEmaY += outEmaAlpha * (kfY.p - outEmaY)
 
         lastAcceptedMs = sample.timestampMs
         lastAcceptedX = x
@@ -306,10 +318,10 @@ class LocationFilter {
         }
 
         /** Time-variant predict; velocity extrapolation is skipped during warm-up. */
-        fun predict(dt: Double, extrapolateVelocity: Boolean) {
+        fun predict(dt: Double, extrapolateVelocity: Boolean, sigmaA: Double) {
             if (extrapolateVelocity) p += v * dt
             // P = F·P·Fᵀ + Q, continuous white-noise-acceleration Q with sigma_a
-            val q = SIGMA_A_MPS2 * SIGMA_A_MPS2
+            val q = sigmaA * sigmaA
             val dt2 = dt * dt
             p00 = p00 + 2.0 * dt * p01 + dt2 * p11 + q * dt2 * dt2 / 4.0
             p01 = p01 + dt * p11 + q * dt2 * dt / 2.0

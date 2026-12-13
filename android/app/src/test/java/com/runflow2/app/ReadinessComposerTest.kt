@@ -384,9 +384,8 @@ class ReadinessComposerTest {
 
     @Test
     fun `computed cache keeps null columns when the day is unscorable`() {
-        // only HRV: a single available component stays under the three needed
-        // for a composite, so the day is unscorable
-        val e = entry(date = day.toString(), hrvMs = 62.0, score = 71.5)
+        // zero available components: the day is unscorable
+        val e = entry(date = day.toString(), score = 71.5)
             .copy(state = "good", confidence = "partial", componentScoresJson = "{}")
         val updated = ReadinessComposer.computedCache(
             entry = e, rhrBaseline = null, hrvBaseline = null, load = null,
@@ -396,6 +395,19 @@ class ReadinessComposerTest {
         assertNull(updated.state)
         assertNull(updated.confidence)
         assertNull(updated.componentScoresJson)
+    }
+
+    @Test
+    fun `computed cache scores partial day with estimated confidence`() {
+        val e = entry(date = day.toString(), hrvMs = 62.0)
+        val updated = ReadinessComposer.computedCache(
+            entry = e, rhrBaseline = null, hrvBaseline = 60.0, load = null,
+            profileMaxHr = null, profileRestingHr = null,
+        )
+        assertNotNull(updated.score)
+        assertTrue(updated.score!! > 0.0)
+        assertEquals("estimated", updated.confidence)
+        assertNotNull(updated.componentScoresJson)
     }
 
     @Test

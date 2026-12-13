@@ -558,7 +558,7 @@ class ReadinessScoringTest {
     }
 
     @Test
-    fun `2 available components means unavailable result`() {
+    fun `2 available components means estimated result with missing data note`() {
         val result = ReadinessScoring.score(
             ReadinessInputs(
                 date,
@@ -566,19 +566,21 @@ class ReadinessScoringTest {
                 sleep = SleepMetrics(totalDurationMinutes = 480.0),
             ),
         )
-        assertEquals(DataConfidence.UNAVAILABLE, result.confidence)
-        assertEquals(0.0, result.compositeScore, 0.0)
-        assertEquals(ReadinessState.UNAVAILABLE, result.state)
+        assertEquals(DataConfidence.ESTIMATED, result.confidence)
+        assertTrue(result.compositeScore > 0.0)
+        assertTrue(result.state != ReadinessState.UNAVAILABLE)
+        assertTrue(result.reasons.any { it == "Estimated — missing HRV, load" })
     }
 
     @Test
-    fun `1 available component means unavailable confidence`() {
+    fun `1 available component means estimated confidence with missing data note`() {
         val result = ReadinessScoring.score(
             ReadinessInputs(date, rhr = RhrMetrics(todayRhr = 55.0, baselineRhr = 55.0, rhrDelta = 0.0)),
         )
-        assertEquals(DataConfidence.UNAVAILABLE, result.confidence)
-        assertEquals(0.0, result.compositeScore, 0.0)
-        assertEquals(ReadinessState.UNAVAILABLE, result.state)
+        assertEquals(DataConfidence.ESTIMATED, result.confidence)
+        assertTrue(result.compositeScore > 0.0)
+        assertTrue(result.state != ReadinessState.UNAVAILABLE)
+        assertTrue(result.reasons.any { it == "Estimated — missing HRV, sleep, load" })
     }
 
     @Test
@@ -586,6 +588,7 @@ class ReadinessScoringTest {
         val result = ReadinessScoring.score(ReadinessInputs(date))
         assertEquals(DataConfidence.UNAVAILABLE, result.confidence)
         assertEquals(0.0, result.compositeScore, 0.0)
+        assertEquals(ReadinessState.UNAVAILABLE, result.state)
     }
 
     // ---- State thresholds ----

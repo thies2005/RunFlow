@@ -421,15 +421,23 @@ class HealthConnectManager(
             }
         }
 
-        var written = 0
+        val writtenDays = mutableListOf<LocalDate>()
         for (day in (rhrByDay.keys + hrvByDay.keys + sleepByDay.keys).sorted()) {
-            if (repository.importDailyHealthMetrics(day, rhrByDay[day], hrvByDay[day], sleepByDay[day])) written++
+            if (repository.importDailyHealthMetrics(day, rhrByDay[day], hrvByDay[day], sleepByDay[day])) {
+                writtenDays += day
+            }
+        }
+        if (writtenDays.isNotEmpty()) {
+            val loadSeries = repository.dailyLoadSeries()
+            for (day in writtenDays) {
+                repository.recomputeDailyReadiness(day, loadSeries = loadSeries)
+            }
         }
 
         if (rhrByDay.isNotEmpty()) summary += "RHR ${rhrByDay.size}d"
         if (hrvByDay.isNotEmpty()) summary += "HRV ${hrvByDay.size}d"
         if (sleepByDay.isNotEmpty()) summary += "sleep ${sleepByDay.size}d"
-        return written
+        return writtenDays.size
     }
 
     /** Read all pages before advancing the displayed import timestamp. */

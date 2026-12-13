@@ -566,7 +566,11 @@ class SyncManager(
         outboxDependencyMessage = null
         outboxReviewMessage = null
         revisionRequiredCount = 0
-        if (!uploadsAllowed()) return Triple(0, 0, false)
+        if (!uploadsAllowed()) {
+            outboxDependencyMessage = "Uploads rate limited — retry later"
+            AppLog.w(TAG, "outbox drain deferred by upload cooldown")
+            return Triple(0, 0, false)
+        }
         val policy = settings.settingsOnce()
         if (policy.uploadActivitiesEnabled && policy.uploadExistingActivitiesEnabled) queueExistingActivities()
         // Scan past consent/dependency blocks without charging them to the upload budget.
@@ -574,6 +578,9 @@ class SyncManager(
         var afterId = 0L
         var activityCreates = true
         var attempted = 0
+        var heldByPlanConsent = 0
+        var heldByActivityConsent = 0
+        var heldByMoveReview = 0
         drain@ while (attempted < MAX_OUTBOX_PER_SYNC) {
             val batch = db.syncQueueDao().nextBatchAfter(afterId, MAX_OUTBOX_PER_SYNC, activityCreates)
             if (batch.isEmpty()) {
@@ -589,12 +596,24 @@ class SyncManager(
                 val policy = settings.settingsOnce()
                 if (!policy.connectionEnabled) break@drain
                 if (item.entityType.startsWith("activity_")) {
-                    if (!policy.uploadActivitiesEnabled) continue
+                    if (!policy.uploadActivitiesEnabled) {
+                        heldByActivityConsent++
+                        continue
+                    }
                     val activity = db.activityDao().byId(item.localId)
-                    if (activity == null && !policy.uploadExistingActivitiesEnabled) continue
-                    if (activity != null && !policy.mayUploadActivity(activity.startDate)) continue
+                    if (activity == null && !policy.uploadExistingActivitiesEnabled) {
+                        heldByActivityConsent++
+                        continue
+                    }
+                    if (activity != null && !policy.mayUploadActivity(activity.startDate)) {
+                        heldByActivityConsent++
+                        continue
+                    }
                 }
-                if ((item.entityType.startsWith("workout_") || item.entityType.startsWith("goal_") || item.entityType == TYPE_PROFILE_UPDATE) && !policy.uploadPlansEnabled) continue
+                if ((item.entityType.startsWith("workout_") || item.entityType.startsWith("goal_") || item.entityType == TYPE_PROFILE_UPDATE) && !policy.uploadPlansEnabled) {
+                    heldByPlanConsent++
+                    continue
+                }
                 if (item.entityType == TYPE_PROFILE_UPDATE) {
                     // An older attempted profile must settle before a newer full-state patch.
                     if (db.syncQueueDao().pendingFor(TYPE_PROFILE_UPDATE, item.localId).any { it.id < item.id }) continue
@@ -609,17 +628,25 @@ class SyncManager(
                 }
                 val moves = repository.workoutMoves
                 val moveQueue = moves.ownsQueueType(item.entityType)
-                if (moveQueue && !moves.sendsQueueType(item.entityType)) continue
+                if (moveQueue && !moves.sendsQueueType(item.entityType)) {
+                    heldByMoveReview++
+                    continue
+                }
                 if (item.entityType == TYPE_WORKOUT_UPDATE) {
-                    if (moves.hasActiveEdit(item.localId) ||
-                        db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty() ||
+                    if (moves.hasActiveEdit(item.localId)) {
+                        heldByMoveReview++
+                        continue
+                    }
+                    if (db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty() ||
                         db.syncQueueDao().pendingFor(TYPE_WORKOUT_UPDATE, item.localId).any { it.id < item.id }
                     ) continue
                 }
                 if (item.entityType == TYPE_WORKOUT_DELETE) {
-                    if (moves.hasActiveEdit(item.localId) ||
-                        db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty()
-                    ) continue
+                    if (moves.hasActiveEdit(item.localId)) {
+                        heldByMoveReview++
+                        continue
+                    }
+                    if (db.syncQueueDao().pendingFor(TYPE_WORKOUT_CREATE, item.localId).isNotEmpty()) continue
                 }
                 val now = System.currentTimeMillis()
                 try {
@@ -686,6 +713,22 @@ class SyncManager(
                     AppLog.w(TAG, "outbox push interrupted — will retry without burning retry budget", e)
                     retryable = true
                     break@drain
+                }
+            }
+        }
+        if (outboxDependencyMessage == null) {
+            when {
+                heldByPlanConsent > 0 -> {
+                    outboxDependencyMessage = "Plan & workout sync disabled in Settings"
+                    AppLog.w(TAG, "$heldByPlanConsent queued plan/workout edit(s) waiting for Plan Sync in Settings")
+                }
+                heldByMoveReview > 0 -> {
+                    outboxDependencyMessage = "Workout move needs review before syncing edits"
+                    AppLog.w(TAG, "$heldByMoveReview queued item(s) waiting on workout move review")
+                }
+                heldByActivityConsent > 0 -> {
+                    outboxDependencyMessage = "Activity upload disabled in Settings"
+                    AppLog.w(TAG, "$heldByActivityConsent queued activity item(s) waiting for Activity Upload in Settings")
                 }
             }
         }

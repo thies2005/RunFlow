@@ -61,6 +61,7 @@ next-env.d.ts
 
 # prisma
 # prisma/migrations/ should be tracked for version control
+src/generated/prisma/
 
 # Docker
 .docker/

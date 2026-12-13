@@ -184,6 +184,15 @@ fun RunFlowRoot(container: AppContainer) {
 
         val showBottomBar = currentRoute in tabRoutes && !recording
 
+        fun navigateTab(route: String) {
+            if (currentRoute == route) return
+            navController.navigate(route) {
+                popUpTo(Routes.DASHBOARD) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
         // Each screen hosts its own Scaffold + TopAppBar, which apply the
         // status-bar inset themselves; the root must not pre-pad as well or
         // the top inset is counted twice. Consuming `padding` ensures child
@@ -193,7 +202,7 @@ fun RunFlowRoot(container: AppContainer) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 Column {
-                    if (pendingCount > 0 && !recording) {
+                    if (settings.connectionEnabled && pendingCount > 0 && !recording) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -227,13 +236,7 @@ fun RunFlowRoot(container: AppContainer) {
                                 val selected = currentRoute == tab.route
                                 ShortNavigationBarItem(
                                     selected = selected,
-                                    onClick = {
-                                        if (currentRoute == tab.route) return@ShortNavigationBarItem
-                                        navController.navigate(tab.route) {
-                                            popUpTo(Routes.DASHBOARD)
-                                            launchSingleTop = true
-                                        }
-                                    },
+                                    onClick = { navigateTab(tab.route) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -327,24 +330,16 @@ fun RunFlowRoot(container: AppContainer) {
                         container = container,
                         onOpenActivity = { navController.navigate(Routes.activityDetail(it)) },
                         onOpenAnalyticsSection = { section ->
-                            container.analyticsTargetSection = section
-                            navController.navigate(Routes.ANALYTICS) {
-                                launchSingleTop = true
-                            }
+                            container.analyticsTargetSection.value = section
+                            navigateTab(Routes.ANALYTICS)
                         },
                         onStartWorkout = { workoutId ->
                             container.recording.pendingWorkoutId = workoutId
-                            navController.navigate(Routes.RECORD) {
-                                launchSingleTop = true
-                            }
+                            navigateTab(Routes.RECORD)
                         },
                         onCreatePlan = { navController.navigate(Routes.WIZARD) },
                         onOpenActivities = { navController.navigate(Routes.ACTIVITIES) },
-                        onOpenPlan = {
-                            navController.navigate(Routes.PLAN) {
-                                launchSingleTop = true
-                            }
-                        },
+                        onOpenPlan = { navigateTab(Routes.PLAN) },
                         onEditIntervals = { workoutId ->
                             navController.navigate(Routes.structuredEditor(workoutId))
                         },
@@ -359,7 +354,7 @@ fun RunFlowRoot(container: AppContainer) {
                         onOpenActivity = { navController.navigate(Routes.activityDetail(it)) },
                         onStartWorkout = { workoutId ->
                             container.recording.pendingWorkoutId = workoutId
-                            navController.navigate(Routes.RECORD) { launchSingleTop = true }
+                            navigateTab(Routes.RECORD)
                         },
                         onEditIntervals = { workoutId ->
                             navController.navigate(Routes.structuredEditor(workoutId))
@@ -375,12 +370,11 @@ fun RunFlowRoot(container: AppContainer) {
                 }
 
                 composable(Routes.ANALYTICS) {
-                    val section = remember {
-                        container.analyticsTargetSection.also { container.analyticsTargetSection = null }
-                    }
+                    val section by container.analyticsTargetSection.collectAsState()
                     AnalyticsScreen(
                         container = container,
                         targetSection = section,
+                        onConsumeTargetSection = { container.analyticsTargetSection.value = null },
                         onOpenZones = { navController.navigate(Routes.HR_ZONES) },
                     )
                 }

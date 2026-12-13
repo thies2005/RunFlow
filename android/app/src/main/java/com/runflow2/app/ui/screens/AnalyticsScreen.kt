@@ -61,6 +61,7 @@ enum class AnalyticsTab {
 fun AnalyticsScreen(
     container: AppContainer,
     targetSection: String? = null,
+    onConsumeTargetSection: () -> Unit = {},
     onOpenZones: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
@@ -75,8 +76,9 @@ fun AnalyticsScreen(
     val scrollState = rememberScrollState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    // Handle deep linking from dashboard cards
-    LaunchedEffect(targetSection, analytics) {
+    // Handle deep linking from dashboard cards (only react when targetSection is set, then consume it)
+    LaunchedEffect(targetSection) {
+        if (targetSection == null) return@LaunchedEffect
         when (targetSection) {
             "form" -> {
                 selectedTab = AnalyticsTab.OVERVIEW
@@ -95,6 +97,7 @@ fun AnalyticsScreen(
                 scrollState.scrollTo(0)
             }
         }
+        onConsumeTargetSection()
     }
 
     val a = analytics

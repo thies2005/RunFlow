@@ -3,6 +3,7 @@ package com.runflow2.app.recording
 import com.runflow2.app.core.gps.GpsSample
 import com.runflow2.app.core.gps.LocationFilter
 import com.runflow2.app.data.db.WorkoutEntity
+import com.runflow2.app.data.repo.GpsSmoothingMode
 import com.runflow2.app.domain.model.PaceZoneEvaluator
 import com.runflow2.app.domain.model.PaceZoneStatus
 import com.runflow2.app.domain.model.WorkoutType
@@ -111,26 +112,7 @@ data class RecordingState(
     val activeStep: StepRuntime? get() = steps.getOrNull(activeStepIndex)
 
     val paceZone: PaceZoneStatus
-        get() {
-            val step = activeStep
-            return if (step != null && (step.targetPaceMinSecPerKm != null || step.targetPaceMaxSecPerKm != null || step.targetPaceSecPerKm != null)) {
-                PaceZoneEvaluator.evaluate(
-                    currentPaceSec = currentPaceSecPerKm,
-                    minPaceSec = step.targetPaceMinSecPerKm,
-                    maxPaceSec = step.targetPaceMaxSecPerKm,
-                    targetPaceSec = step.targetPaceSecPerKm,
-                    isSwim = step.target is Target.Pace && step.target.unit == "sec_per_100m",
-                )
-            } else {
-                PaceZoneEvaluator.evaluate(
-                    currentPaceSec = currentPaceSecPerKm,
-                    minPaceSec = targetPaceMinSecPerKm,
-                    maxPaceSec = targetPaceMaxSecPerKm,
-                    targetPaceSec = targetPaceSecPerKm,
-                    isSwim = false,
-                )
-            }
-        }
+        get() = evaluateRecordingPaceZone(this)
 }
 
 /**
@@ -141,14 +123,52 @@ data class RecordingState(
  * and the service ticker both arrive on the main looper, so nothing here is
  * synchronized.
  */
+internal fun evaluateRecordingPaceZone(
+    state: RecordingState,
+    currentPaceSec: Double? = state.currentPaceSecPerKm,
+): PaceZoneStatus {
+    if (state.steps.isNotEmpty()) {
+        val step = state.steps.getOrNull(state.activeStepIndex) ?: return PaceZoneStatus.NO_TARGET
+        if (step.minPaceSecPerKm == null && step.maxPaceSecPerKm == null && step.targetPaceSecPerKm == null) {
+            return PaceZoneStatus.NO_TARGET
+        }
+        return PaceZoneEvaluator.evaluate(
+            currentPaceSec = currentPaceSec,
+            minPaceSec = step.minPaceSecPerKm,
+            maxPaceSec = step.maxPaceSecPerKm,
+            targetPaceSec = step.targetPaceSecPerKm,
+            isSwim = step.target is Target.Pace && step.target.unit == "sec_per_100m",
+        )
+    }
+    return PaceZoneEvaluator.evaluate(
+        currentPaceSec = currentPaceSec,
+        minPaceSec = state.targetPaceMinSecPerKm,
+        maxPaceSec = state.targetPaceMaxSecPerKm,
+        targetPaceSec = state.targetPaceSecPerKm,
+        isSwim = false,
+    )
+}
+
 class RecordingController(
-    /**
-     * Kalman GPS smoothing on/off; plain snapshot of the gpsSmoothing setting
-     * taken by RecordingService when a session starts (changing the setting
-     * mid-run applies to the next session). Tests inject it directly.
-     */
-    var gpsSmoothingEnabled: Boolean = true,
+    gpsSmoothingEnabled: Boolean = true,
 ) {
+
+    /**
+     * Kalman GPS smoothing mode; snapshot taken by RecordingService when a session
+     * starts (changing the setting mid-run applies to the next session).
+     */
+    var gpsSmoothingMode: GpsSmoothingMode =
+        if (gpsSmoothingEnabled) GpsSmoothingMode.LOW else GpsSmoothingMode.OFF
+        set(value) {
+            field = value
+            gpsFilter = LocationFilter.forMode(value)
+        }
+
+    var gpsSmoothingEnabled: Boolean
+        get() = gpsSmoothingMode != GpsSmoothingMode.OFF
+        set(value) {
+            gpsSmoothingMode = if (value) GpsSmoothingMode.LOW else GpsSmoothingMode.OFF
+        }
 
     /** Set by the dashboard/plan when the user taps Start on a specific planned workout. */
     var pendingWorkoutId: String? = null
@@ -167,7 +187,7 @@ class RecordingController(
 
     // One Kalman GPS-smoothing filter per session; reset on start, resume and
     // session end so each session (and each pause) re-anchors on a fresh fix.
-    private val gpsFilter = LocationFilter()
+    private var gpsFilter: LocationFilter = LocationFilter.forMode(gpsSmoothingMode)
 
     // engine internals
     private val pointsBuffer = ArrayList<GeoPt>(2048)
@@ -188,6 +208,7 @@ class RecordingController(
     private var stepStartDist = 0.0
     private var stepStartMoving = 0.0
     private var lastStepCue = 0
+    private var lastStepTransitionMovingSec: Double = Double.NEGATIVE_INFINITY
 
     fun configure(autoPause: Boolean, voice: Boolean) {
         _state.value = _state.value.copy(autoPauseEnabled = autoPause, voiceEnabled = voice)
@@ -240,7 +261,10 @@ class RecordingController(
         stepStartDist = 0.0
         stepStartMoving = 0.0
         lastStepCue = 0
-        gpsFilter.reset()
+        lastStepTransitionMovingSec = Double.NEGATIVE_INFINITY
+        speedWindow.clear()
+        paceWarnSinceMs = null
+        gpsFilter = LocationFilter.forMode(gpsSmoothingMode)
         _voice.tryEmit(VoiceEvent.Started)
     }
 
@@ -289,6 +313,8 @@ class RecordingController(
         val s = _state.value
         if (s.status != RecStatus.PAUSED) return
         gpsFilter.reset() // fresh anchor after the pause (manual or auto-pause)
+        speedWindow.clear()
+        paceWarnSinceMs = null
         autoPaused = false // a manual resume must not be undone by the latch
         _state.value = s.copy(status = RecStatus.RUNNING)
         lastTick = System.currentTimeMillis()
@@ -307,6 +333,8 @@ class RecordingController(
         val previous = finishPreviousStatus ?: return
         finishPreviousStatus = null
         lastTick = System.currentTimeMillis()
+        speedWindow.clear()
+        paceWarnSinceMs = null
         if (previous == RecStatus.RUNNING) {
             gpsFilter.reset()
             lastPt = null
@@ -373,12 +401,28 @@ class RecordingController(
             }
             lastEle = fix.altitudeMeters
             lastPt = pt
-            // pace window (30 s)
+            // mode-aware responsive pace window (8 s for LOW/OFF, 15 s for HIGH)
+            val speedWindowMs = if (gpsSmoothingMode == GpsSmoothingMode.HIGH) 15_000L else 8_000L
             speedWindow.addLast(t to dist)
-            while (speedWindow.size > 2 && t - speedWindow.first().first > 30_000) speedWindow.removeFirst()
+            while (speedWindow.size > 2 && t - speedWindow.first().first > speedWindowMs) speedWindow.removeFirst()
             val windowDist = dist - speedWindow.first().second
             val windowTime = (t - speedWindow.first().first) / 1000.0
-            val pace = if (windowTime > 4.0 && windowDist > 8.0) 1000.0 / (windowDist / windowTime) else null
+            val windowSpeed = if (windowTime > 3.0 && windowDist > 3.0) windowDist / windowTime else null
+            val dopplerSpeed = if (fix.speedMetersPerSecond > 0.3f && accuracy < 15f) {
+                fix.speedMetersPerSecond.toDouble()
+            } else {
+                null
+            }
+            val blendedSpeed = when {
+                windowSpeed != null && dopplerSpeed != null -> {
+                    val dopplerWeight = if (gpsSmoothingMode == GpsSmoothingMode.HIGH) 0.3 else 0.6
+                    dopplerWeight * dopplerSpeed + (1.0 - dopplerWeight) * windowSpeed
+                }
+                windowSpeed != null -> windowSpeed
+                dopplerSpeed != null && dopplerSpeed > 0.5 -> dopplerSpeed
+                else -> null
+            }
+            val pace = blendedSpeed?.takeIf { it > 0.0 }?.let { (1000.0 / it).coerceIn(120.0, 1800.0) }
 
             // auto-pause detection
             val instSpeed = if (windowTime > 3.0) windowDist / windowTime else speed
@@ -391,35 +435,6 @@ class RecordingController(
                 }
             } else {
                 slowSinceMs = null
-            }
-
-            // pace zone voice warning (needs 20 s continuously out of zone)
-            val activeStep = s.steps.getOrNull(s.activeStepIndex)
-            val zone = if (activeStep != null && (activeStep.targetPaceMinSecPerKm != null || activeStep.targetPaceMaxSecPerKm != null || activeStep.targetPaceSecPerKm != null)) {
-                PaceZoneEvaluator.evaluate(
-                    currentPaceSec = pace,
-                    minPaceSec = activeStep.targetPaceMinSecPerKm,
-                    maxPaceSec = activeStep.targetPaceMaxSecPerKm,
-                    targetPaceSec = activeStep.targetPaceSecPerKm,
-                    isSwim = activeStep.target is Target.Pace && activeStep.target.unit == "sec_per_100m",
-                )
-            } else {
-                PaceZoneEvaluator.evaluate(
-                    currentPaceSec = pace,
-                    minPaceSec = s.targetPaceMinSecPerKm,
-                    maxPaceSec = s.targetPaceMaxSecPerKm,
-                    targetPaceSec = s.targetPaceSecPerKm,
-                    isSwim = false,
-                )
-            }
-            if (zone == PaceZoneStatus.TOO_FAST || zone == PaceZoneStatus.TOO_SLOW) {
-                val since = paceWarnSinceMs ?: t.also { paceWarnSinceMs = it }
-                if (t - since > 20_000) {
-                    _voice.tryEmit(VoiceEvent.PaceWarning(zone))
-                    paceWarnSinceMs = t
-                }
-            } else {
-                paceWarnSinceMs = null
             }
 
             val avgPace = if (dist > 20.0) 1000.0 / (dist / s.elapsedMovingSec.coerceAtLeast(1.0)) else null
@@ -439,7 +454,28 @@ class RecordingController(
                 status = if (autoPaused) RecStatus.PAUSED else RecStatus.RUNNING,
             )
 
-            // auto-lap
+            // Step-first ordering: advance steps once before pace-zone warning & 1 km split
+            val stepIndexBefore = st.activeStepIndex
+            st = advanceSteps(st)
+            val stepTransitioned = st.activeStepIndex != stepIndexBefore
+
+            // pace zone voice warning (needs 20 s continuously out of zone; suppressed during transition grace)
+            if (isInTransitionGrace(st)) {
+                paceWarnSinceMs = null
+            } else {
+                val zone = evaluateRecordingPaceZone(st, pace)
+                if (zone == PaceZoneStatus.TOO_FAST || zone == PaceZoneStatus.TOO_SLOW) {
+                    val since = paceWarnSinceMs ?: t.also { paceWarnSinceMs = it }
+                    if (t - since > 20_000) {
+                        _voice.tryEmit(VoiceEvent.PaceWarning(zone))
+                        paceWarnSinceMs = t
+                    }
+                } else {
+                    paceWarnSinceMs = null
+                }
+            }
+
+            // auto-lap (always records Lap, suppresses KmDone voice near step transitions)
             val kmCompleted = (dist / 1000.0).toInt()
             val kmAlready = (lastLapDistM / 1000.0).toInt()
             if (kmCompleted > kmAlready) {
@@ -449,7 +485,16 @@ class RecordingController(
                 lastLapDistM = kmCompleted * 1000.0
                 lastLapMovingSec = st.elapsedMovingSec
                 st = st.copy(laps = st.laps + Lap(kmCompleted, lapMoving.toInt(), lapPace))
-                _voice.tryEmit(VoiceEvent.KmDone(kmCompleted, lapPace))
+                val active = st.steps.getOrNull(st.activeStepIndex)
+                val stepEndingSoon = active != null && when (active.durationType) {
+                    StepDurationType.TIME -> (st.currentStepRemaining ?: Double.MAX_VALUE) <= 5.0
+                    StepDurationType.DISTANCE -> (st.currentStepRemaining ?: Double.MAX_VALUE) <= 15.0
+                    StepDurationType.LAP_PRESS -> false
+                }
+                val recentTransition = (st.elapsedMovingSec - lastStepTransitionMovingSec) < 5.0
+                if (!stepTransitioned && !recentTransition && !stepEndingSoon) {
+                    _voice.tryEmit(VoiceEvent.KmDone(kmCompleted, lapPace))
+                }
             }
             st
         } else {
@@ -463,7 +508,7 @@ class RecordingController(
                 routePreview = previewBuffer.toList(),
             )
         }
-        _state.value = advanceSteps(ns)
+        _state.value = ns
     }
 
     /** Hardware step-detector callback: computes rolling 20s running cadence (spm). */
@@ -481,6 +526,68 @@ class RecordingController(
         }
     }
 
+    internal fun isInTransitionGrace(s: RecordingState): Boolean {
+        val active = s.steps.getOrNull(s.activeStepIndex) ?: return false
+        val movingInStep = s.elapsedMovingSec - stepStartMoving
+        val startGraceSec = when (active.durationType) {
+            StepDurationType.TIME -> minOf(15.0, active.durationSec * 0.5)
+            StepDurationType.DISTANCE, StepDurationType.LAP_PRESS -> 15.0
+        }
+        if (movingInStep < startGraceSec) return true
+        val remaining = s.currentStepRemaining ?: Double.MAX_VALUE
+        if (active.durationType == StepDurationType.TIME && active.durationSec >= 20.0 && remaining <= 5.0) {
+            return true
+        }
+        if (active.durationType == StepDurationType.DISTANCE && active.distanceM >= 50.0 && remaining <= 15.0) {
+            return true
+        }
+        return false
+    }
+
+    private fun completeActiveStep(s: RecordingState, skipped: Boolean): RecordingState {
+        val step = s.steps.getOrNull(s.activeStepIndex) ?: return s
+        val distInStep = s.distanceM - stepStartDist
+        val movingInStep = s.elapsedMovingSec - stepStartMoving
+        if (!skipped) {
+            _voice.tryEmit(VoiceEvent.StepDone(step.label))
+        }
+        val split = StepSplit(
+            index = s.activeStepIndex,
+            label = step.label,
+            durSec = movingInStep.toInt(),
+            distanceM = distInStep,
+            paceSecPerKm = if (distInStep > 50) (movingInStep / (distInStep / 1000.0)).toInt() else null,
+        )
+        val next = s.activeStepIndex + 1
+        stepStartDist = s.distanceM
+        stepStartMoving = s.elapsedMovingSec
+        lastStepTransitionMovingSec = s.elapsedMovingSec
+        lastStepCue = 0
+        if (speedWindow.isNotEmpty()) {
+            val latestT = speedWindow.last().first
+            while (speedWindow.size > 1 && latestT - speedWindow.first().first > 3_000L) {
+                speedWindow.removeFirst()
+            }
+        }
+        paceWarnSinceMs = null
+        return if (next < s.steps.size) {
+            _voice.tryEmit(VoiceEvent.StepStart(s.steps[next].label))
+            s.copy(
+                activeStepIndex = next,
+                stepProgress = 0f,
+                currentStepRemaining = stepRemaining(s.steps[next], 0.0, 0.0),
+                stepSplits = s.stepSplits + split,
+            )
+        } else {
+            s.copy(
+                activeStepIndex = -1,
+                stepProgress = 1f,
+                currentStepRemaining = null,
+                stepSplits = s.stepSplits + split,
+            )
+        }
+    }
+
     private fun advanceSteps(s: RecordingState): RecordingState {
         if (s.steps.isEmpty() || s.activeStepIndex < 0 || s.activeStepIndex >= s.steps.size) return s
         val step = s.steps[s.activeStepIndex]
@@ -492,34 +599,7 @@ class RecordingController(
             StepDurationType.LAP_PRESS -> false
         }
         if (done) {
-            _voice.tryEmit(VoiceEvent.StepDone(step.label))
-            val split = StepSplit(
-                index = s.activeStepIndex,
-                label = step.label,
-                durSec = movingInStep.toInt(),
-                distanceM = distInStep,
-                paceSecPerKm = if (distInStep > 50) (movingInStep / (distInStep / 1000.0)).toInt() else null,
-            )
-            val next = s.activeStepIndex + 1
-            stepStartDist = s.distanceM
-            stepStartMoving = s.elapsedMovingSec
-            lastStepCue = 0
-            return if (next < s.steps.size) {
-                _voice.tryEmit(VoiceEvent.StepStart(s.steps[next].label))
-                s.copy(
-                    activeStepIndex = next,
-                    stepProgress = 0f,
-                    currentStepRemaining = stepRemaining(s.steps[next], 0.0, 0.0),
-                    stepSplits = s.stepSplits + split,
-                )
-            } else {
-                s.copy(
-                    activeStepIndex = -1,
-                    stepProgress = 1f,
-                    currentStepRemaining = null,
-                    stepSplits = s.stepSplits + split,
-                )
-            }
+            return completeActiveStep(s, skipped = false)
         }
         val progress = when (step.durationType) {
             StepDurationType.DISTANCE -> if (step.distanceM > 0) (distInStep / step.distanceM).toFloat() else 0f
@@ -537,8 +617,8 @@ class RecordingController(
     }
 
     /**
-     * Advances the active step on a lap-press duration step (or any structured step),
-     * otherwise records a manual lap split.
+     * Garmin-style Option A: advances ANY active structured step (recording only a StepSplit),
+     * or records a manual lap split when no structured step is active.
      */
     fun onLapPressed() {
         if (finishPreviousStatus != null) return
@@ -546,39 +626,11 @@ class RecordingController(
         if (s.status != RecStatus.RUNNING && s.status != RecStatus.PAUSED) return
 
         val activeStep = s.steps.getOrNull(s.activeStepIndex)
-        if (activeStep != null && activeStep.durationType == StepDurationType.LAP_PRESS) {
-            val step = activeStep
-            val distInStep = s.distanceM - stepStartDist
-            val movingInStep = s.elapsedMovingSec - stepStartMoving
-
-            _voice.tryEmit(VoiceEvent.StepDone(step.label))
-            val split = StepSplit(
-                index = s.activeStepIndex,
-                label = step.label,
-                durSec = movingInStep.toInt(),
-                distanceM = distInStep,
-                paceSecPerKm = if (distInStep > 50) (movingInStep / (distInStep / 1000.0)).toInt() else null,
+        if (activeStep != null) {
+            _state.value = completeActiveStep(
+                s,
+                skipped = activeStep.durationType != StepDurationType.LAP_PRESS,
             )
-            val next = s.activeStepIndex + 1
-            stepStartDist = s.distanceM
-            stepStartMoving = s.elapsedMovingSec
-            lastStepCue = 0
-            _state.value = if (next < s.steps.size) {
-                _voice.tryEmit(VoiceEvent.StepStart(s.steps[next].label))
-                s.copy(
-                    activeStepIndex = next,
-                    stepProgress = 0f,
-                    currentStepRemaining = stepRemaining(s.steps[next], 0.0, 0.0),
-                    stepSplits = s.stepSplits + split,
-                )
-            } else {
-                s.copy(
-                    activeStepIndex = -1,
-                    stepProgress = 1f,
-                    currentStepRemaining = null,
-                    stepSplits = s.stepSplits + split,
-                )
-            }
         } else {
             val lapMoving = s.elapsedMovingSec - lastLapMovingSec
             val lapDist = s.distanceM - lastLapDistM
@@ -588,6 +640,16 @@ class RecordingController(
             lastLapMovingSec = s.elapsedMovingSec
             _state.value = s.copy(laps = s.laps + Lap(lapIndex, lapMoving.toInt(), lapPace))
             _voice.tryEmit(VoiceEvent.KmDone(lapIndex, lapPace))
+        }
+    }
+
+    /** Skips the current structured step while RUNNING or PAUSED. */
+    fun skipStep() {
+        if (finishPreviousStatus != null) return
+        val s = _state.value
+        if (s.status != RecStatus.RUNNING && s.status != RecStatus.PAUSED) return
+        if (s.steps.getOrNull(s.activeStepIndex) != null) {
+            _state.value = completeActiveStep(s, skipped = true)
         }
     }
 
@@ -613,6 +675,7 @@ class RecordingController(
         stepStartDist = 0.0
         stepStartMoving = 0.0
         lastStepCue = 0
+        lastStepTransitionMovingSec = Double.NEGATIVE_INFINITY
         _state.value = RecordingState(
             autoPauseEnabled = _state.value.autoPauseEnabled,
             voiceEnabled = _state.value.voiceEnabled,

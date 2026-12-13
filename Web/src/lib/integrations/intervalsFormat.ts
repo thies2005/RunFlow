@@ -27,9 +27,10 @@ function formatDurationForIntervals(seconds: number): string {
 
 function formatDistanceForIntervals(meters: number): string {
     const m = Math.max(1, Math.round(meters));
-    if (m < 1000) return `${m}m`;
+    // Intervals.icu parses bare "m" as MINUTES; meters MUST use "mtr" (or "km").
+    if (m < 1000) return `${m}mtr`;
     if (m % 1000 === 0) return `${m / 1000}km`;
-    return `${(m / 1000).toFixed(2)}km`;
+    return `${Number((m / 1000).toFixed(2))}km`;
 }
 
 function formatPacePerKm(secPerKm: number): string {

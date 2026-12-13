@@ -307,11 +307,17 @@ object IntervalsMapping {
 
     private fun formatDuration(d: Duration): String = when (d) {
         is Duration.Time -> formatSeconds(d.seconds.coerceAtLeast(1))
-        is Duration.Distance -> {
-            val m = d.meters.roundToInt().coerceAtLeast(1)
-            if (m >= 1000 && m % 1000 == 0) "${m / 1000}km" else "${m}m"
-        }
+        is Duration.Distance -> formatDistanceForIntervals(d.meters)
         Duration.LapPress -> "10m"
+    }
+
+    private fun formatDistanceForIntervals(meters: Double): String {
+        val m = meters.roundToInt().coerceAtLeast(1)
+        // Intervals.icu parses bare "m" as MINUTES; meters MUST use "mtr" (or "km").
+        if (m < 1000) return "${m}mtr"
+        if (m % 1000 == 0) return "${m / 1000}km"
+        val formatted = String.format(Locale.US, "%.2f", m / 1000.0).trimEnd('0').trimEnd('.')
+        return "${formatted}km"
     }
 
     private fun formatSeconds(sec: Int): String {

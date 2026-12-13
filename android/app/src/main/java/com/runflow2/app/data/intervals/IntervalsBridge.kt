@@ -162,11 +162,25 @@ class IntervalsBridge(
         }
     }
 
+    suspend fun pushedWorkoutIds(): Set<String> = credentialStore.pushedWorkoutIds()
+
+    suspend fun isWorkoutPushed(workoutId: String): Boolean = credentialStore.isWorkoutPushed(workoutId)
+
     suspend fun pushUpcoming(daysAhead: Int = 14): PushIntervalsResponse = syncMutex.withLock {
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
-                network.api().pushIntervalsWorkouts(
+                val previouslyPushed = credentialStore.pushedWorkoutIds()
+                val resp = network.api().pushIntervalsWorkouts(
                     PushIntervalsRequest(mode = "upcoming", daysAhead = daysAhead)
+                )
+                if (resp.pushedWorkoutIds.isNotEmpty()) {
+                    credentialStore.markWorkoutsPushed(resp.pushedWorkoutIds)
+                }
+                val allWerePushed = resp.pushedWorkoutIds.isNotEmpty() &&
+                    resp.pushedWorkoutIds.all { it in previouslyPushed }
+                resp.copy(
+                    alreadyPushed = resp.alreadyPushed || allWerePushed,
+                    updated = if (resp.updated > 0) resp.updated else if (allWerePushed) resp.pushed else 0,
                 )
             }
             IntervalsMode.DIRECT -> pushUpcomingDirect(daysAhead)
@@ -174,10 +188,23 @@ class IntervalsBridge(
     }
 
     suspend fun pushSingleWorkout(workout: WorkoutEntity): PushIntervalsResponse = syncMutex.withLock {
+        val wasPushed = credentialStore.isWorkoutPushed(workout.id)
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
-                network.api().pushIntervalsWorkouts(
+                val resp = network.api().pushIntervalsWorkouts(
                     PushIntervalsRequest(workoutId = workout.id)
+                )
+                val effectivePushed = if (resp.pushed > 0) resp.pushed else if (resp.failed == 0 && resp.externalEventId != null) 1 else resp.pushed
+                val isAlready = resp.alreadyPushed || wasPushed
+                if (resp.failed == 0) {
+                    credentialStore.markWorkoutsPushed(listOf(workout.id))
+                }
+                resp.copy(
+                    pushed = effectivePushed,
+                    total = if (resp.total > 0) resp.total else 1,
+                    daysAhead = 1,
+                    alreadyPushed = isAlready,
+                    updated = if (resp.updated > 0) resp.updated else if (isAlready && effectivePushed > 0) effectivePushed else 0,
                 )
             }
             IntervalsMode.DIRECT -> {
@@ -188,11 +215,19 @@ class IntervalsBridge(
                 val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
                 val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = listOf(payload))
                 credentialStore.recordAutoPushResult(System.currentTimeMillis())
+                if (created.isNotEmpty()) {
+                    credentialStore.markWorkoutsPushed(listOf(workout.id))
+                }
+                val unchangedAlreadyPushed = created.isEmpty() && wasPushed
                 PushIntervalsResponse(
                     pushed = created.size,
-                    failed = (1 - created.size).coerceAtLeast(0),
+                    failed = if (unchangedAlreadyPushed) 0 else (1 - created.size).coerceAtLeast(0),
                     total = 1,
                     daysAhead = 1,
+                    updated = if (wasPushed && created.isNotEmpty()) created.size else 0,
+                    alreadyPushed = wasPushed,
+                    externalEventId = created.firstOrNull()?.id?.toString(),
+                    pushedWorkoutIds = if (created.isNotEmpty() || wasPushed) listOf(workout.id) else emptyList(),
                 )
             }
         }
@@ -269,15 +304,26 @@ class IntervalsBridge(
             credentialStore.recordAutoPushResult(System.currentTimeMillis())
             return PushIntervalsResponse(pushed = 0, failed = 0, total = 0, daysAhead = clampedDays)
         }
+        val previouslyPushed = credentialStore.pushedWorkoutIds()
         val payloads = workouts.map { IntervalsMapping.buildEventPayload(it) }
         val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
         val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = payloads)
         credentialStore.recordAutoPushResult(System.currentTimeMillis())
+        val workoutIds = workouts.map { it.id }
+        val alreadyCount = workoutIds.count { it in previouslyPushed }
+        val allAlreadyPushed = workoutIds.isNotEmpty() && alreadyCount == workoutIds.size
+        if (created.isNotEmpty()) {
+            credentialStore.markWorkoutsPushed(workoutIds)
+        }
+        val unchangedAllPushed = created.isEmpty() && allAlreadyPushed
         return PushIntervalsResponse(
             pushed = created.size,
-            failed = (payloads.size - created.size).coerceAtLeast(0),
+            failed = if (unchangedAllPushed) 0 else (payloads.size - created.size).coerceAtLeast(0),
             total = payloads.size,
             daysAhead = clampedDays,
+            updated = if (created.isNotEmpty()) alreadyCount.coerceAtMost(created.size) else 0,
+            alreadyPushed = allAlreadyPushed,
+            pushedWorkoutIds = if (created.isNotEmpty() || unchangedAllPushed) workoutIds else emptyList(),
         )
     }
 

@@ -184,9 +184,11 @@ fun PlanScreen(
     var deleteConfirmWorkout by remember { mutableStateOf<WorkoutEntity?>(null) }
     var intervalsConnected by remember { mutableStateOf(false) }
     var pushingToIntervals by remember { mutableStateOf(false) }
+    var pushedToIntervalsIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(container) {
         intervalsConnected = runCatching { container.intervalsBridge.status().connected }.getOrDefault(false)
+        pushedToIntervalsIds = runCatching { container.intervalsBridge.pushedWorkoutIds() }.getOrDefault(emptySet())
     }
 
     val listState = rememberLazyListState()
@@ -541,6 +543,7 @@ fun PlanScreen(
                     onEditIntervals(liveWorkout.id)
                 },
                 intervalsConnected = intervalsConnected,
+                alreadyPushedToIntervals = liveWorkout.id in pushedToIntervalsIds,
                 pushingToIntervals = pushingToIntervals,
                 onPushToIntervals = {
                     if (!pushingToIntervals) {
@@ -549,18 +552,22 @@ fun PlanScreen(
                             val res = runCatching { container.intervalsBridge.pushSingleWorkout(liveWorkout) }
                             pushingToIntervals = false
                             res.onSuccess { resp ->
+                                if (resp.failed == 0) {
+                                    pushedToIntervalsIds = pushedToIntervalsIds + liveWorkout.id
+                                }
                                 val msg = when {
                                     resp.failed > 0 -> "Intervals.icu push failed (${resp.failed} failed)"
-                                    resp.pushed > 0 -> "Pushed to Intervals.icu"
-                                    else -> "Synced with Intervals.icu"
+                                    resp.alreadyPushed && resp.pushed > 0 -> "Updated in Intervals.icu (already pushed)"
+                                    resp.alreadyPushed || resp.pushed == 0 -> "Already pushed to Intervals.icu"
+                                    else -> "Pushed to Intervals.icu"
                                 }
-                                Toast.makeText(container.appContext, msg, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(container.appContext, msg, Toast.LENGTH_LONG).show()
                                 selectedWorkoutId = null
                             }.onFailure { err ->
                                 Toast.makeText(
                                     container.appContext,
                                     "Intervals.icu push failed: ${err.message ?: "unknown error"}",
-                                    Toast.LENGTH_SHORT,
+                                    Toast.LENGTH_LONG,
                                 ).show()
                             }
                         }
@@ -1044,6 +1051,7 @@ internal fun WorkoutActionSheet(
     onEditIntervals: () -> Unit,
     onLinkActivity: () -> Unit = {},
     intervalsConnected: Boolean = false,
+    alreadyPushedToIntervals: Boolean = false,
     pushingToIntervals: Boolean = false,
     onPushToIntervals: (() -> Unit)? = null,
     /** The plan requires revision-checked edits; field/structured edits use revisioned PATCH while delete remains web-only. */
@@ -1178,6 +1186,12 @@ internal fun WorkoutActionSheet(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
                             )
+                        } else if (alreadyPushedToIntervals) {
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                            )
                         } else {
                             Icon(
                                 Icons.Outlined.CloudUpload,
@@ -1186,10 +1200,20 @@ internal fun WorkoutActionSheet(
                             )
                         }
                     },
+                    supportingContent = if (alreadyPushedToIntervals && !pushingToIntervals) {
+                        { Text("Tap to re-push and update in Intervals.icu") }
+                    } else null,
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (pushingToIntervals) "Pushing to Intervals.icu..." else "Push to Intervals.icu")
+                    Text(
+                        when {
+                            pushingToIntervals && alreadyPushedToIntervals -> "Updating in Intervals.icu..."
+                            pushingToIntervals -> "Pushing to Intervals.icu..."
+                            alreadyPushedToIntervals -> "Already pushed to Intervals.icu"
+                            else -> "Push to Intervals.icu"
+                        }
+                    )
                 }
             }
             val canExportZwo = workout.structuredStepsJson != null ||

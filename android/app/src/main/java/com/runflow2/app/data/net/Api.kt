@@ -892,6 +892,10 @@ data class PushIntervalsResponse(
     val failed: Int = 0,
     val total: Int = 0,
     val daysAhead: Int = 14,
+    val updated: Int = 0,
+    val alreadyPushed: Boolean = false,
+    val externalEventId: String? = null,
+    val pushedWorkoutIds: List<String> = emptyList(),
 )
 
 @Serializable

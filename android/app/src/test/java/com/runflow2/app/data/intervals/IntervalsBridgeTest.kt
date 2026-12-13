@@ -235,6 +235,64 @@ class IntervalsBridgeTest {
         )
         val desc = IntervalsMapping.formatWorkoutForIntervals(workout)
         assertTrue(desc.contains("- Cap HR 10m 155bpm HR"))
+        assertTrue(desc.contains("- Single 400mtr"))
+        assertFalse(desc.contains("400m "))
+        assertFalse(desc.endsWith("400m"))
         assertFalse(desc.contains("- Recovery"))
+    }
+
+    @Test
+    fun `formatWorkoutForIntervals emits mtr for meter distances and never bare m`() {
+        val structured = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(kind = "warmup", label = "Walk WU", duration = Duration.Time(300)),
+                RepeatGroup(
+                    times = 8,
+                    steps = listOf(
+                        StructuredStep(
+                            kind = "work",
+                            label = "Easy Z2 Run",
+                            duration = Duration.Distance(400.0),
+                            target = Target.Hr(zone = 2),
+                        ),
+                        StructuredStep(
+                            kind = "recovery",
+                            label = "Walk",
+                            duration = Duration.Distance(100.0),
+                        ),
+                    ),
+                    setRest = Duration.Distance(50.0),
+                ),
+                StructuredStep(kind = "work", label = "1k Steady", duration = Duration.Distance(1000.0)),
+                StructuredStep(kind = "work", label = "Long Rep", duration = Duration.Distance(2500.0)),
+                StructuredStep(kind = "cooldown", label = "Walk CD", duration = Duration.Time(300)),
+            ),
+        )
+        val workout = WorkoutEntity(
+            id = "wk-44",
+            goalId = "g1",
+            scheduledDate = 1_796_889_600_000L,
+            scheduledDateLocal = "2026-12-19",
+            workoutType = "INTERVALS",
+            sport = "RUN",
+            description = "5 min walk WU + 8x(400m easy Z2 run / 100m walk) flat + 5 min walk CD",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), structured),
+            phase = "BUILD",
+            targetDistanceKm = 4.0,
+            targetPaceSecPerKm = null,
+            targetDurationSec = 2400,
+        )
+        val desc = IntervalsMapping.formatWorkoutForIntervals(workout)
+        assertTrue(desc.contains("- Walk WU 5m"))
+        assertTrue(desc.contains("8x"))
+        assertTrue(desc.contains("- Easy Z2 Run 400mtr Z2 HR"))
+        assertTrue(desc.contains("- Walk 100mtr"))
+        assertTrue(desc.contains("- Recovery 50mtr"))
+        assertTrue(desc.contains("- 1k Steady 1km"))
+        assertTrue(desc.contains("- Long Rep 2.5km"))
+        assertTrue(desc.contains("- Walk CD 5m"))
+        assertFalse(Regex("\\b400m\\b").containsMatchIn(desc))
+        assertFalse(Regex("\\b100m\\b").containsMatchIn(desc))
+        assertFalse(Regex("\\b50m\\b").containsMatchIn(desc))
     }
 }

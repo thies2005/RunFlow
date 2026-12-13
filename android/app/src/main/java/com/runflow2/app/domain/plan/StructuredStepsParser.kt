@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Parses the server's structuredSteps JSON into the flat [StepRuntime] list
@@ -120,9 +121,9 @@ object StructuredStepsParser {
                 }
             }
             is Target.Power -> {
-                targetMinPower = t.minWatts
-                targetMaxPower = t.maxWatts
-                targetPower = t.minWatts ?: t.maxWatts
+                targetMinPower = t.minWatts?.roundToInt()
+                targetMaxPower = t.maxWatts?.roundToInt()
+                targetPower = (t.minWatts ?: t.maxWatts)?.roundToInt()
             }
             else -> {}
         }

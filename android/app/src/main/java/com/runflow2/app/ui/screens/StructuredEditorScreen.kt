@@ -133,10 +133,12 @@ fun StructuredEditorScreen(
 ) {
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val auth by container.authStore.state.collectAsState()
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
     var loaded by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf(true) }
+    var isSyncedWorkout by remember { mutableStateOf(false) }
     var vdot by remember { mutableStateOf(50.0) }
     var ftpWatts by remember { mutableStateOf(200) }
     var preservedSport by remember { mutableStateOf<String?>(null) }
@@ -171,7 +173,9 @@ fun StructuredEditorScreen(
             return@LaunchedEffect
         }
         val profile = container.repository.profileOnce()
-        val v = container.repository.goal(workout.goalId)?.vdotAtCreation
+        val goal = container.repository.goal(workout.goalId)
+        isSyncedWorkout = goal != null && !goal.isLocalOnly
+        val v = goal?.vdotAtCreation
             ?: vdotFromThresholdPaceSecPerKm(profile.thresholdPaceSecPerKm.toDouble())
             ?: 50.0
         vdot = v
@@ -403,6 +407,25 @@ fun StructuredEditorScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (auth.loggedIn && isSyncedWorkout && !settings.uploadPlansEnabled) {
+                item(key = "plan_sync_disabled_banner") {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Plan & workout sync is off in Settings — edits save locally until enabled.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
                 }
             }

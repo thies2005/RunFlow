@@ -272,6 +272,44 @@ function resolvePaceLetter(paceLetter: string, paces: TrainingPaces): { min: num
 // Parser
 // ==========================================
 
+function normalizeRawTargetBounds(target: unknown): unknown {
+    if (!target || typeof target !== 'object') return target;
+    const t = target as Record<string, unknown>;
+    if (t.type === 'pace' && typeof t.min === 'number' && typeof t.max === 'number' && t.min > t.max) {
+        return { ...t, min: t.max, max: t.min };
+    }
+    if (t.type === 'hr' && typeof t.minBpm === 'number' && typeof t.maxBpm === 'number' && t.minBpm > t.maxBpm) {
+        return { ...t, minBpm: t.maxBpm, maxBpm: t.minBpm };
+    }
+    if (t.type === 'power' && typeof t.minWatts === 'number' && typeof t.maxWatts === 'number' && t.minWatts > t.maxWatts) {
+        return { ...t, minWatts: t.maxWatts, maxWatts: t.minWatts };
+    }
+    return target;
+}
+
+function normalizeRawStepNodeBounds(node: unknown, depth = 0): unknown {
+    if (!node || typeof node !== 'object' || depth > 5) return node;
+    const n = node as Record<string, unknown>;
+    if (n.kind === 'repeat' && Array.isArray(n.steps)) {
+        return {
+            ...n,
+            steps: n.steps.map((child) => normalizeRawStepNodeBounds(child, depth + 1)),
+        };
+    }
+    if ('target' in n && n.target && typeof n.target === 'object') {
+        return { ...n, target: normalizeRawTargetBounds(n.target) };
+    }
+    return node;
+}
+
+export function normalizeRawV2TargetBounds(input: Record<string, unknown>): Record<string, unknown> {
+    if (!Array.isArray(input.steps)) return input;
+    return {
+        ...input,
+        steps: input.steps.map((s) => normalizeRawStepNodeBounds(s, 0)),
+    };
+}
+
 export function parseStructuredWorkout(
     input: unknown,
     workoutTypeOrSport?: string | null,
@@ -286,7 +324,8 @@ export function parseStructuredWorkout(
 
     // Shape 1: Canonical v2 (version === 2)
     if (typeof input === 'object' && input !== null && 'version' in input && (input as { version: unknown }).version === 2) {
-        const parsed = structuredWorkoutV2Schema.safeParse(input);
+        const normalizedInput = normalizeRawV2TargetBounds(input as Record<string, unknown>);
+        const parsed = structuredWorkoutV2Schema.safeParse(normalizedInput);
         if (parsed.success) {
             return parsed.data;
         }
@@ -651,10 +690,11 @@ export function summarizeStructuredWorkout(
             stepMeters = step.duration.meters;
             totalDistanceMeters += stepMeters;
 
-            let paceSec = defaultPace;
+            const isWalk = /\bwalk(?:ing)?\b/i.test(`${step.label ?? ''} ${step.note ?? ''}`);
+            let paceSec = isWalk ? 645 : defaultPace;
             if (step.target?.type === 'pace') {
                 const p = step.target;
-                const avgPace = p.min && p.max ? (p.min + p.max) / 2 : p.min || p.max || defaultPace;
+                const avgPace = p.min && p.max ? (p.min + p.max) / 2 : p.min || p.max || paceSec;
                 paceSec = p.unit === 'sec_per_100m' ? avgPace * 10 : avgPace;
             }
             stepSeconds = Math.round((stepMeters / 1000) * paceSec);
@@ -672,16 +712,21 @@ export function summarizeStructuredWorkout(
                     totalDistanceMeters += stepMeters;
                 }
             } else if (isRunOrPaceSport && step.target?.type !== 'power' && step.target?.type !== 'rpe') {
-                if (defaultPace > 0) {
-                    stepMeters = Math.round((stepSeconds / defaultPace) * 1000);
+                const isWalk = /\bwalk(?:ing)?\b/i.test(`${step.label ?? ''} ${step.note ?? ''}`);
+                const effPace = isWalk ? 645 : defaultPace;
+                if (effPace > 0) {
+                    stepMeters = Math.round((stepSeconds / effPace) * 1000);
                     totalDistanceMeters += stepMeters;
                 }
             }
         }
 
         // TSS Estimation
-        let intensityFactor = 0.7; // default endurance
-        if (step.target?.type === 'power') {
+        const isWalkStep = /\bwalk(?:ing)?\b/i.test(`${step.label ?? ''} ${step.note ?? ''}`);
+        let intensityFactor = isWalkStep ? 0.45 : 0.7; // default endurance (lower for walk)
+        if (isWalkStep) {
+            intensityFactor = 0.45;
+        } else if (step.target?.type === 'power') {
             const p = step.target;
             if (p.ftpPercent) {
                 intensityFactor = p.ftpPercent / 100;
@@ -1461,7 +1506,13 @@ export function buildStructuredStepsForWorkout(
         remainingDistance > 0 ? remainingDistance : workout.totalDistance,
         { hrZone },
     );
-    if (targetPace) workStep.target = exactPaceTarget(targetPace);
+    if (targetPace) {
+        workStep.target = exactPaceTarget(targetPace);
+    } else if (easyPaceWindowTarget) {
+        workStep.target = easyPaceWindowTarget;
+    } else if (hrZone) {
+        workStep.target = { type: 'hr', zone: hrZone };
+    }
     steps.push(workStep);
     if (cooldownDistance >= 1) {
         steps.push(distanceStep('cooldown', 'Cool down', cooldownDistance, { hrZone: 1, target: easyPaceWindowTarget }));

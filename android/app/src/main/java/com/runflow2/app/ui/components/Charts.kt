@@ -188,7 +188,7 @@ fun FitnessChart(
             fun px(i: Int) = i.toFloat() / (totalCount - 1) * w
             fun py(v: Double) = (padTop + (1f - ((v - minV) / range).toFloat()) * (h - padTop - padBottom))
 
-            // gridlines at 0 and max/2
+            // gridlines at min, mid, max
             listOf(minV, minV + range / 2, maxV).forEach { v ->
                 if (showTsb || v >= 0) {
                     drawLine(
@@ -198,6 +198,18 @@ fun FitnessChart(
                         strokeWidth = 1f,
                     )
                 }
+            }
+
+            // subtle y = 0.0 reference line when series spans negative and positive values (e.g. TSB)
+            if (minV < 0.0 && maxV > 0.0) {
+                val zeroY = py(0.0)
+                drawLine(
+                    color = labelColor.copy(alpha = 0.45f),
+                    start = Offset(0f, zeroY),
+                    end = Offset(w, zeroY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+                )
             }
 
             // Historical series
@@ -216,6 +228,10 @@ fun FitnessChart(
                         fillPath.lineTo(x, y)
                     }
                 }
+                val baselineY = h - padBottom
+                fillPath.lineTo(px(daily.size - 1), baselineY)
+                fillPath.lineTo(px(0), baselineY)
+                fillPath.close()
                 drawPath(
                     fillPath,
                     Brush.verticalGradient(
@@ -285,11 +301,11 @@ fun FitnessChart(
                     Offset(x, h),
                     strokeWidth = 1.5.dp.toPx(),
                 )
-                listOf(
-                    item.ctl to ctlColor,
-                    item.atl to atlColor,
-                    item.tsb to tsbColor,
-                ).forEach { (v, c) ->
+                buildList {
+                    if (showCtl) add(item.ctl to ctlColor)
+                    if (showAtl) add(item.atl to atlColor)
+                    if (showTsb) add(item.tsb to tsbColor)
+                }.forEach { (v, c) ->
                     drawCircle(c, radius = 5.dp.toPx(), center = Offset(x, py(v)))
                 }
             }
@@ -309,13 +325,15 @@ fun FitnessChart(
                 )
             }
             if (futureLast != null && lastHistorical != null) {
-                Spacer(Modifier.weight(1f))
+                val leftWeight = (daily.size - 1).coerceAtLeast(1).toFloat()
+                val rightWeight = futureDaily.size.coerceAtLeast(1).toFloat()
+                Spacer(Modifier.weight(leftWeight))
                 Text(
                     "Today",
                     style = MaterialTheme.typography.labelSmall,
                     color = labelColor,
                 )
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(rightWeight))
                 Text(
                     futureLast.format(monthFmt),
                     style = MaterialTheme.typography.labelSmall,

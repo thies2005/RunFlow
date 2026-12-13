@@ -122,8 +122,7 @@ class AppContainer internal constructor(
      * set by dashboard cards right before navigating and consumed on entry.
      * Same pattern as [RecordingController.pendingWorkoutId].
      */
-    @Volatile
-    var analyticsTargetSection: String? = null
+    val analyticsTargetSection = MutableStateFlow<String?>(null)
 
     internal fun recentLogs() = AppLog.recent().let { logs ->
         logs.drop(logs.indexOfLast { it === lastPriorLog } + 1)
@@ -273,6 +272,8 @@ class RunFlowApp : Application() {
             val auth = newAuthStore()
             auth.saveSession(response, account.origin)
             expected.settings.setOfflineModeChosen(false)
+            expected.settings.clearAllRejectedLocalGoalIds()
+            SettingsRepository(this, account.storageKey).clearAllRejectedLocalGoalIds()
             activate(account, account.origin, auth)
         }
     }
@@ -294,6 +295,7 @@ class RunFlowApp : Application() {
         replace(expected) {
             val auth = newAuthStore()
             auth.clear()
+            expected.settings.clearAllRejectedLocalGoalIds()
             connectionSettings.configureConnection(expected.origin, enabled = false)
             activate(WorkspaceKey.Guest, expected.origin, auth)
         }

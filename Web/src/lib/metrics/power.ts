@@ -138,25 +138,30 @@ export function calculateNormalizedPower(
 
     const n = wattsStream.length;
 
+    // Upper bound on interpolated 1Hz stream length (72 hours) to prevent OOM on malformed timestamps
+    const MAX_STREAM_DURATION_SEC = 72 * 3600;
+
     // If time stream is provided and valid, interpolate to a 1-second grid
     if (timeStream && timeStream.length === n && n > 1) {
         const t0 = timeStream[0];
         const tEnd = timeStream[n - 1];
-        const totalDurationSec = tEnd - t0 + 1;
+        const totalDurationSec = Math.floor(tEnd - t0) + 1;
 
-        if (totalDurationSec < 30) {
+        if (!Number.isFinite(totalDurationSec) || totalDurationSec < 30 || totalDurationSec > MAX_STREAM_DURATION_SEC) {
             return fallbackWeightedAvg ?? fallbackAvg ?? null;
         }
 
         const secWatts = new Float32Array(totalDurationSec);
+        const secActive = new Uint8Array(totalDurationSec);
         for (let i = 0; i < n; i++) {
-            const startSec = Math.max(0, timeStream[i] - t0);
+            const startSec = Math.max(0, Math.floor(timeStream[i] - t0));
             const nextSec = (i < n - 1)
-                ? Math.min(timeStream[i + 1] - t0, startSec + 30)
+                ? Math.min(Math.floor(timeStream[i + 1] - t0), startSec + 30)
                 : startSec + 1;
             const w = wattsStream[i];
             for (let s = startSec; s < nextSec && s < totalDurationSec; s++) {
                 secWatts[s] = w;
+                secActive[s] = 1;
             }
         }
 
@@ -165,15 +170,18 @@ export function calculateNormalizedPower(
             prefix[s + 1] = prefix[s] + secWatts[s];
         }
 
-        const rollingCount = totalDurationSec - 30 + 1;
-        if (rollingCount <= 0) {
-            return fallbackWeightedAvg ?? fallbackAvg ?? null;
-        }
-
+        let rollingCount = 0;
         let sum4th = 0;
         for (let s = 29; s < totalDurationSec; s++) {
+            if (!secActive[s]) continue;
             const rollingAvg = (prefix[s + 1] - prefix[s + 1 - 30]) / 30;
+            if (rollingAvg <= 0) continue;
             sum4th += Math.pow(rollingAvg, 4);
+            rollingCount++;
+        }
+
+        if (rollingCount === 0) {
+            return fallbackWeightedAvg ?? fallbackAvg ?? null;
         }
 
         const mean4th = sum4th / rollingCount;
@@ -181,7 +189,7 @@ export function calculateNormalizedPower(
     }
 
     // Default uniform 1Hz sampling assumption
-    if (n < 30) {
+    if (n < 30 || n > MAX_STREAM_DURATION_SEC) {
         return fallbackWeightedAvg ?? fallbackAvg ?? null;
     }
 
@@ -190,11 +198,17 @@ export function calculateNormalizedPower(
         prefix[i + 1] = prefix[i] + wattsStream[i];
     }
 
-    const rollingCount = n - 30 + 1;
+    let rollingCount = 0;
     let sum4th = 0;
     for (let i = 29; i < n; i++) {
         const rollingAvg = (prefix[i + 1] - prefix[i + 1 - 30]) / 30;
+        if (rollingAvg <= 0) continue;
         sum4th += Math.pow(rollingAvg, 4);
+        rollingCount++;
+    }
+
+    if (rollingCount === 0) {
+        return fallbackWeightedAvg ?? fallbackAvg ?? null;
     }
 
     const mean4th = sum4th / rollingCount;
@@ -253,15 +267,19 @@ export function calculatePowerCurve(
     let secWatts: Float32Array;
     let totalSec: number;
 
+    const MAX_STREAM_DURATION_SEC = 72 * 3600;
     if (timeStream && timeStream.length === n && n > 1) {
         const t0 = timeStream[0];
         const tEnd = timeStream[n - 1];
-        totalSec = tEnd - t0 + 1;
+        totalSec = Math.floor(tEnd - t0) + 1;
+        if (!Number.isFinite(totalSec) || totalSec <= 0 || totalSec > MAX_STREAM_DURATION_SEC) {
+            return [];
+        }
         secWatts = new Float32Array(totalSec);
         for (let i = 0; i < n; i++) {
-            const startSec = Math.max(0, timeStream[i] - t0);
+            const startSec = Math.max(0, Math.floor(timeStream[i] - t0));
             const nextSec = (i < n - 1)
-                ? Math.min(timeStream[i + 1] - t0, startSec + 30)
+                ? Math.min(Math.floor(timeStream[i + 1] - t0), startSec + 30)
                 : startSec + 1;
             const w = wattsStream[i];
             for (let s = startSec; s < nextSec && s < totalSec; s++) {
@@ -269,6 +287,9 @@ export function calculatePowerCurve(
             }
         }
     } else {
+        if (n > MAX_STREAM_DURATION_SEC) {
+            return [];
+        }
         totalSec = n;
         secWatts = new Float32Array(wattsStream);
     }
@@ -316,7 +337,7 @@ export function calculateCriticalPower(peak300Watts: number, peak1200Watts: numb
 export function estimateFtpFromPowerCurve(
     powerCurve: { durationSec: number; peakWatts: number }[],
     fallbackWeightedAvg?: number | null,
-    options?: { useCriticalPower?: boolean }
+    options?: { useCriticalPower?: boolean; durationSeconds?: number | null }
 ): number | null {
     const peak1200 = powerCurve.find(p => p.durationSec === 1200)?.peakWatts;
     const peak300 = powerCurve.find(p => p.durationSec === 300)?.peakWatts;
@@ -332,6 +353,9 @@ export function estimateFtpFromPowerCurve(
     }
 
     if (fallbackWeightedAvg && fallbackWeightedAvg > 0) {
+        if (typeof options?.durationSeconds !== 'number' || options.durationSeconds < 1200) {
+            return null;
+        }
         return Math.round(0.95 * fallbackWeightedAvg);
     }
 
@@ -346,6 +370,8 @@ export function estimateRideFtp(ride: {
     name?: string | null;
     averageWatts?: number | null;
     weightedAverageWatts?: number | null;
+    movingTime?: number | null;
+    elapsedTime?: number | null;
     streams?: unknown;
 }): { eftp: number | null; curve: PowerCurvePoint[]; validTitleWatts: number | null } {
     let streamObj: unknown = ride.streams;
@@ -372,12 +398,16 @@ export function estimateRideFtp(ride: {
 
     const curve = watts && watts.length > 0 ? calculatePowerCurve(watts, time) : [];
     const fallbackWatts = ride.weightedAverageWatts ?? ride.averageWatts ?? validTitleWatts;
+    const inferredDurationSec =
+        ride.movingTime ??
+        ride.elapsedTime ??
+        (time && time.length > 1 ? Math.floor(time[time.length - 1] - time[0]) + 1 : watts?.length ?? null);
     let eftp: number | null = null;
 
     if (curve.length > 0) {
-        eftp = estimateFtpFromPowerCurve(curve, fallbackWatts);
+        eftp = estimateFtpFromPowerCurve(curve, fallbackWatts, { durationSeconds: inferredDurationSec });
     } else if (fallbackWatts) {
-        eftp = estimateFtpFromPowerCurve([], fallbackWatts);
+        eftp = estimateFtpFromPowerCurve([], fallbackWatts, { durationSeconds: inferredDurationSec });
     }
 
     if (/\bftp\s*test\b/i.test(ride.name || '') && validTitleWatts) {
@@ -557,4 +587,3 @@ export function calculatePowerZoneTimes(
 }
 
 export type { CyclingAnalyticsData } from './cyclingAnalytics';
-

@@ -47,6 +47,28 @@ export function deletePreview(id: string): void {
     previewCache.delete(id);
 }
 
+/**
+ * Atomically checks ownership and removes a preview token in a single synchronous
+ * step so concurrent confirm requests cannot double-import the same preview.
+ */
+export function consumePreview<T = unknown>(
+    id: string,
+    authorize?: (data: T) => boolean
+): { status: 'consumed'; data: T } | { status: 'not_found' } | { status: 'forbidden' } {
+    const entry = previewCache.get(id);
+    if (!entry) return { status: 'not_found' };
+    if (Date.now() > entry.expiresAt) {
+        previewCache.delete(id);
+        return { status: 'not_found' };
+    }
+    const data = entry.data as T;
+    if (authorize && !authorize(data)) {
+        return { status: 'forbidden' };
+    }
+    previewCache.delete(id);
+    return { status: 'consumed', data };
+}
+
 const sweeper = setInterval(() => {
     pruneExpired();
 }, 5 * 60 * 1000);

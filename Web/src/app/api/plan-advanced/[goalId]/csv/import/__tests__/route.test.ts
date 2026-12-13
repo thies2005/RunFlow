@@ -215,4 +215,26 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         const res = await upload('');
         expect(res.status).toBe(400);
     });
+
+    it('rejects an invalid formatHint with 400', async () => {
+        const res = await POST(
+            multipartRequest(new File([runflowCsv(1)], 'plan.csv', { type: 'text/csv' }), 'invalid-format'),
+            CTX,
+        );
+        expect(res.status).toBe(400);
+    });
+
+    it('consumes preview atomically so concurrent confirm requests cannot double-import', async () => {
+        const uploadRes = await upload(runflowCsv(1));
+        const { previewId } = await uploadRes.json();
+
+        const [first, second] = await Promise.all([
+            POST(jsonRequest({ previewId, confirm: true }), CTX),
+            POST(jsonRequest({ previewId, confirm: true }), CTX),
+        ]);
+
+        const statuses = [first.status, second.status].sort((a, b) => a - b);
+        expect(statuses).toEqual([200, 404]);
+        expect(prisma.workout.create).toHaveBeenCalledTimes(1);
+    });
 });

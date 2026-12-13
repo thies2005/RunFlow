@@ -9,6 +9,7 @@ import { createPlanWithWorkouts } from '@/lib/services/plan-creation';
 import { summarizeStructuredWorkout, parseStructuredWorkout } from '@/lib/plans/structured';
 import { buildCanonicalWorkoutData, structuredStepsSchema } from '@/lib/mcp/tools/workouts';
 import { prisma } from '@/lib/db';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 import { RaceType, PlanSport, PlanCreationMode, GoalPriority } from '@/generated/prisma/client';
 
 function mapToPrismaSport(sportInput?: string | null): PlanSport {
@@ -839,6 +840,9 @@ export const recalibrateThresholdsTool: McpTool = {
     },
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
+        if (await healthDataConsentWithdrawn(userId)) {
+            throw new McpUserError(HEALTH_DATA_WITHDRAWN_MESSAGE);
+        }
 
         await prisma.user.update({
             where: { id: userId },

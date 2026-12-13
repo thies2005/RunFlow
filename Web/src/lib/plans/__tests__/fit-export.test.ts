@@ -340,4 +340,20 @@ describe('FIT Workout Exporter (fit-export.ts)', () => {
         expect(steps[2].targetLow).toBe(230);
         expect(steps[2].targetHigh).toBe(245);
     });
+
+    it('uses 100_000 / pace (mm/s from sec/100m) for unstructured swim workouts', () => {
+        const swimWorkout = {
+            sport: 'SWIM',
+            workoutType: 'SWIM',
+            targetDuration: 1800,
+            targetPaceMinSecPerKm: 95,
+            targetPaceMaxSecPerKm: 105,
+        };
+        const steps = buildFitStepDescriptors(swimWorkout);
+        const mainStep = steps.find(s => s.name === 'Main');
+        expect(mainStep).toBeDefined();
+        expect(mainStep!.targetType).toBe(FIT_TARGET_TYPE.SPEED);
+        expect(mainStep!.targetLow).toBe(Math.round(100_000 / 105));
+        expect(mainStep!.targetHigh).toBe(Math.round(100_000 / 95));
+    });
 });

@@ -99,6 +99,7 @@ export interface FitStepDescriptor {
  * Builds the binary FIT payload for definition + data messages of a workout.
  */
 class FitBufferWriter {
+    private static readonly textEncoder = new TextEncoder();
     private buffer: number[] = [];
 
     writeUint8(val: number): void {
@@ -118,23 +119,21 @@ class FitBufferWriter {
     }
 
     writeString(str: string, fixedLength: number): void {
+        const maxContentBytes = Math.max(0, fixedLength - 1);
         const utf8: number[] = [];
-        for (let i = 0; i < str.length; i++) {
-            const code = str.charCodeAt(i);
-            if (code < 0x80) {
-                utf8.push(code);
-            } else if (code < 0x800) {
-                utf8.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F));
-            } else {
-                utf8.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+        // Iterate by Unicode code point and encode with TextEncoder so multi-byte
+        // characters and surrogate pairs are never split across fixedLength boundaries.
+        for (const ch of str) {
+            const encoded = FitBufferWriter.textEncoder.encode(ch);
+            if (utf8.length + encoded.length > maxContentBytes) {
+                break;
+            }
+            for (let j = 0; j < encoded.length; j++) {
+                utf8.push(encoded[j]);
             }
         }
         for (let i = 0; i < fixedLength; i++) {
-            if (i < utf8.length && i < fixedLength - 1) {
-                this.buffer.push(utf8[i]);
-            } else {
-                this.buffer.push(0x00); // null padding
-            }
+            this.buffer.push(i < utf8.length ? utf8[i] : 0x00); // null padding / terminator
         }
     }
 
@@ -500,9 +499,14 @@ export function buildFitStepDescriptors(
             mainTargetLow = (targetPowerMin || targetPower) + 1000;
             mainTargetHigh = (targetPowerMax || targetPower) + 1000;
         } else if (paceMin > 0) {
+            const isSwim = resolveFitSport(workout.sport as string | null, workout.workoutType as string | null) === SPORT_SWIMMING;
+            const numerator = isSwim ? 100_000 : 1_000_000;
+            const floorSec = isSwim ? 30 : 60;
+            const safeMinPace = Math.max(floorSec, paceMin);
+            const safeMaxPace = Math.max(safeMinPace, paceMax);
             mainTargetType = FIT_TARGET_TYPE.SPEED;
-            mainTargetLow = Math.round(1_000_000 / Math.max(1, paceMax));
-            mainTargetHigh = Math.round(1_000_000 / Math.max(1, paceMin));
+            mainTargetLow = Math.round(numerator / safeMaxPace);
+            mainTargetHigh = Math.round(numerator / safeMinPace);
         } else if (hrMin > 0) {
             mainTargetType = FIT_TARGET_TYPE.HEART_RATE;
             mainTargetLow = hrMin + 100;

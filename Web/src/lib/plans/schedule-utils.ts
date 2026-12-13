@@ -1,5 +1,5 @@
 import { WorkoutType } from '@/generated/prisma/browser';
-import { startOfWeek, endOfWeek, addDays, isAfter, format, parseISO } from 'date-fns';
+import { parseISO } from 'date-fns';
 import type { GeneratedWorkout } from './index';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -151,13 +151,31 @@ export interface WorkoutScheduleItem {
 
 function normalizeScheduleDate(d: string | Date): Date {
     if (typeof d === 'string') {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
-            const [y, m, day] = d.split('-').map(Number);
-            return new Date(y, m - 1, day);
+        const leadingDate = d.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (leadingDate) {
+            const [, y, m, day] = leadingDate;
+            return new Date(Date.UTC(Number(y), Number(m) - 1, Number(day)));
         }
-        return parseISO(d);
+        const parsed = parseISO(d);
+        return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()));
     }
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+function formatUtcDateKey(d: Date): string {
+    return d.toISOString().split('T')[0];
+}
+
+function addUtcDays(d: Date, days: number): Date {
+    const next = new Date(d.getTime());
+    next.setUTCDate(next.getUTCDate() + days);
+    return next;
+}
+
+function endOfUtcWeekMonday(d: Date): Date {
+    const dow = d.getUTCDay(); // 0 = Sunday, 1 = Monday, ...
+    const daysUntilSunday = dow === 0 ? 0 : 7 - dow;
+    return addUtcDays(d, daysUntilSunday);
 }
 
 /**
@@ -179,11 +197,11 @@ export function findSmartRescheduleDay(
     today: string | Date
 ): string | null {
     const todayNorm = normalizeScheduleDate(today);
-    // Week starts on Monday (weekStartsOn: 1)
-    const weekSun = endOfWeek(todayNorm, { weekStartsOn: 1 });
+    // Week starts on Monday (weekStartsOn: 1) in UTC
+    const weekSun = endOfUtcWeekMonday(todayNorm);
 
     const workoutId = workout.id;
-    const currentWorkoutKey = format(normalizeScheduleDate(workout.scheduledDate), 'yyyy-MM-dd');
+    const currentWorkoutKey = formatUtcDateKey(normalizeScheduleDate(workout.scheduledDate));
     const targetType = (workout.workoutType || workout.type || '').toUpperCase();
     const isTargetHard = isHardWorkoutType(targetType);
 
@@ -191,7 +209,7 @@ export function findSmartRescheduleDay(
     const workoutsByDay = new Map<string, WorkoutScheduleItem[]>();
     for (const w of weekWorkouts) {
         if (workoutId && w.id === workoutId) continue; // Exclude workout being rescheduled
-        const dateKey = format(normalizeScheduleDate(w.scheduledDate), 'yyyy-MM-dd');
+        const dateKey = formatUtcDateKey(normalizeScheduleDate(w.scheduledDate));
         if (!workoutsByDay.has(dateKey)) {
             workoutsByDay.set(dateKey, []);
         }
@@ -215,12 +233,12 @@ export function findSmartRescheduleDay(
 
     const candidates: CandidateSlot[] = [];
 
-    let cursor = addDays(todayNorm, 1);
-    while (!isAfter(cursor, weekSun)) {
-        const dateKey = format(cursor, 'yyyy-MM-dd');
+    let cursor = addUtcDays(todayNorm, 1);
+    while (cursor.getTime() <= weekSun.getTime()) {
+        const dateKey = formatUtcDateKey(cursor);
 
         if (dateKey === currentWorkoutKey) {
-            cursor = addDays(cursor, 1);
+            cursor = addUtcDays(cursor, 1);
             continue;
         }
 
@@ -228,9 +246,9 @@ export function findSmartRescheduleDay(
         let bufferOk = true;
         if (isTargetHard) {
             for (const hDayStr of hardDays) {
-                const hDate = parseISO(hDayStr);
-                const dayDiff = Math.abs(Math.round((cursor.getTime() - hDate.getTime()) / 86400000));
-                if (dayDiff < 2) {
+                const hDate = normalizeScheduleDate(hDayStr);
+                const diffDays = Math.abs(Math.round((cursor.getTime() - hDate.getTime()) / DAY_MS));
+                if (diffDays < 2) {
                     bufferOk = false;
                     break;
                 }
@@ -248,7 +266,7 @@ export function findSmartRescheduleDay(
             }
         }
 
-        cursor = addDays(cursor, 1);
+        cursor = addUtcDays(cursor, 1);
     }
 
     if (candidates.length === 0) {

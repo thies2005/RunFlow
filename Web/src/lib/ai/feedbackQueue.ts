@@ -4,6 +4,8 @@ import { logger } from '@/lib/logging/logger';
 
 const CONCURRENCY = 5;
 const TIMEOUT_MS = 90_000;
+// Must exceed TIMEOUT_MS with ample margin so concurrent runs never reap active jobs.
+const STALE_LOCK_MS = 180_000;
 const BACKOFF_MINUTES = [5, 30, 180];
 
 interface ClaimedFeedbackJob {
@@ -15,7 +17,7 @@ interface ClaimedFeedbackJob {
 }
 
 export async function processPendingFeedbackJobs() {
-    const staleThreshold = new Date(Date.now() - 120_000);
+    const staleThreshold = new Date(Date.now() - STALE_LOCK_MS);
     await prisma.feedbackJob.updateMany({
         where: {
             status: 'PROCESSING',
@@ -56,46 +58,59 @@ export async function processPendingFeedbackJobs() {
 
     const results = { success: 0, failed: 0 };
 
-    for (const job of jobs) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    // Execute claimed batch concurrently via Promise.allSettled so total wall time stays
+    // bounded by TIMEOUT_MS (90s) rather than CONCURRENCY * TIMEOUT_MS (450s), preventing
+    // the stale-reaper from resetting still-running jobs.
+    const settled = await Promise.allSettled(
+        jobs.map(async (job) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
-        try {
-            await generateAndSaveActivityFeedback(job.activityId, job.userId, false, controller.signal);
+            try {
+                await generateAndSaveActivityFeedback(job.activityId, job.userId, false, controller.signal);
 
-            await prisma.feedbackJob.update({
-                where: { id: job.id },
-                data: {
-                    status: 'DONE',
-                    completedAt: new Date(),
-                    errorLog: null
-                }
-            });
+                await prisma.feedbackJob.update({
+                    where: { id: job.id },
+                    data: {
+                        status: 'DONE',
+                        completedAt: new Date(),
+                        errorLog: null
+                    }
+                });
 
+                logger.info(`[QueueWorker] Finished job ${job.id} for activity ${job.activityId}`);
+                return 'success' as const;
+            } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                const isTimeout = controller.signal.aborted;
+                const newRetryCount = job.retryCount + 1;
+                const isFinal = newRetryCount >= job.maxRetries;
+                const backoffMinutes = BACKOFF_MINUTES[job.retryCount] || 180;
+                const nextRunAt = isFinal ? undefined : new Date(Date.now() + backoffMinutes * 60 * 1000);
+
+                await prisma.feedbackJob.update({
+                    where: { id: job.id },
+                    data: {
+                        status: isFinal ? 'FAILED' : 'PENDING',
+                        retryCount: newRetryCount,
+                        nextRunAt,
+                        errorLog: isTimeout ? 'Timeout after 90s' : errorMessage
+                    }
+                });
+
+                logger.error(`[QueueWorker] Job ${job.id} failed (${newRetryCount}/${job.maxRetries}): ${errorMessage}`);
+                return 'failed' as const;
+            } finally {
+                clearTimeout(timer);
+            }
+        })
+    );
+
+    for (const outcome of settled) {
+        if (outcome.status === 'fulfilled' && outcome.value === 'success') {
             results.success++;
-            logger.info(`[QueueWorker] Finished job ${job.id} for activity ${job.activityId}`);
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            const isTimeout = controller.signal.aborted;
-            const newRetryCount = job.retryCount + 1;
-            const isFinal = newRetryCount >= job.maxRetries;
-            const backoffMinutes = BACKOFF_MINUTES[job.retryCount] || 180;
-            const nextRunAt = isFinal ? undefined : new Date(Date.now() + backoffMinutes * 60 * 1000);
-
-            await prisma.feedbackJob.update({
-                where: { id: job.id },
-                data: {
-                    status: isFinal ? 'FAILED' : 'PENDING',
-                    retryCount: newRetryCount,
-                    nextRunAt,
-                    errorLog: isTimeout ? 'Timeout after 90s' : errorMessage
-                }
-            });
-
+        } else {
             results.failed++;
-            logger.error(`[QueueWorker] Job ${job.id} failed (${newRetryCount}/${job.maxRetries}): ${errorMessage}`);
-        } finally {
-            clearTimeout(timer);
         }
     }
 

@@ -268,16 +268,26 @@ export function evaluateWorkoutScheduleSafety(
     let minTsb = 0;
     let worstDay = '';
 
-    for (const day of sortedDays) {
-        const dayTss = dailyTssMap.get(day) || 0;
-        const next = stepPmcState({ ctl: currentCtl, atl: currentAtl }, dayTss);
-        currentCtl = next.ctl;
-        currentAtl = next.atl;
-        const projectedTsb = next.tsb;
+    if (sortedDays.length > 0) {
+        const MAX_EWMA_SIMULATION_DAYS = 1095;
+        const startDay = new Date(`${sortedDays[0]}T00:00:00.000Z`);
+        const endDay = new Date(`${sortedDays[sortedDays.length - 1]}T00:00:00.000Z`);
+        const maxEndDay = new Date(startDay.getTime() + MAX_EWMA_SIMULATION_DAYS * 86_400_000);
+        const effectiveEndDay = endDay > maxEndDay ? maxEndDay : endDay;
 
-        if (projectedTsb < minTsb) {
-            minTsb = projectedTsb;
-            worstDay = day;
+        // Iterate contiguously day-by-day across rest days so CTL/ATL decay on zero-load days.
+        for (let d = new Date(startDay); d <= effectiveEndDay; d.setUTCDate(d.getUTCDate() + 1)) {
+            const day = d.toISOString().split('T')[0];
+            const dayTss = dailyTssMap.get(day) || 0;
+            const next = stepPmcState({ ctl: currentCtl, atl: currentAtl }, dayTss);
+            currentCtl = next.ctl;
+            currentAtl = next.atl;
+            const projectedTsb = next.tsb;
+
+            if (projectedTsb < minTsb) {
+                minTsb = projectedTsb;
+                worstDay = day;
+            }
         }
     }
 

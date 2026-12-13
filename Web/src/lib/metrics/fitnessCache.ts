@@ -4,6 +4,7 @@ import { Activity } from '@/generated/prisma/browser';
 import { calculateTrimpFromZones } from './trimp';
 import { DAY_MS } from '@/lib/constants';
 import { logger } from '@/lib/logging/logger';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 import {
     ATL_TIME_CONSTANT,
     CTL_TIME_CONSTANT,
@@ -72,6 +73,7 @@ export async function updateFitnessCache(
     userId: string, modifiedActivities: Partial<Activity>[], throwOnError = false,
 ) {
     if (modifiedActivities.length === 0) return;
+    if (await healthDataConsentWithdrawn(userId)) return;
 
     try {
         // 1. Find earliest date among modified activities (normalized to UTC midnight)
@@ -346,6 +348,7 @@ export async function getCachedFitnessHistory(userId: string, startDate?: Date) 
  */
 export async function ensureFitnessCacheUpToDate(userId: string) {
     try {
+        if (await healthDataConsentWithdrawn(userId)) return null;
         const today = toUtcMidnight(new Date());
 
         // 1. Get latest cached entry

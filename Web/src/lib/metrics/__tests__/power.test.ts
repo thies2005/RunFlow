@@ -146,6 +146,20 @@ describe('Cycling Power Engine', () => {
             expect(calculateNormalizedPower([], undefined, null, 205)).toBe(205);
             expect(calculateNormalizedPower(undefined, undefined, null, null)).toBeNull();
         });
+
+        it('excludes paused zero-power intervals from rollingCount so NP is not deflated', () => {
+            // 60s at 250W, then a 120s zero-power pause, then 60s at 250W
+            const watts = [...Array(60).fill(250), ...Array(120).fill(0), ...Array(60).fill(250)];
+            const np = calculateNormalizedPower(watts);
+            expect(np).toBeGreaterThanOrEqual(220);
+        });
+
+        it('caps runaway totalDurationSec from malformed timestamps and falls back safely', () => {
+            const watts = [200, 210, 220];
+            const malformedTime = [0, 10, 10_000_000];
+            expect(calculateNormalizedPower(watts, malformedTime, 205, 200)).toBe(205);
+            expect(calculatePowerCurve(watts, malformedTime)).toEqual([]);
+        });
     });
 
     describe('calculateIntensityFactor and VariabilityIndex', () => {
@@ -228,8 +242,10 @@ describe('Cycling Power Engine', () => {
             expect(eFtpCp).toBe(283);
         });
 
-        it('falls back to weighted average watts for eFTP estimation', () => {
-            const eFtp = estimateFtpFromPowerCurve([], 250);
+        it('falls back to weighted average watts only when durationSeconds >= 1200', () => {
+            expect(estimateFtpFromPowerCurve([], 250)).toBeNull();
+            expect(estimateFtpFromPowerCurve([], 250, { durationSeconds: 1199 })).toBeNull();
+            const eFtp = estimateFtpFromPowerCurve([], 250, { durationSeconds: 1200 });
             expect(eFtp).toBe(Math.round(0.95 * 250)); // 238W
         });
 

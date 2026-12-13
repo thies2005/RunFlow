@@ -122,4 +122,23 @@ describe('CSV formula-injection neutralization (export builders)', () => {
             expect(result.workouts[0].description.startsWith("'=")).toBe(true);
         }
     });
+
+    it('parses multiline quoted cells without splitting rows', () => {
+        const csv = [
+            'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone',
+            '2026-04-01,TEMPO,BUILD,"Tempo Run","Warmup 15m\nMain 20m @ T\nCooldown 10m",10000,2700,270,4',
+        ].join('\n');
+        const result = parseCsv(csv, 'runflow');
+        expect(result.errors).toEqual([]);
+        expect(result.workouts).toHaveLength(1);
+        expect(result.workouts[0].description).toBe('Warmup 15m\nMain 20m @ T\nCooldown 10m');
+    });
+
+    it('caps errors array length while still counting all skipped rows', () => {
+        const badRows = Array.from({ length: 150 }, () => 'not-a-date,EASY,BASE,Bad,Desc,5000,1800,360,2');
+        const csv = ['date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone', ...badRows].join('\n');
+        const result = parseCsv(csv, 'runflow');
+        expect(result.skipped).toBe(150);
+        expect(result.errors).toHaveLength(100);
+    });
 });

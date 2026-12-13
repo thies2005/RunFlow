@@ -17,6 +17,8 @@ async function getHighestEstimatedFtp(userId: string): Promise<number | null> {
         },
         select: {
             name: true,
+            movingTime: true,
+            elapsedTime: true,
             averageWatts: true,
             weightedAverageWatts: true,
             streams: true,

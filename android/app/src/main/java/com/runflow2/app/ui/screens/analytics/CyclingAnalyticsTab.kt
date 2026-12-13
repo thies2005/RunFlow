@@ -316,6 +316,7 @@ private fun CyclingMmpCurveCard(
                 val p1yColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
                 val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 val scrubLineColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                val scrubDotCenterColor = MaterialTheme.colorScheme.surfaceContainerLow
 
                 val allWatts = remember(durations, mmp42Map, mmp1yMap) {
                     durations.flatMap { listOfNotNull(mmp42Map[it]?.maxWatts, mmp1yMap[it]?.maxWatts) }.filter { it > 0.0 }
@@ -492,7 +493,7 @@ private fun CyclingMmpCurveCard(
                                         )
                                         mmp42Map[dur]?.maxWatts?.let { w42 ->
                                             drawCircle(p42Color, radius = 5.dp.toPx(), center = Offset(x, py(w42)))
-                                            drawCircle(Color.White, radius = 2.dp.toPx(), center = Offset(x, py(w42)))
+                                            drawCircle(scrubDotCenterColor, radius = 2.dp.toPx(), center = Offset(x, py(w42)))
                                         }
                                     }
                                 }
@@ -882,5 +883,3 @@ private fun MetricBarRow(
         }
     }
 }
-
-

@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -82,7 +84,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -143,34 +145,36 @@ fun PlanScreen(
     onStartWorkout: (String) -> Unit = {},
     onEditIntervals: (String) -> Unit = {},
 ) {
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
-    val auth by container.authStore.state.collectAsState()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
     val scope = rememberCoroutineScope()
     val today = rememberPlanToday()
     val snackbar = remember { SnackbarHostState() }
 
-    val goal by container.repository.activeGoal.collectAsState(initial = null)
-    val profile by container.repository.profile.collectAsState(initial = null)
+    val goal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
+    val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
     val activeVdot = goal?.vdotAtCreation
         ?: profile?.let { vdotFromThresholdPaceSecPerKm(it.thresholdPaceSecPerKm.toDouble()) }
         ?: 45.0
     val workouts = goal?.let { g ->
-        container.repository.workoutsForGoal(g.id).collectAsState(initial = emptyList()).value
+        remember(container, g.id) { container.repository.workoutsForGoal(g.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList()).value
     } ?: emptyList()
     // Undo depth: enabled as soon as one pre-edit snapshot exists for the goal.
     val undoCount = goal?.let { g ->
-        container.repository.snapshotCountForGoal(g.id).collectAsState(initial = 0).value
+        remember(container, g.id) { container.repository.snapshotCountForGoal(g.id) }
+            .collectAsStateWithLifecycle(initialValue = 0).value
     } ?: 0
     val moveStates = goal?.let { g ->
         remember(g.id, container) { container.repository.workoutMoveStates(g.id) }
-            .collectAsState(initial = emptyList()).value
+            .collectAsStateWithLifecycle(initialValue = emptyList()).value
     }.orEmpty()
     // Edits of this plan the server set aside because it requires
     // revision-checked edits (HTTP 428); listed so they are not lost from view.
     val revisionRequired = goal?.let { g ->
         remember(g.id, container) { container.repository.revisionRequiredEdits(g.id) }
-            .collectAsState(initial = emptyList()).value
+            .collectAsStateWithLifecycle(initialValue = emptyList()).value
     }.orEmpty()
     val localPendingCount = remember(workouts, auth.loggedIn, goal?.isLocalOnly, settings.uploadPlansEnabled) {
         if (auth.loggedIn && goal?.isLocalOnly != true && !settings.uploadPlansEnabled) {
@@ -204,7 +208,9 @@ fun PlanScreen(
 
     val listState = rememberLazyListState()
     val grouped = remember(workouts) {
-        workouts.groupBy { it.scheduledDay().with(DayOfWeek.MONDAY) }.toSortedMap()
+        workouts.groupBy { it.scheduledDay().with(DayOfWeek.MONDAY) }
+            .mapValues { (_, list) -> list.sortedWith(compareBy({ it.scheduledDay() }, { it.sortIndex }, { it.id })) }
+            .toSortedMap()
     }
     var hasScrolledToCurrentWeek by remember(goal?.id) { mutableStateOf(false) }
     LaunchedEffect(goal?.id, grouped.size, moveStates.size, revisionRequired.size) {
@@ -226,7 +232,7 @@ fun PlanScreen(
         }
     }
 
-    val activities by container.repository.activities.collectAsState(initial = emptyList())
+    val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
     val activitiesById = remember(activities) {
         buildMap {
             activities.forEach {
@@ -348,16 +354,18 @@ fun PlanScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
-                    val currentWeekMonday = today.with(DayOfWeek.MONDAY)
-                    val blockStart = currentWeekMonday.minusWeeks(3)
-                    val blockEnd = currentWeekMonday.plusDays(6)
-                    val blockWorkouts = workouts.filter {
-                        val d = it.scheduledDay()
-                        !d.isBefore(blockStart) && !d.isAfter(blockEnd)
-                    }.ifEmpty { workouts.take(28) }
-                    val blockCompliance = if (blockWorkouts.isNotEmpty()) {
-                        ComplianceCalculator.calculateWeeklyCompliance(blockWorkouts, activitiesById, today)
-                    } else null
+                    val blockCompliance = remember(workouts, activitiesById, today) {
+                        val currentWeekMonday = today.with(DayOfWeek.MONDAY)
+                        val blockStart = currentWeekMonday.minusWeeks(3)
+                        val blockEnd = currentWeekMonday.plusDays(6)
+                        val blockWorkouts = workouts.filter {
+                            val d = it.scheduledDay()
+                            !d.isBefore(blockStart) && !d.isAfter(blockEnd)
+                        }.ifEmpty { workouts.take(28) }
+                        if (blockWorkouts.isNotEmpty()) {
+                            ComplianceCalculator.calculateWeeklyCompliance(blockWorkouts, activitiesById, today)
+                        } else null
+                    }
 
                     GoalHeaderCard(
                         goalName = g.name,
@@ -488,7 +496,7 @@ fun PlanScreen(
                             loadMetric = loadMetric,
                         )
                     }
-                    weekWorkouts.sortedWith(compareBy({ it.scheduledDay() }, { it.sortIndex }, { it.id })).forEach { w ->
+                    weekWorkouts.forEach { w ->
                         item(key = w.id) {
                             WorkoutCard(
                                 workout = w,
@@ -972,6 +980,7 @@ private fun WeekHeader(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkoutCard(
     workout: WorkoutEntity,
@@ -1029,7 +1038,11 @@ private fun WorkoutCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 6.dp),
+                ) {
                     workout.targetDistanceKm?.let {
                         InfoChip(Format.distance(it, unit))
                     }
@@ -1050,12 +1063,11 @@ private fun WorkoutCard(
                 if (onEditIntervals != null && type != WorkoutType.REST) {
                     IconButton(
                         onClick = onEditIntervals,
-                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
                             Icons.Outlined.Edit,
                             contentDescription = "Edit intervals",
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

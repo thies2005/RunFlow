@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,11 +22,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,9 +62,9 @@ fun DailyFormSheet(
 ) {
     var base by remember { mutableStateOf<DailyEntryEntity?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    val conflicts by container.repository.readinessConflicts.collectAsState(initial = emptyList())
-    var selectedConflict by remember { mutableStateOf<String?>(null) }
-    var hideConflicts by remember { mutableStateOf(false) }
+    val conflicts by container.repository.readinessConflicts.collectAsStateWithLifecycle(initialValue = emptyList())
+    var selectedConflict by rememberSaveable { mutableStateOf<String?>(null) }
+    var hideConflicts by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(conflicts.isEmpty()) {
         base = container.repository.dailyEntryByDate(LocalDate.now().toString())
         loaded = true
@@ -72,7 +74,7 @@ fun DailyFormSheet(
         val conflict = conflicts.firstOrNull { it.date == selectedConflict } ?: conflicts.firstOrNull()
         if (conflict != null && !hideConflicts) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Recovery edits on ${conflict.date}", style = MaterialTheme.typography.titleLarge)
@@ -121,22 +123,23 @@ private fun DailyFormContent(
 ) {
     val today = remember { LocalDate.now() }
 
-    var rhrText by remember { mutableStateOf(base?.restingHr?.toString().orEmpty()) }
-    var hrvText by remember { mutableStateOf(base?.hrvMs.toFieldText()) }
-    var sleepText by remember { mutableStateOf(base?.sleepMinutes?.toString().orEmpty()) }
-    var note by remember { mutableStateOf(base?.note.orEmpty()) }
+    var rhrText by rememberSaveable(base?.date) { mutableStateOf(base?.restingHr?.toString().orEmpty()) }
+    var hrvText by rememberSaveable(base?.date) { mutableStateOf(base?.hrvMs.toFieldText()) }
+    var sleepText by rememberSaveable(base?.date) { mutableStateOf(base?.sleepMinutes?.toString().orEmpty()) }
+    var note by rememberSaveable(base?.date) { mutableStateOf(base?.note.orEmpty()) }
 
     // Unanswered sliders start at 5, but require an explicit choice to save it.
-    var exhaustion by remember { mutableStateOf(base?.exhaustionLevel ?: SLIDER_DEFAULT) }
-    var exhaustionTouched by remember { mutableStateOf(false) }
-    var soreness by remember { mutableStateOf(base?.muscleSoreness ?: SLIDER_DEFAULT) }
-    var sorenessTouched by remember { mutableStateOf(false) }
-    var stress by remember { mutableStateOf(base?.stressLevel ?: SLIDER_DEFAULT) }
-    var stressTouched by remember { mutableStateOf(false) }
+    var exhaustion by rememberSaveable(base?.date) { mutableStateOf(base?.exhaustionLevel ?: SLIDER_DEFAULT) }
+    var exhaustionTouched by rememberSaveable(base?.date) { mutableStateOf(false) }
+    var soreness by rememberSaveable(base?.date) { mutableStateOf(base?.muscleSoreness ?: SLIDER_DEFAULT) }
+    var sorenessTouched by rememberSaveable(base?.date) { mutableStateOf(false) }
+    var stress by rememberSaveable(base?.date) { mutableStateOf(base?.stressLevel ?: SLIDER_DEFAULT) }
+    var stressTouched by rememberSaveable(base?.date) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),

@@ -1,6 +1,7 @@
 package com.runflow2.app.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,8 +27,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.DirectionsBike
-import androidx.compose.material.icons.outlined.DirectionsRun
+import androidx.compose.material.icons.automirrored.outlined.DirectionsBike
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Pool
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Terrain
@@ -52,13 +54,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,6 +135,91 @@ private data class WizardData(
     val restDays: Set<DayOfWeek> = setOf(DayOfWeek.TUESDAY, DayOfWeek.FRIDAY),
 )
 
+private val WizardDataSaver = listSaver<WizardData, Any?>(
+    save = { d ->
+        listOf(
+            d.name,
+            d.category.name,
+            d.raceType.name,
+            d.raceDate.toString(),
+            d.calibrationVdot,
+            d.calibTimeText,
+            RaceDefaultsTable.calibrationRaces.indexOf(d.calibDistance).coerceAtLeast(0),
+            d.targetTimeSec,
+            d.planLengthWeeks,
+            d.runsPerWeek,
+            d.weeklyKm,
+            d.longRunKm,
+            d.strengthPerWeek,
+            d.ridesPerWeek,
+            d.swimsPerWeek,
+            d.startManual,
+            d.startWeeklyKm,
+            d.taperWeeks,
+            d.peakWeeks,
+            d.buildWeeks,
+            d.customDistanceText,
+            d.customSwimText,
+            d.customBikeText,
+            d.customRunText,
+            d.backyardLoopText,
+            d.targetLaps,
+            d.hrMaxText,
+            d.hrRestText,
+            d.lthrText,
+            d.thresholdPaceText,
+            d.matchToMyWhoosh,
+            d.mywhooshPlanId,
+            d.longRunDay.name,
+            d.workoutDay.name,
+            d.swimDay?.name,
+            d.restDays.joinToString(",") { it.name },
+        )
+    },
+    restore = { list ->
+        val calibIdx = (list[6] as? Int)?.coerceIn(0, RaceDefaultsTable.calibrationRaces.lastIndex) ?: 1
+        val restNames = (list[35] as? String).orEmpty().split(',').filter { it.isNotBlank() }
+        WizardData(
+            name = list[0] as? String ?: "",
+            category = runCatching { EventCategory.valueOf(list[1] as String) }.getOrDefault(EventCategory.RUN),
+            raceType = runCatching { RaceType.valueOf(list[2] as String) }.getOrDefault(RaceType.MARATHON),
+            raceDate = runCatching { LocalDate.parse(list[3] as String) }.getOrDefault(LocalDate.now().plusWeeks(16)),
+            calibrationVdot = list[4] as? Double,
+            calibTimeText = list[5] as? String ?: "",
+            calibDistance = RaceDefaultsTable.calibrationRaces[calibIdx],
+            targetTimeSec = list[7] as? Int,
+            planLengthWeeks = list[8] as? Int ?: 12,
+            runsPerWeek = list[9] as? Int ?: 5,
+            weeklyKm = list[10] as? Double ?: 58.0,
+            longRunKm = list[11] as? Double ?: 30.0,
+            strengthPerWeek = list[12] as? Int ?: 1,
+            ridesPerWeek = list[13] as? Int ?: 0,
+            swimsPerWeek = list[14] as? Int ?: 0,
+            startManual = list[15] as? Boolean ?: false,
+            startWeeklyKm = list[16] as? Double,
+            taperWeeks = list[17] as? Int ?: 2,
+            peakWeeks = list[18] as? Int ?: 3,
+            buildWeeks = list[19] as? Int ?: 4,
+            customDistanceText = list[20] as? String ?: "",
+            customSwimText = list[21] as? String ?: "",
+            customBikeText = list[22] as? String ?: "",
+            customRunText = list[23] as? String ?: "",
+            backyardLoopText = list[24] as? String ?: "",
+            targetLaps = list[25] as? Int,
+            hrMaxText = list[26] as? String ?: "",
+            hrRestText = list[27] as? String ?: "",
+            lthrText = list[28] as? String ?: "",
+            thresholdPaceText = list[29] as? String ?: "",
+            matchToMyWhoosh = list[30] as? Boolean ?: false,
+            mywhooshPlanId = list[31] as? String,
+            longRunDay = runCatching { DayOfWeek.valueOf(list[32] as String) }.getOrDefault(DayOfWeek.SUNDAY),
+            workoutDay = runCatching { DayOfWeek.valueOf(list[33] as String) }.getOrDefault(DayOfWeek.THURSDAY),
+            swimDay = (list[34] as? String)?.let { runCatching { DayOfWeek.valueOf(it) }.getOrNull() },
+            restDays = restNames.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet(),
+        )
+    },
+)
+
 private data class MyWhooshPlanPreset(
     val id: String,
     val name: String,
@@ -167,15 +256,22 @@ fun PlanWizardScreen(
     onDone: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
-    val auth by container.authStore.state.collectAsState()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
     val analytics by androidx.compose.runtime.produceState<AnalyticsBundle?>(initialValue = null) {
         value = container.repository.analytics(365)
     }
 
-    var step by remember { mutableStateOf(0) }
-    var data by remember { mutableStateOf(WizardData()) }
+    var step by rememberSaveable { mutableStateOf(0) }
+    var data by rememberSaveable(stateSaver = WizardDataSaver) { mutableStateOf(WizardData()) }
+    var lastDefaultedRace by rememberSaveable { mutableStateOf<String?>(null) }
+    var profilePrefilled by rememberSaveable { mutableStateOf(false) }
+    var myWhooshPrefilled by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = step > 0 || creating) {
+        if (!creating && step > 0) step--
+    }
 
     val steps = remember(data.raceType, data.category) {
         PlanMethodFlow.stepsFor(
@@ -188,6 +284,8 @@ fun PlanWizardScreen(
     // prefill volume + advanced defaults from the race type (mirrors the
     // web RACE_DEFAULTS so both engines see the same starting point)
     LaunchedEffect(data.raceType) {
+        if (lastDefaultedRace == data.raceType.name) return@LaunchedEffect
+        lastDefaultedRace = data.raceType.name
         val d = RaceDefaultsTable.forRace(data.raceType)
         val c = RaceDefaultsTable.crossFor(data.raceType)
         data = data.copy(
@@ -209,6 +307,8 @@ fun PlanWizardScreen(
     // prefill the HR profile from the athlete profile once (like the web
     // route backfills missing HR fields from the user profile)
     LaunchedEffect(Unit) {
+        if (profilePrefilled) return@LaunchedEffect
+        profilePrefilled = true
         val p = container.repository.profile.first() ?: return@LaunchedEffect
         if (p.email == com.runflow2.app.data.seed.DemoSeeder.DEMO_EMAIL) return@LaunchedEffect
         data = data.copy(
@@ -223,6 +323,8 @@ fun PlanWizardScreen(
 
     // seed the MyWhoosh toggle from the stored setting once (default false)
     LaunchedEffect(Unit) {
+        if (myWhooshPrefilled) return@LaunchedEffect
+        myWhooshPrefilled = true
         data = data.copy(matchToMyWhoosh = container.settings.settingsOnce().matchToMyWhoosh)
     }
 
@@ -236,7 +338,10 @@ fun PlanWizardScreen(
             TopAppBar(
                 title = { Text("New training plan") },
                 navigationIcon = {
-                    IconButton(onClick = { if (step > 0) step-- else onDone() }) {
+                    IconButton(
+                        enabled = !creating,
+                        onClick = { if (!creating) { if (step > 0) step-- else onDone() } },
+                    ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -247,6 +352,7 @@ fun PlanWizardScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(horizontal = 20.dp),
         ) {
             LinearProgressIndicator(
@@ -278,7 +384,7 @@ fun PlanWizardScreen(
                         .padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    when (steps[s]) {
+                    when (steps[s.coerceIn(0, steps.lastIndex)]) {
                         WizardStep.EVENT_TYPE -> StepEventType(data, analytics) { data = it }
                         WizardStep.RACE -> StepRace(data) { data = it }
                         WizardStep.DATE -> StepDate(data) { data = it }
@@ -437,10 +543,10 @@ private fun StepEventType(
     }
 
     val cards = listOf(
-        Triple(EventCategory.RUN, Icons.Outlined.DirectionsRun, "5K · 10K · Half · Marathon · Custom"),
+        Triple(EventCategory.RUN, Icons.AutoMirrored.Outlined.DirectionsRun, "5K · 10K · Half · Marathon · Custom"),
         Triple(EventCategory.ULTRA, Icons.Outlined.Terrain, "50K to 100 miles · timed · backyard"),
         Triple(EventCategory.TRIATHLON, Icons.Outlined.Pool, "Sprint to long distance · custom"),
-        Triple(EventCategory.CYCLING, Icons.Outlined.DirectionsBike, "MyWhoosh & FTP cycling plans"),
+        Triple(EventCategory.CYCLING, Icons.AutoMirrored.Outlined.DirectionsBike, "MyWhoosh & FTP cycling plans"),
         Triple(EventCategory.GENERAL, Icons.Outlined.SelfImprovement, "No race — build fitness"),
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

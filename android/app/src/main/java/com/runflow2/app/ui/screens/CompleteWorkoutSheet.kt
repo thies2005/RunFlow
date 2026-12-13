@@ -37,7 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,11 +68,14 @@ fun CompleteWorkoutSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
-    val allActivities by container.repository.activities.collectAsState(initial = emptyList())
-    val goalWorkouts by container.repository.workoutsForGoal(workout.goalId).collectAsState(initial = emptyList())
+    val allActivities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
+    val goalWorkoutsFlow = remember(container, workout.goalId) {
+        container.repository.workoutsForGoal(workout.goalId)
+    }
+    val goalWorkouts by goalWorkoutsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     var showMoreDays by remember { mutableStateOf(false) }
     var showAlreadyLinked by remember { mutableStateOf(false) }
     var selectedActivityId by remember { mutableStateOf<String?>(workout.activityId ?: workout.suggestedActivityId) }

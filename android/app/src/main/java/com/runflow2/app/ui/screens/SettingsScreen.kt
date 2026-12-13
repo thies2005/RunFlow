@@ -9,8 +9,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +59,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,10 +112,10 @@ fun SettingsScreen(
     showServerSetup: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
-    val auth by container.authStore.state.collectAsState()
-    val syncStatus by container.syncManager.status.collectAsState()
-    val pending by container.syncManager.pendingCount.collectAsState(initial = 0)
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
+    val syncStatus by container.syncManager.status.collectAsStateWithLifecycle()
+    val pending by container.syncManager.pendingCount.collectAsStateWithLifecycle(initialValue = 0)
     var showResetDialog by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -372,7 +375,7 @@ fun SettingsScreen(
             }
 
             SettingSection("Export") {
-                val goal by container.repository.activeGoal.collectAsState(initial = null)
+                val goal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
                 var exporting by remember { mutableStateOf<String?>(null) }
                 var exportNote by remember { mutableStateOf<String?>(null) }
                 var exportError by remember { mutableStateOf<String?>(null) }
@@ -591,7 +594,7 @@ fun SettingsScreen(
                 // VDOT (training paces) correction: 0.85x–1.15x in 0.01 steps (default 1.00x).
                 // Lives on the profile row (like the race-result calibration on the
                 // plan screen) so it syncs through the profile outbox.
-                val profile by container.repository.profile.collectAsState(initial = null)
+                val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
                 var vdotSlider by remember { mutableStateOf<Float?>(null) }
                 val vdotCorrection = (vdotSlider ?: profile?.vdotCorrection?.toFloat() ?: 1.0f)
                     .coerceIn(0.85f, 1.15f)
@@ -709,7 +712,16 @@ fun SettingsScreen(
                         )
                         runCatching {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("RunFlow diagnostics", report))
+                            val clip = ClipData.newPlainText("RunFlow diagnostics", report).apply {
+                                description.extras = PersistableBundle().apply {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                    } else {
+                                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                    }
+                                }
+                            }
+                            clipboard.setPrimaryClip(clip)
                         }.onSuccess {
                             copied = true
                             diagnosticsFallback = null
@@ -1034,7 +1046,7 @@ fun SettingsScreen(
                     TextButton(onClick = onLogin) { Text("Sign in") }
                 }
                 if (settings.connectionEnabled || auth.loggedIn) {
-                    TextButton(onClick = ::disconnect) { Text("Disconnect") }
+                    TextButton(onClick = { showLogoutDialog = true }) { Text("Disconnect") }
                 }
                 if (auth.loggedIn) {
                     SwitchRow(

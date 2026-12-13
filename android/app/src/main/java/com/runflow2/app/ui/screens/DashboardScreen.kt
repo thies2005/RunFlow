@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,7 +60,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -114,7 +116,9 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+private val WHITESPACE_REGEX = Regex("\\s+")
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     container: AppContainer,
@@ -127,26 +131,27 @@ fun DashboardScreen(
     onEditIntervals: (String) -> Unit = {},
     onLogin: () -> Unit = {},
 ) {
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
     // Evaluated on every recomposition so "this week" rolls over at midnight
     // instead of freezing to the date of the first composition.
     val today = LocalDate.now()
 
-    val activities by container.repository.activities.collectAsState(initial = emptyList())
-    val activeGoal by container.repository.activeGoal.collectAsState(initial = null)
+    val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeGoal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
     val workouts = activeGoal?.let { goal ->
-        container.repository.workoutsForGoal(goal.id).collectAsState(initial = emptyList()).value
+        remember(container, goal.id) { container.repository.workoutsForGoal(goal.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList()).value
     } ?: emptyList()
     // Athlete profile powers the greeting + initials avatar (same pattern as AthleteScreen).
     val profileFlow = remember(container) { container.repository.profile.map { Pair(true, it) } }
-    val profileState by profileFlow.collectAsState(initial = Pair(false, null))
+    val profileState by profileFlow.collectAsStateWithLifecycle(initialValue = Pair(false, null))
     val profile = profileState.second
 
     // ---- sign-in nudge: shows until signed in, permanently dismissed, or snoozed ----
     // Gated on auth.initialized so the dialog can't flash for an already
     // signed-in user while the persisted session is still being restored.
-    val auth by container.authStore.state.collectAsState()
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var dismissedAdaptations by rememberSaveable { mutableStateOf(setOf<String>()) }
@@ -183,8 +188,11 @@ fun DashboardScreen(
     }
 
     // ---- recovery square input: keep todayRow separate from fallback displayEntry ----
-    val recentDailyEntries by container.repository.dailyEntryRangeFlow(today.minusDays(7), today)
-        .collectAsState(initial = emptyList())
+    val recentDailyEntriesFlow = remember(container, today) {
+        container.repository.dailyEntryRangeFlow(today.minusDays(7), today)
+    }
+    val recentDailyEntries by recentDailyEntriesFlow
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val todayRow = remember(recentDailyEntries, today) {
         recentDailyEntries.find { it.date == today.toString() }
     }
@@ -206,17 +214,20 @@ fun DashboardScreen(
 
     var hidePlanReminder by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val weekStart = today.with(DayOfWeek.MONDAY)
-    val weekActivities = activities.filter {
-        val d = Format.localDate(it.startDate)
-        !d.isBefore(weekStart) && !d.isAfter(today)
+    val weekActivities = remember(activities, weekStart, today) {
+        activities.filter {
+            val d = Format.localDate(it.startDate)
+            !d.isBefore(weekStart) && !d.isAfter(today)
+        }
     }
-    val runsThisWeek = weekActivities.count { it.type == "RUN" }
-    val ridesThisWeek = weekActivities.count { Format.isRideType(it.type) }
+    val runsThisWeek = remember(weekActivities) { weekActivities.count { it.type == "RUN" } }
+    val ridesThisWeek = remember(weekActivities) { weekActivities.count { Format.isRideType(it.type) } }
     val otherThisWeek = weekActivities.size - runsThisWeek - ridesThisWeek
+    val todayWorkouts = remember(workouts, today) { workouts.filter { Format.localDate(it.scheduledDate) == today } }
 
     // Pull-to-refresh runs a full sync including the server-side Strava
     // import; the analytics produceState re-runs on its own once Room updates.
-    val syncStatus by container.syncManager.status.collectAsState()
+    val syncStatus by container.syncManager.status.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     PullToRefreshBox(
         isRefreshing = syncStatus.running,
@@ -266,7 +277,7 @@ fun DashboardScreen(
                 }
                 item {
                     val nameWords = (profile?.name?.trim() ?: "")
-                        .split(Regex("\\s+"))
+                        .split(WHITESPACE_REGEX)
                         .filter { it.isNotBlank() }
                     val firstName = nameWords.firstOrNull() ?: "athlete"
                     val initials = nameWords.take(2)
@@ -589,7 +600,6 @@ fun DashboardScreen(
                 }
 
                 // ---- Today's workout ----
-                val todayWorkouts = workouts.filter { Format.localDate(it.scheduledDate) == today }
                 if (DashboardWidget.WORKOUT in settings.customization.visibleWidgets && todayWorkouts.isNotEmpty()) {
                     item {
                         SectionTitle("Today")
@@ -729,7 +739,6 @@ fun DashboardScreen(
                                         if (type != WorkoutType.REST) {
                                             IconButton(
                                                 onClick = { onEditIntervals(w.id) },
-                                                modifier = Modifier.size(36.dp),
                                             ) {
                                                 Icon(
                                                     Icons.Outlined.Edit,
@@ -740,7 +749,10 @@ fun DashboardScreen(
                                             }
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         w.targetDistanceKm?.let {
                                             InfoChip(Format.distance(it, unit), icon = Icons.Outlined.DirectionsRun)
                                         }

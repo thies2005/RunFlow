@@ -47,7 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,8 +104,8 @@ fun ActivityDetailScreen(
     onDiscuss: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val settings by container.settings.settings.collectAsState(
-        initial = com.runflow2.app.data.repo.AppSettings(),
+    val settings by container.settings.settings.collectAsStateWithLifecycle(
+        initialValue = com.runflow2.app.data.repo.AppSettings(),
     )
     val u = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
@@ -162,7 +162,7 @@ fun ActivityDetailScreen(
     var routeColorMode by remember(activityId) { mutableStateOf(RouteColorMode.ROUTE) }
     var scrubFraction by remember(activityId) { mutableStateOf<Float?>(null) }
 
-    val allActivities by container.repository.activities.collectAsState(initial = emptyList())
+    val allActivities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
     LaunchedEffect(allActivities, activityId) {
         allActivities.firstOrNull { it.id == activityId }?.let { activity = it }
     }
@@ -1210,4 +1210,3 @@ private fun calculatePrBadges(
     }
     return badges
 }
-

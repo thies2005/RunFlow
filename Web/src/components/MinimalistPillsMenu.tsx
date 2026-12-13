@@ -114,6 +114,15 @@ function MobilePanel({
         return () => { document.body.style.overflow = ''; };
     }, []);
 
+    useEffect(() => {
+        if (subPage === 'ai-coach' || subPage === 'reminders') return;
+        const handleEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') handleBack();
+        };
+        document.addEventListener('keydown', handleEsc);
+        return () => document.removeEventListener('keydown', handleEsc);
+    }, [subPage, handleBack]);
+
     const menuItems = getMenuItems(session, theme);
 
     const currentSubPageLabel = subPage
@@ -121,7 +130,12 @@ function MobilePanel({
         : null;
 
     return (
-        <div className="fixed inset-0 z-[200] bg-background animate-fade-in">
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={currentSubPageLabel || 'Settings'}
+            className="fixed inset-0 z-[200] bg-background animate-fade-in"
+        >
             <div className="h-full flex flex-col">
                 {subPage ? (
                     <>
@@ -196,12 +210,15 @@ function MobilePanel({
                         <div className="px-5 pt-2 pb-4 border-t border-line bg-background">
                             <div className="flex items-center justify-center gap-2 mb-3">
                                 {[
-                                    { id: 'light', icon: Sun },
-                                    { id: 'dark', icon: Moon },
-                                    { id: 'system', icon: Monitor },
+                                    { id: 'light', icon: Sun, label: 'Light' },
+                                    { id: 'dark', icon: Moon, label: 'Dark' },
+                                    { id: 'system', icon: Monitor, label: 'System' },
                                 ].map((t) => (
                                     <button
                                         key={t.id}
+                                        type="button"
+                                        aria-label={`Use ${t.label} theme`}
+                                        aria-pressed={theme === t.id}
                                         onClick={() => setTheme(t.id)}
                                         className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
                                             theme === t.id
@@ -209,7 +226,7 @@ function MobilePanel({
                                                 : 'bg-surface text-foreground-muted'
                                         }`}
                                     >
-                                        <t.icon className="w-4 h-4" />
+                                        <t.icon className="w-4 h-4" aria-hidden="true" />
                                     </button>
                                 ))}
                             </div>
@@ -272,6 +289,14 @@ function DesktopPopover({
 
     const menuItems = getMenuItems(session, theme);
 
+    if (subPage === 'ai-coach') {
+        return <AiSettingsModal isOpen onClose={() => setSubPage(null)} />;
+    }
+
+    if (subPage === 'reminders') {
+        return <ReminderSettingsModal isOpen onClose={() => setSubPage(null)} />;
+    }
+
     if (subPage) {
         return (
             <Modal isOpen onClose={() => setSubPage(null)} title={menuItems.find(i => i.subPage === subPage)?.label || 'Settings'} maxWidth="2xl">
@@ -326,6 +351,9 @@ function DesktopPopover({
                     ].map((t) => (
                         <button
                             key={t.id}
+                            type="button"
+                            aria-label={`Use ${t.label} theme`}
+                            aria-pressed={theme === t.id}
                             onClick={() => setTheme(t.id)}
                             className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs transition-colors ${
                                 theme === t.id

@@ -113,11 +113,15 @@ export default function OnboardingWizard() {
     const [importRange, setImportRange] = useState('ALL');
 
     const syncMutation = useMutation({
-        mutationFn: async () => await fetch('/api/sync', {
-            method: 'POST',
-            body: JSON.stringify({ range: importRange }),
-            headers: { 'Content-Type': 'application/json' }
-        }),
+        mutationFn: async () => {
+            const res = await fetch('/api/sync', {
+                method: 'POST',
+                body: JSON.stringify({ range: importRange }),
+                headers: { 'Content-Type': 'application/json' }
+            });
+            if (!res.ok) throw new Error('Failed to start Strava sync');
+            return res.json();
+        },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['sync-status'] });
         },

@@ -184,16 +184,17 @@ function DayCell({
                         const actualTss = resolveActivityTss(a);
                         const complianceBand = getComplianceBand(actualTss, linkedWorkout?.plannedTss, false);
                         return (
-                            <div
+                            <button
                                 key={a.id}
+                                type="button"
                                 onClick={() => onActivityClick?.(a)}
-                                className={`flex items-center gap-1 px-1 py-0.5 rounded text-[9px] leading-none cursor-pointer hover:brightness-110 ${c.bg} ${c.text} ${COMPLIANCE_BORDER_CLASS[complianceBand]} truncate`}
+                                className={`w-full text-left flex items-center gap-1 px-1 py-0.5 rounded text-[9px] leading-none cursor-pointer hover:brightness-110 ${c.bg} ${c.text} ${COMPLIANCE_BORDER_CLASS[complianceBand]} truncate`}
                                 title="Completed activity — click for details"
                             >
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.dot}`} />
                                 <span className="truncate">{a.name}</span>
                                 {a.distance > 0 && <span className="opacity-70 shrink-0 font-mono">{fmtKm(a.distance)}</span>}
-                            </div>
+                            </button>
                         );
                     })}
                     {/* planned-only workouts (draggable) */}

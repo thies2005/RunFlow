@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { X, Target, Info, Flame, Save, Loader2, AlertTriangle, Activity } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -172,10 +173,27 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
         onError: () => toast.error('Error saving nutrition goals')
     });
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, onClose]);
+
     if (!isOpen) return null;
 
-    return (
-        <div className="fixed inset-0 z-[100] flex flex-col bg-black/60 sm:items-center sm:justify-center">
+    const modalContent = (
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nutrition Targets"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) onClose();
+            }}
+            className="fixed inset-0 z-[100] flex flex-col bg-black/60 sm:items-center sm:justify-center"
+        >
             <div className="bg-background-secondary border border-line w-full max-w-md h-full sm:h-auto sm:max-h-[90vh] sm:rounded-md flex flex-col overflow-hidden animate-in slide-in-from-bottom">
 
                 {/* Header */}
@@ -184,7 +202,12 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
                         <Target className="w-5 h-5 text-negative" />
                         Nutrition Targets
                     </h2>
-                    <button onClick={onClose} className="p-2 -mr-2 text-foreground-muted hover:text-foreground">
+                    <button
+                        type="button"
+                        aria-label="Close nutrition targets"
+                        onClick={onClose}
+                        className="p-2 -mr-2 text-foreground-muted hover:text-foreground"
+                    >
                         <X className="w-5 h-5" />
                     </button>
                 </div>
@@ -235,7 +258,7 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
                                 />
                                 <div className="flex justify-between text-xs text-foreground-muted mt-1">
                                     <span>Extreme Diet (800)</span>
-                                    <span className="text-negative/80 cursor-pointer" onClick={() => handleCalorieChange(tdee)}>Set Maintenance</span>
+                                    <button type="button" className="text-negative/80 hover:underline cursor-pointer" onClick={() => handleCalorieChange(tdee)}>Set Maintenance</button>
                                     <span>Extreme Bulk (5000)</span>
                                 </div>
                             </div>
@@ -384,6 +407,9 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
                                             <p className="text-xs text-foreground-muted mt-0.5">Enable the water logging card on your dashboard.</p>
                                         </div>
                                         <button
+                                            type="button"
+                                            aria-label="Toggle water tracker"
+                                            aria-pressed={waterTrackingEnabled}
                                             onClick={() => setWaterTrackingEnabled(!waterTrackingEnabled)}
                                             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${waterTrackingEnabled ? 'bg-accent-orange' : 'bg-line-strong'}`}
                                         >
@@ -417,6 +443,9 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
                                             <p className="text-xs text-foreground-muted mt-0.5">Enable the fasting tracker on your dashboard.</p>
                                         </div>
                                         <button
+                                            type="button"
+                                            aria-label="Toggle intermittent fasting timer"
+                                            aria-pressed={fastingEnabled}
                                             onClick={() => setFastingEnabled(!fastingEnabled)}
                                             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${fastingEnabled ? 'bg-accent-orange' : 'bg-line-strong'}`}
                                         >
@@ -461,4 +490,10 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
             </div>
         </div>
     );
+
+    if (typeof document !== 'undefined') {
+        return createPortal(modalContent, document.body);
+    }
+
+    return modalContent;
 }

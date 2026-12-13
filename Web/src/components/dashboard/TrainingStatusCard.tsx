@@ -463,9 +463,11 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
     const renderRunningProgressBars = () => (
         <div className="space-y-5 flex-1 flex flex-col justify-center border-t border-line pt-6">
             {/* Fatigue (ATL) */}
-            <div
-                className="flex items-center gap-3 cursor-pointer group"
+            <button
+                type="button"
+                className="w-full text-left flex items-center gap-3 cursor-pointer group"
                 title={`${Math.round(atlPercent)}% (Abs: ${atl} / Max: ${maxAtl})`}
+                aria-label="Toggle Fatigue (ATL) display between absolute and percentage"
                 onClick={() => setShowAbsoluteAtl(!showAbsoluteAtl)}
             >
                 <div className="w-32 text-xs text-foreground-muted font-semibold truncate">Fatigue (ATL)</div>
@@ -475,12 +477,14 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                 <div className="w-14 text-right text-sm font-mono tabular-nums font-semibold text-negative">
                     {atl > 0 ? (showAbsoluteAtl ? atl : `${Math.round(atlPercent)}%`) : '-'}
                 </div>
-            </div>
+            </button>
 
             {/* Fitness (CTL) */}
-            <div
-                className="flex items-center gap-3 cursor-pointer group"
+            <button
+                type="button"
+                className="w-full text-left flex items-center gap-3 cursor-pointer group"
                 title={`${Math.round(ctlPercent)}% (Abs: ${ctl} / Max: ${maxCtl})`}
+                aria-label="Toggle Fitness (CTL) display between absolute and percentage"
                 onClick={() => setShowAbsoluteCtl(!showAbsoluteCtl)}
             >
                 <div className="w-32 text-xs text-foreground-muted font-semibold truncate">Fitness (CTL)</div>
@@ -490,7 +494,7 @@ export default function TrainingStatusCard({ stats }: TrainingStatusCardProps = 
                 <div className="w-14 text-right text-sm font-mono tabular-nums font-semibold text-accent-blue">
                     {ctl > 0 ? (showAbsoluteCtl ? ctl : `${Math.round(ctlPercent)}%`) : '-'}
                 </div>
-            </div>
+            </button>
 
             {/* Stress Balance (TSB) */}
             <div className="flex items-center gap-3">

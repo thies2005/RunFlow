@@ -328,10 +328,11 @@ function DayRow({
                     const complianceBand = getComplianceBand(actualTss, linkedWorkout?.plannedTss, false);
 
                     return (
-                        <div
+                        <button
                             key={a.id}
+                            type="button"
                             onClick={() => onActivityClick?.(a)}
-                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs cursor-pointer hover:brightness-110 transition-[filter] ${c.bg} ${c.text} ${COMPLIANCE_BORDER_CLASS[complianceBand]} ring-1 ring-inset ring-foreground/40`}
+                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-left cursor-pointer hover:brightness-110 transition-[filter] ${c.bg} ${c.text} ${COMPLIANCE_BORDER_CLASS[complianceBand]} ring-1 ring-inset ring-foreground/40`}
                             title="Completed activity — click for details"
                         >
                             <Check className="w-3 h-3 text-positive shrink-0" />
@@ -355,7 +356,7 @@ function DayRow({
                             ) : (
                                 loadMetric && <span className="text-negative/80 font-mono">{loadMetric}</span>
                             )}
-                        </div>
+                        </button>
                     );
                 })}
 

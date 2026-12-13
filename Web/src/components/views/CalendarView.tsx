@@ -4,7 +4,7 @@ import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { addMonths, endOfDay, endOfWeek, format, startOfMonth, startOfWeek, subMonths, addDays, subDays } from 'date-fns';
-import { PencilRuler, CalendarRange } from 'lucide-react';
+import { PencilRuler, CalendarRange, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import * as TrainingStatusCardModule from '@/components/dashboard/TrainingStatusCard';
 import { EVENT_DASHBOARD_LAYOUT_CHANGE } from '@/components/dashboard/TrainingStatusCard';
@@ -182,7 +182,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     );
 
     // 1. Active goal (to know which plan's workouts to fetch)
-    const { data: goalsData } = useQuery<GoalsResponse>({
+    const { data: goalsData, isError: goalsError, refetch: refetchGoals } = useQuery<GoalsResponse>({
         queryKey: ['plans', 'parentOnly'],
         queryFn: async () => {
             const res = await fetch('/api/plans?parentOnly=true');
@@ -203,7 +203,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     }, [goalsData, today]);
 
     // 2. Plan workouts (planned training) — only if there's an active goal
-    const { data: planData } = useQuery<PlanResponse>({
+    const { data: planData, isError: planError, refetch: refetchPlan } = useQuery<PlanResponse>({
         ...calendarPlanQuery<PlanResponse>(activeGoal?.id),
         // Workout links can change in the Android app while this view is idle.
         staleTime: 0,
@@ -234,7 +234,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         return cursorTo > defaultTo ? cursorTo : defaultTo;
     }, [cursor, defaultTo]);
 
-    const { data: activitiesData, isLoading: activitiesLoading } = useQuery<{ activities: ActivityListItem[] }>({
+    const { data: activitiesData, isLoading: activitiesLoading, isError: activitiesError, refetch: refetchActivities } = useQuery<{ activities: ActivityListItem[] }>({
         queryKey: ['activities', 'calendar', from.toISOString(), to.toISOString()],
         staleTime: 0,
         refetchOnWindowFocus: true,
@@ -513,6 +513,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     }, [visibleWeeks, fitnessHistoryData]);
 
     const hasAnyData = activities.length > 0 || workouts.length > 0;
+    const hasQueryError = goalsError || planError || activitiesError;
     const moveNotice = revisionedMove.feedback
         ? <CalendarMoveNotice feedback={revisionedMove.feedback} busy={revisionedMove.busy} />
         : null;
@@ -565,6 +566,27 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                         <div className="flex items-center justify-center h-full text-foreground-muted text-sm">
                             <div className="w-5 h-5 border-2 border-foreground/20 border-t-foreground rounded-full animate-spin mr-2" />
                             Loading your training history…
+                        </div>
+                    ) : hasQueryError && !hasAnyData ? (
+                        <div className="flex flex-col items-center justify-center h-full px-6 text-center">
+                            <div className="max-w-sm rounded-md border border-negative/30 bg-negative/10 p-5 space-y-3">
+                                <AlertCircle className="w-8 h-8 text-negative mx-auto" />
+                                <p className="text-sm font-medium text-foreground">Could not load your training calendar</p>
+                                <p className="text-xs text-foreground-muted">
+                                    We couldn&apos;t fetch your activities or training plan. Please try again.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        void refetchGoals();
+                                        void refetchPlan();
+                                        void refetchActivities();
+                                    }}
+                                    className="px-4 py-2 rounded-md text-xs font-semibold bg-negative text-white hover:bg-negative/90 transition-colors"
+                                >
+                                    Retry
+                                </button>
+                            </div>
                         </div>
                     ) : !hasAnyData ? (
                         <div className="flex flex-col items-center justify-center h-full text-foreground-muted text-sm gap-2 px-6 text-center">

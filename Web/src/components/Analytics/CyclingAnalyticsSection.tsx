@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
     Zap,
@@ -176,6 +177,15 @@ export default function CyclingAnalyticsSection({
             setEditError(err.message || 'Failed to save FTP settings');
         },
     });
+
+    useEffect(() => {
+        if (!isFtpModalOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsFtpModalOpen(false);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isFtpModalOpen]);
 
     const openEditModal = () => {
         setInputFtp(data?.ftp.ftpWatts ? String(data.ftp.ftpWatts) : '');
@@ -840,8 +850,18 @@ export default function CyclingAnalyticsSection({
             </div>
 
             {/* === INLINE FTP EDIT MODAL === */}
-            {isFtpModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0, 0, 0, var(--modal-backdrop-opacity, 0.78))' }}>
+            {isFtpModalOpen && (() => {
+                const ftpModal = (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4"
+                    style={{ backgroundColor: 'rgba(0, 0, 0, var(--modal-backdrop-opacity, 0.78))' }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Configure Cycling FTP"
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setIsFtpModalOpen(false);
+                    }}
+                >
                     <div className="bg-[var(--background)] border border-line rounded-md max-w-md w-full p-6 space-y-4 shadow-2xl" style={{ backgroundColor: 'var(--background)' }}>
                         <div className="flex items-center justify-between border-b border-line pb-3">
                             <div className="flex items-center gap-2">
@@ -849,6 +869,8 @@ export default function CyclingAnalyticsSection({
                                 <h3 className="font-bold text-foreground text-base">Configure Cycling FTP</h3>
                             </div>
                             <button
+                                type="button"
+                                aria-label="Close FTP modal"
                                 onClick={() => setIsFtpModalOpen(false)}
                                 className="p-1 text-foreground-muted hover:text-foreground rounded-md transition-colors"
                             >
@@ -922,7 +944,9 @@ export default function CyclingAnalyticsSection({
                         </form>
                     </div>
                 </div>
-            )}
+                );
+                return typeof document !== 'undefined' ? createPortal(ftpModal, document.body) : ftpModal;
+            })()}
         </div>
     );
 }

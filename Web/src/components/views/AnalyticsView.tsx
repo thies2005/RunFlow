@@ -474,6 +474,8 @@ export function AnalyticsView({
                             {/* Predictions */}
                             <div className="glass-card p-6 text-center relative">
                                 <button
+                                    type="button"
+                                    aria-label="Calibrate marathon prediction"
                                     onClick={onOpenCalibration}
                                     className="absolute top-2 right-2 p-2 text-foreground-muted hover:text-foreground transition"
                                     title="Calibrate"

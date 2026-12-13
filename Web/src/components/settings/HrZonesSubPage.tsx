@@ -2,14 +2,19 @@
 
 import { useState, useEffect } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { Save } from 'lucide-react';
+import { Save, Loader2, AlertCircle } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 
 export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
     const queryClient = useQueryClient();
     const [activeTab, setActiveTab] = useState<'running' | 'cycling'>('running');
 
-    const { data: settingsData } = useQuery({
+    const {
+        data: settingsData,
+        isLoading: isSettingsLoading,
+        isError: isSettingsError,
+        refetch: refetchSettings,
+    } = useQuery({
         queryKey: ['user-settings'],
         queryFn: async () => {
             const res = await fetch('/api/settings/update-vdot');
@@ -19,7 +24,12 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
         refetchOnWindowFocus: false,
     });
 
-    const { data: cyclingData } = useQuery({
+    const {
+        data: cyclingData,
+        isLoading: isCyclingLoading,
+        isError: isCyclingError,
+        refetch: refetchCycling,
+    } = useQuery({
         queryKey: ['cycling-settings'],
         queryFn: async () => {
             const res = await fetch('/api/settings/cycling');
@@ -28,6 +38,10 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
         },
         refetchOnWindowFocus: false,
     });
+
+    const isQueriesLoading = isSettingsLoading || isCyclingLoading;
+    const isQueriesError = isSettingsError || isCyclingError;
+    const isReady = !isQueriesLoading && !isQueriesError;
 
     const [thresholdHr, setThresholdHr] = useState<number | undefined>(undefined);
     const [cyclingLthr, setCyclingLthr] = useState<number>(162);
@@ -115,12 +129,12 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
     });
 
     const zones = [
-        { label: 'Zone 1 (Recovery)', desc: '<75% LTHR', value: hrZone1Max, setter: setHrZone1Max, color: 'text-zone-1' },
-        { label: 'Zone 2 (Aerobic)', desc: '76-87% LTHR', value: hrZone2Max, setter: setHrZone2Max, color: 'text-zone-2' },
-        { label: 'Zone 3 (Tempo)', desc: '88-94% LTHR', value: hrZone3Max, setter: setHrZone3Max, color: 'text-zone-3' },
-        { label: 'Zone 4 (Threshold)', desc: '95-100% LTHR', value: hrZone4Max, setter: setHrZone4Max, color: 'text-zone-4' },
-        { label: 'Zone 5 (VO2max)', desc: '101-105% LTHR', value: hrZone5Max, setter: setHrZone5Max, color: 'text-zone-5' },
-        { label: 'Zone 6 (Anaerobic)', desc: '106-110% LTHR', value: hrZone6Max, setter: setHrZone6Max, color: 'text-negative' },
+        { id: 'hr-zone-1-max', label: 'Zone 1 (Recovery)', desc: '<75% LTHR', value: hrZone1Max, setter: setHrZone1Max, color: 'text-zone-1' },
+        { id: 'hr-zone-2-max', label: 'Zone 2 (Aerobic)', desc: '76-87% LTHR', value: hrZone2Max, setter: setHrZone2Max, color: 'text-zone-2' },
+        { id: 'hr-zone-3-max', label: 'Zone 3 (Tempo)', desc: '88-94% LTHR', value: hrZone3Max, setter: setHrZone3Max, color: 'text-zone-3' },
+        { id: 'hr-zone-4-max', label: 'Zone 4 (Threshold)', desc: '95-100% LTHR', value: hrZone4Max, setter: setHrZone4Max, color: 'text-zone-4' },
+        { id: 'hr-zone-5-max', label: 'Zone 5 (VO2max)', desc: '101-105% LTHR', value: hrZone5Max, setter: setHrZone5Max, color: 'text-zone-5' },
+        { id: 'hr-zone-6-max', label: 'Zone 6 (Anaerobic)', desc: '106-110% LTHR', value: hrZone6Max, setter: setHrZone6Max, color: 'text-negative' },
     ];
 
     const cogganPowerZones = [
@@ -151,9 +165,37 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 <h3 className="text-lg font-bold text-foreground">Heart rate &amp; power zones</h3>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-1 bg-surface rounded-md border border-line">
+            {isQueriesLoading && (
+                <div className="flex items-center gap-2 p-3 rounded-md bg-surface border border-line text-xs text-foreground-muted">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span>Loading saved heart rate &amp; cycling zone settings...</span>
+                </div>
+            )}
+
+            {isQueriesError && (
+                <div className="flex items-center justify-between gap-3 p-3 rounded-md bg-negative/10 border border-negative/30 text-xs text-negative">
+                    <div className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>Could not load your saved zone settings. Saving is disabled to protect your existing values.</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            void refetchSettings();
+                            void refetchCycling();
+                        }}
+                        className="shrink-0 px-3 py-1.5 rounded bg-negative text-white font-semibold hover:bg-negative/90 transition-colors"
+                    >
+                        Retry
+                    </button>
+                </div>
+            )}
+
+            <div role="tablist" aria-label="Zone sport selector" className="grid grid-cols-2 gap-2 p-1 bg-surface rounded-md border border-line">
                 <button
                     type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'running'}
                     onClick={() => setActiveTab('running')}
                     className={`py-2 px-3 rounded-[4px] text-xs font-semibold transition-colors ${
                         activeTab === 'running'
@@ -165,6 +207,8 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 </button>
                 <button
                     type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'cycling'}
                     onClick={() => setActiveTab('cycling')}
                     className={`py-2 px-3 rounded-[4px] text-xs font-semibold transition-colors ${
                         activeTab === 'cycling'
@@ -177,12 +221,13 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
             </div>
 
             {activeTab === 'running' ? (
-                <div className="space-y-4">
+                <div role="tabpanel" className="space-y-4">
                     <Input
                         label="Running Threshold Heart Rate (LTHR)"
                         id="thresholdHr"
                         type="number"
                         value={thresholdHr || ''}
+                        disabled={!isReady}
                         onChange={e => handleThresholdChange(parseInt(e.target.value) || 0)}
                         placeholder="e.g. 170"
                         helperText="Enter Running LTHR to auto-calculate 7-zone running HR thresholds"
@@ -190,13 +235,16 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
 
                     <div className="space-y-3">
                         {zones.map((zone) => (
-                            <div key={zone.label} className="flex items-center gap-3">
-                                <div className={`text-sm font-medium w-32 ${zone.color}`}>{zone.label}</div>
+                            <div key={zone.id} className="flex items-center gap-3">
+                                <label htmlFor={zone.id} className={`text-sm font-medium w-32 ${zone.color}`}>{zone.label}</label>
                                 <input
+                                    id={zone.id}
+                                    aria-label={zone.label}
                                     type="number"
+                                    disabled={!isReady}
                                     value={zone.value}
                                     onChange={e => zone.setter(parseInt(e.target.value) || 0)}
-                                    className="flex-1 bg-surface border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
+                                    className="flex-1 bg-surface border border-line rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50 disabled:opacity-50"
                                 />
                                 <span className="text-[11px] text-foreground-muted w-20 text-right">{zone.desc}</span>
                             </div>
@@ -204,17 +252,19 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                     </div>
                 </div>
             ) : (
-                <div className="space-y-4">
+                <div role="tabpanel" className="space-y-4">
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Cycling FTP (Watts)</label>
+                            <label htmlFor="cycling-ftp-watts" className="block text-xs text-foreground-muted mb-1">Cycling FTP (Watts)</label>
                             <input
+                                id="cycling-ftp-watts"
                                 type="number"
                                 min={50}
                                 max={600}
+                                disabled={!isReady}
                                 value={ftpWatts}
                                 onChange={e => setFtpWatts(parseInt(e.target.value, 10) || 200)}
-                                className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
+                                className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50 disabled:opacity-50"
                             />
                             {!hasSavedFtp && (
                                 <span className="text-[11px] text-workout-tempo mt-1 block">
@@ -232,14 +282,16 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
                             )}
                         </div>
                         <div>
-                            <label className="block text-xs text-foreground-muted mb-1">Cycling LTHR (bpm)</label>
+                            <label htmlFor="cycling-lthr-bpm" className="block text-xs text-foreground-muted mb-1">Cycling LTHR (bpm)</label>
                             <input
+                                id="cycling-lthr-bpm"
                                 type="number"
                                 min={100}
                                 max={220}
+                                disabled={!isReady}
                                 value={cyclingLthr}
                                 onChange={e => setCyclingLthr(parseInt(e.target.value, 10) || 160)}
-                                className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50"
+                                className="w-full bg-surface border border-line rounded-md px-3 py-2 text-sm font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/50 disabled:opacity-50"
                             />
                             <span className="text-[11px] text-foreground-muted mt-1 block">
                                 {cyclingData?.cyclingLthr ? 'Saved custom cycling LTHR' : 'Default: Running LTHR − 8 bpm (click Save to persist)'}
@@ -294,9 +346,10 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
             )}
 
             <button
+                type="button"
                 onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending}
-                className="btn-primary w-full flex items-center justify-center gap-2 py-3"
+                disabled={!isReady || saveMutation.isPending}
+                className="btn-primary w-full flex items-center justify-center gap-2 py-3 disabled:opacity-50 disabled:cursor-not-allowed"
             >
                 {saveMutation.isPending ? <Save className="animate-spin w-4 h-4" /> : <Save className="w-4 h-4" />}
                 Save running &amp; cycling zones

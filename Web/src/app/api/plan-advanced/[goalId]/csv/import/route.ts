@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { WorkoutType, PlanPhase } from '@/generated/prisma/client';
-import { parseCsv, type ParsedCsvWorkout } from '@/lib/plans/csv-parser';
-import { storePreview, getPreview, deletePreview } from '@/lib/plans/csv-preview-cache';
+import { parseCsv, isAllowedCsvFormat, MAX_CSV_PARSE_ERRORS, type CsvFormat, type ParsedCsvWorkout } from '@/lib/plans/csv-parser';
+import { storePreview, consumePreview } from '@/lib/plans/csv-preview-cache';
 import { buildStructuredStepsForWorkout } from '@/lib/plans';
 import { resolveWorkoutSport } from '@/lib/plans/structured';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
@@ -55,7 +55,7 @@ export async function POST(req: Request, ctx: RouteContext) {
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: session.user.id },
+            where: { id: goalId, userId: session.user.id, deletedAt: null },
         });
 
         if (!goal) {
@@ -85,8 +85,21 @@ export async function POST(req: Request, ctx: RouteContext) {
                 return NextResponse.json({ error: 'CSV file is empty' }, { status: 400 });
             }
 
-            const format = formatHint as 'trainingpeaks' | 'finalsurge' | 'runflow' | undefined;
-            const { workouts, errors, skipped, truncated } = parseCsv(csvText, format, { maxRows: MAX_CSV_ROWS });
+            let format: CsvFormat | undefined;
+            if (formatHint !== null && formatHint.trim() !== '') {
+                const normalizedHint = formatHint.trim().toLowerCase();
+                if (!isAllowedCsvFormat(normalizedHint)) {
+                    return NextResponse.json(
+                        { error: 'Invalid formatHint. Allowed values: trainingpeaks, finalsurge, runflow' },
+                        { status: 400 }
+                    );
+                }
+                format = normalizedHint;
+            }
+            const { workouts, errors, skipped, truncated } = parseCsv(csvText, format, {
+                maxRows: MAX_CSV_ROWS,
+                maxErrors: MAX_CSV_PARSE_ERRORS,
+            });
 
             if (truncated) {
                 return NextResponse.json({ error: `CSV exceeds ${MAX_CSV_ROWS} workouts` }, { status: 413 });
@@ -119,15 +132,20 @@ export async function POST(req: Request, ctx: RouteContext) {
         const { previewId, confirm } = body;
 
         if (confirm && previewId) {
-            const previewData = getPreview<PreviewData>(previewId);
+            const consumed = consumePreview<PreviewData>(
+                previewId,
+                (data) => data.goalId === goalId && data.userId === session.user.id
+            );
 
-            if (!previewData) {
+            if (consumed.status === 'not_found') {
                 return NextResponse.json({ error: 'Preview expired or not found. Please re-upload the CSV.' }, { status: 404 });
             }
 
-            if (previewData.goalId !== goalId || previewData.userId !== session.user.id) {
+            if (consumed.status === 'forbidden') {
                 return NextResponse.json({ error: 'Preview does not match this plan' }, { status: 403 });
             }
+
+            const previewData = consumed.data;
 
             await createSnapshot(goalId, 'Before CSV import', 'csv_import');
 
@@ -191,8 +209,6 @@ export async function POST(req: Request, ctx: RouteContext) {
                     createdCount++;
                 }
             });
-
-            deletePreview(previewId);
 
             return NextResponse.json({ success: true, created: createdCount });
         }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { McpServer, type McpPrompt, type McpResource, type McpTool } from '@/lib/mcp/server';
+import { McpServer, MAX_MCP_BODY_BYTES, type McpPrompt, type McpResource, type McpTool } from '@/lib/mcp/server';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { validateMcpOAuthToken, isUserPaidPremium, getPublicOrigin, type McpScope } from '@/lib/mcp/oauth';
 import { validateApiKey } from '@/lib/api/externalAuth';
 import { checkRateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
@@ -338,10 +339,24 @@ export async function POST(request: NextRequest) {
         );
     }
 
+    const rawBody = await readBodyWithLimit(request, MAX_MCP_BODY_BYTES);
+    if (rawBody === null) {
+        return NextResponse.json(
+            {
+                jsonrpc: '2.0',
+                id: null,
+                error: {
+                    code: -32600,
+                    message: 'Request body too large (max 512KB)',
+                },
+            },
+            { status: 413, headers: CORS_HEADERS }
+        );
+    }
+
     let body: any = null;
     try {
-        const cloned = request.clone();
-        body = await cloned.json();
+        body = rawBody ? JSON.parse(rawBody) : null;
     } catch {}
 
     if (body && typeof body === 'object') {
@@ -402,5 +417,5 @@ export async function POST(request: NextRequest) {
         isPaidPremium: auth.isPaidPremium,
         authType: auth.authType,
         scope: auth.scope,
-    });
+    }, rawBody);
 }

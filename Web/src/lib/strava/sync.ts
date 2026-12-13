@@ -295,7 +295,9 @@ export async function syncUserActivities(
 
                     if (streams?.watts && streams.watts.length > 0) {
                         const powerCurve = calculatePowerCurve(streams.watts, streams.time);
-                        const eFtp = estimateFtpFromPowerCurve(powerCurve, activity.weighted_average_watts ?? activity.average_watts);
+                        const eFtp = estimateFtpFromPowerCurve(powerCurve, activity.weighted_average_watts ?? activity.average_watts, {
+                            durationSeconds: activity.moving_time ?? activity.elapsed_time,
+                        });
                         if (user?.autoEstimateFtp && eFtp && eFtp > (user.ftpWatts || 0)) {
                             await prisma.user.update({
                                 where: { id: userId },
@@ -607,7 +609,9 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: () 
 
     if (streams?.watts && streams.watts.length > 0) {
         const powerCurve = calculatePowerCurve(streams.watts, streams.time);
-        const eFtp = estimateFtpFromPowerCurve(powerCurve, activity.weighted_average_watts ?? activity.average_watts);
+        const eFtp = estimateFtpFromPowerCurve(powerCurve, activity.weighted_average_watts ?? activity.average_watts, {
+            durationSeconds: activity.moving_time ?? activity.elapsed_time,
+        });
         if (user.autoEstimateFtp && eFtp && eFtp > (user.ftpWatts || 0)) {
             await prisma.user.update({
                 where: { id: userId },

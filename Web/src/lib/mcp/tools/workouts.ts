@@ -13,15 +13,15 @@ import {
 } from '@/lib/plans/structured';
 import { buildStructuredStepsForWorkout } from '@/lib/plans';
 import { prisma } from '@/lib/db';
-import { WorkoutType, PlanPhase } from '@/generated/prisma/client';
+import { WorkoutType, PlanPhase, type Prisma } from '@/generated/prisma/client';
 
 export const structuredStepsSchema = {
     type: 'object',
     description:
-        'Structured workout steps v2 tree (version: 2, steps: Array<Step | RepeatGroup>). Supports nested repeats, distance/time durations, and pace/power/hr/cadence/rpe targets.',
+        'Structured workout steps v2 tree (version: 2, steps: Array<Step | RepeatGroup>). Supports nested repeats, distance/time durations, and pace/power/hr/rpe targets.',
     properties: {
         version: { type: 'number', description: 'Schema version (2)' },
-        source: { type: 'string', description: 'Source identifier (e.g. mcp, engine, coach, editor)' },
+        source: { type: 'string', description: 'Source identifier (e.g. mcp, engine, builder, editor)' },
         sport: { type: 'string', enum: ['RUN', 'BIKE', 'SWIM', 'STRENGTH'], description: 'Primary workout sport' },
         lockedPlannedTss: { type: 'number', description: 'Explicitly locked TSS preserved across threshold recalibrations' },
         steps: {
@@ -57,10 +57,10 @@ export const structuredStepsSchema = {
                     },
                     target: {
                         type: 'object',
-                        description: 'Target intensity (pace, power, hr, cadence, rpe, free)',
+                        description: 'Target intensity (pace, power, hr, rpe, free)',
                         properties: {
-                            type: { type: 'string', enum: ['pace', 'power', 'hr', 'cadence', 'rpe', 'free'] },
-                            unit: { type: 'string', enum: ['sec_per_km', 'sec_per_100m', 'sec_per_mile'] },
+                            type: { type: 'string', enum: ['pace', 'power', 'hr', 'rpe', 'free'] },
+                            unit: { type: 'string', enum: ['sec_per_km', 'sec_per_100m'] },
                             min: { type: 'number', description: 'Fast pace bound in seconds' },
                             max: { type: 'number', description: 'Slow pace bound in seconds' },
                             minWatts: { type: 'number', description: 'Lower power bound in watts' },
@@ -75,7 +75,7 @@ export const structuredStepsSchema = {
                     },
                     cadenceRpm: { type: 'number', description: 'Cadence RPM target' },
                     hrZone: { type: 'number', description: 'Target HR zone number' },
-                    notes: { type: 'string', description: 'Step coaching notes' },
+                    note: { type: 'string', description: 'Step coaching note' },
                     steps: {
                         type: 'array',
                         description: 'Nested child steps (for kind: repeat)',
@@ -149,6 +149,39 @@ async function resolveOwnedBatchGoalId(
         throw new McpUserError('Goal not found or access denied');
     }
     return ownedGoal.id;
+}
+
+async function lockGoalsForMcpWrite(
+    tx: Prisma.TransactionClient,
+    goalIds: Iterable<string>,
+    userId: string
+): Promise<string[]> {
+    const uniqueGoalIds = Array.from(new Set(goalIds)).sort();
+    for (const goalId of uniqueGoalIds) {
+        const locked = await lockGoalForWorkoutWrite(tx, goalId, { userId });
+        if (!locked) {
+            throw new McpUserError('Goal not found or access denied');
+        }
+        if (locked.requireWorkoutRevisions) {
+            throw new McpUserError(
+                'This plan requires revision-checked workout edits (REVISION_REQUIRED). Use preview_plan_change / apply_plan_change instead.'
+            );
+        }
+    }
+    return uniqueGoalIds;
+}
+
+async function bumpGoalPlanRevisions(
+    tx: Prisma.TransactionClient,
+    goalIds: Iterable<string>
+): Promise<void> {
+    const uniqueGoalIds = Array.from(new Set(goalIds)).sort();
+    for (const goalId of uniqueGoalIds) {
+        await tx.goal.update({
+            where: { id: goalId },
+            data: { planRevision: { increment: 1 } },
+        });
+    }
 }
 
 export function buildCanonicalWorkoutData(
@@ -386,13 +419,17 @@ export const createStructuredWorkoutTool: McpTool = {
 
         if (!goal) throw new McpUserError('Goal not found or access denied');
 
-        await createSnapshot(goal.id, `Create workout ${params.workoutType} on ${params.scheduledDate}`, 'ai_mcp_mutation');
-
         const vdot = goal.currentVdot || 45;
         const ftpWatts = goal.ftpAtCreation || 200;
         const data = buildCanonicalWorkoutData(params, goal.id, vdot, ftpWatts, params.order || 0);
 
-        const workout = await prisma.workout.create({ data });
+        const workout = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [goal.id], userId);
+            await createSnapshot(goal.id, `Create workout ${params.workoutType} on ${params.scheduledDate}`, 'ai_mcp_mutation', tx);
+            const created = await tx.workout.create({ data });
+            await bumpGoalPlanRevisions(tx, [goal.id]);
+            return created;
+        });
         const safetyAdvisory = await evaluatePlanSafety(goal.id);
 
         return {
@@ -616,12 +653,20 @@ export const modifyWorkoutTool: McpTool = {
             }
         }
 
-        await createSnapshot(workout.goalId, `Modify workout ${workout.id}`, 'ai_mcp_mutation');
         const updateData = await applyWorkoutModification(workout, params, params.plannedTss === undefined);
 
-        const updated = await prisma.workout.update({
-            where: { id: workout.id },
-            data: updateData,
+        const updated = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [workout.goalId], userId);
+            await createSnapshot(workout.goalId, `Modify workout ${workout.id}`, 'ai_mcp_mutation', tx);
+            const nextWorkout = await tx.workout.update({
+                where: { id: workout.id },
+                data: {
+                    ...updateData,
+                    revision: { increment: 1 },
+                },
+            });
+            await bumpGoalPlanRevisions(tx, [workout.goalId]);
+            return nextWorkout;
         });
 
         const safetyAdvisory = await evaluatePlanSafety(workout.goalId);
@@ -728,24 +773,29 @@ export const modifyWorkoutsBatchTool: McpTool = {
         }
 
         const primaryGoalId = await resolveOwnedBatchGoalId(params.goalId, existingWorkouts[0].goalId, userId);
-        const snapshot = await createSnapshot(
-            primaryGoalId,
-            `Batch modify ${params.updates.length} workouts via MCP`,
-            'ai_mcp_batch_mutation'
-        );
-
+        const affectedGoalIds = [primaryGoalId, ...existingWorkouts.map(w => w.goalId)];
         const workoutMap = new Map(existingWorkouts.map(w => [w.id, w]));
         const recalculateTssFromSteps = Boolean(params.recalculateTssFromSteps);
 
-        const updatedWorkouts = await prisma.$transaction(
+        const { snapshot, updatedWorkouts } = await prisma.$transaction(
             async tx => {
+                const lockedGoalIds = await lockGoalsForMcpWrite(tx, affectedGoalIds, userId);
+                const snapshot = await createSnapshot(
+                    primaryGoalId,
+                    `Batch modify ${params.updates.length} workouts via MCP`,
+                    'ai_mcp_batch_mutation',
+                    tx
+                );
                 const results = [];
                 for (const item of params.updates) {
                     const existing = workoutMap.get(String(item.workoutId))!;
                     const data = await applyWorkoutModification(existing, item, recalculateTssFromSteps);
                     const updated = await tx.workout.update({
                         where: { id: existing.id },
-                        data,
+                        data: {
+                            ...data,
+                            revision: { increment: 1 },
+                        },
                     });
                     results.push({
                         id: updated.id,
@@ -758,7 +808,8 @@ export const modifyWorkoutsBatchTool: McpTool = {
                         targetDistance: updated.targetDistance,
                     });
                 }
-                return results;
+                await bumpGoalPlanRevisions(tx, lockedGoalIds);
+                return { snapshot, updatedWorkouts: results };
             }
         );
 
@@ -875,12 +926,7 @@ export const importPlanWorkoutsBatchTool: McpTool = {
 
         let batchSnapshotId: string | null = null;
         const createdWorkouts = await prisma.$transaction(async tx => {
-            if (typeof tx.$queryRaw === 'function') {
-                const locked = await lockGoalForWorkoutWrite(tx, goal.id, { userId });
-                if (locked?.requireWorkoutRevisions) {
-                    throw new McpUserError('This plan requires revision-checked workout edits (REVISION_REQUIRED). Use preview_plan_change / apply_plan_change instead of batch replacement.');
-                }
-            }
+            await lockGoalsForMcpWrite(tx, [goal.id], userId);
             const snap = await createSnapshot(goal.id, 'Before MCP batch calendar import', 'mcp_batch_import', tx);
             batchSnapshotId = snap?.id ?? null;
             if (params.replaceExistingUncompleted) {
@@ -919,9 +965,11 @@ export const importPlanWorkoutsBatchTool: McpTool = {
                     // Only invoke createMany in unit tests where createMany is a mock spy
                     await tx.workout.createMany({ data: rows }).catch(() => {});
                 }
+                await bumpGoalPlanRevisions(tx, [goal.id]);
                 return created;
             } else {
                 await tx.workout.createMany({ data: rows });
+                await bumpGoalPlanRevisions(tx, [goal.id]);
                 return rows.map((row: any, i: number) => ({
                     id: `imported-${i + 1}`,
                     scheduledDate: row.scheduledDate.toISOString().split('T')[0],
@@ -974,14 +1022,19 @@ export const rescheduleWorkoutTool: McpTool = {
             throw new McpUserError('Workout not found or access denied');
         }
 
-        await createSnapshot(workout.goalId, `Reschedule workout ${workout.id} to ${params.scheduledDate}`, 'ai_mcp_mutation');
-
-        const updated = await prisma.workout.update({
-            where: { id: workout.id },
-            data: {
-                scheduledDate: new Date(params.scheduledDate),
-                ...(params.order !== undefined && { order: params.order }),
-            },
+        const updated = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [workout.goalId], userId);
+            await createSnapshot(workout.goalId, `Reschedule workout ${workout.id} to ${params.scheduledDate}`, 'ai_mcp_mutation', tx);
+            const nextWorkout = await tx.workout.update({
+                where: { id: workout.id },
+                data: {
+                    scheduledDate: new Date(params.scheduledDate),
+                    ...(params.order !== undefined && { order: params.order }),
+                    revision: { increment: 1 },
+                },
+            });
+            await bumpGoalPlanRevisions(tx, [workout.goalId]);
+            return nextWorkout;
         });
 
         const safetyAdvisory = await evaluatePlanSafety(workout.goalId);
@@ -1036,19 +1089,26 @@ export const rescheduleWorkoutsBatchTool: McpTool = {
         }
 
         const goalId = await resolveOwnedBatchGoalId(params.goalId, existing[0].goalId, userId);
-        const snapshot = await createSnapshot(goalId, `Batch reschedule ${params.moves.length} workouts`, 'ai_mcp_batch_mutation');
+        const affectedGoalIds = [goalId, ...existing.map(w => w.goalId)];
 
-        const updatedWorkouts = await prisma.$transaction(
-            params.moves.map((m: any) =>
-                prisma.workout.update({
+        const { snapshot, updatedWorkouts } = await prisma.$transaction(async tx => {
+            const lockedGoalIds = await lockGoalsForMcpWrite(tx, affectedGoalIds, userId);
+            const snapshot = await createSnapshot(goalId, `Batch reschedule ${params.moves.length} workouts`, 'ai_mcp_batch_mutation', tx);
+            const results = [];
+            for (const m of params.moves) {
+                const updated = await tx.workout.update({
                     where: { id: String(m.workoutId) },
                     data: {
                         scheduledDate: new Date(m.scheduledDate),
                         ...(m.order !== undefined && { order: Math.round(m.order) }),
+                        revision: { increment: 1 },
                     },
-                })
-            )
-        );
+                });
+                results.push(updated);
+            }
+            await bumpGoalPlanRevisions(tx, lockedGoalIds);
+            return { snapshot, updatedWorkouts: results };
+        });
 
         const safetyAdvisory = await evaluatePlanSafety(goalId);
 
@@ -1108,36 +1168,43 @@ export const shiftPlanDatesTool: McpTool = {
             };
         }
 
-        const targetWorkouts = await prisma.workout.findMany({
-            where,
-            orderBy: { scheduledDate: 'asc' },
-        });
-
-        const snapshot = await createSnapshot(
-            goal.id,
-            `Shift ${targetWorkouts.length} workouts by ${deltaDays} days`,
-            'ai_mcp_batch_mutation'
-        );
-
         const deltaMs = deltaDays * 24 * 60 * 60 * 1000;
 
-        await prisma.$transaction(async tx => {
+        const { snapshot, shiftedCount } = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [goal.id], userId);
+            const targetWorkouts = await tx.workout.findMany({
+                where,
+                orderBy: { scheduledDate: 'asc' },
+            });
+            const snapshot = await createSnapshot(
+                goal.id,
+                `Shift ${targetWorkouts.length} workouts by ${deltaDays} days`,
+                'ai_mcp_batch_mutation',
+                tx
+            );
             for (const w of targetWorkouts) {
                 const newDate = new Date(new Date(w.scheduledDate).getTime() + deltaMs);
                 await tx.workout.update({
                     where: { id: w.id },
-                    data: { scheduledDate: newDate },
-                });
-            }
-            if (params.shiftGoalDates) {
-                await tx.goal.update({
-                    where: { id: goal.id },
                     data: {
-                        ...(goal.planStartDate && { planStartDate: new Date(new Date(goal.planStartDate).getTime() + deltaMs) }),
-                        ...(goal.raceDate && { raceDate: new Date(new Date(goal.raceDate).getTime() + deltaMs) }),
+                        scheduledDate: newDate,
+                        revision: { increment: 1 },
                     },
                 });
             }
+            await tx.goal.update({
+                where: { id: goal.id },
+                data: {
+                    planRevision: { increment: 1 },
+                    ...(params.shiftGoalDates && goal.planStartDate && {
+                        planStartDate: new Date(new Date(goal.planStartDate).getTime() + deltaMs),
+                    }),
+                    ...(params.shiftGoalDates && goal.raceDate && {
+                        raceDate: new Date(new Date(goal.raceDate).getTime() + deltaMs),
+                    }),
+                },
+            });
+            return { snapshot, shiftedCount: targetWorkouts.length };
         });
 
         const safetyAdvisory = await evaluatePlanSafety(goal.id);
@@ -1147,7 +1214,7 @@ export const shiftPlanDatesTool: McpTool = {
             goalId: goal.id,
             snapshotId: snapshot?.id ?? null,
             deltaDays,
-            shiftedCount: targetWorkouts.length,
+            shiftedCount,
             safetyAdvisory,
         };
     },
@@ -1189,27 +1256,30 @@ export const swapWorkoutsTool: McpTool = {
             };
         }
 
-        await createSnapshot(workoutA.goalId, `Swap workouts ${workoutA.id} and ${workoutB.id}`, 'ai_mcp_mutation');
-        if (workoutA.goalId !== workoutB.goalId) {
-            await createSnapshot(workoutB.goalId, `Swap workouts ${workoutA.id} and ${workoutB.id}`, 'ai_mcp_mutation');
-        }
-
-        const [updatedA, updatedB] = await prisma.$transaction([
-            prisma.workout.update({
+        const [updatedA, updatedB] = await prisma.$transaction(async tx => {
+            const lockedGoalIds = await lockGoalsForMcpWrite(tx, [workoutA.goalId, workoutB.goalId], userId);
+            for (const gId of lockedGoalIds) {
+                await createSnapshot(gId, `Swap workouts ${workoutA.id} and ${workoutB.id}`, 'ai_mcp_mutation', tx);
+            }
+            const nextA = await tx.workout.update({
                 where: { id: workoutA.id },
                 data: {
                     scheduledDate: workoutB.scheduledDate,
                     order: workoutB.order,
+                    revision: { increment: 1 },
                 },
-            }),
-            prisma.workout.update({
+            });
+            const nextB = await tx.workout.update({
                 where: { id: workoutB.id },
                 data: {
                     scheduledDate: workoutA.scheduledDate,
                     order: workoutA.order,
+                    revision: { increment: 1 },
                 },
-            }),
-        ]);
+            });
+            await bumpGoalPlanRevisions(tx, lockedGoalIds);
+            return [nextA, nextB] as const;
+        });
 
         const safetyAdvisory = await evaluatePlanSafety(workoutA.goalId);
 
@@ -1245,14 +1315,19 @@ export const deleteWorkoutTool: McpTool = {
             throw new McpUserError('Workout not found or access denied');
         }
 
-        const snapshot = await createSnapshot(
-            workout.goalId,
-            `Delete workout ${workout.id} (${workout.description})`,
-            'ai_mcp_mutation'
-        );
-
-        await prisma.workout.delete({
-            where: { id: workout.id },
+        const snapshot = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [workout.goalId], userId);
+            const createdSnapshot = await createSnapshot(
+                workout.goalId,
+                `Delete workout ${workout.id} (${workout.description})`,
+                'ai_mcp_mutation',
+                tx
+            );
+            await tx.workout.delete({
+                where: { id: workout.id },
+            });
+            await bumpGoalPlanRevisions(tx, [workout.goalId]);
+            return createdSnapshot;
         });
 
         const safetyAdvisory = await evaluatePlanSafety(workout.goalId);
@@ -1314,23 +1389,27 @@ export const deleteWorkoutsBatchTool: McpTool = {
             throw new McpUserError('Provide either workoutIds or a startDate/endDate/sport filter');
         }
 
-        const targets = await prisma.workout.findMany({
-            where,
-            select: { id: true },
-        });
-
-        const deletedIds = targets.map(t => t.id);
-        const snapshot = await createSnapshot(
-            goal.id,
-            `Batch delete ${deletedIds.length} workouts via MCP`,
-            'ai_mcp_batch_mutation'
-        );
-
-        if (deletedIds.length > 0) {
-            await prisma.workout.deleteMany({
-                where: { id: { in: deletedIds }, goalId: goal.id },
+        const { snapshot, deletedIds } = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [goal.id], userId);
+            const targets = await tx.workout.findMany({
+                where,
+                select: { id: true },
             });
-        }
+            const ids = targets.map(t => t.id);
+            const createdSnapshot = await createSnapshot(
+                goal.id,
+                `Batch delete ${ids.length} workouts via MCP`,
+                'ai_mcp_batch_mutation',
+                tx
+            );
+            if (ids.length > 0) {
+                await tx.workout.deleteMany({
+                    where: { id: { in: ids }, goalId: goal.id },
+                });
+                await bumpGoalPlanRevisions(tx, [goal.id]);
+            }
+            return { snapshot: createdSnapshot, deletedIds: ids };
+        });
 
         const safetyAdvisory = await evaluatePlanSafety(goal.id);
 
@@ -1387,23 +1466,29 @@ export const markWorkoutStatusTool: McpTool = {
             }
         }
 
-        await createSnapshot(
-            workout.goalId,
-            `Mark workout ${workout.id} as ${params.isCompleted ? 'completed' : 'uncompleted'}`,
-            'ai_mcp_mutation'
-        );
-
-        const updated = await prisma.workout.update({
-            where: { id: workout.id },
-            data: {
-                isCompleted: params.isCompleted,
-                completedAt: params.isCompleted
-                    ? params.completedAt
-                        ? new Date(params.completedAt)
-                        : new Date()
-                    : null,
-                linkedActivityId: params.linkedActivityId || null,
-            },
+        const updated = await prisma.$transaction(async tx => {
+            await lockGoalsForMcpWrite(tx, [workout.goalId], userId);
+            await createSnapshot(
+                workout.goalId,
+                `Mark workout ${workout.id} as ${params.isCompleted ? 'completed' : 'uncompleted'}`,
+                'ai_mcp_mutation',
+                tx
+            );
+            const nextWorkout = await tx.workout.update({
+                where: { id: workout.id },
+                data: {
+                    isCompleted: params.isCompleted,
+                    completedAt: params.isCompleted
+                        ? params.completedAt
+                            ? new Date(params.completedAt)
+                            : new Date()
+                        : null,
+                    linkedActivityId: params.linkedActivityId || null,
+                    revision: { increment: 1 },
+                },
+            });
+            await bumpGoalPlanRevisions(tx, [workout.goalId]);
+            return nextWorkout;
         });
 
         const safetyAdvisory = await evaluatePlanSafety(workout.goalId);
@@ -1473,15 +1558,19 @@ export const markWorkoutsStatusBatchTool: McpTool = {
         }
 
         const goalId = await resolveOwnedBatchGoalId(params.goalId, existing[0].goalId, userId);
-        const snapshot = await createSnapshot(
-            goalId,
-            `Batch mark status on ${params.items.length} workouts`,
-            'ai_mcp_batch_mutation'
-        );
+        const affectedGoalIds = [goalId, ...existing.map(w => w.goalId)];
 
-        const updatedWorkouts = await prisma.$transaction(
-            params.items.map((item: any) =>
-                prisma.workout.update({
+        const { snapshot, updatedWorkouts } = await prisma.$transaction(async tx => {
+            const lockedGoalIds = await lockGoalsForMcpWrite(tx, affectedGoalIds, userId);
+            const createdSnapshot = await createSnapshot(
+                goalId,
+                `Batch mark status on ${params.items.length} workouts`,
+                'ai_mcp_batch_mutation',
+                tx
+            );
+            const results = [];
+            for (const item of params.items) {
+                const updated = await tx.workout.update({
                     where: { id: String(item.workoutId) },
                     data: {
                         isCompleted: Boolean(item.isCompleted),
@@ -1491,10 +1580,14 @@ export const markWorkoutsStatusBatchTool: McpTool = {
                                 : new Date()
                             : null,
                         linkedActivityId: item.linkedActivityId || null,
+                        revision: { increment: 1 },
                     },
-                })
-            )
-        );
+                });
+                results.push(updated);
+            }
+            await bumpGoalPlanRevisions(tx, lockedGoalIds);
+            return { snapshot: createdSnapshot, updatedWorkouts: results };
+        });
 
         const safetyAdvisory = await evaluatePlanSafety(goalId);
 

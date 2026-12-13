@@ -213,6 +213,15 @@ function isMcpCorsPath(pathname: string): boolean {
         pathname.startsWith('/.well-known/');
 }
 
+function appendVaryOrigin(response: NextResponse): void {
+    const existing = response.headers.get('Vary');
+    if (!existing) {
+        response.headers.set('Vary', 'Origin');
+    } else if (!existing.split(',').map((v) => v.trim().toLowerCase()).includes('origin')) {
+        response.headers.append('Vary', 'Origin');
+    }
+}
+
 /**
  * Handle CORS for API routes
  */
@@ -231,6 +240,9 @@ function handleCors(request: NextRequest): NextResponse | null {
 
         if (isMcpCorsPath(pathname)) {
             response.headers.set('Access-Control-Allow-Origin', origin || '*');
+            if (origin) {
+                appendVaryOrigin(response);
+            }
             response.headers.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
             response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id');
             response.headers.set('Access-Control-Expose-Headers', 'Mcp-Session-Id, WWW-Authenticate');
@@ -241,10 +253,11 @@ function handleCors(request: NextRequest): NextResponse | null {
 
         if (origin && (allowedOrigins.includes(origin) || isSameOrigin)) {
             response.headers.set('Access-Control-Allow-Origin', origin);
+            appendVaryOrigin(response);
             response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
             response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token, Mcp-Session-Id');
             response.headers.set('Access-Control-Expose-Headers', 'Mcp-Session-Id, WWW-Authenticate');
-            response.headers.set('Access-Control-Credentials', 'true');
+            response.headers.set('Access-Control-Allow-Credentials', 'true');
             response.headers.set('Access-Control-Max-Age', '86400');
         }
 
@@ -282,6 +295,9 @@ function addCorsHeaders(response: NextResponse, request: NextRequest): NextRespo
 
     if (isMcpCorsPath(pathname)) {
         response.headers.set('Access-Control-Allow-Origin', origin || '*');
+        if (origin) {
+            appendVaryOrigin(response);
+        }
         response.headers.set('Access-Control-Expose-Headers', 'Mcp-Session-Id, WWW-Authenticate');
         response.headers.delete('Access-Control-Allow-Credentials');
         return response;
@@ -293,6 +309,7 @@ function addCorsHeaders(response: NextResponse, request: NextRequest): NextRespo
     );
     if (isAllowedOrigin) {
         response.headers.set('Access-Control-Allow-Origin', origin);
+        appendVaryOrigin(response);
         response.headers.set('Access-Control-Allow-Credentials', 'true');
     }
 

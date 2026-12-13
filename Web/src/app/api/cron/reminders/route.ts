@@ -2,6 +2,46 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { sendPushToUser, PushPayload } from '@/lib/push';
 import { verifyCronSecret } from '@/lib/cronAuth';
+import { getRedisClient } from '@/lib/redis';
+
+const WORKOUT_REMINDER_DEDUPE_TTL_SEC = 24 * 60 * 60;
+const sentWorkoutReminders = new Map<string, number>();
+
+async function claimWorkoutReminder(userId: string, workoutId: string, nowMs: number): Promise<boolean> {
+    const dedupeKey = `reminder:workout:${userId}:${workoutId}`;
+    try {
+        const redis = await getRedisClient();
+        if (redis) {
+            const acquired = await redis.set(dedupeKey, '1', { ex: WORKOUT_REMINDER_DEDUPE_TTL_SEC, nx: true });
+            return acquired === 'OK';
+        }
+    } catch {
+        // Fall through to in-memory dedupe when Redis is unavailable
+    }
+
+    for (const [key, expiresAt] of sentWorkoutReminders) {
+        if (expiresAt <= nowMs) sentWorkoutReminders.delete(key);
+    }
+    const existingExpiry = sentWorkoutReminders.get(dedupeKey);
+    if (existingExpiry && existingExpiry > nowMs) {
+        return false;
+    }
+    sentWorkoutReminders.set(dedupeKey, nowMs + WORKOUT_REMINDER_DEDUPE_TTL_SEC * 1000);
+    return true;
+}
+
+async function releaseWorkoutReminder(userId: string, workoutId: string): Promise<void> {
+    const dedupeKey = `reminder:workout:${userId}:${workoutId}`;
+    sentWorkoutReminders.delete(dedupeKey);
+    try {
+        const redis = await getRedisClient();
+        if (redis) {
+            await redis.del(dedupeKey);
+        }
+    } catch {
+        // Ignore Redis cleanup failure
+    }
+}
 
 /**
  * Cron endpoint to process and send due reminders.
@@ -197,11 +237,11 @@ function getUserLocalTime(now: Date, timezone: string): Date {
         const get = (type: string) => parts.find(p => p.type === type)?.value || '00';
 
         return new Date(
-            parseInt(get('year')),
-            parseInt(get('month')) - 1,
-            parseInt(get('day')),
-            parseInt(get('hour')),
-            parseInt(get('minute'))
+            parseInt(get('year'), 10),
+            parseInt(get('month'), 10) - 1,
+            parseInt(get('day'), 10),
+            parseInt(get('hour'), 10) % 24,
+            parseInt(get('minute'), 10)
         );
     } catch {
         // Fallback to UTC if timezone is invalid
@@ -217,8 +257,14 @@ function formatDateYYYYMMDD(date: Date): string {
     return `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getDate().toString().padStart(2, '0')}`;
 }
 
-/** Check if a time-based reminder is due (within a 5-minute window) and hasn't been sent today */
-function isReminderDue(targetTime: string, currentTime: string, lastSent: Date | null, todayStr: string): boolean {
+/** Check if a time-based reminder is due (within a 6-minute window) and hasn't been sent today in the user's timezone */
+function isReminderDue(
+    targetTime: string,
+    currentTime: string,
+    lastSent: Date | null,
+    todayStr: string,
+    timezone: string
+): boolean {
     const [targetH, targetM] = targetTime.split(':').map(Number);
     const [currentH, currentM] = currentTime.split(':').map(Number);
 
@@ -230,9 +276,10 @@ function isReminderDue(targetTime: string, currentTime: string, lastSent: Date |
 
     if (!inWindow) return false;
 
-    // Check if already sent today
+    // Compare lastSent in the user's timezone to avoid UTC/local calendar day mismatches
     if (lastSent) {
-        const lastSentDate = formatDateYYYYMMDD(lastSent);
+        const lastSentLocal = getUserLocalTime(lastSent, timezone);
+        const lastSentDate = formatDateYYYYMMDD(lastSentLocal);
         if (lastSentDate === todayStr) return false;
     }
 
@@ -262,7 +309,7 @@ async function maybeSendReminder(
     payload: PushPayload,
     results: { sent: number; errors: number }
 ) {
-    if (!isReminderDue(targetTime, currentTime, lastSent, todayStr)) return;
+    if (!isReminderDue(targetTime, currentTime, lastSent, todayStr, settings.timezone || 'UTC')) return;
 
     try {
         const pushResult = await sendPushToUser(userId, payload);
@@ -283,9 +330,8 @@ async function maybeSendReminder(
 async function processWorkoutReminders(settings: any, now: Date, results: { sent: number; errors: number }) {
     const leadMinutes = settings.workoutReminderMinutes || 60;
 
-    // Find workouts scheduled for today that haven't been completed,
-    // and are within the lead-time window
-    const windowStart = new Date(now.getTime());
+    // Find workouts scheduled within the 6-minute lead-time window around `leadMinutes` from now
+    const windowStart = new Date(now.getTime() + Math.max(0, leadMinutes - 1) * 60 * 1000);
     const windowEnd = new Date(now.getTime() + (leadMinutes + 5) * 60 * 1000);
 
     // Get today's workouts for this user's active goals
@@ -309,7 +355,9 @@ async function processWorkoutReminders(settings: any, now: Date, results: { sent
     });
 
     for (const workout of workouts) {
-        // Check if we already notified about this workout (use tag to dedupe on client)
+        const claimed = await claimWorkoutReminder(settings.userId, workout.id, now.getTime());
+        if (!claimed) continue;
+
         const payload: PushPayload = {
             title: `🏃 Upcoming: ${workout.workoutType.replace(/_/g, ' ')}`,
             body: workout.description.length > 100
@@ -321,8 +369,13 @@ async function processWorkoutReminders(settings: any, now: Date, results: { sent
 
         try {
             const pushResult = await sendPushToUser(settings.userId, payload);
-            if (pushResult.sent > 0) results.sent++;
+            if (pushResult.sent > 0) {
+                results.sent++;
+            } else {
+                await releaseWorkoutReminder(settings.userId, workout.id);
+            }
         } catch (error) {
+            await releaseWorkoutReminder(settings.userId, workout.id);
             console.error(`Failed to send workout reminder for workout ${workout.id}:`, error);
             results.errors++;
         }

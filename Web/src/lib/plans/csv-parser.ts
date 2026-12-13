@@ -56,16 +56,28 @@ export function detectCsvFormat(headers: string[]): CsvFormat {
     return detectKnownCsvFormat(headers) ?? 'runflow';
 }
 
-function parseCsvLine(line: string): string[] {
-    const result: string[] = [];
+export const ALLOWED_CSV_FORMATS: readonly CsvFormat[] = ['trainingpeaks', 'finalsurge', 'runflow'] as const;
+export const MAX_CSV_PARSE_ERRORS = 100;
+
+export function isAllowedCsvFormat(value: unknown): value is CsvFormat {
+    return typeof value === 'string' && (ALLOWED_CSV_FORMATS as readonly string[]).includes(value);
+}
+
+/**
+ * Quote-aware RFC-4180 CSV parser supporting embedded newlines inside quoted cells.
+ */
+function parseCsvRows(text: string): string[][] {
+    const cleaned = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
     let current = '';
     let inQuotes = false;
 
-    for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
+    for (let i = 0; i < cleaned.length; i++) {
+        const ch = cleaned[i];
         if (inQuotes) {
             if (ch === '"') {
-                if (i + 1 < line.length && line[i + 1] === '"') {
+                if (i + 1 < cleaned.length && cleaned[i + 1] === '"') {
                     current += '"';
                     i++;
                 } else {
@@ -78,21 +90,32 @@ function parseCsvLine(line: string): string[] {
             if (ch === '"') {
                 inQuotes = true;
             } else if (ch === ',') {
-                result.push(current.trim());
+                currentRow.push(current.trim());
+                current = '';
+            } else if (ch === '\r' || ch === '\n') {
+                if (ch === '\r' && i + 1 < cleaned.length && cleaned[i + 1] === '\n') {
+                    i++;
+                }
+                currentRow.push(current.trim());
+                if (currentRow.some(cell => cell.length > 0)) {
+                    rows.push(currentRow);
+                }
+                currentRow = [];
                 current = '';
             } else {
                 current += ch;
             }
         }
     }
-    result.push(current.trim());
-    return result;
-}
 
-function parseCsvRows(text: string): string[][] {
-    const lines = text.split(/\r?\n/).filter(l => l.trim());
-    if (lines.length === 0) return [];
-    return lines.map(parseCsvLine);
+    if (current.length > 0 || currentRow.length > 0) {
+        currentRow.push(current.trim());
+        if (currentRow.some(cell => cell.length > 0)) {
+            rows.push(currentRow);
+        }
+    }
+
+    return rows;
 }
 
 function normalizeWorkoutType(raw: string): string {
@@ -332,7 +355,7 @@ function parseFinalSurgeRow(row: string[], headerMap: Map<string, number>): Pars
 export function parseCsv(
     csvText: string,
     format?: CsvFormat,
-    options: { maxRows?: number } = {},
+    options: { maxRows?: number; maxErrors?: number } = {},
 ): {
     workouts: ParsedCsvWorkout[];
     errors: Array<{ row: number; message: string }>;
@@ -363,6 +386,12 @@ export function parseCsv(
     // callers; the upload route passes the 500-workout ceiling it shares
     // with /api/plans/import.
     const maxRows = options.maxRows ?? Number.POSITIVE_INFINITY;
+    const maxErrors = options.maxErrors ?? MAX_CSV_PARSE_ERRORS;
+    const pushError = (rowNum: number, message: string) => {
+        if (errors.length < maxErrors) {
+            errors.push({ row: rowNum, message });
+        }
+    };
 
     const parseRow = detectedFormat === 'trainingpeaks'
         ? parseTrainingPeaksRow
@@ -373,7 +402,7 @@ export function parseCsv(
     for (let i = headerRowIndex + 1; i < rows.length; i++) {
         if (workouts.length >= maxRows) {
             truncated = true;
-            errors.push({ row: i + 1, message: `Row limit of ${maxRows} reached; file truncated` });
+            pushError(i + 1, `Row limit of ${maxRows} reached; file truncated`);
             break;
         }
 
@@ -386,11 +415,11 @@ export function parseCsv(
                 workouts.push(workout);
             } else {
                 skipped++;
-                errors.push({ row: i + 1, message: 'Could not parse row (missing or invalid date)' });
+                pushError(i + 1, 'Could not parse row (missing or invalid date)');
             }
         } catch (err) {
             skipped++;
-            errors.push({ row: i + 1, message: err instanceof Error ? err.message : 'Parse error' });
+            pushError(i + 1, err instanceof Error ? err.message : 'Parse error');
         }
     }
 

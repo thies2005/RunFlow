@@ -241,3 +241,23 @@ describe('Middleware matcher regex', () => {
     expect(regex.test('/api/monitoring/track')).toBe(false);
   });
 });
+
+describe('CORS Vary: Origin header', () => {
+  it('appends Vary: Origin whenever echoing Origin into Access-Control-Allow-Origin', async () => {
+    const apiPreflight = new NextRequest(new URL('http://localhost:3000/api/auth/session'), {
+      method: 'OPTIONS',
+      headers: { origin: 'http://localhost:3000' },
+    });
+    const apiPreflightRes = await middleware(apiPreflight);
+    expect(apiPreflightRes.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:3000');
+    expect(apiPreflightRes.headers.get('Vary')).toContain('Origin');
+
+    const mcpPreflight = new NextRequest(new URL('http://localhost:3000/mcp'), {
+      method: 'OPTIONS',
+      headers: { origin: 'https://client.example.com' },
+    });
+    const mcpPreflightRes = await middleware(mcpPreflight);
+    expect(mcpPreflightRes.headers.get('Access-Control-Allow-Origin')).toBe('https://client.example.com');
+    expect(mcpPreflightRes.headers.get('Vary')).toContain('Origin');
+  });
+});

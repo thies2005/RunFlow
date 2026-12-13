@@ -5,6 +5,7 @@ import type { AiImageInput } from '@/lib/ai/providers';
 import { detectImageMime } from '@/lib/utils/imageMagic';
 import { checkRateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 const MAX_BASE64_LENGTH = 10 * 1024 * 1024 * 1.4;
 const MAX_SCAN_BODY_BYTES = 15 * 1024 * 1024;
@@ -17,6 +18,9 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         const userId = session.user.id;
+        if (await healthDataConsentWithdrawn(userId)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
 
         const rateLimitResult = await checkRateLimitAsync(userId, {
             limit: 20,

@@ -1,4 +1,7 @@
 import { NextRequest } from 'next/server';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+
+export const MAX_MCP_BODY_BYTES = 512 * 1024; // 512 KB
 export { applyPlanDefaults, type PlanDefaultsOverrides, type AppliedPlanDefaults } from '@/lib/plans/defaults';
 
 export interface McpToolAnnotation {
@@ -450,7 +453,7 @@ export class McpServer {
         return this.handleSingleRequest(body, context);
     }
 
-    public async handleHttpRequest(request: Request | NextRequest, context?: any): Promise<Response> {
+    public async handleHttpRequest(request: Request | NextRequest, context?: any, preReadBody?: string): Promise<Response> {
         const origin = request.headers.get('origin') || '*';
         const sessionId = request.headers.get('mcp-session-id') || crypto.randomUUID();
 
@@ -547,8 +550,23 @@ export class McpServer {
 
         if (request.method === 'POST') {
             let body: any;
+            const text = preReadBody !== undefined
+                ? preReadBody
+                : await readBodyWithLimit(request, MAX_MCP_BODY_BYTES);
+            if (text === null) {
+                return Response.json({
+                    jsonrpc: '2.0',
+                    id: null,
+                    error: {
+                        code: JSON_RPC_ERRORS.INVALID_REQUEST,
+                        message: 'Request body too large (max 512KB)',
+                    },
+                }, {
+                    status: 413,
+                    headers: commonHeaders,
+                });
+            }
             try {
-                const text = await request.text();
                 body = text ? JSON.parse(text) : null;
             } catch {
                 return Response.json({

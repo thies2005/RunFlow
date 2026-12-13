@@ -84,9 +84,27 @@ describe('logAdminAction', () => {
         });
     });
 
-    it('should fallback to x-real-ip when TRUSTED_PROXY_COUNT=1 and x-forwarded-for is missing', async () => {
+    it('should ignore x-real-ip when TRUSTED_CLIENT_IP_HEADER is unset even with TRUSTED_PROXY_COUNT=1', async () => {
         // Arrange
         process.env.TRUSTED_PROXY_COUNT = '1';
+        mockHeaders.set('x-real-ip', '10.0.0.2');
+        mockHeaders.set('user-agent', 'TestAgent');
+
+        // Act
+        await logAdminAction(mockReq, 'VIEW_SYSTEM_STATS');
+
+        // Assert
+        expect(prisma.adminAuditLog.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                ipAddress: 'unknown',
+                userAgent: 'TestAgent',
+            }),
+        });
+    });
+
+    it('should use x-real-ip when explicitly configured via TRUSTED_CLIENT_IP_HEADER', async () => {
+        // Arrange
+        process.env.TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
         mockHeaders.set('x-real-ip', '10.0.0.2');
         mockHeaders.set('user-agent', 'TestAgent');
 

@@ -31,6 +31,7 @@ import { safeFetch } from '@/lib/ai/safeFetch';
 import {
     buildIntervalsEventPayload,
     pushUpcomingWorkoutsToIntervals,
+    pushWorkoutToIntervals,
     runScheduledIntervalsAutoPush,
     runScheduledIntervalsSync,
     updateIntervalsConnectionSettings,
@@ -122,7 +123,13 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
 
         const res = await pushUpcomingWorkoutsToIntervals('u_1', 14);
 
-        expect(res).toEqual({ pushed: 2, failed: 0, total: 2, daysAhead: 14 });
+        expect(res).toEqual({
+            pushed: 2,
+            failed: 0,
+            total: 2,
+            daysAhead: 14,
+            pushedWorkoutIds: ['w_1', 'w_2'],
+        });
         expect(mockSafeFetch).toHaveBeenCalledTimes(1);
         expect(mockSafeFetch.mock.calls[0][0]).toBe('https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true');
         const sentBody = JSON.parse(String(mockSafeFetch.mock.calls[0][1]?.body));
@@ -297,5 +304,75 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             })
         );
         errorSpy.mockRestore();
+    });
+
+    it('reports alreadyPushed=false for a fresh single-workout push and alreadyPushed=true when updating an existing event', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn_1',
+            userId: 'u_1',
+            provider: 'INTERVALS_ICU',
+            externalAthleteId: 'i12345',
+            encryptedApiKey: 'enc:key',
+            autoPushWorkouts: true,
+            autoPullActivities: true,
+        } as never);
+        mockWorkout.findFirst.mockResolvedValue({
+            id: 'w_42',
+            description: '8x400m Run/Walk',
+            workoutType: 'INTERVALS',
+            sport: 'RUN',
+            scheduledDate: new Date('2026-12-19T00:00:00Z'),
+            scheduledDateLocal: new Date('2026-12-19T00:00:00Z'),
+            targetDuration: 2400,
+            structuredSteps: null,
+        } as never);
+
+        // 1st push: GET events returns empty -> fresh push
+        mockSafeFetch
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => [],
+            } as Response)
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({ id: 'ev_42' }),
+            } as Response);
+
+        const fresh = await pushWorkoutToIntervals('u_1', 'w_42');
+        expect(fresh).toEqual({
+            externalEventId: 'ev_42',
+            pushed: 1,
+            updated: 0,
+            alreadyPushed: false,
+            failed: 0,
+            total: 1,
+            daysAhead: 1,
+        });
+
+        // 2nd push: GET events returns matching external_id -> alreadyPushed=true, updated=1
+        mockSafeFetch
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => [{ id: 'ev_42', external_id: 'runflow-w_42' }],
+            } as Response)
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({ id: 'ev_42' }),
+            } as Response);
+
+        const repeat = await pushWorkoutToIntervals('u_1', 'w_42');
+        expect(repeat).toEqual({
+            externalEventId: 'ev_42',
+            pushed: 1,
+            updated: 1,
+            alreadyPushed: true,
+            failed: 0,
+            total: 1,
+            daysAhead: 1,
+        });
     });
 });

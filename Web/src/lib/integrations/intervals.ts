@@ -498,7 +498,15 @@ export function buildIntervalsEventPayload(workout: PushableWorkout) {
     };
 }
 
-export async function pushWorkoutToIntervals(userId: string, workoutId: string): Promise<{ externalEventId: string | null }> {
+export async function pushWorkoutToIntervals(userId: string, workoutId: string): Promise<{
+    externalEventId: string | null;
+    pushed: number;
+    updated: number;
+    alreadyPushed: boolean;
+    failed: number;
+    total: number;
+    daysAhead: number;
+}> {
     const conn = await prisma.syncConnection.findUnique({
         where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
     });
@@ -525,12 +533,43 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
 
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
     const apiKey = decryptToken(conn.encryptedApiKey);
+    const authHeader = buildAuthHeader(apiKey);
     const payload = buildIntervalsEventPayload(workout);
+    const dateIso = payload.start_date_local.slice(0, 10);
+
+    // Best-effort check whether this workout already exists on Intervals.icu so the UI
+    // can distinguish a fresh push from an update of an already-pushed workout.
+    let alreadyPushed = false;
+    try {
+        const existingRes = await safeFetch(
+            `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events?oldest=${dateIso}&newest=${dateIso}`,
+            {
+                method: 'GET',
+                headers: {
+                    Authorization: authHeader,
+                    Accept: 'application/json',
+                },
+                allowedUrls: INTERVALS_ALLOWED_URLS,
+            }
+        );
+        if (existingRes.ok) {
+            const existingEvents = await existingRes.json().catch(() => []);
+            if (Array.isArray(existingEvents)) {
+                alreadyPushed = existingEvents.some(
+                    (ev) => ev && typeof ev === 'object' && (ev as { external_id?: unknown }).external_id === payload.external_id
+                );
+            }
+        } else {
+            await existingRes.body?.cancel().catch(() => {});
+        }
+    } catch {
+        // Non-fatal: proceed with upsert even if existence check fails
+    }
 
     const res = await safeFetch(`${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events?upsert=true`, {
         method: 'POST',
         headers: {
-            Authorization: buildAuthHeader(apiKey),
+            Authorization: authHeader,
             'Content-Type': 'application/json',
             Accept: 'application/json',
         },
@@ -542,14 +581,22 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
         throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
     }
     const created = await res.json().catch(() => ({}));
-    return { externalEventId: created?.id ? String(created.id) : null };
+    return {
+        externalEventId: created?.id ? String(created.id) : null,
+        pushed: 1,
+        updated: alreadyPushed ? 1 : 0,
+        alreadyPushed,
+        failed: 0,
+        total: 1,
+        daysAhead: 1,
+    };
 }
 
 export async function pushUpcomingWorkoutsToIntervals(
     userId: string,
     daysAhead = 14,
     options?: { requireAutoPush?: boolean }
-): Promise<{ pushed: number; failed: number; total: number; daysAhead: number }> {
+): Promise<{ pushed: number; failed: number; total: number; daysAhead: number; pushedWorkoutIds: string[] }> {
     const conn = await prisma.syncConnection.findUnique({
         where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
     });
@@ -601,7 +648,7 @@ export async function pushUpcomingWorkoutsToIntervals(
             where: { id: conn.id },
             data: { lastSyncAt: new Date(), lastSyncStatus: 'OK' },
         });
-        return { pushed: 0, failed: 0, total: 0, daysAhead: boundedDays };
+        return { pushed: 0, failed: 0, total: 0, daysAhead: boundedDays, pushedWorkoutIds: [] };
     }
 
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
@@ -641,7 +688,19 @@ export async function pushUpcomingWorkoutsToIntervals(
             },
         });
 
-        return { pushed, failed, total: workouts.length, daysAhead: boundedDays };
+        const pushedWorkoutIds = Array.isArray(created)
+            ? created
+                .map((ev) => (ev && typeof ev === 'object' ? (ev as { external_id?: unknown }).external_id : null))
+                .filter((ext): ext is string => typeof ext === 'string' && ext.startsWith('runflow-'))
+                .map((ext) => ext.slice('runflow-'.length))
+            : [];
+        return {
+            pushed,
+            failed,
+            total: workouts.length,
+            daysAhead: boundedDays,
+            pushedWorkoutIds: pushedWorkoutIds.length > 0 ? pushedWorkoutIds : (pushed > 0 ? workouts.map((w) => w.id) : []),
+        };
     } catch (err) {
         if (err instanceof Error && err.message.startsWith('Intervals.icu')) {
             throw err;

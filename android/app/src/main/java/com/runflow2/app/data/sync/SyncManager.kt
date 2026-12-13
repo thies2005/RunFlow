@@ -51,6 +51,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -74,6 +75,7 @@ data class SyncResult(
     val pruned: Int = 0,
     val failed: Int = 0,
     val skipped: Boolean = false,
+    val retryable: Boolean = false,
 )
 
 /**
@@ -192,17 +194,19 @@ class SyncManager(
             withContext(Dispatchers.IO) {
                 cleanDemoDataOnFirstLogin()
                 if (uploadsAllowed()) uploadLocalPlans()
-                val (pushed, failed) = drainOutbox()
+                val (pushed, failed, retryable) = drainOutbox()
+                var readinessRetryable = false
                 try {
                     if (generalReadsAllowed() && uploadsAllowed()) pushDirtyReadiness()
                 } catch (e: IOException) {
+                    readinessRetryable = true
                     AppLog.w(TAG, "readiness fast-push skipped (${e.message ?: "io error"})")
                 } catch (e: HttpException) {
                     if (e.code() == 401) throw e
                     if (e.code() == 429) deferUploads(e, general = true)
                     AppLog.w(TAG, "readiness fast-push failed: HTTP ${e.code()}", e)
                 }
-                SyncResult(pushed = pushed, failed = failed)
+                SyncResult(pushed = pushed, failed = failed, retryable = retryable || readinessRetryable)
             }
         } catch (e: IOException) {
             AppLog.w(TAG, "pushPendingNow offline (${e.message ?: "io error"}), reason=$reason", e)
@@ -211,7 +215,7 @@ class SyncManager(
                 lastSyncAt = _status.value.lastSyncAt,
                 lastMessage = "Offline — changes stay queued",
             )
-            return SyncResult(skipped = true)
+            return SyncResult(skipped = true, retryable = true)
         } catch (e: HttpException) {
             AppLog.e(TAG, "pushPendingNow aborted: server error ${e.code()}", e)
             _status.value = SyncStatus(
@@ -268,7 +272,7 @@ class SyncManager(
             AppLog.w(TAG, "sync offline (${e.message ?: "io error"}), reason=$reason", e)
             _status.value = SyncStatus(running = false, lastSyncAt = _status.value.lastSyncAt,
                 lastMessage = "Offline — changes stay queued")
-            return SyncResult(skipped = true)
+            return SyncResult(skipped = true, retryable = true)
         } catch (e: HttpException) {
             AppLog.e(TAG, "sync aborted: server error ${e.code()}", e)
             _status.value = SyncStatus(running = false, lastSyncAt = _status.value.lastSyncAt,
@@ -472,7 +476,7 @@ class SyncManager(
         } catch (e: Exception) { failed++; AppLog.e(TAG, "activity pull failed", e) }
 
         if (uploadsAllowed()) uploadLocalPlans()
-        val (outboxPushed, outboxFailed) = drainOutbox()
+        val (outboxPushed, outboxFailed, outboxRetryable) = drainOutbox()
         pushed += outboxPushed
         failed += outboxFailed
 
@@ -529,7 +533,7 @@ class SyncManager(
             AppLog.w(TAG, "workout auto-link matching failed: ${e.message}", e)
         }
 
-        return SyncResult(pushed = pushed, pulled = pulled, pruned = pruned, failed = failed)
+        return SyncResult(pushed = pushed, pulled = pulled, pruned = pruned, failed = failed, retryable = outboxRetryable)
     }
 
     private suspend fun generalReadsAllowed(): Boolean = settings.settingsOnce().generalReadCooldownUntil <= System.currentTimeMillis()
@@ -555,13 +559,14 @@ class SyncManager(
         AppLog.w(TAG, "${if (general) "general requests and uploads" else "uploads"} deferred until $until after HTTP 429")
     }
 
-    private suspend fun drainOutbox(): Pair<Int, Int> {
+    private suspend fun drainOutbox(): Triple<Int, Int, Boolean> {
         var pushed = 0
         var failed = 0
+        var retryable = false
         outboxDependencyMessage = null
         outboxReviewMessage = null
         revisionRequiredCount = 0
-        if (!uploadsAllowed()) return 0 to 0
+        if (!uploadsAllowed()) return Triple(0, 0, false)
         val policy = settings.settingsOnce()
         if (policy.uploadActivitiesEnabled && policy.uploadExistingActivitiesEnabled) queueExistingActivities()
         // Scan past consent/dependency blocks without charging them to the upload budget.
@@ -673,15 +678,19 @@ class SyncManager(
                         db.syncQueueDao().incrementRetry(item.id, now)
                         AppLog.w(TAG, "outbox ${item.entityType}(${item.localId}) deferred: HTTP ${e.code()}", e)
                     }
+                } catch (e: SerializationException) {
+                    AppLog.e(TAG, "outbox ${item.entityType}(${item.localId}) dead-lettered: corrupt payload", e)
+                    markOutboxDead(item.id, item.entityType, item.localId, now)
+                    failed++
                 } catch (e: IOException) {
-                    AppLog.w(TAG, "outbox push interrupted — will retry", e)
-                    if (!moveQueue) db.syncQueueDao().incrementRetry(item.id, now)
+                    AppLog.w(TAG, "outbox push interrupted — will retry without burning retry budget", e)
+                    retryable = true
                     break@drain
                 }
             }
         }
         if (pushed > 0) AppLog.i(TAG, "pushed $pushed outbox item(s)")
-        return pushed to failed
+        return Triple(pushed, failed, retryable)
     }
 
     private suspend fun queueExistingActivities() {

@@ -15,6 +15,34 @@ import { calendarMoveButton } from './CalendarMoveNotice';
 import { PlanChangeReviewBar } from './PlanChangeReviewBar';
 import { evaluateWorkoutCompliance, type ComplianceActivity, type ComplianceStatus } from '@/lib/metrics/compliance';
 
+const INTERVALS_PUSHED_STORAGE_KEY = 'runflow_intervals_pushed_ids';
+
+function readPushedIntervalsIds(): Set<string> {
+    if (typeof window === 'undefined') return new Set();
+    try {
+        const raw = window.localStorage.getItem(INTERVALS_PUSHED_STORAGE_KEY);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return new Set();
+        return new Set(parsed.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    } catch {
+        return new Set();
+    }
+}
+
+function recordPushedIntervalsId(workoutId: string): void {
+    if (typeof window === 'undefined' || !workoutId) return;
+    try {
+        const ids = readPushedIntervalsIds();
+        ids.add(workoutId);
+        // Keep bounded to the most recent 250 workout IDs
+        const bounded = Array.from(ids).slice(-250);
+        window.localStorage.setItem(INTERVALS_PUSHED_STORAGE_KEY, JSON.stringify(bounded));
+    } catch {
+        // Ignore storage errors (private mode / quota)
+    }
+}
+
 const COMPLIANCE_STYLE: Record<ComplianceStatus, { label: string; className: string }> = {
     ON_TARGET: { label: 'On target', className: 'border-positive/30 bg-positive/10 text-positive' },
     UNDER: { label: 'Under target', className: 'border-workout-tempo/30 bg-workout-tempo/10 text-workout-tempo' },
@@ -93,10 +121,17 @@ export function CalendarWorkoutDetailDrawer({
     const restoreReduceFocus = useRef(false);
     const [reduction, setReduction] = useState<{ goalId: string; workoutId: string; targetDurationSeconds: number } | null>(null);
     const [pushingIntervals, setPushingIntervals] = useState(false);
+    const [alreadyPushedIntervals, setAlreadyPushedIntervals] = useState(false);
+    const [intervalsFeedback, setIntervalsFeedback] = useState<{
+        tone: 'success' | 'info' | 'error';
+        message: string;
+    } | null>(null);
 
     useEffect(() => {
         setReduction(null);
         setPushingIntervals(false);
+        setIntervalsFeedback(null);
+        setAlreadyPushedIntervals(Boolean(workout?.id && readPushedIntervalsIds().has(workout.id)));
     }, [showDrawer, goalId, workout?.id]);
 
     useEffect(() => {
@@ -179,7 +214,9 @@ export function CalendarWorkoutDetailDrawer({
 
     const handlePushIntervals = async () => {
         if (pushingIntervals) return;
+        const wasAlreadyPushed = alreadyPushedIntervals;
         setPushingIntervals(true);
+        setIntervalsFeedback(null);
         try {
             const res = await fetch('/api/integrations/intervals/push', {
                 method: 'POST',
@@ -190,9 +227,34 @@ export function CalendarWorkoutDetailDrawer({
             if (!res.ok) {
                 throw new Error(data.error || 'Could not push workout to Intervals.icu');
             }
-            toast.success('Workout pushed to Intervals.icu');
+            const isAlready = Boolean(data.alreadyPushed || wasAlreadyPushed);
+            const pushedCount = typeof data.pushed === 'number' ? data.pushed : 1;
+            const failedCount = typeof data.failed === 'number' ? data.failed : 0;
+            if (failedCount > 0) {
+                const msg = 'Could not push workout to Intervals.icu';
+                setIntervalsFeedback({ tone: 'error', message: msg });
+                toast.error(msg);
+            } else {
+                recordPushedIntervalsId(workout.id);
+                setAlreadyPushedIntervals(true);
+                if (pushedCount === 0) {
+                const msg = 'Already pushed to Intervals.icu';
+                setIntervalsFeedback({ tone: 'info', message: msg });
+                toast.info(msg);
+            } else if (isAlready) {
+                const msg = 'Updated in Intervals.icu (already pushed)';
+                setIntervalsFeedback({ tone: 'info', message: msg });
+                toast.info(msg);
+            } else {
+                const msg = 'Workout pushed to Intervals.icu';
+                setIntervalsFeedback({ tone: 'success', message: msg });
+                toast.success(msg);
+                }
+            }
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Could not push workout to Intervals.icu');
+            const msg = err instanceof Error ? err.message : 'Could not push workout to Intervals.icu';
+            setIntervalsFeedback({ tone: 'error', message: msg });
+            toast.error(msg);
         } finally {
             setPushingIntervals(false);
         }
@@ -476,15 +538,49 @@ export function CalendarWorkoutDetailDrawer({
                         );
                     })()}
                     {workout.type !== 'REST' && (
-                        <button
-                            type="button"
-                            onClick={handlePushIntervals}
-                            disabled={pushingIntervals}
-                            className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-md border border-accent-blue/40 bg-accent-blue/10 text-accent-blue font-semibold text-xs hover:bg-accent-blue/20 transition-colors disabled:opacity-50"
-                        >
-                            {pushingIntervals ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
-                            {pushingIntervals ? 'Pushing to Intervals.icu...' : 'Push to Intervals.icu'}
-                        </button>
+                        <div className="space-y-1.5">
+                            {intervalsFeedback && (
+                                <div
+                                    role="status"
+                                    aria-live="polite"
+                                    className={`rounded-md border px-3 py-1.5 text-xs font-medium flex items-center gap-2 ${
+                                        intervalsFeedback.tone === 'error'
+                                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                            : intervalsFeedback.tone === 'info'
+                                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                                : 'border-positive/40 bg-positive/10 text-positive'
+                                    }`}
+                                >
+                                    {intervalsFeedback.tone !== 'error' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                    <span>{intervalsFeedback.message}</span>
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handlePushIntervals}
+                                disabled={pushingIntervals}
+                                className={`w-full flex items-center justify-center gap-2 py-2 px-4 rounded-md border font-semibold text-xs transition-colors disabled:opacity-50 ${
+                                    alreadyPushedIntervals
+                                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                                        : 'border-accent-blue/40 bg-accent-blue/10 text-accent-blue hover:bg-accent-blue/20'
+                                }`}
+                            >
+                                {pushingIntervals ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : alreadyPushedIntervals ? (
+                                    <CheckCircle2 className="w-4 h-4" />
+                                ) : (
+                                    <UploadCloud className="w-4 h-4" />
+                                )}
+                                {pushingIntervals
+                                    ? alreadyPushedIntervals
+                                        ? 'Updating in Intervals.icu...'
+                                        : 'Pushing to Intervals.icu...'
+                                    : alreadyPushedIntervals
+                                        ? 'Already pushed · Update in Intervals.icu'
+                                        : 'Push to Intervals.icu'}
+                            </button>
+                        </div>
                     )}
                     {isBike && (
                         <button

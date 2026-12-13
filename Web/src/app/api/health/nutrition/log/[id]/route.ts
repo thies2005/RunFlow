@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
 export async function DELETE(
     request: NextRequest,
@@ -42,12 +43,20 @@ export async function PUT(
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
 
         const body = await request.json();
         const { quantity, mealType } = body;
 
         if (!quantity || !mealType) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+        }
+
+        const newQty = Number(quantity);
+        if (!Number.isFinite(newQty) || newQty <= 0 || newQty > 1000) {
+            return NextResponse.json({ error: 'Invalid quantity (must be between 0 and 1000)' }, { status: 400 });
         }
 
         const log = await prisma.nutritionLog.findUnique({
@@ -60,7 +69,6 @@ export async function PUT(
         }
 
         const food = log.foodItem;
-        const newQty = parseFloat(quantity);
 
         const updatedLog = await prisma.nutritionLog.update({
             where: { id },

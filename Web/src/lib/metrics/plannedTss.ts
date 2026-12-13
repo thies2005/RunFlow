@@ -428,10 +428,13 @@ export function calculateProjectedFitness(
     const minDate = new Date(Math.min(...timestamps));
     const maxDate = new Date(Math.max(...timestamps));
 
+    const startUtc = new Date(Date.UTC(minDate.getUTCFullYear(), minDate.getUTCMonth(), minDate.getUTCDate()));
+    const endUtc = new Date(Date.UTC(maxDate.getUTCFullYear(), maxDate.getUTCMonth(), maxDate.getUTCDate()));
+
     const points: ProjectedFitnessPoint[] = [];
 
-    // Iterate from the earliest to the latest planned day (inclusive, contiguous).
-    for (let d = new Date(minDate); d <= maxDate; d.setDate(d.getDate() + 1)) {
+    // Iterate from the earliest to the latest planned day (inclusive, contiguous, DST-safe UTC midnight).
+    for (let d = new Date(startUtc); d <= endUtc; d.setUTCDate(d.getUTCDate() + 1)) {
         const key = dateKey(d);
         const day = loadMap.get(key);
         const actualTss = day?.actualTss ?? 0;

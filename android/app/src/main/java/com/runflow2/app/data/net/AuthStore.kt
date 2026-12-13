@@ -2,7 +2,9 @@ package com.runflow2.app.data.net
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,8 +19,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.ProviderException
+import java.security.Security
+import java.security.UnrecoverableKeyException
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -52,8 +60,20 @@ interface SessionTokenStore {
  * Ciphertext format: `v1:<iv_b64>:<ct_b64>`.
  */
 interface TokenCipher {
+    sealed interface DecryptResult {
+        data class Success(val plaintext: String) : DecryptResult
+        /** Confirmed permanent key invalidation or corrupted/tampered ciphertext. */
+        data class PermanentlyInvalid(val cause: Throwable? = null) : DecryptResult
+        /** Transient Keystore/device-lock error — preserve persisted ciphertext. */
+        data class TransientError(val cause: Throwable? = null) : DecryptResult
+    }
+
     fun encrypt(plaintext: String): String
     fun decrypt(stored: String): String?
+    fun decryptResult(stored: String): DecryptResult {
+        val value = decrypt(stored)
+        return if (value != null) DecryptResult.Success(value) else DecryptResult.PermanentlyInvalid()
+    }
     fun isEncrypted(stored: String): Boolean = stored.startsWith(PREFIX)
 
     companion object {
@@ -68,25 +88,43 @@ interface TokenCipher {
             SecretKeySpec(bytes, "AES")
         }
 
+        private fun isPermanentInvalidation(e: Throwable): Boolean {
+            var cur: Throwable? = e
+            while (cur != null) {
+                if (cur is KeyPermanentlyInvalidatedException) return true
+                if (cur is InvalidKeyException && cur !is UserNotAuthenticatedException &&
+                    cur.message?.contains("permanently invalidated", ignoreCase = true) == true
+                ) {
+                    return true
+                }
+                cur = cur.cause
+            }
+            return false
+        }
+
         val DEFAULT: TokenCipher = object : TokenCipher {
             private fun resolveSecretKey(): SecretKey {
-                return runCatching {
-                    val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-                    val existing = (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
-                    if (existing != null) return@runCatching existing
-                    val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-                    kg.init(
-                        KeyGenParameterSpec.Builder(
-                            KEY_ALIAS,
-                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                        )
-                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                            .setKeySize(256)
-                            .build()
+                // Only use the ephemeral JVM fallback key in non-Android unit tests where
+                // the AndroidKeyStore provider is not registered; never mask real Keystore
+                // errors on device with a random key that would cause AEADBadTagException.
+                if (Security.getProvider(KEYSTORE_PROVIDER) == null) {
+                    return jvmFallbackKey
+                }
+                val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                val existing = (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+                if (existing != null) return existing
+                val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+                kg.init(
+                    KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                     )
-                    kg.generateKey()
-                }.getOrElse { jvmFallbackKey }
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build()
+                )
+                return kg.generateKey()
             }
 
             override fun encrypt(plaintext: String): String {
@@ -101,20 +139,69 @@ interface TokenCipher {
                 return "$PREFIX$iv:$ct"
             }
 
-            override fun decrypt(stored: String): String? {
-                if (stored.isEmpty()) return null
-                if (!isEncrypted(stored)) return stored // Transparent plaintext migration read
+            override fun decryptResult(stored: String): DecryptResult {
+                if (stored.isEmpty()) return DecryptResult.PermanentlyInvalid()
+                if (!isEncrypted(stored)) return DecryptResult.Success(stored) // Transparent plaintext migration read
                 val body = stored.removePrefix(PREFIX)
                 val sep = body.indexOf(':')
-                if (sep <= 0) return null
-                return runCatching {
-                    val iv = Base64.getUrlDecoder().decode(body.substring(0, sep))
-                    val ct = Base64.getUrlDecoder().decode(body.substring(sep + 1))
+                if (sep <= 0) return DecryptResult.PermanentlyInvalid()
+                val iv: ByteArray
+                val ct: ByteArray
+                try {
+                    iv = Base64.getUrlDecoder().decode(body.substring(0, sep))
+                    ct = Base64.getUrlDecoder().decode(body.substring(sep + 1))
+                } catch (e: IllegalArgumentException) {
+                    return DecryptResult.PermanentlyInvalid(e)
+                }
+
+                // Phase 1: load the Keystore key. Any transient Keystore/lock error must NOT
+                // trigger credential wiping.
+                val key = try {
+                    resolveSecretKey()
+                } catch (e: KeyPermanentlyInvalidatedException) {
+                    return DecryptResult.PermanentlyInvalid(e)
+                } catch (e: UserNotAuthenticatedException) {
+                    return DecryptResult.TransientError(e)
+                } catch (e: KeyStoreException) {
+                    return DecryptResult.TransientError(e)
+                } catch (e: UnrecoverableKeyException) {
+                    return DecryptResult.TransientError(e)
+                } catch (e: ProviderException) {
+                    return DecryptResult.TransientError(e)
+                } catch (e: Exception) {
+                    return if (isPermanentInvalidation(e)) DecryptResult.PermanentlyInvalid(e)
+                    else DecryptResult.TransientError(e)
+                }
+
+                // Phase 2: decrypt with the cleanly loaded key. AEADBadTagException here
+                // indicates corrupted/tampered ciphertext rather than a transient Keystore outage.
+                return try {
                     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    cipher.init(Cipher.DECRYPT_MODE, resolveSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-                    String(cipher.doFinal(ct), Charsets.UTF_8)
-                }.getOrNull()
+                    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+                    DecryptResult.Success(String(cipher.doFinal(ct), Charsets.UTF_8))
+                } catch (e: KeyPermanentlyInvalidatedException) {
+                    DecryptResult.PermanentlyInvalid(e)
+                } catch (e: UserNotAuthenticatedException) {
+                    DecryptResult.TransientError(e)
+                } catch (e: InvalidKeyException) {
+                    if (isPermanentInvalidation(e)) DecryptResult.PermanentlyInvalid(e)
+                    else DecryptResult.TransientError(e)
+                } catch (e: AEADBadTagException) {
+                    DecryptResult.PermanentlyInvalid(e)
+                } catch (e: KeyStoreException) {
+                    DecryptResult.TransientError(e)
+                } catch (e: UnrecoverableKeyException) {
+                    DecryptResult.TransientError(e)
+                } catch (e: ProviderException) {
+                    DecryptResult.TransientError(e)
+                } catch (e: Exception) {
+                    if (isPermanentInvalidation(e)) DecryptResult.PermanentlyInvalid(e)
+                    else DecryptResult.TransientError(e)
+                }
             }
+
+            override fun decrypt(stored: String): String? =
+                (decryptResult(stored) as? DecryptResult.Success)?.plaintext
         }
     }
 }
@@ -211,16 +298,27 @@ class AuthStore(
         val p = context.authDataStore.data.first()
         val rawAccess = p[Keys.ACCESS]
         val rawRefresh = p[Keys.REFRESH]
-        val access = rawAccess?.let { cipher.decrypt(it) }
-        val refresh = rawRefresh?.let { cipher.decrypt(it) }
-        if ((!rawAccess.isNullOrEmpty() && access == null) || (!rawRefresh.isNullOrEmpty() && refresh == null)) {
-            // Keystore invalidation or corrupted ciphertext: clear cleanly
+        val accessRes = rawAccess?.takeIf { it.isNotEmpty() }?.let { cipher.decryptResult(it) }
+        val refreshRes = rawRefresh?.takeIf { it.isNotEmpty() }?.let { cipher.decryptResult(it) }
+        if (accessRes is TokenCipher.DecryptResult.TransientError || refreshRes is TokenCipher.DecryptResult.TransientError) {
+            // Transient Keystore/device-lock error: keep persisted ciphertext intact for next retry
+            AppLog.w("Auth", "Transient Keystore error while restoring session; preserving stored credentials")
+            cachedAccess = null
+            cachedRefresh = null
+            _state.value = AuthState(initialized = true)
+            return@withLock
+        }
+        if (accessRes is TokenCipher.DecryptResult.PermanentlyInvalid || refreshRes is TokenCipher.DecryptResult.PermanentlyInvalid) {
+            // Confirmed Keystore invalidation or corrupted ciphertext: clear cleanly
+            AppLog.w("Auth", "Stored auth tokens permanently invalidated; clearing session")
             context.authDataStore.edit { it.clear() }
             cachedAccess = null
             cachedRefresh = null
             _state.value = AuthState(initialized = true)
             return@withLock
         }
+        val access = (accessRes as? TokenCipher.DecryptResult.Success)?.plaintext
+        val refresh = (refreshRes as? TokenCipher.DecryptResult.Success)?.plaintext
         if ((!rawAccess.isNullOrEmpty() && !cipher.isEncrypted(rawAccess) && access != null) ||
             (!rawRefresh.isNullOrEmpty() && !cipher.isEncrypted(rawRefresh) && refresh != null)
         ) {

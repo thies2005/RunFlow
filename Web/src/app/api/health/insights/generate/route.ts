@@ -7,6 +7,7 @@ import { logger } from '@/lib/logging/logger';
 import { auth } from '@/auth';
 import { subDays, format } from 'date-fns';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function POST(_request: Request) {
     try {
@@ -22,7 +23,7 @@ export async function POST(_request: Request) {
         // user's health insights, so generating and storing new ones must be
         // refused.
         if (await healthDataConsentWithdrawn(userId)) {
-            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 400 });
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const userSettings = await prisma.userAiSettings.findUnique({
@@ -39,6 +40,13 @@ export async function POST(_request: Request) {
         if (!userSettings.aiEnabled) {
             return NextResponse.json(
                 { error: 'AI features are currently disabled. Enable them in your AI settings.', errorCode: 'AI_DISABLED' },
+                { status: 403 }
+            );
+        }
+
+        if (!userSettings.accessNutritionLogs) {
+            return NextResponse.json(
+                { error: 'Nutrition log access is disabled in AI Settings.' },
                 { status: 403 }
             );
         }
@@ -165,17 +173,27 @@ Write directly to me (e.g., "You did a great job..."). Use markdown formatting. 
             });
         }
 
-        // Save Insight
-        const newInsight = await prisma.healthInsight.create({
-            data: {
-                userId,
-                date: new Date(),
-                rangeStart: startDateObj,
-                rangeEnd: endDateObj,
-                content: insightContent,
-                metrics: { avgCals, avgPro, avgCarbs, avgFat, daysLogged }
+        // Save Insight under health-data user lock so concurrent consent withdrawal cannot race
+        const newInsight = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, userId);
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                return null;
             }
+            return tx.healthInsight.create({
+                data: {
+                    userId,
+                    date: new Date(),
+                    rangeStart: startDateObj,
+                    rangeEnd: endDateObj,
+                    content: insightContent,
+                    metrics: { avgCals, avgPro, avgCarbs, avgFat, daysLogged }
+                }
+            });
         });
+
+        if (!newInsight) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
 
         return NextResponse.json(newInsight);
 

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.runflow2.app.data.net.TokenCipher
 import kotlinx.coroutines.flow.first
@@ -44,6 +45,7 @@ class IntervalsCredentialStore(
     private val kLastAutoPushAt = longPreferencesKey("${prefix}last_auto_push_at")
     private val kLastSyncStatus = stringPreferencesKey("${prefix}last_sync_status")
     private val kLastError = stringPreferencesKey("${prefix}last_error")
+    private val kPushedWorkoutIds = stringSetPreferencesKey("${prefix}pushed_workout_ids")
 
     suspend fun state(): DirectIntervalsState {
         val prefs = context.intervalsCredDataStore.data.first()
@@ -52,11 +54,32 @@ class IntervalsCredentialStore(
         if (athleteId == null || encKey == null) {
             return DirectIntervalsState(connected = false)
         }
-        val decrypted = cipher.decrypt(encKey)
-        if (decrypted.isNullOrBlank()) {
-            // Keystore invalidated — clear stale encrypted credentials cleanly.
-            clear()
-            return DirectIntervalsState(connected = false)
+        when (val res = cipher.decryptResult(encKey)) {
+            is TokenCipher.DecryptResult.Success -> {
+                if (res.plaintext.isBlank()) {
+                    clear()
+                    return DirectIntervalsState(connected = false)
+                }
+            }
+            is TokenCipher.DecryptResult.PermanentlyInvalid -> {
+                // Confirmed Keystore invalidation or corrupted ciphertext — clear stale credentials cleanly.
+                clear()
+                return DirectIntervalsState(connected = false)
+            }
+            is TokenCipher.DecryptResult.TransientError -> {
+                // Transient Keystore/device-lock error — preserve persisted ciphertext.
+                return DirectIntervalsState(
+                    connected = false,
+                    athleteId = athleteId,
+                    athleteName = prefs[kAthleteName],
+                    autoPushWorkouts = prefs[kAutoPush] ?: true,
+                    autoPullActivities = prefs[kAutoPull] ?: true,
+                    lastSyncAt = prefs[kLastSyncAt],
+                    lastAutoPushAt = prefs[kLastAutoPushAt],
+                    lastSyncStatus = prefs[kLastSyncStatus],
+                    lastError = "Credentials temporarily unavailable (keystore locked)",
+                )
+            }
         }
         return DirectIntervalsState(
             connected = true,
@@ -75,9 +98,16 @@ class IntervalsCredentialStore(
         val prefs = context.intervalsCredDataStore.data.first()
         val athleteId = prefs[kAthleteId]?.takeIf { it.isNotBlank() } ?: return null
         val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return null
-        val apiKey = cipher.decrypt(encKey)?.takeIf { it.isNotBlank() } ?: run {
-            clear()
-            return null
+        val apiKey = when (val res = cipher.decryptResult(encKey)) {
+            is TokenCipher.DecryptResult.Success -> res.plaintext.takeIf { it.isNotBlank() } ?: run {
+                clear()
+                return null
+            }
+            is TokenCipher.DecryptResult.PermanentlyInvalid -> {
+                clear()
+                return null
+            }
+            is TokenCipher.DecryptResult.TransientError -> return null
         }
         return athleteId to apiKey
     }
@@ -128,6 +158,23 @@ class IntervalsCredentialStore(
         }
     }
 
+    suspend fun pushedWorkoutIds(): Set<String> {
+        val prefs = context.intervalsCredDataStore.data.first()
+        return prefs[kPushedWorkoutIds] ?: emptySet()
+    }
+
+    suspend fun isWorkoutPushed(workoutId: String): Boolean =
+        workoutId in pushedWorkoutIds()
+
+    suspend fun markWorkoutsPushed(workoutIds: Collection<String>) {
+        val clean = workoutIds.filter { it.isNotBlank() }
+        if (clean.isEmpty()) return
+        context.intervalsCredDataStore.edit { p ->
+            val current = p[kPushedWorkoutIds] ?: emptySet()
+            p[kPushedWorkoutIds] = current + clean
+        }
+    }
+
     suspend fun clear() {
         context.intervalsCredDataStore.edit { p ->
             p.remove(kAthleteId)
@@ -139,6 +186,7 @@ class IntervalsCredentialStore(
             p.remove(kLastAutoPushAt)
             p.remove(kLastSyncStatus)
             p.remove(kLastError)
+            p.remove(kPushedWorkoutIds)
         }
     }
 }

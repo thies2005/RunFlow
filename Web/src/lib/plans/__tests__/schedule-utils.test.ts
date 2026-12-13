@@ -73,4 +73,19 @@ describe('Smart Scheduler (schedule-utils.ts)', () => {
         const targetDay = findSmartRescheduleDay(movingWorkout, [movingWorkout], '2026-11-08');
         expect(targetDay).toBeNull();
     });
+
+    it('preserves calendar date for ISO timestamps with timezone offsets', () => {
+        const movingWorkout = {
+            id: 'w-tue',
+            workoutType: 'INTERVALS',
+            scheduledDate: '2026-11-03T00:00:00-08:00',
+        };
+        const weekWorkouts = [
+            movingWorkout,
+            { id: 'w-wed', workoutType: 'RECOVERY', scheduledDate: '2026-11-04T00:00:00+02:00' },
+            { id: 'w-fri', workoutType: 'TEMPO', scheduledDate: '2026-11-06T23:30:00-05:00' },
+        ];
+        const targetDay = findSmartRescheduleDay(movingWorkout, weekWorkouts, '2026-11-03T01:00:00-08:00');
+        expect(targetDay).toBe('2026-11-08');
+    });
 });

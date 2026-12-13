@@ -1,5 +1,7 @@
 package com.runflow2.app.ui.screens
 
+import android.widget.Toast
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -1634,8 +1636,15 @@ private fun IntervalsIcuSection(
                             scope.launch {
                                 try {
                                     val res = container.intervalsBridge.pushUpcoming(daysAhead = 14)
-                                    val failedNote = if (res.failed > 0) " (${res.failed} failed)" else ""
-                                    statusText = "Pushed ${res.pushed}/${res.total} workouts$failedNote (next ${res.daysAhead}d)."
+                                    val msg = when {
+                                        res.total == 0 -> "No upcoming planned workouts in the next ${res.daysAhead}d."
+                                        res.failed > 0 -> "Pushed ${res.pushed}/${res.total} workouts (${res.failed} failed, next ${res.daysAhead}d)."
+                                        res.alreadyPushed && res.pushed > 0 -> "Updated ${res.pushed} already-pushed workout${if (res.pushed == 1) "" else "s"} in Intervals.icu (next ${res.daysAhead}d)."
+                                        res.alreadyPushed || res.pushed == 0 -> "Already pushed — all ${res.total} upcoming workout${if (res.total == 1) "" else "s"} up to date in Intervals.icu."
+                                        else -> "Pushed ${res.pushed}/${res.total} workouts to Intervals.icu (next ${res.daysAhead}d)."
+                                    }
+                                    statusText = msg
+                                    Toast.makeText(container.appContext, msg, Toast.LENGTH_LONG).show()
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Throwable) {

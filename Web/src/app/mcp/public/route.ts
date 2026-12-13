@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
-import { McpServer } from '@/lib/mcp/server';
+import { McpServer, MAX_MCP_BODY_BYTES } from '@/lib/mcp/server';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { checkRateLimitAsync, getClientIdentifier, rateLimitHeaders, type RateLimitConfig, type RateLimitResult } from '@/lib/rateLimit';
 import { calculateVdotPacesTool, exportPlanUrlTool, generateRunningPlanTool } from './tools';
 
@@ -28,8 +29,11 @@ const OPERATOR_MCP_RATE_LIMIT: RateLimitConfig = {
 };
 
 function operatorTokenMatches(provided: string, expected: string): boolean {
-    if (!provided || !expected || provided.length !== expected.length) return false;
-    return timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+    if (!provided || !expected) return false;
+    const providedBuf = Buffer.from(provided, 'utf8');
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) return false;
+    return timingSafeEqual(providedBuf, expectedBuf);
 }
 
 function isOperatorRequest(request: NextRequest): boolean {
@@ -83,9 +87,23 @@ export async function POST(request: NextRequest) {
         );
     }
 
+    const rawBody = await readBodyWithLimit(request, MAX_MCP_BODY_BYTES);
+    if (rawBody === null) {
+        return NextResponse.json(
+            {
+                jsonrpc: '2.0',
+                id: null,
+                error: {
+                    code: -32600,
+                    message: 'Request body too large (max 512KB)',
+                },
+            },
+            { status: 413 }
+        );
+    }
+
     try {
-        const cloned = request.clone();
-        const body = await cloned.json();
+        const body = rawBody ? JSON.parse(rawBody) : null;
         if (Array.isArray(body)) {
             if (body.length > 10) {
                 return NextResponse.json(
@@ -115,7 +133,7 @@ export async function POST(request: NextRequest) {
         // Malformed JSON is handled downstream by publicMcpServer.handleHttpRequest
     }
 
-    return publicMcpServer.handleHttpRequest(request, { request });
+    return publicMcpServer.handleHttpRequest(request, { request }, rawBody);
 }
 
 export async function OPTIONS(request: NextRequest) {

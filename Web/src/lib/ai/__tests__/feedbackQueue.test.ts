@@ -51,4 +51,21 @@ describe('processPendingFeedbackJobs atomic claiming (RF-31)', () => {
         expect(result).toEqual({ processed: 1, success: 1, failed: 0 });
         expect(generateAndSaveActivityFeedback).toHaveBeenCalledWith('act-1', 'u1', false, expect.any(AbortSignal));
     });
+
+    it('processes batch concurrently via Promise.allSettled and isolates failures', async () => {
+        const queryRawMock = jest.fn().mockResolvedValue([
+            { id: 'job-1', userId: 'u1', activityId: 'act-1', retryCount: 0, maxRetries: 3 },
+            { id: 'job-2', userId: 'u1', activityId: 'act-2', retryCount: 0, maxRetries: 3 },
+        ]);
+        (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: { $queryRaw: typeof queryRawMock }) => Promise<unknown>) => {
+            return cb({ $queryRaw: queryRawMock });
+        });
+        (generateAndSaveActivityFeedback as jest.Mock)
+            .mockRejectedValueOnce(new Error('LLM timeout'))
+            .mockResolvedValueOnce(undefined);
+
+        const result = await processPendingFeedbackJobs();
+        expect(result).toEqual({ processed: 2, success: 1, failed: 1 });
+        expect(prisma.feedbackJob.update).toHaveBeenCalledTimes(2);
+    });
 });

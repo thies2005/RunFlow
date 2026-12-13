@@ -117,6 +117,8 @@ jest.mock('@/lib/db', () => {
         globalAiSettings: {
             findUnique: async () => globalSettings,
         },
+        $executeRaw: jest.fn(async () => 1),
+        $transaction: jest.fn(async (cb: (tx: any) => Promise<any>) => cb(prisma)),
     };
 
     return { prisma };

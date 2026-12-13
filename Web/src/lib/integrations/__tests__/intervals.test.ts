@@ -108,13 +108,79 @@ describe('Intervals.icu integration helpers', () => {
                 ],
             },
         });
-        expect(text).toContain('- Sprint 25m 1:30/100m Pace');
+        expect(text).toContain('- Sprint 25mtr 1:30/100m Pace');
         expect(text).not.toContain('1:30-1:30');
         expect(text).toContain('- Single Power 3m 250w');
         expect(text).toContain('- Single HR 5m 155bpm HR');
-        expect(text).toContain('- Single Pace 400m 4:30/km Pace');
-        // times === 1 must not emit setRest, while times === 3 emits '- Recovery 50m'
-        expect(text).toContain('- Recovery 50m');
-        expect(text.match(/- Recovery 50m/g)).toHaveLength(1);
+        expect(text).toContain('- Single Pace 400mtr 4:30/km Pace');
+        // times === 1 must not emit setRest, while times === 3 emits '- Recovery 50mtr'
+        expect(text).toContain('- Recovery 50mtr');
+        expect(text.match(/- Recovery 50mtr/g)).toHaveLength(1);
+        expect(text).not.toMatch(/\b400m\b/);
+        expect(text).not.toMatch(/\b25m\b/);
+        expect(text).not.toMatch(/\b50m\b/);
+    });
+
+    it('formats meter-based run/walk intervals with mtr (never bare m, which Intervals.icu parses as minutes)', () => {
+        const text = formatWorkoutForIntervals({
+            description: '5 min walk WU + 8x(400m easy Z2 run / 100m walk) flat + 5 min walk CD',
+            workoutType: 'INTERVALS',
+            sport: 'RUN',
+            targetDuration: 2400,
+            structuredSteps: {
+                version: 2,
+                source: 'builder',
+                sport: 'RUN',
+                steps: [
+                    {
+                        kind: 'warmup',
+                        label: 'Walk WU',
+                        duration: { type: 'time', seconds: 300 },
+                    },
+                    {
+                        kind: 'repeat',
+                        times: 8,
+                        steps: [
+                            {
+                                kind: 'work',
+                                label: 'Easy Z2 Run',
+                                duration: { type: 'distance', meters: 400 },
+                                target: { type: 'hr', zone: 2 },
+                            },
+                            {
+                                kind: 'recovery',
+                                label: 'Walk',
+                                duration: { type: 'distance', meters: 100 },
+                            },
+                        ],
+                    },
+                    {
+                        kind: 'work',
+                        label: 'Steady',
+                        duration: { type: 'distance', meters: 1000 },
+                    },
+                    {
+                        kind: 'work',
+                        label: 'Long Rep',
+                        duration: { type: 'distance', meters: 2500 },
+                    },
+                    {
+                        kind: 'cooldown',
+                        label: 'Walk CD',
+                        duration: { type: 'time', seconds: 300 },
+                    },
+                ],
+            },
+        });
+
+        expect(text).toContain('- Walk WU 5m');
+        expect(text).toContain('8x');
+        expect(text).toContain('- Easy Z2 Run 400mtr Z2 HR');
+        expect(text).toContain('- Walk 100mtr');
+        expect(text).toContain('- Steady 1km');
+        expect(text).toContain('- Long Rep 2.5km');
+        expect(text).toContain('- Walk CD 5m');
+        expect(text).not.toMatch(/\b400m\b/);
+        expect(text).not.toMatch(/\b100m\b/);
     });
 });

@@ -166,11 +166,18 @@ export function isAllowedMcpRedirectUri(uri: string): boolean {
         }
 
         if (protocol === 'https:') {
-            // Universal policy: any valid HTTPS callback host (dot-required to keep
-            // bare-IP/odd registrable hosts out); credentials & fragments rejected above.
-            // This is what lets arbitrary remote MCP clients (their own callback
-            // hosts) complete dynamic client registration.
-            return Boolean(parsed.hostname && parsed.hostname.includes('.'));
+            const host = parsed.hostname.toLowerCase();
+            // Reject missing/dotless hosts, IPv6 literals ([...] / ':'), and IPv4 literals
+            if (!host || !host.includes('.')) {
+                return false;
+            }
+            if (host.startsWith('[') || host.includes(':')) {
+                return false;
+            }
+            if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+                return false;
+            }
+            return true;
         }
 
         // Strict allowlist of known RFC 8252 custom app URI schemes
@@ -299,7 +306,10 @@ export function createConsentCsrfToken(params: {
 }): string {
     const secret = getConsentCsrfSecret();
     const expiresAtMs = params.expiresAtMs ?? (Date.now() + 10 * 60 * 1000); // 10 minutes default
-    const scope = parseMcpScope(params.scope) || 'mcp:full';
+    const scope = parseMcpScope(params.scope);
+    if (!scope) {
+        throw new OAuthTokenError('Invalid MCP OAuth scope');
+    }
     const payload = buildConsentCsrfPayload({ ...params, scope, expiresAtMs });
     const hmac = createHmac('sha256', secret).update(payload).digest('hex');
     return `${expiresAtMs}.${hmac}`;
@@ -435,6 +445,11 @@ export async function validateMcpOAuthToken(token: string | null | undefined): P
         }
     } catch {}
 
+    const scope = parseMcpScope(tokenRecord.scope);
+    if (!scope) {
+        return null;
+    }
+
     const isPaid = isUserPaidPremium(tokenRecord.user);
 
     return {
@@ -443,7 +458,7 @@ export async function validateMcpOAuthToken(token: string | null | undefined): P
         user: tokenRecord.user,
         isPaidPremium: isPaid,
         clientId: tokenRecord.clientId,
-        scope: parseMcpScope(tokenRecord.scope) || 'mcp:full',
+        scope,
     };
 }
 
@@ -465,7 +480,10 @@ export async function issueOAuthTokenPair(params: {
 }> {
     const accessToken = generateMcpAccessToken();
     const refreshToken = generateMcpRefreshToken();
-    const scope = parseMcpScope(params.scope) || 'mcp:full';
+    const scope = parseMcpScope(params.scope);
+    if (!scope) {
+        throw new OAuthTokenError('Invalid MCP OAuth scope');
+    }
     const familyId = params.familyId || randomBytes(16).toString('hex');
 
     const expiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_SECONDS * 1000);

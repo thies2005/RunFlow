@@ -158,9 +158,11 @@ fun DashboardScreen(
     var deleteConfirmWorkout by remember { mutableStateOf<com.runflow2.app.data.db.WorkoutEntity?>(null) }
     var intervalsConnected by remember { mutableStateOf(false) }
     var pushingToIntervals by remember { mutableStateOf(false) }
+    var pushedToIntervalsIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(container) {
         intervalsConnected = runCatching { container.intervalsBridge.status().connected }.getOrDefault(false)
+        pushedToIntervalsIds = runCatching { container.intervalsBridge.pushedWorkoutIds() }.getOrDefault(emptySet())
     }
     val now = remember { System.currentTimeMillis() }
     val showLoginPrompt = auth.initialized && !loginPromptHidden && LoginPrompt.shouldShow(
@@ -1093,6 +1095,7 @@ fun DashboardScreen(
                     onEditIntervals(liveWorkout.id)
                 },
                 intervalsConnected = intervalsConnected,
+                alreadyPushedToIntervals = liveWorkout.id in pushedToIntervalsIds,
                 pushingToIntervals = pushingToIntervals,
                 onPushToIntervals = {
                     if (!pushingToIntervals) {
@@ -1101,18 +1104,22 @@ fun DashboardScreen(
                             val res = runCatching { container.intervalsBridge.pushSingleWorkout(liveWorkout) }
                             pushingToIntervals = false
                             res.onSuccess { resp ->
+                                if (resp.failed == 0) {
+                                    pushedToIntervalsIds = pushedToIntervalsIds + liveWorkout.id
+                                }
                                 val msg = when {
                                     resp.failed > 0 -> "Intervals.icu push failed (${resp.failed} failed)"
-                                    resp.pushed > 0 -> "Pushed to Intervals.icu"
-                                    else -> "Synced with Intervals.icu"
+                                    resp.alreadyPushed && resp.pushed > 0 -> "Updated in Intervals.icu (already pushed)"
+                                    resp.alreadyPushed || resp.pushed == 0 -> "Already pushed to Intervals.icu"
+                                    else -> "Pushed to Intervals.icu"
                                 }
-                                Toast.makeText(container.appContext, msg, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(container.appContext, msg, Toast.LENGTH_LONG).show()
                                 selectedWorkoutId = null
                             }.onFailure { err ->
                                 Toast.makeText(
                                     container.appContext,
                                     "Intervals.icu push failed: ${err.message ?: "unknown error"}",
-                                    Toast.LENGTH_SHORT,
+                                    Toast.LENGTH_LONG,
                                 ).show()
                             }
                         }

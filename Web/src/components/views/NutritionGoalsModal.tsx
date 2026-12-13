@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react';
 import { X, Target, Info, Flame, Save, Loader2, AlertTriangle, Activity } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { calculateMifflinStJeorBmr } from '@/lib/health/bmr';
 
 interface Props {
     isOpen: boolean;
@@ -71,21 +72,8 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
                 setWeight(w);
             }
 
-            // Derive BMR (Mifflin-St Jeor)
-            let calculatedBmr = 1600; // default fallback
-            if (targetData.userProfile) {
-                const { weight: wUser, height: hUser, birthDate, sex } = targetData.userProfile;
-                if (wUser && hUser && birthDate) {
-                    const ageInMs = Date.now() - new Date(birthDate).getTime();
-                    const age = Math.abs(new Date(ageInMs).getUTCFullYear() - 1970);
-
-                    if (sex === 'MALE') {
-                        calculatedBmr = (10 * wUser) + (6.25 * hUser) - (5 * age) + 5;
-                    } else if (sex === 'FEMALE') {
-                        calculatedBmr = (10 * wUser) + (6.25 * hUser) - (5 * age) - 161;
-                    }
-                }
-            }
+            // Derive BMR (Mifflin-St Jeor, shared with backend including -78 midpoint for OTHER)
+            const calculatedBmr = calculateMifflinStJeorBmr(targetData.userProfile);
             setBmr(calculatedBmr);
 
             // TDEE = BMR + Active Calories + TEF
@@ -94,8 +82,8 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
             const calculatedTdee = calculatedBmr + activeCals + (calculatedBmr * 0.1);
             setTdee(calculatedTdee);
 
-            // Re-derive protein multiplier from percentage if weight exists
-            if (w > 0) {
+            // Re-derive protein multiplier from percentage if weight and calories are positive
+            if (w > 0 && targetData.dailyCalories > 0) {
                 const proteinGrams = (targetData.dailyCalories * (pPct / 100)) / 4;
                 setProteinMultiplier(proteinGrams / w);
             }
@@ -104,12 +92,14 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
 
     // Handle Calorie changes
     const handleCalorieChange = (cals: number) => {
+        if (!Number.isFinite(cals) || cals <= 0) return;
         setTargetCalories(cals);
         recalculateMacros(cals, proteinMultiplier);
     };
 
     // Handle Protein Multiplier changes
     const handleProteinChange = (mult: number) => {
+        if (!Number.isFinite(mult) || mult < 0) return;
         setProteinMultiplier(mult);
         recalculateMacros(targetCalories, mult);
     };
@@ -124,15 +114,18 @@ export function NutritionGoalsModal({ isOpen, onClose }: Props) {
     };
 
     const recalculateMacros = (cals: number, mult: number) => {
-        const pGrams = mult * weight;
+        if (!Number.isFinite(cals) || cals <= 0) return;
+        const safeMult = Number.isFinite(mult) && mult >= 0 ? mult : 0;
+        const pGrams = safeMult * weight;
         const pCals = pGrams * 4;
         const pPct = (pCals / cals) * 100;
 
-        let safePPct = Math.min(pPct, 100);
-        let remaining = 100 - safePPct;
+        const safePPct = Math.max(0, Math.min(pPct, 100));
+        const remaining = Math.max(0, 100 - safePPct);
 
         // Preserve fat/carb ratio
-        const currentFatRatio = fatPercent / (fatPercent + carbPercent || 1);
+        const fatCarbSum = fatPercent + carbPercent;
+        const currentFatRatio = fatCarbSum > 0 ? fatPercent / fatCarbSum : 0.4;
         const fPct = remaining * currentFatRatio;
         const cPct = remaining * (1 - currentFatRatio);
 

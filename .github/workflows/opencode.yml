@@ -30,6 +30,7 @@ jobs:
       (contains(github.event.comment.body, '/opencode') || contains(github.event.comment.body, '/oc'))
       && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     continue-on-error: false
     # The gate job only queries the collaborator permission API — never give
     # it the write scopes the agent job needs.
@@ -63,11 +64,7 @@ jobs:
   opencode:
     needs: authorize
     runs-on: ubuntu-latest
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Provider credential for the model below — configure as a repo secret
-      # (or change vars.OPENCODE_MODEL and pass the matching key).
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -79,6 +76,11 @@ jobs:
       # resolved via the GitHub API: tag github-v1.2.19 == tag latest ->
       # 77fc88c8ade8e5a620ebbe1197f3a572d29ae91a
       - uses: anomalyco/opencode/github@77fc88c8ade8e5a620ebbe1197f3a572d29ae91a
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Provider credential for the model below — configure as a repo secret
+          # (or change vars.OPENCODE_MODEL and pass the matching key).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         with:
           model: ${{ vars.OPENCODE_MODEL || 'anthropic/claude-sonnet-4-5' }}
           use_github_token: 'true'

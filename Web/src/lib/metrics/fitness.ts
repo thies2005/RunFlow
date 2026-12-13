@@ -120,8 +120,13 @@ export function calculateFitnessHistory(
 
     const now = new Date();
 
+    // Normalize bounds to UTC midnight and step via setUTCDate so DST transitions
+    // never duplicate or skip a calendar day.
+    const startUtc = new Date(Date.UTC(minDate.getUTCFullYear(), minDate.getUTCMonth(), minDate.getUTCDate()));
+    const endUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
     // Iterate from start date to today
-    for (let d = new Date(minDate); d <= now; d.setDate(d.getDate() + 1)) {
+    for (let d = new Date(startUtc); d <= endUtc; d.setUTCDate(d.getUTCDate() + 1)) {
         const dateKey = d.toISOString().split('T')[0];
         const dayLoad = loadMap.get(dateKey);
 

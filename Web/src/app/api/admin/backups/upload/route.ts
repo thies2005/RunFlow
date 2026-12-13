@@ -66,9 +66,6 @@ export async function POST(request: NextRequest) {
             fs.mkdirSync(BACKUPS_DIR, { recursive: true });
         }
 
-        // Create buffer
-        const arrayBuffer = await file.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
         const filePath = path.join(BACKUPS_DIR, sanitizedFilename);
 
         // Security check: ensure resolved path is within backups directory
@@ -82,18 +79,28 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Hard size cap: reject anything over 100MB. If a partial file somehow
-        // exists at the target path (e.g. from an interrupted prior attempt),
-        // remove it before bailing out.
+        // Hard size cap: check declared file.size BEFORE buffering into memory.
         const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
+        if (file.size > MAX_BACKUP_BYTES) {
+            return NextResponse.json(
+                { error: 'Backup file too large (max 100MB)' },
+                { status: 413 }
+            );
+        }
+
+        // Reject pre-existing target filenames instead of silently overwriting
+        if (fs.existsSync(filePath)) {
+            return NextResponse.json(
+                { error: 'A backup with this filename already exists' },
+                { status: 409 }
+            );
+        }
+
+        // Create buffer
+        const arrayBuffer = await file.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+
         if (buffer.length > MAX_BACKUP_BYTES) {
-            try {
-                if (fs.existsSync(filePath)) {
-                    fs.unlinkSync(filePath);
-                }
-            } catch {
-                // Best-effort cleanup; the rejection below is the important part.
-            }
             return NextResponse.json(
                 { error: 'Backup file too large (max 100MB)' },
                 { status: 413 }

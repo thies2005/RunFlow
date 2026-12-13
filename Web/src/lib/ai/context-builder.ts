@@ -417,7 +417,7 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
                 pace: recentActivity.distance > 0
                     ? recentActivity.movingTime / (recentActivity.distance / 1000)
                     : 0,
-                avgHr: recentActivity.averageHr || undefined,
+                avgHr: settings.accessHeartRateData ? (recentActivity.averageHr || undefined) : undefined,
                 completedAt: recentActivity.startDate.toISOString(),
             };
         }
@@ -526,7 +526,7 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
                 componentScores: Object.keys(extractedComponents).length > 0 ? extractedComponents : undefined,
                 hrv,
                 sleepHours,
-                restingHr,
+                restingHr: settings.accessHeartRateData ? restingHr : undefined,
             };
         }
 
@@ -614,13 +614,18 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
  * The activity is fetched with an owner scope: an activityId belonging to
  * another user yields null (treated as absent) rather than leaking their data.
  */
-export async function buildActivityContext(activityId: string, userId: string): Promise<ActivityContext | null> {
+export async function buildActivityContext(
+    activityId: string,
+    userId: string,
+    options?: { accessHeartRateData?: boolean }
+): Promise<ActivityContext | null> {
     const activity = await prisma.activity.findFirst({
         where: { id: activityId, userId },
     });
 
     if (!activity) return null;
 
+    const allowHr = options?.accessHeartRateData !== false;
     const activityDate = activity.startDate;
 
     // Find any planned workout for this date
@@ -643,22 +648,24 @@ export async function buildActivityContext(activityId: string, userId: string): 
             distance: activity.distance,
             duration: activity.movingTime,
             pace: activity.distance > 0 ? (activity.movingTime / (activity.distance / 1000)) : 0,
-            avgHr: activity.averageHr || undefined,
-            maxHr: activity.maxHr || undefined,
+            avgHr: allowHr ? (activity.averageHr || undefined) : undefined,
+            maxHr: allowHr ? (activity.maxHr || undefined) : undefined,
             elevationGain: activity.totalElevation || undefined,
-            hrZones: [
-                { zone: 1, seconds: activity.hrZone1Time || 0 },
-                { zone: 2, seconds: activity.hrZone2Time || 0 },
-                { zone: 3, seconds: activity.hrZone3Time || 0 },
-                { zone: 4, seconds: activity.hrZone4Time || 0 },
-                { zone: 5, seconds: activity.hrZone5Time || 0 },
-                { zone: 6, seconds: activity.hrZone6Time || 0 },
-                { zone: 7, seconds: activity.hrZone7Time || 0 },
-            ].filter((z) => z.seconds > 0),
+            hrZones: allowHr
+                ? [
+                      { zone: 1, seconds: activity.hrZone1Time || 0 },
+                      { zone: 2, seconds: activity.hrZone2Time || 0 },
+                      { zone: 3, seconds: activity.hrZone3Time || 0 },
+                      { zone: 4, seconds: activity.hrZone4Time || 0 },
+                      { zone: 5, seconds: activity.hrZone5Time || 0 },
+                      { zone: 6, seconds: activity.hrZone6Time || 0 },
+                      { zone: 7, seconds: activity.hrZone7Time || 0 },
+                  ].filter((z) => z.seconds > 0)
+                : undefined,
             trimp: activity.trimp || undefined,
             tss: activity.runningTss || activity.bikeTss || undefined,
-            aerobicDecoupling: activity.aerobicDecoupling ?? undefined,
-            efficiencyFactor: activity.efficiencyFactor ?? undefined,
+            aerobicDecoupling: allowHr ? (activity.aerobicDecoupling ?? undefined) : undefined,
+            efficiencyFactor: allowHr ? (activity.efficiencyFactor ?? undefined) : undefined,
             locationLabel: activity.locationLabel || undefined,
             terrainType: classifyTerrain(activity.totalElevation, activity.distance),
         },
@@ -900,7 +907,11 @@ function formatTime(seconds: number): string {
 /**
  * Build extended history context for lazy loading (up to 1000 items)
  */
-export async function buildExtendedHistoryContext(userId: string): Promise<string> {
+export async function buildExtendedHistoryContext(
+    userId: string,
+    options?: { accessHeartRateData?: boolean }
+): Promise<string> {
+    const allowHr = options?.accessHeartRateData !== false;
     const activities = await prisma.activity.findMany({
         where: { userId },
         orderBy: { startDate: 'desc' },
@@ -929,7 +940,7 @@ export async function buildExtendedHistoryContext(userId: string): Promise<strin
         const date = a.startDate.toISOString().split('T')[0];
         const dist = (a.distance / 1000).toFixed(1);
         const time = Math.round(a.movingTime / 60);
-        const hr = a.averageHr ? Math.round(a.averageHr) : '-';
+        const hr = allowHr && a.averageHr ? Math.round(a.averageHr) : '-';
         const elev = a.totalElevation ? Math.round(a.totalElevation) : '-';
         // AI-H2: activity names are untrusted (Strava-synced); strip widget
         // marker tokens BEFORE truncating so no marker (whole or re-formed)

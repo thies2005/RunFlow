@@ -116,7 +116,7 @@ fun StreamsChart(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(bottom = 8.dp),
         ) {
-            items(toggles) { t ->
+            items(toggles, key = { it.key }) { t ->
                 FilterChip(
                     selected = t.enabled,
                     onClick = {

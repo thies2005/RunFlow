@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,11 +57,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +100,57 @@ import kotlin.math.roundToInt
 private data class EditorNode(
     val id: Long,
     val node: StepNode,
+    val childIds: List<Long> = defaultChildIds(node),
+)
+
+private fun defaultChildIds(node: StepNode): List<Long> =
+    if (node is RepeatGroup) node.steps.indices.map { (it + 1).toLong() } else emptyList()
+
+private val EditorNodesJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    encodeDefaults = true
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+private val SaveWorkoutJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+}
+
+private val EditorNodesSaver: Saver<List<EditorNode>, String> = Saver(
+    save = { list ->
+        if (list.isEmpty()) {
+            ""
+        } else {
+            val ids = list.joinToString(",") { it.id.toString() }
+            val payload = EditorNodesJson.encodeToString(
+                StructuredWorkoutV2.serializer(),
+                StructuredWorkoutV2(steps = list.map { it.node }),
+            )
+            "$ids\n$payload"
+        }
+    },
+    restore = { saved ->
+        if (saved.isBlank()) {
+            emptyList()
+        } else {
+            val sep = saved.indexOf('\n')
+            if (sep <= 0) {
+                emptyList()
+            } else {
+                val ids = saved.substring(0, sep).split(',').mapNotNull { it.toLongOrNull() }
+                val payload = saved.substring(sep + 1)
+                val decoded = runCatching {
+                    EditorNodesJson.decodeFromString(StructuredWorkoutV2.serializer(), payload)
+                }.getOrNull()
+                decoded?.steps?.mapIndexed { idx, step ->
+                    EditorNode(id = ids.getOrElse(idx) { (idx + 1).toLong() }, node = step)
+                } ?: emptyList()
+            }
+        }
+    },
 )
 
 private fun validateStepNodes(nodes: List<StepNode>): String? {
@@ -132,8 +187,8 @@ fun StructuredEditorScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
-    val auth by container.authStore.state.collectAsState()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
     var loaded by remember { mutableStateOf(false) }
@@ -143,8 +198,11 @@ fun StructuredEditorScreen(
     var ftpWatts by remember { mutableStateOf(200) }
     var preservedSport by remember { mutableStateOf<String?>(null) }
     var preservedLockedPlannedTss by remember { mutableStateOf<Double?>(null) }
-    var nextNodeId by remember { mutableStateOf(1L) }
-    var editorNodes by remember { mutableStateOf<List<EditorNode>>(emptyList()) }
+    var hasInitializedNodes by rememberSaveable(workoutId) { mutableStateOf(false) }
+    var nextNodeId by rememberSaveable(workoutId) { mutableStateOf(1L) }
+    var editorNodes by rememberSaveable(workoutId, stateSaver = EditorNodesSaver) {
+        mutableStateOf<List<EditorNode>>(emptyList())
+    }
     var initialNodes by remember { mutableStateOf<List<StepNode>>(emptyList()) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -251,9 +309,12 @@ fun StructuredEditorScreen(
             }
             initialBuilt
         }
-        var idCounter = 1L
-        editorNodes = loadedSteps.map { EditorNode(idCounter++, it) }
-        nextNodeId = idCounter
+        if (!hasInitializedNodes) {
+            var idCounter = 1L
+            editorNodes = loadedSteps.map { EditorNode(idCounter++, it) }
+            nextNodeId = idCounter
+            hasInitializedNodes = true
+        }
         initialNodes = loadedSteps
         loaded = true
     }
@@ -314,11 +375,7 @@ fun StructuredEditorScreen(
                         onClick = {
                             if (validationError != null) return@TextButton
                             saving = true
-                            val jsonString = Json {
-                                ignoreUnknownKeys = true
-                                encodeDefaults = true
-                                explicitNulls = false
-                            }.encodeToString(StructuredWorkoutV2.serializer(), currentWorkoutV2)
+                            val jsonString = SaveWorkoutJson.encodeToString(StructuredWorkoutV2.serializer(), currentWorkoutV2)
 
                             scope.launch {
                                 try {
@@ -355,7 +412,8 @@ fun StructuredEditorScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .imePadding(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -455,6 +513,7 @@ fun StructuredEditorScreen(
                 when (val node = editorItem.node) {
                     is StructuredStep -> {
                         StepCard(
+                            stepKey = editorItem.id,
                             step = node,
                             paceTargets = paceTargets,
                             canMoveUp = index > 0,
@@ -485,7 +544,9 @@ fun StructuredEditorScreen(
                     }
                     is RepeatGroup -> {
                         RepeatGroupCard(
+                            groupKey = editorItem.id,
                             group = node,
+                            childIds = editorItem.childIds,
                             paceTargets = paceTargets,
                             canMoveUp = index > 0,
                             canMoveDown = index < editorNodes.lastIndex,
@@ -506,9 +567,9 @@ fun StructuredEditorScreen(
                                 list.removeAt(index)
                                 editorNodes = list
                             },
-                            onChange = { updated ->
+                            onChange = { updated, updatedChildIds ->
                                 val list = editorNodes.toMutableList()
-                                list[index] = editorItem.copy(node = updated)
+                                list[index] = editorItem.copy(node = updated, childIds = updatedChildIds)
                                 editorNodes = list
                             },
                         )
@@ -664,6 +725,7 @@ private fun calculateSummary(
 
 @Composable
 private fun StepCard(
+    stepKey: Any,
     step: StructuredStep,
     paceTargets: Map<PaceLetter, Int>,
     canMoveUp: Boolean,
@@ -725,14 +787,14 @@ private fun StepCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move Up")
+                    IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move Up", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move Down")
+                    IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move Down", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -760,19 +822,21 @@ private fun StepCard(
 
             // Duration Selector & Value
             DurationEditor(
+                stepKey = stepKey,
                 duration = step.duration,
                 onDurationChange = { onChange(step.copy(duration = it)) },
             )
 
             // Target Selector & Value
             TargetEditor(
+                stepKey = stepKey,
                 target = step.target,
                 paceTargets = paceTargets,
                 onTargetChange = { onChange(step.copy(target = it)) },
             )
 
             // Optional Cadence
-            var cadenceText by remember(step.cadenceRpm) {
+            var cadenceText by remember(stepKey) {
                 mutableStateOf(step.cadenceRpm?.toString() ?: "")
             }
             Row(
@@ -802,11 +866,12 @@ private fun StepCard(
 
 @Composable
 private fun DurationEditor(
+    stepKey: Any,
     duration: Duration,
     onDurationChange: (Duration) -> Unit,
 ) {
     val durationTypes = listOf("Distance", "Time", "LapPress")
-    var currentType by remember(duration) {
+    var currentType by remember(stepKey, duration::class) {
         mutableStateOf(
             when (duration) {
                 is Duration.Distance -> "Distance"
@@ -837,7 +902,7 @@ private fun DurationEditor(
 
         when (duration) {
             is Duration.Distance -> {
-                var distText by remember(duration.meters) {
+                var distText by remember(stepKey) {
                     mutableStateOf(duration.meters.roundToInt().toString())
                 }
                 OutlinedTextField(
@@ -854,7 +919,7 @@ private fun DurationEditor(
                 )
             }
             is Duration.Time -> {
-                var secText by remember(duration.seconds) {
+                var secText by remember(stepKey) {
                     mutableStateOf(duration.seconds.toString())
                 }
                 OutlinedTextField(
@@ -887,12 +952,13 @@ private fun DurationEditor(
 
 @Composable
 private fun TargetEditor(
+    stepKey: Any,
     target: Target?,
     paceTargets: Map<PaceLetter, Int>,
     onTargetChange: (Target) -> Unit,
 ) {
     val targetTypes = listOf("Pace", "PowerWatts", "PowerFtpPercent", "HrZone", "HrBpm", "Open")
-    var currentType by remember(target) {
+    var currentType by remember(stepKey) {
         mutableStateOf(
             when (target) {
                 is Target.Pace -> "Pace"
@@ -968,8 +1034,8 @@ private fun TargetEditor(
             }
             "PowerWatts" -> {
                 val p = target as? Target.Power
-                var minW by remember(p?.minWatts) { mutableStateOf(p?.minWatts?.roundToInt()?.toString() ?: "200") }
-                var maxW by remember(p?.maxWatts) { mutableStateOf(p?.maxWatts?.roundToInt()?.toString() ?: "220") }
+                var minW by remember(stepKey) { mutableStateOf(p?.minWatts?.roundToInt()?.toString() ?: "200") }
+                var maxW by remember(stepKey) { mutableStateOf(p?.maxWatts?.roundToInt()?.toString() ?: "220") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minW,
@@ -995,7 +1061,7 @@ private fun TargetEditor(
             }
             "PowerFtpPercent" -> {
                 val p = target as? Target.Power
-                var pct by remember(p?.ftpPercent) { mutableStateOf(p?.ftpPercent?.roundToInt()?.toString() ?: "90") }
+                var pct by remember(stepKey) { mutableStateOf(p?.ftpPercent?.roundToInt()?.toString() ?: "90") }
                 OutlinedTextField(
                     value = pct,
                     onValueChange = {
@@ -1009,11 +1075,11 @@ private fun TargetEditor(
             }
             "HrZone" -> {
                 val h = target as? Target.Hr
-                var zone by remember(h?.zone) { mutableStateOf(h?.zone?.toString() ?: "2") }
+                var zone by remember(stepKey) { mutableStateOf(h?.zone?.toString() ?: "2") }
                 OutlinedTextField(
                     value = zone,
                     onValueChange = {
-                        zone = it.filter(Char::isDigit).take(1)
+                        zone = it.filter { c -> c in '1'..'5' }.take(1)
                         val z = zone.toIntOrNull()?.coerceIn(1, 5) ?: 2
                         onTargetChange(Target.Hr(zone = z))
                     },
@@ -1024,8 +1090,8 @@ private fun TargetEditor(
             }
             "HrBpm" -> {
                 val h = target as? Target.Hr
-                var minBpm by remember(h?.minBpm) { mutableStateOf(h?.minBpm?.roundToInt()?.toString() ?: "140") }
-                var maxBpm by remember(h?.maxBpm) { mutableStateOf(h?.maxBpm?.roundToInt()?.toString() ?: "155") }
+                var minBpm by remember(stepKey) { mutableStateOf(h?.minBpm?.roundToInt()?.toString() ?: "140") }
+                var maxBpm by remember(stepKey) { mutableStateOf(h?.maxBpm?.roundToInt()?.toString() ?: "155") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minBpm,
@@ -1066,16 +1132,26 @@ private fun TargetEditor(
 
 @Composable
 private fun RepeatGroupCard(
+    groupKey: Any,
     group: RepeatGroup,
+    childIds: List<Long>,
     paceTargets: Map<PaceLetter, Int>,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
-    onChange: (RepeatGroup) -> Unit,
+    onChange: (RepeatGroup, List<Long>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val safeChildIds = remember(group.steps.size, childIds) {
+        if (childIds.size == group.steps.size) {
+            childIds
+        } else {
+            val base = (childIds.maxOrNull() ?: 0L)
+            List(group.steps.size) { idx -> childIds.getOrElse(idx) { base + idx + 1L } }
+        }
+    }
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
@@ -1105,13 +1181,13 @@ private fun RepeatGroupCard(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
-                    var repsText by remember(group.times) { mutableStateOf(group.times.toString()) }
+                    var repsText by remember(groupKey) { mutableStateOf(group.times.toString()) }
                     OutlinedTextField(
                         value = repsText,
                         onValueChange = {
                             repsText = it.filter(Char::isDigit).take(2)
                             val t = repsText.toIntOrNull()?.coerceIn(1, 99) ?: 1
-                            onChange(group.copy(times = t))
+                            onChange(group.copy(times = t), safeChildIds)
                         },
                         label = { Text("Repeats (×)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1121,14 +1197,14 @@ private fun RepeatGroupCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move Up")
+                    IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move Up", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move Down")
+                    IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                        Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move Down", modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -1136,7 +1212,7 @@ private fun RepeatGroupCard(
             // Optional Group Label
             OutlinedTextField(
                 value = group.label ?: "",
-                onValueChange = { onChange(group.copy(label = it.ifBlank { null })) },
+                onValueChange = { onChange(group.copy(label = it.ifBlank { null }), safeChildIds) },
                 label = { Text("Set Label (e.g. 4x800m Repeats)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -1151,34 +1227,50 @@ private fun RepeatGroupCard(
 
             group.steps.forEachIndexed { innerIndex, node ->
                 if (node is StructuredStep) {
-                    StepCard(
-                        step = node,
-                        paceTargets = paceTargets,
-                        canMoveUp = innerIndex > 0,
-                        canMoveDown = innerIndex < group.steps.lastIndex,
-                        onMoveUp = {
-                            val list = group.steps.toMutableList()
-                            val item = list.removeAt(innerIndex)
-                            list.add(innerIndex - 1, item)
-                            onChange(group.copy(steps = list))
-                        },
-                        onMoveDown = {
-                            val list = group.steps.toMutableList()
-                            val item = list.removeAt(innerIndex)
-                            list.add(innerIndex + 1, item)
-                            onChange(group.copy(steps = list))
-                        },
-                        onDelete = {
-                            val list = group.steps.toMutableList()
-                            list.removeAt(innerIndex)
-                            onChange(group.copy(steps = list))
-                        },
-                        onChange = { updated ->
-                            val list = group.steps.toMutableList()
-                            list[innerIndex] = updated
-                            onChange(group.copy(steps = list))
-                        },
-                    )
+                    val childId = safeChildIds[innerIndex]
+                    key(childId) {
+                        StepCard(
+                            stepKey = Pair(groupKey, childId),
+                            step = node,
+                            paceTargets = paceTargets,
+                            canMoveUp = innerIndex > 0,
+                            canMoveDown = innerIndex < group.steps.lastIndex,
+                            onMoveUp = {
+                                if (innerIndex <= 0 || innerIndex >= group.steps.size) return@StepCard
+                                val list = group.steps.toMutableList()
+                                val item = list.removeAt(innerIndex)
+                                list.add(innerIndex - 1, item)
+                                val ids = safeChildIds.toMutableList()
+                                val movedId = ids.removeAt(innerIndex)
+                                ids.add(innerIndex - 1, movedId)
+                                onChange(group.copy(steps = list), ids)
+                            },
+                            onMoveDown = {
+                                if (innerIndex < 0 || innerIndex >= group.steps.lastIndex) return@StepCard
+                                val list = group.steps.toMutableList()
+                                val item = list.removeAt(innerIndex)
+                                list.add(innerIndex + 1, item)
+                                val ids = safeChildIds.toMutableList()
+                                val movedId = ids.removeAt(innerIndex)
+                                ids.add(innerIndex + 1, movedId)
+                                onChange(group.copy(steps = list), ids)
+                            },
+                            onDelete = {
+                                if (innerIndex !in group.steps.indices) return@StepCard
+                                val list = group.steps.toMutableList()
+                                list.removeAt(innerIndex)
+                                val ids = safeChildIds.toMutableList()
+                                ids.removeAt(innerIndex)
+                                onChange(group.copy(steps = list), ids)
+                            },
+                            onChange = { updated ->
+                                if (innerIndex !in group.steps.indices) return@StepCard
+                                val list = group.steps.toMutableList()
+                                list[innerIndex] = updated
+                                onChange(group.copy(steps = list), safeChildIds)
+                            },
+                        )
+                    }
                 }
             }
 
@@ -1191,7 +1283,8 @@ private fun RepeatGroupCard(
                         duration = Duration.Distance(400.0),
                         target = Target.Pace(zoneLabel = "I"),
                     )
-                    onChange(group.copy(steps = group.steps + newInner))
+                    val nextId = (safeChildIds.maxOrNull() ?: 0L) + 1L
+                    onChange(group.copy(steps = group.steps + newInner), safeChildIds + nextId)
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {

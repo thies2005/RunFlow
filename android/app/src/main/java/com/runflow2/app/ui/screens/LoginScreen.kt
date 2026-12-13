@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -168,6 +169,7 @@ fun LoginScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -189,10 +191,17 @@ fun LoginScreen(
             OutlinedButton(
                 onClick = {
                     if (busy) return@OutlinedButton
+                    busy = true
                     error = null
                     container.authStore.clearOAuthError()
-                    val opened = StravaAuth.openForAuthorization(context, container.network.baseUrl)
-                    if (!opened) error = "No browser available to open Strava sign-in."
+                    scope.launch {
+                        try {
+                            val opened = StravaAuth.openForAuthorization(context, container.network.baseUrl)
+                            if (!opened) error = "Could not start Strava sign-in. Check your server connection and browser."
+                        } finally {
+                            busy = false
+                        }
+                    }
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),

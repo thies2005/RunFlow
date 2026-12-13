@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,7 +46,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,7 +128,7 @@ private val tabRoutes = tabs.map { it.route }.toSet()
 
 @Composable
 fun RunFlowRoot(container: AppContainer) {
-    val loadedSettings by container.settings.settings.collectAsState(initial = null)
+    val loadedSettings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
     val settings = loadedSettings ?: return
 
     RunFlowTheme(
@@ -147,8 +150,8 @@ fun RunFlowRoot(container: AppContainer) {
         val currentRoute = backStack?.destination?.route
 
         val snackbarHostState = remember { SnackbarHostState() }
-        val pendingCount by container.syncManager.pendingCount.collectAsState(initial = 0)
-        val syncStatus by container.syncManager.status.collectAsState()
+        val pendingCount by container.syncManager.pendingCount.collectAsStateWithLifecycle(initialValue = 0)
+        val syncStatus by container.syncManager.status.collectAsStateWithLifecycle()
 
         LaunchedEffect(syncStatus.lastMessage) {
             val msg = syncStatus.lastMessage
@@ -167,11 +170,13 @@ fun RunFlowRoot(container: AppContainer) {
         }
 
         // recording state guards navigation away from the record tab
-        val recState by container.recording.state.collectAsState()
-        val recording = recState.status != RecStatus.IDLE
+        val recState by container.recording.state.collectAsStateWithLifecycle()
+        val recording = recState.status == RecStatus.COUNTDOWN ||
+            recState.status == RecStatus.RUNNING ||
+            recState.status == RecStatus.PAUSED
 
-        val pendingOAuthCode by container.authStore.pendingOAuthCode.collectAsState()
-        val pendingOAuthError by container.authStore.pendingOAuthError.collectAsState()
+        val pendingOAuthCode by container.authStore.pendingOAuthCode.collectAsStateWithLifecycle()
+        val pendingOAuthError by container.authStore.pendingOAuthError.collectAsStateWithLifecycle()
         LaunchedEffect(container, currentRoute, pendingOAuthCode, pendingOAuthError) {
             if (currentRoute != null && (container.openSignInOnActivation ||
                     pendingOAuthCode != null || pendingOAuthError != null)) {
@@ -202,11 +207,42 @@ fun RunFlowRoot(container: AppContainer) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 Column {
+                    if (recording && currentRoute != Routes.RECORD) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { navigateTab(Routes.RECORD) }
+                                .navigationBarsPadding()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.RadioButtonChecked,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                                Text(
+                                    "Recording in progress — Tap to return",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
                     if (settings.connectionEnabled && pendingCount > 0 && !recording) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
+                                .then(if (!showBottomBar) Modifier.navigationBarsPadding() else Modifier)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -370,7 +406,7 @@ fun RunFlowRoot(container: AppContainer) {
                 }
 
                 composable(Routes.ANALYTICS) {
-                    val section by container.analyticsTargetSection.collectAsState()
+                    val section by container.analyticsTargetSection.collectAsStateWithLifecycle()
                     AnalyticsScreen(
                         container = container,
                         targetSection = section,

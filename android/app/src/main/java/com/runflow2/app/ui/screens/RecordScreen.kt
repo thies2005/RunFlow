@@ -1,6 +1,7 @@
 @file:OptIn(
     androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
     androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
 )
 
 package com.runflow2.app.ui.screens
@@ -9,12 +10,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +33,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -61,7 +66,7 @@ import com.runflow2.app.ui.components.PixelSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -101,8 +107,8 @@ fun RecordScreen(
     onOpenSaved: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val rec by container.recording.state.collectAsState()
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val rec by container.recording.state.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
     var hasLocation by remember {
@@ -114,6 +120,7 @@ fun RecordScreen(
         )
     }
     var showStopDialog by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
     val finishDialogOpen by rememberUpdatedState(showStopDialog)
     DisposableEffect(container.recording) {
         onDispose { if (finishDialogOpen) container.recording.cancelFinish() }
@@ -141,7 +148,14 @@ fun RecordScreen(
     }
     fun closeFinish() {
         showStopDialog = false
+        confirmDiscard = false
         container.recording.cancelFinish()
+    }
+
+    BackHandler(enabled = (rec.status == RecStatus.RUNNING || rec.status == RecStatus.PAUSED) && !showStopDialog) {
+        container.recording.beginFinish()
+        confirmDiscard = false
+        showStopDialog = true
     }
 
     // after a save, open the summary
@@ -203,37 +217,62 @@ fun RecordScreen(
     }
 
     if (showStopDialog) {
-        AlertDialog(
-            onDismissRequest = ::closeFinish,
-            title = { Text("Finish workout?") },
-            text = {
-                Text(
-                    "Save ${Format.distance(rec.distanceM / 1000.0, unit)} in ${Format.duration(rec.elapsedMovingSec.toLong())}?",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showStopDialog = false
-                        RecordingService.send(context, container.activationId, RecordingService.ACTION_STOP)
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                Row {
+        if (confirmDiscard) {
+            AlertDialog(
+                onDismissRequest = { confirmDiscard = false },
+                title = { Text("Discard workout?") },
+                text = {
+                    Text(
+                        "Permanently discard ${Format.distance(rec.distanceM / 1000.0, unit)} in ${Format.duration(rec.elapsedMovingSec.toLong())}?",
+                    )
+                },
+                confirmButton = {
                     TextButton(
                         onClick = {
                             showStopDialog = false
+                            confirmDiscard = false
                             RecordingService.send(context, container.activationId, RecordingService.ACTION_DISCARD)
                         },
                         colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
                     ) { Text("Discard") }
-                    TextButton(onClick = ::closeFinish) { Text("Keep going") }
-                }
-            },
-        )
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDiscard = false }) { Text("Cancel") }
+                },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = ::closeFinish,
+                title = { Text("Finish workout?") },
+                text = {
+                    Text(
+                        "Save ${Format.distance(rec.distanceM / 1000.0, unit)} in ${Format.duration(rec.elapsedMovingSec.toLong())}?",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showStopDialog = false
+                            confirmDiscard = false
+                            RecordingService.send(context, container.activationId, RecordingService.ACTION_STOP)
+                        },
+                    ) { Text("Save") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(
+                            onClick = { confirmDiscard = true },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                        ) { Text("Discard") }
+                        TextButton(onClick = ::closeFinish) { Text("Keep going") }
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -246,7 +285,7 @@ private fun RecordIdle(
     onRequestPermission: () -> Unit,
     onStart: () -> Unit,
 ) {
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val pendingWorkout = container.recording.pendingWorkoutId
     var selectedSport by remember { mutableStateOf(container.recording.selectedSportType) }
@@ -316,7 +355,7 @@ private fun RecordIdle(
                         "SWIM" to "Swim",
                         "WORKOUT" to "Strength",
                     )
-                    items(sportChoices) { (code, label) ->
+                    items(sportChoices, key = { it.first }) { (code, label) ->
                         FilterChip(
                             selected = selectedSport == code,
                             onClick = {
@@ -637,9 +676,9 @@ private fun RecordRunning(
                         val maxP = active.maxPaceSecPerKm
                         val targetP = active.targetPaceSecPerKm
                         val paceUnitLabel = if (active.isSwim) "100m" else Format.distanceUnitLabel(unit)
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (minP != null && maxP != null && minP < maxP) {
                                 InfoChip(
@@ -683,7 +722,10 @@ private fun RecordRunning(
                                     Modifier.heightIn(max = 168.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    items(rest) { step ->
+                                    itemsIndexed(
+                                        rest,
+                                        key = { index, step -> "${rec.activeStepIndex + 4 + index}_${step.kind}_${step.label}" },
+                                    ) { _, step ->
                                         UpcomingStepRow(step, unit, compact = true)
                                     }
                                 }
@@ -704,7 +746,7 @@ private fun RecordRunning(
         if (rec.laps.isNotEmpty()) {
             Text("Splits", style = MaterialTheme.typography.titleSmall)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(rec.laps) { lap ->
+                itemsIndexed(rec.laps, key = { index, lap -> "${index}_${lap.km}_${lap.durSec}" }) { _, lap ->
                     InfoChip(
                         "K${lap.km} · ${Format.pace(lap.paceSecPerKm.toDouble(), unit)}",
                         container = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -761,7 +803,10 @@ private fun RecordRunning(
 
 @Composable
 private fun MetricCell(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

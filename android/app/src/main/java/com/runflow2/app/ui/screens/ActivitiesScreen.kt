@@ -51,7 +51,7 @@ import com.runflow2.app.data.repo.RunFlowRepository
 import java.util.UUID
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,20 +77,22 @@ fun ActivitiesScreen(
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
     val scope = rememberCoroutineScope()
-    val activities by container.repository.activities.collectAsState(initial = emptyList())
-    val syncStatus by container.syncManager.status.collectAsState()
+    val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
+    val syncStatus by container.syncManager.status.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("ALL") }
     var showCreateManual by rememberSaveable { mutableStateOf(false) }
 
-    val filtered = when (filter) {
-        "RUN" -> activities.filter { it.type == "RUN" }
-        "RIDE" -> activities.filter { Format.isRideType(it.type) }
-        "SWIM" -> activities.filter { Format.isSwimType(it.type) }
-        "OTHER" -> activities.filter { it.type != "RUN" && !Format.isRideType(it.type) && !Format.isSwimType(it.type) }
-        else -> activities
+    val filtered = remember(activities, filter) {
+        when (filter) {
+            "RUN" -> activities.filter { it.type == "RUN" }
+            "RIDE" -> activities.filter { Format.isRideType(it.type) }
+            "SWIM" -> activities.filter { Format.isSwimType(it.type) }
+            "OTHER" -> activities.filter { it.type != "RUN" && !Format.isRideType(it.type) && !Format.isSwimType(it.type) }
+            else -> activities
+        }
     }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()

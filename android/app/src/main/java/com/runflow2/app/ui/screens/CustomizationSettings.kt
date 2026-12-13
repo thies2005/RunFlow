@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.runflow2.app.AppContainer
 import com.runflow2.app.core.util.DistanceUnit
 import com.runflow2.app.data.repo.*
@@ -24,13 +25,18 @@ import java.time.LocalDate
 @Composable
 internal fun CustomizationEditor(container: AppContainer, onDismiss: () -> Unit) {
     val scope = container.appScope
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
-    val activities by container.repository.activities.collectAsState(initial = emptyList())
-    val goal by container.repository.activeGoal.collectAsState(initial = null)
-    val workouts = goal?.let { container.repository.workoutsForGoal(it.id).collectAsState(initial = emptyList()).value } ?: emptyList()
+    val today = LocalDate.now()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
+    val goal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
+    val workouts = goal?.let { g ->
+        remember(container, g.id) { container.repository.workoutsForGoal(g.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList()).value
+    } ?: emptyList()
     val analytics by produceState<AnalyticsBundle?>(null, activities, settings.primaryLoadMetric, settings.ftpWatts, settings.autoEstimateFtp, settings.includeCrossTraining, settings.effectiveVo2maxCorrection) { value = container.repository.analytics(365) }
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
-    val todayEntry by container.repository.dailyEntryFlow(LocalDate.now()).collectAsState(initial = null)
+    val todayEntryFlow = remember(container, today) { container.repository.dailyEntryFlow(today) }
+    val todayEntry by todayEntryFlow.collectAsStateWithLifecycle(initialValue = null)
     val c = settings.customization
     var previewFocus by remember { mutableStateOf(DashboardWidget.EFFORT) }
     var previewSport by remember { mutableStateOf<String?>(null) }
@@ -38,7 +44,6 @@ internal fun CustomizationEditor(container: AppContainer, onDismiss: () -> Unit)
     fun focus(widget: DashboardWidget) { previewFocus = widget; previewRevision++ }
     val previewScroll = rememberScrollState()
     LaunchedEffect(previewRevision) { previewScroll.scrollTo(0) }
-    val today = LocalDate.now()
     val todayWorkouts = workouts.filter { com.runflow2.app.core.util.Format.localDate(it.scheduledDate) == today }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(topBar = { TopAppBar(title = { Text("Edit widgets") }, actions = { TextButton(onClick = onDismiss) { Text("Done") } }) }) { padding ->

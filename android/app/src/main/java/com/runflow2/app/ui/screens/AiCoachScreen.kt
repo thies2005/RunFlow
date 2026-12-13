@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,7 +60,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,16 +99,16 @@ fun AiCoachScreen(
     onLogin: () -> Unit,
     activityId: String? = null,
 ) {
-    val auth by container.authStore.state.collectAsState()
-    val settings by container.settings.settings.collectAsState(initial = com.runflow2.app.data.repo.AppSettings())
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = com.runflow2.app.data.repo.AppSettings())
     val connected = settings.connectionEnabled && settings.serverUrl.isNotBlank()
-    val streaming by container.aiCoach.streaming.collectAsState()
-    val error by container.aiCoach.error.collectAsState()
-    val lastFailedPrompt by container.aiCoach.lastFailedPrompt.collectAsState()
-    val toolStatuses by container.aiCoach.toolStatuses.collectAsState()
-    val thinkingText by container.aiCoach.thinkingText.collectAsState()
-    val sessions by container.aiCoach.sessions.collectAsState()
-    val availableModels by container.aiCoach.availableModels.collectAsState()
+    val streaming by container.aiCoach.streaming.collectAsStateWithLifecycle()
+    val error by container.aiCoach.error.collectAsStateWithLifecycle()
+    val lastFailedPrompt by container.aiCoach.lastFailedPrompt.collectAsStateWithLifecycle()
+    val toolStatuses by container.aiCoach.toolStatuses.collectAsStateWithLifecycle()
+    val thinkingText by container.aiCoach.thinkingText.collectAsStateWithLifecycle()
+    val sessions by container.aiCoach.sessions.collectAsStateWithLifecycle()
+    val availableModels by container.aiCoach.availableModels.collectAsStateWithLifecycle()
 
     val uiScope = rememberCoroutineScope()
     var sessionId by remember { mutableStateOf<String?>(null) }
@@ -117,6 +118,7 @@ fun AiCoachScreen(
     var selectedModelId by rememberSaveable { mutableStateOf<String?>(null) }
     var showModelMenu by remember { mutableStateOf(false) }
     var showSessionsSheet by remember { mutableStateOf(false) }
+    var sessionToDelete by remember { mutableStateOf<ChatSessionDto?>(null) }
 
     var chatActivity by remember { mutableStateOf<ChatTarget?>(null) }
     var activityResolved by remember(activityId) { mutableStateOf(activityId == null) }
@@ -194,13 +196,7 @@ fun AiCoachScreen(
                 }
             },
             onDelete = { toDelete ->
-                uiScope.launch {
-                    val deleted = container.aiCoach.deleteSession(toDelete.id)
-                    if (deleted && toDelete.id == sessionId) {
-                        sessionId = runCatching { container.aiCoach.ensureSession() }.getOrNull()
-                        sessionId?.let { container.aiCoach.loadHistory(it) }
-                    }
-                }
+                sessionToDelete = toDelete
             },
             onNewChat = {
                 showSessionsSheet = false
@@ -209,6 +205,36 @@ fun AiCoachScreen(
                         runCatching { container.aiCoach.newChat(forActivity = false) }
                             .onSuccess { sessionId = it }
                     }
+                }
+            },
+        )
+    }
+
+    sessionToDelete?.let { toDelete ->
+        val label = toDelete.title?.takeIf { it.isNotBlank() } ?: "this conversation"
+        AlertDialog(
+            onDismissRequest = { sessionToDelete = null },
+            title = { Text("Delete conversation?") },
+            text = { Text("Permanently delete \"$label\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sessionToDelete = null
+                        uiScope.launch {
+                            val deleted = container.aiCoach.deleteSession(toDelete.id)
+                            if (deleted && toDelete.id == sessionId) {
+                                sessionId = runCatching { container.aiCoach.ensureSession() }.getOrNull()
+                                sessionId?.let { container.aiCoach.loadHistory(it) }
+                            }
+                        }
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionToDelete = null }) {
+                    Text("Cancel")
                 }
             },
         )
@@ -266,7 +292,7 @@ fun AiCoachScreen(
                 else -> kotlinx.coroutines.flow.flowOf(emptyList())
             }
         }
-        val messages by messagesFlow.collectAsState(initial = emptyList())
+        val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
         LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length, toolStatuses.size) {
             if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -651,11 +677,11 @@ private fun ErrorRetryBanner(
                     Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onDismiss) {
                 Icon(
                     Icons.Outlined.Close,
                     contentDescription = "Dismiss error",
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }

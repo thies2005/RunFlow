@@ -2,8 +2,10 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { validateEnvironmentVariables } = await import('@/lib/config/validation')
     validateEnvironmentVariables()
-    const { startBackupScheduler } = await import('@/lib/backup/scheduler')
-    startBackupScheduler()
+    if (process.env.DISABLE_IN_APP_BACKUP !== 'true') {
+      const { startBackupScheduler } = await import('@/lib/backup/scheduler')
+      startBackupScheduler()
+    }
 
     // Self-healing database schema check: ensure recently added columns exist
     try {

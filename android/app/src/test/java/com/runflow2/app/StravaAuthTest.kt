@@ -59,12 +59,28 @@ class StravaAuthTest {
     @Test
     fun `parses a successful deep link`() {
         val result = StravaAuth.parseCallback(
-            "runflow2://auth/callback?code=abc123&state=flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f&scope=read"
+            "runflow2://auth/callback?code=pkce1.abc123&state=flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f&scope=read"
         )
         assertTrue(result is StravaAuth.Callback.Authorized)
         result as StravaAuth.Callback.Authorized
-        assertEquals("abc123", result.code)
+        assertEquals("pkce1.abc123", result.code)
         assertEquals("flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f", result.state)
+    }
+
+    @Test
+    fun `rejects raw non-pkce1 authorization codes`() {
+        assertEquals(
+            StravaAuth.Callback.Failed("invalid_code", "flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f"),
+            StravaAuth.parseCallback(
+                "runflow2://auth/callback?code=abc123&state=flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f"
+            ),
+        )
+        assertEquals(
+            StravaAuth.Callback.Failed("invalid_code", "flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f"),
+            StravaAuth.parseCallback(
+                "https://runflow.schuelken.uk/auth/app-callback?code=raw_unwrapped&state=flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f"
+            ),
+        )
     }
 
     @Test
@@ -89,18 +105,18 @@ class StravaAuthTest {
 
     @Test
     fun `decodes url-encoded code values`() {
-        val result = StravaAuth.parseCallback("runflow2://auth/callback?code=a%2Bb%3Dc")
-        assertEquals("a+b=c", (result as StravaAuth.Callback.Authorized).code)
+        val result = StravaAuth.parseCallback("runflow2://auth/callback?code=pkce1.a%2Bb%3Dc")
+        assertEquals("pkce1.a+b=c", (result as StravaAuth.Callback.Authorized).code)
     }
 
     @Test
     fun `parses the verified app link form`() {
         val result = StravaAuth.parseCallback(
-            "https://runflow.schuelken.uk/auth/app-callback?code=xyz&state=flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f&scope=read"
+            "https://runflow.schuelken.uk/auth/app-callback?code=pkce1.xyz&state=flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f&scope=read"
         )
         assertTrue(result is StravaAuth.Callback.Authorized)
         result as StravaAuth.Callback.Authorized
-        assertEquals("xyz", result.code)
+        assertEquals("pkce1.xyz", result.code)
         assertEquals("flutter_1700000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f", result.state)
     }
 
@@ -224,6 +240,7 @@ class StravaAuthTest {
     fun `legacy and truncated states never match an in-flight flow`() {
         val flow = StravaAuth.beginFlow(nowMillis = 1_000_000)
         assertFalse(StravaAuth.validateAndConsumeCallbackState("flutter_1000000", nowMillis = 1_000_500))
+        assertFalse(StravaAuth.validateAndConsumeCallbackState("flutter_1000000_${flow.nonce}", nowMillis = 1_000_500))
         assertFalse(StravaAuth.validateAndConsumeCallbackState("flutter_1000000_${flow.nonce}x", nowMillis = 1_000_500))
         assertFalse(StravaAuth.validateAndConsumeCallbackState("android_1000000_${flow.nonce}", nowMillis = 1_000_500))
         assertFalse(StravaAuth.validateAndConsumeCallbackState("", nowMillis = 1_000_500))
@@ -246,7 +263,7 @@ class StravaAuthTest {
         val flow = StravaAuth.beginFlow(nowMillis = 1_000_000)
         val consent = StravaAuth.authorizeUrl("https://runflow.schuelken.uk", flow)
         val stateParam = URLDecoder.decode(consent.substringAfterLast("state="), Charsets.UTF_8.name())
-        val link = "runflow2://auth/callback?code=abc&state=${URLEncoder.encode(stateParam, Charsets.UTF_8.name())}"
+        val link = "runflow2://auth/callback?code=pkce1.abc&state=${URLEncoder.encode(stateParam, Charsets.UTF_8.name())}"
         val parsed = StravaAuth.parseCallback(link) as StravaAuth.Callback.Authorized
         assertEquals(stateParam, parsed.state)
         assertTrue(StravaAuth.validateAndConsumeCallbackState(parsed.state, nowMillis = 1_000_100))

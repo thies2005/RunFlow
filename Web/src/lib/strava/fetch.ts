@@ -11,7 +11,7 @@
 import { getRedisClient, type RedisClient } from '@/lib/redis';
 import { MINUTE_MS } from '@/lib/constants';
 import { logger } from '@/lib/logging/logger';
-import { decryptToken } from '@/lib/crypto';
+import { tryDecryptOrPlaintext } from './oauth';
 
 const STRAVA_API_BASE = 'https://www.strava.com/api/v3';
 export const MAX_PER_PAGE = 200;
@@ -20,26 +20,6 @@ const RATE_LIMIT_WINDOW_MS = 15 * MINUTE_MS;
 const MAX_RETRIES = 3;
 
 const RATE_LIMIT_KEY = 'strava:rate_limit:requests';
-
-// SECURITY: this fallback exists ONLY as a migration read path for legacy
-// plaintext rows and is logged at error level on every use. New writes always
-// go through encryptToken() (which throws when ENCRYPTION_KEY is missing or
-// invalid) - plaintext is never written.
-function tryDecryptOrPlaintextAccessToken(token: string | null | undefined, userId: string): string | null {
-    if (!token) {
-        return null;
-    }
-
-    try {
-        return decryptToken(token);
-    } catch (error) {
-        logger.error('Serving legacy plaintext Strava access token (migration path only) - re-authenticate to encrypt it at rest', {
-            userId,
-            error: error instanceof Error ? error.message : String(error),
-        });
-        return token;
-    }
-}
 
 export interface StravaActivity {
     id: number;
@@ -324,8 +304,8 @@ export async function getStravaAthleteWeight(userId: string): Promise<number | n
         return null;
     }
 
-    // Decrypt the access token (or fallback to legacy plaintext token)
-    let accessToken: string | null = tryDecryptOrPlaintextAccessToken(account.access_token, userId);
+    // Decrypt the access token (fail closed on decryption failure)
+    let accessToken: string | null = tryDecryptOrPlaintext(account.access_token, 'access', userId);
     if (!accessToken) {
         logger.warn('Failed to decrypt Strava access token', { userId });
         return null;

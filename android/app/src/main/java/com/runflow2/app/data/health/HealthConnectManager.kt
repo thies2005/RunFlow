@@ -40,6 +40,8 @@ class HealthConnectManager(
     /** Serializes imports across Settings, SyncWorker and startup callers. */
     private val importMutex = Mutex()
 
+    internal suspend fun <T> pauseForRestore(block: suspend () -> T): T = importMutex.withLock { block() }
+
     /** Run-import read permissions: the session plus the metrics read from its window. */
     val activityPermissions = setOf(
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
@@ -317,23 +319,12 @@ class HealthConnectManager(
                 )
                 val merged = HealthConnectMapping.mergeImportedActivity(existingById, snapshot, repository.profileOnce().weightKg, access)
                 if (merged != existingById) {
-                    repository.saveActivity(merged)
-                    updated++
+                    if (repository.updateImportedActivity(existingById, merged)) updated++ else duplicates++
                 } else duplicates++
                 return@forEach
             }
-            val neighbours = repository.activitiesBetweenStart(
-                snapshot.startEpochMs - HealthConnectMapping.DUPLICATE_START_TOLERANCE_MS,
-                snapshot.startEpochMs + HealthConnectMapping.DUPLICATE_START_TOLERANCE_MS,
-            )
-            if (HealthConnectMapping.isDuplicate(snapshot, existingById, neighbours)) {
-                duplicates++
-                return@forEach
-            }
-            repository.saveActivity(
-                HealthConnectMapping.toActivityEntity(snapshot, weightKg = repository.profileOnce().weightKg)
-            )
-            imported++
+            val candidate = HealthConnectMapping.toActivityEntity(snapshot, weightKg = repository.profileOnce().weightKg)
+            if (repository.importActivityIfNew(candidate)) imported++ else duplicates++
         }
 
         val summary = if (imported == 0 && updated == 0 && duplicates == 0) "no new runs"
@@ -406,6 +397,8 @@ class HealthConnectManager(
                         HealthConnectMapping.toSleepSession(
                             startEpochMs = s.startTime.toEpochMilli(),
                             endEpochMs = s.endTime.toEpochMilli(),
+                            writer = s.metadata.dataOrigin.packageName,
+                            recordId = s.metadata.id,
                             stages = s.stages.map { st ->
                                 HcSleepStage(
                                     startEpochMs = st.startTime.toEpochMilli(),

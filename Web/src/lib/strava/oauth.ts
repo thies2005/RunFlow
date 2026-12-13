@@ -1,3 +1,4 @@
+import { checkRateLimit } from './rateLimit';
 import { prisma } from '@/lib/db';
 import { encryptToken, decryptToken } from '@/lib/crypto';
 import { logger } from '@/lib/logging/logger';
@@ -22,56 +23,40 @@ export function tryDecryptOrPlaintext(token: string | null | undefined, tokenTyp
 }
 
 export async function refreshStravaToken(userId: string): Promise<string | null> {
-    const account = await prisma.account.findFirst({
-        where: {
-            userId: userId,
-            provider: 'strava'
+    return prisma.$transaction(async tx => {
+        // Weight and sync workers on different replicas share this rotation lock.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['strava-refresh', userId])}, 0))`;
+        const account = await tx.account.findFirst({ where: { userId, provider: 'strava' } });
+        if (!account) return null;
+        if (account.expires_at && account.expires_at * 1000 > Date.now() + 300_000) {
+            return tryDecryptOrPlaintext(account.access_token, 'access', userId);
         }
-    });
-
-    if (!account?.refresh_token) {
-        return null;
-    }
-
-    const decryptedRefreshToken = tryDecryptOrPlaintext(account.refresh_token, 'refresh', userId);
-
-    if (!decryptedRefreshToken) {
-        logger.error('Failed to decrypt refresh token, forcing re-authentication', { userId });
-        return null;
-    }
-
-    if (account.expires_at && account.expires_at * 1000 > Date.now() + 5 * 60 * 1000) {
-        return tryDecryptOrPlaintext(account.access_token, 'access', userId);
-    }
-
-    const response = await fetch('https://www.strava.com/oauth/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            client_id: process.env.STRAVA_CLIENT_ID,
-            client_secret: process.env.STRAVA_CLIENT_SECRET,
-            grant_type: 'refresh_token',
-            refresh_token: decryptedRefreshToken,
-        }),
-    });
-
-    if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Failed to refresh Strava token: ${response.status} ${errorText}`);
-    }
-
-    const data = await response.json();
-
-    await prisma.account.update({
-        where: {
-            id: account.id
-        },
-        data: {
-            access_token: encryptToken(data.access_token),
-            refresh_token: encryptToken(data.refresh_token),
-            expires_at: data.expires_at,
-        },
-    });
-
-    return data.access_token;
+        const refreshToken = tryDecryptOrPlaintext(account.refresh_token, 'refresh', userId);
+        if (!refreshToken) return null;
+        const response = await fetch('https://www.strava.com/oauth/token', {
+            method: 'POST',
+            signal: AbortSignal.timeout(10_000),
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                client_id: process.env.STRAVA_CLIENT_ID,
+                client_secret: process.env.STRAVA_CLIENT_SECRET,
+                grant_type: 'refresh_token',
+                refresh_token: refreshToken,
+            }),
+        });
+        checkRateLimit(response);
+        if (!response.ok) throw new Error(`Failed to refresh Strava token: ${response.status}`);
+        const data = await response.json();
+        const saved = await tx.account.updateMany({
+            where: { id: account.id, userId, provider: 'strava', refresh_token: account.refresh_token,
+                access_token: account.access_token, expires_at: account.expires_at },
+            data: {
+                access_token: encryptToken(data.access_token),
+                refresh_token: encryptToken(data.refresh_token),
+                expires_at: data.expires_at,
+            },
+        });
+        if (!saved.count) throw new Error('Strava account changed during token refresh');
+        return data.access_token as string;
+    }, { timeout: 25_000 });
 }

@@ -15,6 +15,7 @@ jest.mock('@/lib/db', () => ({
             create: jest.fn(),
             update: jest.fn(),
         },
+        $executeRaw: jest.fn(),
         $transaction: jest.fn((fn) => fn(prisma)),
     },
 }));

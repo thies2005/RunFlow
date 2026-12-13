@@ -31,6 +31,9 @@ export type LapAvgAggregateOutputType = {
   distance: number | null
   movingTime: number | null
   totalElevationGain: number | null
+  averageHr: number | null
+  averageWatts: number | null
+  averageSpeed: number | null
 }
 
 export type LapSumAggregateOutputType = {
@@ -38,6 +41,9 @@ export type LapSumAggregateOutputType = {
   distance: number | null
   movingTime: number | null
   totalElevationGain: number | null
+  averageHr: number | null
+  averageWatts: number | null
+  averageSpeed: number | null
 }
 
 export type LapMinAggregateOutputType = {
@@ -49,6 +55,9 @@ export type LapMinAggregateOutputType = {
   distance: number | null
   movingTime: number | null
   totalElevationGain: number | null
+  averageHr: number | null
+  averageWatts: number | null
+  averageSpeed: number | null
 }
 
 export type LapMaxAggregateOutputType = {
@@ -60,6 +69,9 @@ export type LapMaxAggregateOutputType = {
   distance: number | null
   movingTime: number | null
   totalElevationGain: number | null
+  averageHr: number | null
+  averageWatts: number | null
+  averageSpeed: number | null
 }
 
 export type LapCountAggregateOutputType = {
@@ -71,6 +83,9 @@ export type LapCountAggregateOutputType = {
   distance: number
   movingTime: number
   totalElevationGain: number
+  averageHr: number
+  averageWatts: number
+  averageSpeed: number
   _all: number
 }
 
@@ -80,6 +95,9 @@ export type LapAvgAggregateInputType = {
   distance?: true
   movingTime?: true
   totalElevationGain?: true
+  averageHr?: true
+  averageWatts?: true
+  averageSpeed?: true
 }
 
 export type LapSumAggregateInputType = {
@@ -87,6 +105,9 @@ export type LapSumAggregateInputType = {
   distance?: true
   movingTime?: true
   totalElevationGain?: true
+  averageHr?: true
+  averageWatts?: true
+  averageSpeed?: true
 }
 
 export type LapMinAggregateInputType = {
@@ -98,6 +119,9 @@ export type LapMinAggregateInputType = {
   distance?: true
   movingTime?: true
   totalElevationGain?: true
+  averageHr?: true
+  averageWatts?: true
+  averageSpeed?: true
 }
 
 export type LapMaxAggregateInputType = {
@@ -109,6 +133,9 @@ export type LapMaxAggregateInputType = {
   distance?: true
   movingTime?: true
   totalElevationGain?: true
+  averageHr?: true
+  averageWatts?: true
+  averageSpeed?: true
 }
 
 export type LapCountAggregateInputType = {
@@ -120,6 +147,9 @@ export type LapCountAggregateInputType = {
   distance?: true
   movingTime?: true
   totalElevationGain?: true
+  averageHr?: true
+  averageWatts?: true
+  averageSpeed?: true
   _all?: true
 }
 
@@ -218,6 +248,9 @@ export type LapGroupByOutputType = {
   distance: number | null
   movingTime: number | null
   totalElevationGain: number | null
+  averageHr: number | null
+  averageWatts: number | null
+  averageSpeed: number | null
   _count: LapCountAggregateOutputType | null
   _avg: LapAvgAggregateOutputType | null
   _sum: LapSumAggregateOutputType | null
@@ -252,6 +285,9 @@ export type LapWhereInput = {
   distance?: Prisma.FloatNullableFilter<"Lap"> | number | null
   movingTime?: Prisma.IntNullableFilter<"Lap"> | number | null
   totalElevationGain?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageHr?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageWatts?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageSpeed?: Prisma.FloatNullableFilter<"Lap"> | number | null
   activity?: Prisma.XOR<Prisma.ActivityScalarRelationFilter, Prisma.ActivityWhereInput>
 }
 
@@ -264,6 +300,9 @@ export type LapOrderByWithRelationInput = {
   distance?: Prisma.SortOrderInput | Prisma.SortOrder
   movingTime?: Prisma.SortOrderInput | Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrderInput | Prisma.SortOrder
+  averageHr?: Prisma.SortOrderInput | Prisma.SortOrder
+  averageWatts?: Prisma.SortOrderInput | Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrderInput | Prisma.SortOrder
   activity?: Prisma.ActivityOrderByWithRelationInput
 }
 
@@ -279,6 +318,9 @@ export type LapWhereUniqueInput = Prisma.AtLeast<{
   distance?: Prisma.FloatNullableFilter<"Lap"> | number | null
   movingTime?: Prisma.IntNullableFilter<"Lap"> | number | null
   totalElevationGain?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageHr?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageWatts?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageSpeed?: Prisma.FloatNullableFilter<"Lap"> | number | null
   activity?: Prisma.XOR<Prisma.ActivityScalarRelationFilter, Prisma.ActivityWhereInput>
 }, "id">
 
@@ -291,6 +333,9 @@ export type LapOrderByWithAggregationInput = {
   distance?: Prisma.SortOrderInput | Prisma.SortOrder
   movingTime?: Prisma.SortOrderInput | Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrderInput | Prisma.SortOrder
+  averageHr?: Prisma.SortOrderInput | Prisma.SortOrder
+  averageWatts?: Prisma.SortOrderInput | Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.LapCountOrderByAggregateInput
   _avg?: Prisma.LapAvgOrderByAggregateInput
   _max?: Prisma.LapMaxOrderByAggregateInput
@@ -310,6 +355,9 @@ export type LapScalarWhereWithAggregatesInput = {
   distance?: Prisma.FloatNullableWithAggregatesFilter<"Lap"> | number | null
   movingTime?: Prisma.IntNullableWithAggregatesFilter<"Lap"> | number | null
   totalElevationGain?: Prisma.FloatNullableWithAggregatesFilter<"Lap"> | number | null
+  averageHr?: Prisma.FloatNullableWithAggregatesFilter<"Lap"> | number | null
+  averageWatts?: Prisma.FloatNullableWithAggregatesFilter<"Lap"> | number | null
+  averageSpeed?: Prisma.FloatNullableWithAggregatesFilter<"Lap"> | number | null
 }
 
 export type LapCreateInput = {
@@ -320,6 +368,9 @@ export type LapCreateInput = {
   distance?: number | null
   movingTime?: number | null
   totalElevationGain?: number | null
+  averageHr?: number | null
+  averageWatts?: number | null
+  averageSpeed?: number | null
   activity: Prisma.ActivityCreateNestedOneWithoutLapsInput
 }
 
@@ -332,6 +383,9 @@ export type LapUncheckedCreateInput = {
   distance?: number | null
   movingTime?: number | null
   totalElevationGain?: number | null
+  averageHr?: number | null
+  averageWatts?: number | null
+  averageSpeed?: number | null
 }
 
 export type LapUpdateInput = {
@@ -342,6 +396,9 @@ export type LapUpdateInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   activity?: Prisma.ActivityUpdateOneRequiredWithoutLapsNestedInput
 }
 
@@ -354,6 +411,9 @@ export type LapUncheckedUpdateInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type LapCreateManyInput = {
@@ -365,6 +425,9 @@ export type LapCreateManyInput = {
   distance?: number | null
   movingTime?: number | null
   totalElevationGain?: number | null
+  averageHr?: number | null
+  averageWatts?: number | null
+  averageSpeed?: number | null
 }
 
 export type LapUpdateManyMutationInput = {
@@ -375,6 +438,9 @@ export type LapUpdateManyMutationInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type LapUncheckedUpdateManyInput = {
@@ -386,6 +452,9 @@ export type LapUncheckedUpdateManyInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type LapListRelationFilter = {
@@ -407,6 +476,9 @@ export type LapCountOrderByAggregateInput = {
   distance?: Prisma.SortOrder
   movingTime?: Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrder
+  averageHr?: Prisma.SortOrder
+  averageWatts?: Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrder
 }
 
 export type LapAvgOrderByAggregateInput = {
@@ -414,6 +486,9 @@ export type LapAvgOrderByAggregateInput = {
   distance?: Prisma.SortOrder
   movingTime?: Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrder
+  averageHr?: Prisma.SortOrder
+  averageWatts?: Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrder
 }
 
 export type LapMaxOrderByAggregateInput = {
@@ -425,6 +500,9 @@ export type LapMaxOrderByAggregateInput = {
   distance?: Prisma.SortOrder
   movingTime?: Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrder
+  averageHr?: Prisma.SortOrder
+  averageWatts?: Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrder
 }
 
 export type LapMinOrderByAggregateInput = {
@@ -436,6 +514,9 @@ export type LapMinOrderByAggregateInput = {
   distance?: Prisma.SortOrder
   movingTime?: Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrder
+  averageHr?: Prisma.SortOrder
+  averageWatts?: Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrder
 }
 
 export type LapSumOrderByAggregateInput = {
@@ -443,6 +524,9 @@ export type LapSumOrderByAggregateInput = {
   distance?: Prisma.SortOrder
   movingTime?: Prisma.SortOrder
   totalElevationGain?: Prisma.SortOrder
+  averageHr?: Prisma.SortOrder
+  averageWatts?: Prisma.SortOrder
+  averageSpeed?: Prisma.SortOrder
 }
 
 export type LapCreateNestedManyWithoutActivityInput = {
@@ -495,6 +579,9 @@ export type LapCreateWithoutActivityInput = {
   distance?: number | null
   movingTime?: number | null
   totalElevationGain?: number | null
+  averageHr?: number | null
+  averageWatts?: number | null
+  averageSpeed?: number | null
 }
 
 export type LapUncheckedCreateWithoutActivityInput = {
@@ -505,6 +592,9 @@ export type LapUncheckedCreateWithoutActivityInput = {
   distance?: number | null
   movingTime?: number | null
   totalElevationGain?: number | null
+  averageHr?: number | null
+  averageWatts?: number | null
+  averageSpeed?: number | null
 }
 
 export type LapCreateOrConnectWithoutActivityInput = {
@@ -545,6 +635,9 @@ export type LapScalarWhereInput = {
   distance?: Prisma.FloatNullableFilter<"Lap"> | number | null
   movingTime?: Prisma.IntNullableFilter<"Lap"> | number | null
   totalElevationGain?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageHr?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageWatts?: Prisma.FloatNullableFilter<"Lap"> | number | null
+  averageSpeed?: Prisma.FloatNullableFilter<"Lap"> | number | null
 }
 
 export type LapCreateManyActivityInput = {
@@ -555,6 +648,9 @@ export type LapCreateManyActivityInput = {
   distance?: number | null
   movingTime?: number | null
   totalElevationGain?: number | null
+  averageHr?: number | null
+  averageWatts?: number | null
+  averageSpeed?: number | null
 }
 
 export type LapUpdateWithoutActivityInput = {
@@ -565,6 +661,9 @@ export type LapUpdateWithoutActivityInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type LapUncheckedUpdateWithoutActivityInput = {
@@ -575,6 +674,9 @@ export type LapUncheckedUpdateWithoutActivityInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 export type LapUncheckedUpdateManyWithoutActivityInput = {
@@ -585,6 +687,9 @@ export type LapUncheckedUpdateManyWithoutActivityInput = {
   distance?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   movingTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   totalElevationGain?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
 }
 
 
@@ -598,6 +703,9 @@ export type LapSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = ru
   distance?: boolean
   movingTime?: boolean
   totalElevationGain?: boolean
+  averageHr?: boolean
+  averageWatts?: boolean
+  averageSpeed?: boolean
   activity?: boolean | Prisma.ActivityDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["lap"]>
 
@@ -610,6 +718,9 @@ export type LapSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extension
   distance?: boolean
   movingTime?: boolean
   totalElevationGain?: boolean
+  averageHr?: boolean
+  averageWatts?: boolean
+  averageSpeed?: boolean
   activity?: boolean | Prisma.ActivityDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["lap"]>
 
@@ -622,6 +733,9 @@ export type LapSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extension
   distance?: boolean
   movingTime?: boolean
   totalElevationGain?: boolean
+  averageHr?: boolean
+  averageWatts?: boolean
+  averageSpeed?: boolean
   activity?: boolean | Prisma.ActivityDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["lap"]>
 
@@ -634,9 +748,12 @@ export type LapSelectScalar = {
   distance?: boolean
   movingTime?: boolean
   totalElevationGain?: boolean
+  averageHr?: boolean
+  averageWatts?: boolean
+  averageSpeed?: boolean
 }
 
-export type LapOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "activityId" | "index" | "startDate" | "endDate" | "distance" | "movingTime" | "totalElevationGain", ExtArgs["result"]["lap"]>
+export type LapOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "activityId" | "index" | "startDate" | "endDate" | "distance" | "movingTime" | "totalElevationGain" | "averageHr" | "averageWatts" | "averageSpeed", ExtArgs["result"]["lap"]>
 export type LapInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   activity?: boolean | Prisma.ActivityDefaultArgs<ExtArgs>
 }
@@ -661,6 +778,9 @@ export type $LapPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
     distance: number | null
     movingTime: number | null
     totalElevationGain: number | null
+    averageHr: number | null
+    averageWatts: number | null
+    averageSpeed: number | null
   }, ExtArgs["result"]["lap"]>
   composites: {}
 }
@@ -1093,6 +1213,9 @@ export interface LapFieldRefs {
   readonly distance: Prisma.FieldRef<"Lap", 'Float'>
   readonly movingTime: Prisma.FieldRef<"Lap", 'Int'>
   readonly totalElevationGain: Prisma.FieldRef<"Lap", 'Float'>
+  readonly averageHr: Prisma.FieldRef<"Lap", 'Float'>
+  readonly averageWatts: Prisma.FieldRef<"Lap", 'Float'>
+  readonly averageSpeed: Prisma.FieldRef<"Lap", 'Float'>
 }
     
 

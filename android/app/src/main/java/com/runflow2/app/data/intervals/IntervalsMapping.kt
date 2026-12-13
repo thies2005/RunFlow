@@ -13,7 +13,6 @@ import com.runflow2.app.domain.plan.structured.StepNode
 import com.runflow2.app.domain.plan.structured.StructuredStep
 import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
 import com.runflow2.app.domain.plan.structured.Target
-import com.runflow2.app.domain.plan.WorkoutMatcher
 import com.runflow2.app.data.net.Api
 import java.time.Instant
 import java.time.LocalDate
@@ -22,7 +21,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
+import com.runflow2.app.data.sync.matchesRecording
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -33,8 +32,6 @@ import kotlin.math.roundToInt
 object IntervalsMapping {
 
     private val ATHLETE_ID_REGEX = Regex("^(0|i\\d{1,12}|\\d{1,12})$")
-    const val DUPLICATE_START_TOLERANCE_MS = 2 * 60 * 1000L
-    const val DUPLICATE_TOLERANCE_RATIO = 0.10
 
     fun validateAthleteId(raw: String): String {
         val trimmed = raw.trim()
@@ -88,16 +85,8 @@ object IntervalsMapping {
         sameStartWindow: List<ActivityEntity>,
     ): Boolean {
         if (existingByIntervalsId != null) return true
-        val newSport = WorkoutMatcher.normalizeSport(mappedType)
-        val dist = dto.distance ?: 0.0
-        val moving = (dto.movingTime ?: dto.elapsedTime ?: 0).coerceAtLeast(1)
-        return sameStartWindow.any { e ->
-            if (WorkoutMatcher.normalizeSport(e.type) != newSport) return@any false
-            if (e.distanceMeters > 0.0 && dist > 0.0) {
-                abs(e.distanceMeters - dist) / max(e.distanceMeters, dist) <= DUPLICATE_TOLERANCE_RATIO
-            } else {
-                abs(e.movingTimeSec - moving).toDouble() / max(e.movingTimeSec, moving).coerceAtLeast(1) <= DUPLICATE_TOLERANCE_RATIO
-            }
+        return sameStartWindow.any {
+            it.matchesRecording(mappedType, startMs, dto.distance ?: 0.0, dto.movingTime ?: dto.elapsedTime ?: 0)
         }
     }
 
@@ -716,12 +705,15 @@ object IntervalsMapping {
                 continue
             }
 
-            val groupSteps = if (node.setRest != null) {
-                normalizedChildren + makeSetRestStep(node.setRest)
+            if (node.setRest == null) {
+                out.add(RepeatGroup(times = times, steps = normalizedChildren, label = node.label))
             } else {
-                normalizedChildren
+                // Repeat only sets followed by rest. Flatten single sets.
+                val steps = normalizedChildren + makeSetRestStep(node.setRest)
+                if (times == 2) out.addAll(steps)
+                else out.add(RepeatGroup(times = times - 1, steps = steps, label = node.label))
+                out.addAll(normalizedChildren)
             }
-            out.add(RepeatGroup(times = times, steps = groupSteps, label = node.label))
         }
         return out
     }

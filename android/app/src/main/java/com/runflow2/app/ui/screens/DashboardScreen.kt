@@ -1149,7 +1149,7 @@ fun DashboardScreen(
                     if (!pushingToIntervals) {
                         pushingToIntervals = true
                         scope.launch {
-                            val res = runCatching { container.intervalsBridge.pushSingleWorkout(liveWorkout) }
+                            val res = runCatching { container.runWorkspaceTask { container.intervalsBridge.pushSingleWorkout(liveWorkout) } }
                             pushingToIntervals = false
                             res.onSuccess { resp ->
                                 if (resp.failed == 0) {
@@ -1164,6 +1164,7 @@ fun DashboardScreen(
                                 Toast.makeText(container.appContext, msg, Toast.LENGTH_LONG).show()
                                 selectedWorkoutId = null
                             }.onFailure { err ->
+                                if (err is kotlinx.coroutines.CancellationException) throw err
                                 Toast.makeText(
                                     container.appContext,
                                     "Intervals.icu push failed: ${err.message ?: "unknown error"}",

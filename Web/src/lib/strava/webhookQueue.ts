@@ -1,3 +1,5 @@
+import { healthWrite, markFitnessDirty, ConsentWithdrawnError, LeaseExpiredError, type SyncLease } from './write';
+import { StravaRateLimitError } from './rateLimit';
 import { createHash, randomUUID } from 'node:crypto';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
 import { prisma } from '@/lib/db';
@@ -36,7 +38,7 @@ export async function enqueueStravaWebhook(
     // Merge pending changes atomically across replicas. A title update can't
     // replace pending full import work; an ambiguous same-second update also
     // uses current upstream data instead of trusting arrival order.
-    const written = await prisma.$executeRaw`
+    const written = await healthWrite(userId, undefined, tx => tx.$executeRaw`
         INSERT INTO "StravaWebhookJob" (
             "userId", "activityId", "ownerId", "eventTime", "eventKey", "kind", "title", "version", "dueAt"
         ) VALUES (${userId}, ${BigInt(activityId)}, ${ownerId}, ${BigInt(eventTime)}, ${key}, ${kind}, ${title}, ${version}, ${dueAt})
@@ -57,12 +59,16 @@ export async function enqueueStravaWebhook(
             "version" = EXCLUDED."version",
             "dueAt" = EXCLUDED."dueAt",
             "attempts" = 0,
+            "unavailableAttempts" = 0,
             "completedAt" = NULL
         WHERE "StravaWebhookJob"."eventKey" <> EXCLUDED."eventKey" AND (
             "StravaWebhookJob"."eventTime" < EXCLUDED."eventTime" OR
             ("StravaWebhookJob"."eventTime" = EXCLUDED."eventTime" AND "StravaWebhookJob"."kind" <> 'delete')
         )
-    `;
+    `).catch(error => {
+        if (error instanceof ConsentWithdrawnError) return 0;
+        throw error;
+    });
     return written > 0;
 }
 
@@ -70,8 +76,8 @@ function jobVersion(job: StravaWebhookJob) {
     return { userId: job.userId, activityId: job.activityId, version: job.version };
 }
 
-async function removeActivity(job: StravaWebhookJob): Promise<Date | null> {
-    return prisma.$transaction(async tx => {
+async function removeActivity(job: StravaWebhookJob, lease: SyncLease): Promise<Date | null> {
+    return healthWrite(job.userId, lease, async tx => {
         const where = { userId: job.userId, stravaId: job.activityId };
         const activity = await tx.activity.findFirst({ where, select: { startDate: true } });
         const date = job.fitnessFrom && activity
@@ -83,20 +89,28 @@ async function removeActivity(job: StravaWebhookJob): Promise<Date | null> {
             where: jobVersion(job), data: { fitnessFrom: date },
         });
         if (marked.count === 0) return null;
+        if (date) await markFitnessDirty(tx, job.userId, date);
         await tx.activity.deleteMany({ where });
         return date;
-    });
+    }, true);
 }
 
-async function processJob(job: StravaWebhookJob, assertLease: () => void) {
+async function processJob(job: StravaWebhookJob, assertLease: SyncLease) {
     assertLease();
-    if (job.kind === 'delete') return { startDate: await removeActivity(job) };
+    if (job.kind === 'delete') return { startDate: await removeActivity(job, assertLease) };
 
     if (job.kind === 'title' && job.title) {
-        const updated = await prisma.activity.updateMany({
-            where: { userId: job.userId, stravaId: job.activityId },
-            data: { name: job.title },
-        });
+        const title = job.title;
+        const updated = await healthWrite(job.userId, assertLease, async tx => {
+            const current = await tx.stravaWebhookJob.updateMany({
+                where: { ...jobVersion(job), completedAt: null }, data: { kind: 'title' },
+            });
+            if (!current.count) return null;
+            return tx.activity.updateMany({
+                where: { userId: job.userId, stravaId: job.activityId }, data: { name: title },
+            });
+        }, true);
+        if (!updated) return null;
         if (updated.count > 0) return { startDate: job.fitnessFrom };
         // A title update can precede initial import. Fetch the missing activity.
     }
@@ -106,21 +120,37 @@ async function processJob(job: StravaWebhookJob, assertLease: () => void) {
     } catch (error) {
         // Allow Strava's activity to become readable just after upload.
         // An activity that's still unavailable may have become private.
-        if (!(error instanceof StravaActivityUnavailableError) || job.attempts < 2) throw error;
+        if (!(error instanceof StravaActivityUnavailableError) || job.unavailableAttempts < 2) throw error;
         assertLease();
-        return { startDate: await removeActivity(job) };
+        return { startDate: await removeActivity(job, assertLease) };
     }
 }
 
-async function postpone(job: StravaWebhookJob, error: unknown) {
+async function postpone(job: StravaWebhookJob, error: unknown, lease: SyncLease) {
     const delay = Math.min(60 * 60_000, 15_000 * (2 ** Math.min(job.attempts, 8)));
     logger.warn('Strava webhook job delayed', {
         userId: job.userId, activityId: job.activityId.toString(), attempt: job.attempts + 1,
         error: error instanceof Error ? error.message : String(error),
     });
-    await prisma.stravaWebhookJob.updateMany({
-        where: jobVersion(job),
-        data: { attempts: { increment: 1 }, dueAt: new Date(Date.now() + delay) },
+    const retryAt = error instanceof StravaRateLimitError ? error.retryAt : null;
+    const exhausted = retryAt === null && job.attempts + 1 >= 8;
+    await healthWrite(job.userId, lease, async tx => {
+        await tx.stravaWebhookJob.updateMany({
+            where: { ...jobVersion(job), completedAt: null },
+            data: {
+                ...(retryAt === null ? { attempts: { increment: 1 } } : {}),
+                unavailableAttempts: error instanceof StravaActivityUnavailableError ? { increment: 1 } : 0,
+                dueAt: retryAt ?? new Date(Date.now() + delay),
+                completedAt: exhausted ? new Date() : null,
+            },
+        });
+        if (retryAt) {
+            await tx.user.update({ where: { id: job.userId }, data: { stravaRetryAt: retryAt } });
+            await tx.stravaWebhookJob.updateMany({
+                where: { userId: job.userId, completedAt: null, dueAt: { lt: retryAt } },
+                data: { dueAt: retryAt },
+            });
+        }
     });
 }
 
@@ -167,21 +197,24 @@ export async function drainStravaWebhooks(userId: string) {
                 }
                 done.push(job);
             } catch (error) {
-                await postpone(job, error);
+                if (error instanceof ConsentWithdrawnError || error instanceof LeaseExpiredError) throw error;
+                await postpone(job, error, assertLease);
+                if (error instanceof StravaRateLimitError) break;
             }
         }
         assertLease();
         try {
-            await recomputeStravaFitness(userId, modified, true);
+            await recomputeStravaFitness(userId, modified, true, assertLease);
         } catch (error) {
-            await Promise.all(done.map(job => postpone(job, error)));
+            if (error instanceof ConsentWithdrawnError || error instanceof LeaseExpiredError) throw error;
+            for (const job of done) await postpone(job, error, assertLease);
             return;
         }
         assertLease();
         if (done.length > 0) {
-            await prisma.stravaWebhookJob.updateMany({
+            await healthWrite(userId, assertLease, tx => tx.stravaWebhookJob.updateMany({
                 where: { OR: done.map(jobVersion) }, data: { completedAt: new Date(), fitnessFrom: null },
-            });
+            }));
         }
         if (feedbackIds.length > 0) {
             try {
@@ -225,6 +258,7 @@ export async function retryStravaWebhooks() {
         JOIN "User" u ON u."id" = j."userId"
         WHERE j."completedAt" IS NULL AND j."dueAt" <= CURRENT_TIMESTAMP
           AND u."stravaSyncRange" IS NULL
+          AND (u."stravaRetryAt" IS NULL OR u."stravaRetryAt" <= CURRENT_TIMESTAMP)
           AND (u."stravaSyncExpiresAt" IS NULL OR u."stravaSyncExpiresAt" <= CURRENT_TIMESTAMP)
         GROUP BY j."userId"
         ORDER BY MIN(j."dueAt")

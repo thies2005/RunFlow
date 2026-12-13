@@ -17,6 +17,8 @@ jest.mock('@/lib/db', () => ({
     },
 }));
 
+jest.mock('@/lib/health/consent-gate', () => ({ healthDataConsentWithdrawn: async () => false }));
+
 jest.mock('@/lib/crypto', () => ({
     decryptToken: jest.fn(() => 'test-api-key'),
     encryptToken: jest.fn((v: string) => `enc:${v}`),
@@ -166,7 +168,7 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
         mockSafeFetch.mockResolvedValue({
             ok: true,
             status: 200,
-            json: async () => [{ id: 'ev_1' }, { id: 'ev_2' }],
+            json: async () => [{ external_id: 'runflow-w_2' }, { external_id: 'runflow-w_1' }],
         } as Response);
         mockSyncConnection.update.mockResolvedValue({} as never);
 
@@ -191,6 +193,71 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
         const whereArg = mockWorkout.findMany.mock.calls[0][0]?.where as { OR: Array<{ scheduledDateLocal?: { gte: Date; lte: Date } }> };
         const range = whereArg.OR[0].scheduledDateLocal!;
         expect(range.lte.getTime() - range.gte.getTime()).toBe(14 * 86_400_000 - 1);
+    });
+
+    it('counts only unique requested external IDs and leaves partial batches retryable', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({
+            id: 'conn', externalAthleteId: 'i123', encryptedApiKey: 'enc:key',
+        } as never);
+        mockWorkout.findMany.mockResolvedValue(['a', 'b'].map(id => ({
+            id, description: 'Ride', workoutType: 'RIDE', sport: 'BIKE', scheduledDate: new Date(),
+        })) as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+        mockSafeFetch.mockResolvedValueOnce(Response.json([
+            { external_id: 'runflow-b' }, { external_id: 'runflow-b' }, { external_id: 'runflow-other' }, { id: 1 },
+        ])).mockResolvedValueOnce(Response.json({ unknown: true }));
+        await expect(pushUpcomingWorkoutsToIntervals('u')).resolves.toMatchObject({
+            pushed: 1, failed: 1, pushedWorkoutIds: ['b'],
+        });
+        expect(mockSyncConnection.update).toHaveBeenCalledWith(expect.objectContaining({
+            data: { lastSyncAt: expect.any(Date), lastSyncStatus: expect.stringContaining('1/2') },
+        }));
+        await expect(pushUpcomingWorkoutsToIntervals('u')).resolves.toMatchObject({
+            pushed: 0, failed: 2, pushedWorkoutIds: [],
+        });
+    });
+
+    it('does not count a user as processed when scheduled push confirms zero workouts', async () => {
+        const conn = { id: 'conn', userId: 'u', externalAthleteId: 'i123', encryptedApiKey: 'key',
+            autoPullActivities: false, autoPushWorkouts: true };
+        mockSyncConnection.findMany.mockResolvedValue([conn] as never);
+        mockSyncConnection.findUnique.mockResolvedValue(conn as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+        mockWorkout.findMany.mockResolvedValue([{
+            id: 'a', description: 'Ride', workoutType: 'RIDE', sport: 'BIKE', scheduledDate: new Date(),
+        }] as never);
+        mockSafeFetch.mockResolvedValueOnce(Response.json([]));
+        const res = await runScheduledIntervalsSync();
+        expect(res).toMatchObject({ processed: 0, failedPushes: 1, failedUsers: 1, pushedWorkouts: 0 });
+    });
+
+    it('retains wellness HTTP errors after an empty scheduled push', async () => {
+        const conn = { id: 'conn', userId: 'u', externalAthleteId: 'i123', encryptedApiKey: 'key',
+            autoPullActivities: true, autoPushWorkouts: true };
+        mockSyncConnection.findMany.mockResolvedValue([conn] as never);
+        mockSyncConnection.findUnique.mockResolvedValue(conn as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+        mockWorkout.findMany.mockResolvedValue([] as never);
+        mockSafeFetch.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(new Response(null, { status: 503 }));
+        const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            expect((await runScheduledIntervalsSync()).failedPulls).toBe(1);
+            expect(mockSyncConnection.update).toHaveBeenLastCalledWith(expect.objectContaining({
+                data: expect.objectContaining({ lastSyncStatus: expect.stringMatching(/ERROR: .*wellness.*503/) }),
+            }));
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('surfaces Run settings rate limits and leaves custom zones untouched', async () => {
+        mockSafeFetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+        await expect(ensureIntervalsRunPaceSettings('i123', 'Basic test')).rejects.toThrow(/HTTP 429/);
+        mockSafeFetch.mockResolvedValueOnce(Response.json({
+            pace_zones: [80, 100, 999], threshold_pace: 3.8, pace_units: 'MINS_KM', workout_order: 'POWER_HR_PACE',
+        }));
+        expect(await ensureIntervalsRunPaceSettings('i123', 'Basic test')).toBe(false);
+        expect(mockSafeFetch).toHaveBeenCalledTimes(2);
     });
 
     it('updates lastSyncAt on upstream failure to back off broken credentials', async () => {
@@ -460,7 +527,7 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
         expect(patchBody.threshold_pace).toBeCloseTo(1000 / 270, 3);
         expect(patchBody.pace_units).toBe('MINS_KM');
         expect(patchBody.pace_zones).toHaveLength(7);
-        expect(patchBody.workout_order).toBe('PACE_HR_POWER');
+        expect(patchBody.workout_order).toBeUndefined();
 
         // When Run pace settings are already configured, no PUT should be issued
         mockSafeFetch.mockReset();

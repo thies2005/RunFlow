@@ -175,7 +175,7 @@ fun ActivityDetailScreen(
         if (settings.connectionEnabled && a.streamsJson == null && a.serverId != null) {
             loadingStreams = true
             try {
-                container.repository.fetchAndCacheStreams(a.id, a.serverId)
+                container.runWorkspaceTask { container.repository.fetchAndCacheStreams(a.id, a.serverId) }
             } finally {
                 loadingStreams = false
             }

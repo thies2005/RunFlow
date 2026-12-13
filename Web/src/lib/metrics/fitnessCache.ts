@@ -1,3 +1,4 @@
+import { healthWrite, type SyncLease } from '@/lib/strava/write';
 
 import { prisma } from '@/lib/db';
 import { Activity } from '@/generated/prisma/browser';
@@ -70,7 +71,7 @@ export { resolveActivityEffectiveTss } from './effectiveTss';
  * @param modifiedActivities - Array of activities that were added/updated
  */
 export async function updateFitnessCache(
-    userId: string, modifiedActivities: Partial<Activity>[], throwOnError = false,
+    userId: string, modifiedActivities: Partial<Activity>[], throwOnError = false, lease?: SyncLease,
 ) {
     if (modifiedActivities.length === 0) return;
     if (await healthDataConsentWithdrawn(userId)) return;
@@ -292,9 +293,9 @@ export async function updateFitnessCache(
             const firstDate = updates[0].date;
             const lastDate = updates[updates.length - 1].date;
 
-            await prisma.$transaction([
+            await healthWrite(userId, lease, async tx => {
                 // Delete existing records in the range
-                prisma.dailyFitness.deleteMany({
+                await tx.dailyFitness.deleteMany({
                     where: {
                         userId,
                         date: {
@@ -302,13 +303,13 @@ export async function updateFitnessCache(
                             lte: lastDate
                         }
                     }
-                }),
+                });
                 // Insert calculated records
-                prisma.dailyFitness.createMany({
+                await tx.dailyFitness.createMany({
                     data: updates,
                     skipDuplicates: true
-                })
-            ]);
+                });
+            });
         }
 
         logger.info(`[FitnessCache] Updated ${updates.length} days`, {
@@ -423,7 +424,7 @@ export async function ensureFitnessCacheUpToDate(userId: string) {
             } else {
                 lastRebuildAttemptByUser.set(userId, Date.now());
                 logger.info('[FitnessCache] Poisoned/partial cache detected, rebuilding from first activity', { userId });
-                await prisma.dailyFitness.deleteMany({ where: { userId } });
+                await healthWrite(userId, undefined, tx => tx.dailyFitness.deleteMany({ where: { userId } }));
                 await updateFitnessCache(userId, [firstActivity]);
                 const rebuiltLatest = await prisma.dailyFitness.findFirst({
                     where: { userId },
@@ -524,10 +525,10 @@ export async function ensureFitnessCacheUpToDate(userId: string) {
 
         // 3. Batch Insert
         if (inputs.length > 0) {
-            await prisma.dailyFitness.createMany({
+            await healthWrite(userId, undefined, tx => tx.dailyFitness.createMany({
                 data: inputs,
                 skipDuplicates: true
-            });
+            }));
             logger.info(`[FitnessCache] Auto-filled ${inputs.length} gap days`, { userId, count: inputs.length });
         }
 

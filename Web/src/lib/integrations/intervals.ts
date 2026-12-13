@@ -6,7 +6,7 @@ import { findDuplicateActivity, lockActivityImportUser } from '@/lib/activities/
 import { autoPairActivitiesToWorkouts, type PairableActivity } from '@/lib/plans/autoPair';
 import { resolveWorkoutSport } from '@/lib/plans/structured';
 import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
-import { lockHealthDataUser, withReadinessWrite, nextReadinessTimestamp, readinessInputObject } from '@/lib/readiness/write';
+import { lockHealthDataUser, withReadinessWrite, nextReadinessTimestamp, readinessInputObject, biometricPatch, biometricValue } from '@/lib/readiness/write';
 import { parseDateOnly, isValidIsoDate, deriveReadinessState } from '@/lib/readiness/serialization';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
@@ -70,6 +70,7 @@ export async function saveIntervalsConnection(userId: string, athleteId: string,
             externalAthleteId: verified.id,
             encryptedApiKey,
             autoPullActivities: true,
+            lastSyncAt: null,
             lastSyncStatus: 'CONNECTED',
         },
         select: {
@@ -275,6 +276,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
             }
         }
 
+        let wellnessFailure: Error | undefined;
         // 2. Pull wellness (only if health data consent is not withdrawn)
         if (!(await healthDataConsentWithdrawn(userId))) {
             const wellUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/wellness?oldest=${oldest}&newest=${newest}`;
@@ -283,7 +285,10 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                 headers: { Authorization: authHeader, Accept: 'application/json' },
                 allowedUrls: INTERVALS_ALLOWED_URLS,
             });
-            if (wellRes.ok) {
+            if (!wellRes.ok) {
+                await wellRes.body?.cancel().catch(() => {});
+                wellnessFailure = new Error(`Intervals.icu wellness fetch failed (HTTP ${wellRes.status}).`);
+            } else {
                 const wellList = await wellRes.json();
                 if (Array.isArray(wellList)) {
                     for (const row of wellList) {
@@ -312,36 +317,91 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                 where: { userId_date: { userId, date } },
                             });
 
-                            // Persist biometrics (RHR/HRV/sleep) even when Intervals.icu omits composite readiness
-                            const hasBiometrics = restingHr !== null || hrv !== null || sleepSecs !== null;
-                            if (score === null && !hasBiometrics) {
-                                return false;
-                            }
+                            const mergedSleep = biometricPatch(existing?.sleepJson, 'totalDurationMinutes',
+                                sleepSecs === null ? undefined : Math.round(sleepSecs / 60), 'INTERVALS_ICU');
+                            const mergedHrv = biometricPatch(existing?.hrvJson, 'todayHrv', hrv ?? undefined, 'INTERVALS_ICU');
+                            const mergedRhr = biometricPatch(existing?.rhrJson, 'todayRhr', restingHr ?? undefined, 'INTERVALS_ICU');
+                            const previousScores = readinessInputObject(existing?.componentScores);
+                            const isForeignBiometric = (raw: Prisma.JsonValue | undefined, key: 'totalDurationMinutes' | 'todayHrv' | 'todayRhr') => {
+                                const g = readinessInputObject(raw);
+                                return g.source !== 'INTERVALS_ICU' && (g.source != null || biometricValue(g, key) !== undefined ||
+                                    (key === 'totalDurationMinutes' && ['deepMinutes', 'lightMinutes', 'remMinutes'].some(k => k in g)));
+                            };
+                            const hasForeignBiometrics = existing != null && (
+                                isForeignBiometric(existing.sleepJson, 'totalDurationMinutes') ||
+                                isForeignBiometric(existing.hrvJson, 'todayHrv') ||
+                                isForeignBiometric(existing.rhrJson, 'todayRhr')
+                            );
+                            const hasSubjective = Object.keys(readinessInputObject(existing?.subjectiveJson)).length > 0;
+                            if (existing && !mergedSleep && !mergedHrv && !mergedRhr &&
+                                (hasForeignBiometrics || score === null || previousScores.intervalsReadiness === score)) return false;
 
                             const updatedAt = nextReadinessTimestamp(existing);
-                            const mergedScores = {
-                                ...readinessInputObject(existing?.componentScores),
-                                ...(score !== null ? { intervalsReadiness: score, wearableBase: score } : {}),
-                            };
-                            const mergedSleep = sleepSecs !== null
-                                ? { ...readinessInputObject(existing?.sleepJson ?? undefined), durationMinutes: Math.round(sleepSecs / 60), source: 'INTERVALS_ICU' }
-                                : existing?.sleepJson ?? undefined;
-                            const mergedHrv = hrv !== null
-                                ? { ...readinessInputObject(existing?.hrvJson ?? undefined), rmssdMs: hrv, source: 'INTERVALS_ICU' }
-                                : existing?.hrvJson ?? undefined;
-                            const mergedRhr = restingHr !== null
-                                ? { ...readinessInputObject(existing?.rhrJson ?? undefined), restingHrBpm: restingHr, source: 'INTERVALS_ICU' }
-                                : existing?.rhrJson ?? undefined;
-
+                            const mergedScores = score === null ? {} : { intervalsReadiness: score, wearableBase: score };
                             if (existing) {
+                                let scoreUpdate: {
+                                    compositeScore: number;
+                                    state: string;
+                                    confidence: string;
+                                    componentScores: Prisma.InputJsonObject;
+                                    reasons: string[];
+                                    computedAt: Date | null;
+                                };
+                                if (hasForeignBiometrics) {
+                                    // Foreign biometrics exist; invalidate stale score instead of clobbering with raw Intervals score.
+                                    scoreUpdate = {
+                                        compositeScore: 0,
+                                        state: 'unavailable',
+                                        confidence: 'unavailable',
+                                        componentScores: {},
+                                        reasons: [],
+                                        computedAt: null,
+                                    };
+                                } else if (hasSubjective && typeof previousScores.subjective === 'number') {
+                                    if (score !== null) {
+                                        const blended = Math.round(score * 0.6 + previousScores.subjective * 0.4);
+                                        const blendedState = deriveReadinessState(blended);
+                                        scoreUpdate = {
+                                            compositeScore: blended,
+                                            state: blendedState,
+                                            confidence: 'HIGH',
+                                            componentScores: { ...previousScores, intervalsReadiness: score, wearableBase: score },
+                                            reasons: [`Morning check-in readiness: ${blended}/100 (${blendedState})`],
+                                            computedAt: updatedAt,
+                                        };
+                                    } else {
+                                        const subjOnly = Math.round(previousScores.subjective);
+                                        const subjState = deriveReadinessState(subjOnly);
+                                        const nextScores = { ...previousScores };
+                                        delete nextScores.intervalsReadiness;
+                                        delete nextScores.wearableBase;
+                                        scoreUpdate = {
+                                            compositeScore: subjOnly,
+                                            state: subjState,
+                                            confidence: 'LOW',
+                                            componentScores: nextScores,
+                                            reasons: [`Morning check-in readiness: ${subjOnly}/100 (${subjState})`],
+                                            computedAt: updatedAt,
+                                        };
+                                    }
+                                } else {
+                                    scoreUpdate = {
+                                        compositeScore: score ?? 0,
+                                        state: state ?? 'unavailable',
+                                        confidence: score === null ? 'unavailable' : 'HIGH',
+                                        componentScores: mergedScores,
+                                        reasons: score === null ? [] : [`Synced from Intervals.icu wellness (${score}/100)`],
+                                        computedAt: score === null ? null : updatedAt,
+                                    };
+                                }
                                 await tx.dailyReadinessRecord.update({
                                     where: { userId_date: { userId, date } },
                                     data: {
-                                        ...(score !== null && state !== null ? { compositeScore: score, state, componentScores: mergedScores } : {}),
+                                        ...scoreUpdate,
                                         ...(mergedSleep !== undefined ? { sleepJson: mergedSleep } : {}),
                                         ...(mergedHrv !== undefined ? { hrvJson: mergedHrv } : {}),
                                         ...(mergedRhr !== undefined ? { rhrJson: mergedRhr } : {}),
-                                        ...(restingHr !== null ? { restingHr } : {}),
+                                        ...(mergedRhr ? { restingHr } : {}),
                                         syncedAt: updatedAt,
                                         updatedAt,
                                     },
@@ -364,7 +424,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                                         ...(mergedSleep !== undefined ? { sleepJson: mergedSleep } : {}),
                                         ...(mergedHrv !== undefined ? { hrvJson: mergedHrv } : {}),
                                         ...(mergedRhr !== undefined ? { rhrJson: mergedRhr } : {}),
-                                        ...(restingHr !== null ? { restingHr } : {}),
+                                        ...(mergedRhr ? { restingHr } : {}),
                                         ...(hasScore ? { computedAt: updatedAt } : {}),
                                         syncedAt: updatedAt,
                                         updatedAt,
@@ -389,6 +449,9 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
         if (pairable.length > 0 || wellnessSynced > 0) {
             await invalidateUserDashboardCache(userId).catch(() => {});
         }
+
+        // Finish pairing and cache invalidation for activities already written.
+        if (wellnessFailure) throw wellnessFailure;
 
         await prisma.syncConnection.update({
             where: { id: conn.id },
@@ -531,9 +594,8 @@ const DEFAULT_RUN_PACE_ZONES = [77.5, 87.7, 94.3, 100.0, 103.4, 111.5, 999.0];
 const DEFAULT_RUN_PACE_ZONE_NAMES = ['Zone 1', 'Zone 2', 'Zone 3', 'Zone 4', 'Zone 5a', 'Zone 5b', 'Zone 5c'];
 
 /**
- * Best-effort auto-provisioning of Intervals.icu Run pace settings (`threshold_pace`,
- * `pace_units`, `pace_zones`, and `workout_order`) when missing or defaulted to POWER
- * without a running FTP. Intervals.icu's Huawei Health exporter rejects pace-targeted
+ * Auto-provisioning of Intervals.icu Run pace settings (`threshold_pace`,
+ * `pace_units`, `pace_zones`, and `workout_order`) when missing. Intervals.icu's Huawei Health exporter rejects pace-targeted
  * Run workouts with "Workout has no suitable steps" unless Run pace zones are configured.
  * Never overwrites user-configured zones or thresholds.
  */
@@ -551,7 +613,7 @@ export async function ensureIntervalsRunPaceSettings(
         });
         if (!getRes.ok) {
             await getRes.body?.cancel().catch(() => {});
-            return false;
+            throw new Error(`Intervals.icu Run pace settings fetch failed (HTTP ${getRes.status}).`);
         }
         const current = (await getRes.json().catch(() => null)) as {
             threshold_pace?: number | null;
@@ -561,7 +623,9 @@ export async function ensureIntervalsRunPaceSettings(
             ftp?: number | null;
             workout_order?: string | null;
         } | null;
-        if (!current || typeof current !== 'object') return false;
+        if (!current || typeof current !== 'object' || Array.isArray(current)) {
+            throw new Error('Intervals.icu Run pace settings response was invalid.');
+        }
 
         const patch: Record<string, unknown> = {};
         if (!current.threshold_pace || current.threshold_pace <= 0) {
@@ -572,15 +636,15 @@ export async function ensureIntervalsRunPaceSettings(
         if (!current.pace_units || current.pace_units === 'NONE') {
             patch.pace_units = 'MINS_KM';
         }
-        if (!Array.isArray(current.pace_zones) || current.pace_zones.length < 5) {
+        if (current.pace_zones == null || current.pace_zones.length === 0) {
             patch.pace_zones = DEFAULT_RUN_PACE_ZONES;
-            if (!Array.isArray(current.pace_zone_names) || current.pace_zone_names.length < 5) {
+            if (current.pace_zone_names == null || current.pace_zone_names.length === 0) {
                 patch.pace_zone_names = DEFAULT_RUN_PACE_ZONE_NAMES;
             }
         }
         const hasRunFtp = typeof current.ftp === 'number' && current.ftp > 0;
         const order = current.workout_order ?? '';
-        if (!hasRunFtp && (!order || order.startsWith('POWER_'))) {
+        if (!hasRunFtp && !order) {
             patch.workout_order = 'PACE_HR_POWER';
         }
 
@@ -598,9 +662,13 @@ export async function ensureIntervalsRunPaceSettings(
             allowedUrls: INTERVALS_ALLOWED_URLS,
         });
         await putRes.body?.cancel().catch(() => {});
-        return putRes.ok;
-    } catch {
-        return false;
+        if (!putRes.ok) {
+            throw new Error(`Intervals.icu Run pace settings update failed (HTTP ${putRes.status}).`);
+        }
+        return true;
+    } catch (err) {
+        if (err instanceof Error && err.message.startsWith('Intervals.icu Run pace settings')) throw err;
+        throw new Error('Intervals.icu Run pace settings unavailable. Push deferred.');
     }
 }
 
@@ -740,7 +808,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
 export async function pushUpcomingWorkoutsToIntervals(
     userId: string,
     daysAhead = 14,
-    options?: { requireAutoPush?: boolean }
+    options?: { requireAutoPush?: boolean; pullFailure?: string }
 ): Promise<{ pushed: number; failed: number; total: number; daysAhead: number; pushedWorkoutIds: string[] }> {
     const conn = await prisma.syncConnection.findUnique({
         where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
@@ -790,10 +858,12 @@ export async function pushUpcomingWorkoutsToIntervals(
         take: 60,
     });
 
+    const pullError = options?.pullFailure ? `${options.pullFailure}; ` : '';
+    const successStatus = pullError ? `ERROR: ${pullError}push succeeded` : 'OK';
     if (workouts.length === 0) {
         await prisma.syncConnection.update({
             where: { id: conn.id },
-            data: { lastSyncAt: new Date(), lastSyncStatus: 'OK' },
+            data: { lastSyncAt: new Date(), lastSyncStatus: successStatus },
         });
         return { pushed: 0, failed: 0, total: 0, daysAhead: boundedDays, pushedWorkoutIds: [] };
     }
@@ -803,11 +873,10 @@ export async function pushUpcomingWorkoutsToIntervals(
     const endpoint = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events/bulk?upsert=true`;
     const trainingPaces = await resolveAthleteTrainingPaces(userId);
     const payloads = workouts.map((w) => buildIntervalsEventPayload(w, trainingPaces));
-    if (payloads.some((p) => p.type === 'Run' && p.target === 'PACE')) {
-        await ensureIntervalsRunPaceSettings(athleteId, buildAuthHeader(apiKey), trainingPaces);
-    }
-
     try {
+        if (payloads.some((p) => p.type === 'Run' && p.target === 'PACE')) {
+            await ensureIntervalsRunPaceSettings(athleteId, buildAuthHeader(apiKey), trainingPaces);
+        }
         const res = await safeFetch(endpoint, {
             method: 'POST',
             headers: {
@@ -820,46 +889,32 @@ export async function pushUpcomingWorkoutsToIntervals(
         });
         if (!res.ok) {
             await res.body?.cancel().catch(() => {});
-            const safeMsg = `Intervals.icu workout push failed (HTTP ${res.status}).`;
-            await prisma.syncConnection.update({
-                where: { id: conn.id },
-                data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${safeMsg}` },
-            }).catch(() => {});
-            throw new Error(safeMsg);
+            throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
         }
-        const created = await res.json().catch(() => []);
-        const pushed = Array.isArray(created) ? created.length : workouts.length;
-        const failed = Math.max(0, workouts.length - pushed);
-
+        const created: unknown = await res.json().catch(() => null);
+        const acknowledged = new Set(Array.isArray(created) ? created.map(event => event?.external_id) : []);
+        const pushedWorkoutIds = workouts
+            .filter((_, index) => acknowledged.has(payloads[index].external_id))
+            .map(workout => workout.id);
+        const pushed = pushedWorkoutIds.length;
+        const failed = workouts.length - pushed;
         await prisma.syncConnection.update({
             where: { id: conn.id },
             data: {
                 lastSyncAt: new Date(),
-                lastSyncStatus: failed > 0 ? `ERROR: Pushed ${pushed}/${workouts.length} workouts (${failed} failed)` : 'OK',
+                lastSyncStatus: failed
+                    ? `ERROR: ${pullError}Confirmed ${pushed}/${workouts.length} workouts`
+                    : successStatus,
             },
         });
-
-        const pushedWorkoutIds = Array.isArray(created)
-            ? created
-                .map((ev) => (ev && typeof ev === 'object' ? (ev as { external_id?: unknown }).external_id : null))
-                .filter((ext): ext is string => typeof ext === 'string' && ext.startsWith('runflow-'))
-                .map((ext) => ext.slice('runflow-'.length))
-            : [];
-        return {
-            pushed,
-            failed,
-            total: workouts.length,
-            daysAhead: boundedDays,
-            pushedWorkoutIds: pushedWorkoutIds.length > 0 ? pushedWorkoutIds : (pushed > 0 ? workouts.map((w) => w.id) : []),
-        };
+        return { pushed, failed, total: workouts.length, daysAhead: boundedDays, pushedWorkoutIds };
     } catch (err) {
-        if (err instanceof Error && err.message.startsWith('Intervals.icu')) {
-            throw err;
-        }
-        const safeMsg = 'Intervals.icu workout push failed.';
+        const safeMsg = err instanceof Error && err.message.startsWith('Intervals.icu')
+            ? err.message.slice(0, 160)
+            : 'Intervals.icu workout push failed.';
         await prisma.syncConnection.update({
             where: { id: conn.id },
-            data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${safeMsg}` },
+            data: { lastSyncAt: new Date(), lastSyncStatus: `ERROR: ${pullError}${safeMsg}` },
         }).catch(() => {});
         throw new Error(safeMsg);
     }
@@ -905,6 +960,7 @@ export async function runScheduledIntervalsAutoPush(options?: {
             const res = await pushUpcomingWorkoutsToIntervals(conn.userId, daysAhead, { requireAutoPush: true });
             processed++;
             pushedWorkouts += res.pushed;
+            if (res.failed > 0) failedUsers++;
         } catch (err) {
             failedUsers++;
             console.error(`Scheduled Intervals.icu auto-push failed for user ${conn.userId}:`, err);
@@ -979,6 +1035,7 @@ export async function runScheduledIntervalsSync(options?: {
     for (const conn of connections) {
         let userSucceeded = false;
         let userFailed = false;
+        let pullFailure: string | undefined;
 
         if (conn.autoPullActivities) {
             try {
@@ -989,6 +1046,8 @@ export async function runScheduledIntervalsSync(options?: {
                 userSucceeded = true;
             } catch (err) {
                 failedPulls++;
+                pullFailure = err instanceof Error && err.message.startsWith('Intervals.icu')
+                    ? err.message.slice(0, 160) : 'Pull failed';
                 userFailed = true;
                 console.error(`Scheduled Intervals.icu pull failed for user ${conn.userId}:`, err);
             }
@@ -996,9 +1055,13 @@ export async function runScheduledIntervalsSync(options?: {
 
         if (conn.autoPushWorkouts) {
             try {
-                const pushRes = await pushUpcomingWorkoutsToIntervals(conn.userId, daysAhead, { requireAutoPush: true });
+                const pushRes = await pushUpcomingWorkoutsToIntervals(conn.userId, daysAhead, { requireAutoPush: true, pullFailure });
+                if (pushRes.failed > 0) {
+                    failedPushes++;
+                    userFailed = true;
+                }
                 pushedWorkouts += pushRes.pushed;
-                userSucceeded = true;
+                if (pushRes.pushed > 0 || pushRes.failed === 0) userSucceeded = true;
             } catch (err) {
                 failedPushes++;
                 userFailed = true;

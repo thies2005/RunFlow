@@ -21,9 +21,9 @@ import kotlin.math.roundToInt
 internal const val READINESS_CONTRACT_HEADER = "Readiness-Conditional-Writes"
 
 private enum class Input(val group: String, val key: String, val legacyKey: String? = null) {
-    RHR("rhrJson", "todayRhr"),
-    HRV("hrvJson", "todayHrv"),
-    SLEEP("sleepJson", "totalDurationMinutes"),
+    RHR("rhrJson", "todayRhr", "restingHrBpm"),
+    HRV("hrvJson", "todayHrv", "rmssdMs"),
+    SLEEP("sleepJson", "totalDurationMinutes", "durationMinutes"),
     DEEP("sleepJson", "deepMinutes"),
     REM("sleepJson", "remMinutes"),
     LIGHT("sleepJson", "lightMinutes"),
@@ -120,6 +120,14 @@ internal fun DailyEntryEntity.rebaseManualEdit(formBase: DailyEntryEntity?, curr
 private fun DailyEntryEntity.withoutScore() =
     copy(score = null, state = null, confidence = null, componentScoresJson = null)
 
+private fun ServerReadinessDto.source(field: Input): String? =
+    when ((group(field.group)?.get("source") as? JsonPrimitive)?.contentOrNull?.uppercase()) {
+        "WEB_CHECKIN", "MANUAL" -> "manual"
+        "HC", "HEALTH_CONNECT" -> "hc"
+        "INTERVALS_ICU" -> "intervals"
+        else -> if (Input.entries.any { it.group == field.group && input(it).valueOrAbsent() != null }) "sync" else null
+    }
+
 private fun ServerReadinessDto.toDailyEntry(): DailyEntryEntity? {
     if (date.length != 10 || runCatching { LocalDate.parse(date) }.isFailure) return null
     val scoreState = ReadinessJson.readinessStateFromWire(state)
@@ -129,9 +137,9 @@ private fun ServerReadinessDto.toDailyEntry(): DailyEntryEntity? {
         restingHr = null, hrvMs = null, sleepMinutes = null, deepMinutes = null,
         remMinutes = null, lightMinutes = null, exhaustionLevel = null, muscleSoreness = null,
         stressLevel = null, note = null,
-        sourceRhr = if (input(Input.RHR).valueOrAbsent() != null) "sync" else null,
-        sourceHrv = if (input(Input.HRV).valueOrAbsent() != null) "sync" else null,
-        sourceSleep = if (Input.entries.any { it.group == "sleepJson" && input(it).valueOrAbsent() != null }) "sync" else null,
+        sourceRhr = source(Input.RHR),
+        sourceHrv = source(Input.HRV),
+        sourceSleep = source(Input.SLEEP),
         updatedAt = Api.parseInstant(updatedAt) ?: 0L,
         score = if (available) compositeScore else null,
         state = if (available) scoreState.wireName else null,
@@ -195,6 +203,12 @@ internal fun reconcileReadiness(
 
     val base = previous?.base
     val localChanges = Input.entries.filter { local.input(it) != base.input(it).valueOrAbsent() }
+    // A recomputation can be the only pending edit. Its cache is valid
+    // against the same revision, even if all of the raw fields match.
+    if (previous != null && base == remote && localChanges.isEmpty() && !previous.conflict &&
+        (local.score != remoteEntry?.score || local.state != remoteEntry?.state ||
+            local.confidence != remoteEntry?.confidence || local.componentScoresJson != remoteEntry?.componentScoresJson)
+    ) return local
     val overlaps = localChanges.filter {
         val current = remote.input(it)
         current != base.input(it) && current.valueOrAbsent() != local.input(it)
@@ -217,7 +231,9 @@ internal fun reconcileReadiness(
     return if (matchesRemote) materialized.copy(
         score = remoteEntry?.score, state = remoteEntry?.state, confidence = remoteEntry?.confidence,
         componentScoresJson = remoteEntry?.componentScoresJson,
-    ) else materialized.withoutScore()
+    ) else if (Input.entries.all { local.input(it) == materialized.input(it) }) {
+        materialized
+    } else materialized.withoutScore()
 }
 
 /** A response can acknowledge the sent inputs while a newer local edit stays dirty. */
@@ -269,7 +285,19 @@ internal fun readinessWriteBody(
         for (field in changed) {
             val value = entry.input(field) ?: JsonNull
             merged[field.key] = value
-            field.legacyKey?.takeIf(merged::containsKey)?.let { merged[it] = value }
+            field.legacyKey?.let { merged[it] = value }
+        }
+        if (changed.isNotEmpty()) {
+            val source = when (name) {
+                "rhrJson" -> entry.sourceRhr
+                "hrvJson" -> entry.sourceHrv
+                "sleepJson" -> entry.sourceSleep
+                else -> null
+            }
+            when (source) {
+                "manual", "hc" -> merged["source"] = JsonPrimitive(source)
+                "intervals" -> merged["source"] = JsonPrimitive("INTERVALS_ICU")
+            }
         }
         result[name] = JsonObject(merged)
     }
@@ -286,3 +314,7 @@ private val derivedKeys = mapOf(
 internal fun DailyEntryEntity.cachedComponentScores(): Map<String, ComponentScoreJson> =
     componentScoresJson?.let { ReadinessJson.decodePayload("""{"componentScores":$it}""") }?.componentScores
         ?: emptyMap()
+
+// Rotate after attempted days, including 409s and permanent per-day failures.
+internal fun readinessBatch(entries: List<DailyEntryEntity>, after: String?, limit: Int) =
+    entries.sortedWith(compareBy({ after != null && it.date <= after }, { it.date })).take(limit)

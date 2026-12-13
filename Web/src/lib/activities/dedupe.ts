@@ -88,7 +88,8 @@ export function isSameActivityFingerprint(
 
 export async function findDuplicateActivity(
     tx: Prisma.TransactionClient,
-    fp: DedupeFingerprint
+    fp: DedupeFingerprint,
+    options: { excludeMobileCreates?: boolean; requireUnique?: boolean } = {},
 ): Promise<DuplicateMatch | null> {
     const startMs = fp.startDate.getTime();
     if (!Number.isFinite(startMs)) {
@@ -104,6 +105,9 @@ export async function findDuplicateActivity(
         where: {
             userId: fp.userId,
             type: typeFilter,
+            ...(options.excludeMobileCreates && {
+                NOT: { source: 'HEALTH_CONNECT', mobileReceipts: { some: { createdHere: true } } },
+            }),
             startDate: {
                 gte: new Date(startMs - FIVE_MINUTES_MS),
                 lte: new Date(startMs + FIVE_MINUTES_MS),
@@ -119,6 +123,10 @@ export async function findDuplicateActivity(
         },
     });
 
+    if (options.requireUnique) {
+        const matches = candidates.filter(candidate => isSameActivityFingerprint(fp, candidate));
+        return matches.length === 1 ? matches[0] : null;
+    }
     for (const candidate of candidates) {
         if (isSameActivityFingerprint(fp, candidate)) {
             return candidate;

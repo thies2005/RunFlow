@@ -64,7 +64,7 @@ export interface ActivityData {
     hrZone6Time: number;
     hrZone7Time: number;
     rawJson: Prisma.InputJsonValue;
-    streams: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput;
+    streams?: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput;
     trainingType: WorkoutType;
     averageWatts: number | null;
     weightedAverageWatts: number | null;

@@ -174,6 +174,26 @@ class HealthConnectDailyTest {
         assertEquals(7 * 60, s.totalMinutes)
     }
 
+    @Test
+    fun `writer precedence clips stages and leaves unique tails independent of input order`() {
+        val start = ms("2026-10-06", 23)
+        val hour = 3_600_000L
+        val first = HealthConnectMapping.toSleepSession(start, start + 4 * hour,
+            listOf(HcSleepStage(start - hour, start + 5 * hour, HcSleepStageKind.DEEP)), "a", "1")
+        val second = HealthConnectMapping.toSleepSession(start + 2 * hour, start + 6 * hour,
+            listOf(HcSleepStage(start + 2 * hour, start + 6 * hour, HcSleepStageKind.REM)), "b", "2")
+        val sessions = listOf(second, first, second)
+        val expected = mapOf(LocalDate.parse("2026-10-07") to HcSleepAggregate(360, 240, 120, 0))
+        assertEquals(expected, HealthConnectMapping.aggregateSleep(sessions, utc))
+        assertEquals(expected, HealthConnectMapping.aggregateSleep(sessions.distinct().reversed(), utc))
+    }
+
+    @Test
+    fun `duplicate naps cannot meet the night threshold`() {
+        val nap = HealthConnectMapping.toSleepSession(0, 120 * 60_000L, emptyList(), "a")
+        assertTrue(HealthConnectMapping.aggregateSleep(listOf(nap, nap.copy(writer = "b")), utc).isEmpty())
+    }
+
     // ---- sleep: nap filter ----
 
     @Test
@@ -538,5 +558,55 @@ class HealthConnectDailyTest {
         assertEquals(existing, merged)
         assertTrue(merged.dirty)
         assertEquals(1_234, merged.updatedAt)
+    }
+
+    @Test
+    fun `enveloping OTHER sleep stage does not wipe out DEEP REM LIGHT stages`() {
+        val wake = LocalDate.parse("2026-10-07")
+        val session = HealthConnectMapping.toSleepSession(
+            startEpochMs = ms("2026-10-06", 23, 0),
+            endEpochMs = ms("2026-10-07", 7, 0),
+            stages = listOf(
+                HcSleepStage(ms("2026-10-06", 23, 0), ms("2026-10-07", 7, 0), HcSleepStageKind.OTHER),
+                HcSleepStage(ms("2026-10-06", 23, 0), ms("2026-10-07", 1, 0), HcSleepStageKind.DEEP),
+                HcSleepStage(ms("2026-10-07", 1, 0), ms("2026-10-07", 3, 0), HcSleepStageKind.REM),
+                HcSleepStage(ms("2026-10-07", 3, 0), ms("2026-10-07", 7, 0), HcSleepStageKind.LIGHT),
+            ),
+            writer = "com.garmin.android.apps.connectmobile",
+            recordId = "garmin-1",
+        )
+        val agg = HealthConnectMapping.aggregateSleep(listOf(session), utc)[wake]!!
+        assertEquals(480, agg.sleepMinutes)
+        assertEquals(120, agg.deepMinutes)
+        assertEquals(120, agg.remMinutes)
+        assertEquals(240, agg.lightMinutes)
+    }
+
+    @Test
+    fun `staged watch writer beats alphabetically earlier stage-less writer`() {
+        val wake = LocalDate.parse("2026-10-07")
+        val stageLess = HealthConnectMapping.toSleepSession(
+            startEpochMs = ms("2026-10-06", 23, 0),
+            endEpochMs = ms("2026-10-07", 7, 0),
+            stages = emptyList(),
+            writer = "com.android.deskclock",
+            recordId = "clock-1",
+        )
+        val watch = HealthConnectMapping.toSleepSession(
+            startEpochMs = ms("2026-10-06", 23, 0),
+            endEpochMs = ms("2026-10-07", 7, 0),
+            stages = listOf(
+                HcSleepStage(ms("2026-10-06", 23, 0), ms("2026-10-07", 1, 0), HcSleepStageKind.DEEP),
+                HcSleepStage(ms("2026-10-07", 1, 0), ms("2026-10-07", 3, 0), HcSleepStageKind.REM),
+                HcSleepStage(ms("2026-10-07", 3, 0), ms("2026-10-07", 7, 0), HcSleepStageKind.LIGHT),
+            ),
+            writer = "com.garmin.android.apps.connectmobile",
+            recordId = "garmin-1",
+        )
+        val agg = HealthConnectMapping.aggregateSleep(listOf(stageLess, watch), utc)[wake]!!
+        assertEquals(480, agg.sleepMinutes)
+        assertEquals(120, agg.deepMinutes)
+        assertEquals(120, agg.remMinutes)
+        assertEquals(240, agg.lightMinutes)
     }
 }

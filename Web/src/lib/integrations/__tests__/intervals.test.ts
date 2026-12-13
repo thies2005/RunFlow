@@ -62,6 +62,26 @@ describe('Intervals.icu integration helpers', () => {
         expect(text.match(/- Recovery 3m 50% intensity=rest/g)).toHaveLength(2);
     });
 
+    it.each([2, 4])('rests only between %i multi-step sets', (times) => {
+        const text = formatWorkoutForIntervals({
+            description: 'Over-Unders', workoutType: 'RIDE_INTERVALS', sport: 'BIKE',
+            structuredSteps: {
+                version: 2, source: 'builder', sport: 'BIKE',
+                steps: [{
+                    kind: 'repeat', times, setRest: { type: 'time', seconds: 180 },
+                    steps: [
+                        { kind: 'work', label: 'Under', duration: { type: 'time', seconds: 120 }, target: { type: 'power', ftpPercent: 95 } },
+                        { kind: 'work', label: 'Over', duration: { type: 'time', seconds: 60 }, target: { type: 'power', ftpPercent: 105 } },
+                    ],
+                }],
+            },
+        });
+        expect(text.startsWith('3x\n')).toBe(times === 4);
+        expect(text).not.toContain('1x');
+        expect(text.match(/- Recovery 3m/g)).toHaveLength(1);
+        expect(text.endsWith('- Over 1m 105%')).toBe(true);
+    });
+
     it('formats Swim ranges with /100m on both bounds, deduplicates min==max, and locks Swim to pace mode', () => {
         const text = formatWorkoutForIntervals({
             description: 'Swim Parity',

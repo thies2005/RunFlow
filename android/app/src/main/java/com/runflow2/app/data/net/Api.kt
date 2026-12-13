@@ -640,6 +640,8 @@ data class PatchWorkoutRequest(
      * and [toWireBody] expands it. Only the wire body is ever sent.
      */
     val clearAdaptationType: Boolean = false,
+    /** Outbox-only field mask for edits queued behind a Move. */
+    val editedFields: Set<String>? = null,
     // ---- revisioned workout edits ----
     val expectedPlanRevision: Int? = null,
     val expectedWorkoutRevision: Int? = null,
@@ -655,7 +657,7 @@ data class PatchWorkoutRequest(
 fun PatchWorkoutRequest.toWireBody(): kotlinx.serialization.json.JsonObject {
     // encodeDefaults=false keeps the outbox-only marker off the wire once it
     // is back at its default
-    val source = if (clearAdaptationType) copy(clearAdaptationType = false) else this
+    val source = copy(clearAdaptationType = false, editedFields = null)
     val fields = Api.json.encodeToJsonElement(PatchWorkoutRequest.serializer(), source)
         as kotlinx.serialization.json.JsonObject
     val body = LinkedHashMap(fields)
@@ -664,6 +666,10 @@ fun PatchWorkoutRequest.toWireBody(): kotlinx.serialization.json.JsonObject {
     }
     if (clearAdaptationType && adaptationType == null) {
         body["adaptationType"] = kotlinx.serialization.json.JsonNull
+    }
+    editedFields?.let { mask ->
+        body.keys.retainAll(mask + setOf("expectedPlanRevision", "expectedWorkoutRevision"))
+        mask.forEach { body.putIfAbsent(it, kotlinx.serialization.json.JsonNull) }
     }
     return kotlinx.serialization.json.JsonObject(body)
 }
@@ -1085,7 +1091,13 @@ interface RunFlowApi {
     suspend fun activityChanges(@Query("cursor") cursor: String? = null): ActivityChangesResponse
 
     @POST("/api/mobile/v1/activities")
-    suspend fun createActivity(@Body body: CreateActivityRequest): ActivityWrapper
+    suspend fun createActivity(
+        @Body body: CreateActivityRequest,
+        @Header("Idempotency-Key") recordingKey: String? = null,
+    ): ActivityWrapper
+
+    @DELETE("/api/mobile/v1/activities")
+    suspend fun cancelActivityCreate(@Header("Idempotency-Key") recordingKey: String): retrofit2.Response<Unit>
 
     @PUT("/api/mobile/v1/activities/{id}")
     suspend fun updateActivity(@Path("id") id: String, @Body body: UpdateActivityRequest): ActivityWrapper

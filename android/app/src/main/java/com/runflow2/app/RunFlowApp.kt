@@ -352,10 +352,14 @@ class RunFlowApp : Application() {
             expected.network.invalidateConnection()
             expected.settings.beginRestore()
             expected.network.awaitConnectionWrites()
-            val result = restore()
-            expected.repository.invalidateAnalyticsCache()
-            expected.settings.finishRestore()
-            result
+            expected.healthConnect.pauseForRestore {
+                expected.intervalsBridge.pauseForRestore {
+                    val result = restore()
+                    expected.repository.invalidateAnalyticsCache()
+                    expected.settings.finishRestore()
+                    result
+                }
+            }
         } finally {
             handoff.release(lease)
         }

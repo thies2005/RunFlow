@@ -1533,7 +1533,7 @@ private fun IntervalsIcuSection(
                         val trimmedApiKey = inputApiKey.trim()
                         scope.launch {
                             try {
-                                val st = container.intervalsBridge.connect(trimmedAthleteId, trimmedApiKey)
+                                val st = container.runWorkspaceTask { container.intervalsBridge.connect(trimmedAthleteId, trimmedApiKey) }
                                 mode = st.mode
                                 connected = st.connected
                                 athleteId = st.athleteId ?: trimmedAthleteId
@@ -1596,7 +1596,7 @@ private fun IntervalsIcuSection(
                             statusText = null
                             scope.launch {
                                 try {
-                                    container.intervalsBridge.disconnect()
+                                    container.runWorkspaceTask { container.intervalsBridge.disconnect() }
                                     connected = false
                                     athleteId = null
                                     autoPush = false
@@ -1628,7 +1628,7 @@ private fun IntervalsIcuSection(
                                 errorText = null
                                 scope.launch {
                                     try {
-                                        autoPush = container.intervalsBridge.setAutoPush(checked)
+                                        autoPush = container.runWorkspaceTask { container.intervalsBridge.setAutoPush(checked) }
                                         statusText = if (autoPush) "Auto-push enabled." else "Auto-push disabled."
                                     } catch (e: CancellationException) {
                                         autoPush = previous
@@ -1670,7 +1670,7 @@ private fun IntervalsIcuSection(
                             statusText = null
                             scope.launch {
                                 try {
-                                    val res = container.intervalsBridge.pushUpcoming(daysAhead = 14)
+                                    val res = container.runWorkspaceTask { container.intervalsBridge.pushUpcoming(daysAhead = 14) }
                                     val msg = when {
                                         res.total == 0 -> "No upcoming planned workouts in the next ${res.daysAhead}d."
                                         res.failed > 0 -> "Pushed ${res.pushed}/${res.total} workouts (${res.failed} failed, next ${res.daysAhead}d)."
@@ -1700,7 +1700,7 @@ private fun IntervalsIcuSection(
                             statusText = null
                             scope.launch {
                                 try {
-                                    val res = container.intervalsBridge.syncRecent(daysBack = 14)
+                                    val res = container.runWorkspaceTask { container.intervalsBridge.syncRecent(daysBack = 14) }
                                     statusText = "Synced ${res.activitiesImported} activities, ${res.wellnessSynced} wellness days."
                                 } catch (e: CancellationException) {
                                     throw e

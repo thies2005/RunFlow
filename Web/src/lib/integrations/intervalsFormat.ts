@@ -3,7 +3,6 @@ import {
     parseStructuredWorkout,
     resolveWorkoutSport,
     type Duration,
-    type RepeatGroup,
     type StepNode,
     type StructuredStep,
 } from '@/lib/plans/structured';
@@ -479,15 +478,11 @@ function normalizeRepeatNodes(nodes: StepNode[], depth = 0): StepNode[] {
 
         // Clean 2+ step repeat with times >= 2
         if (node.setRest) {
-            // Intervals.icu repeats don't have a native "between-sets rest" field;
-            // append setRest as a recovery step inside the repeat block so recovery is preserved.
-            const group: RepeatGroup = {
-                kind: 'repeat',
-                times,
-                steps: [...normalizedChildren, makeSetRestStep(node.setRest)],
-                label: node.label,
-            };
-            out.push(group);
+            // Repeat only sets followed by rest. Huawei drops 1x blocks.
+            const steps = [...normalizedChildren, makeSetRestStep(node.setRest)];
+            if (times === 2) out.push(...steps);
+            else out.push({ kind: 'repeat', times: times - 1, steps, label: node.label });
+            out.push(...normalizedChildren);
         } else {
             out.push({
                 kind: 'repeat',

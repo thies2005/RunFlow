@@ -21,6 +21,31 @@ import java.time.LocalDate
 class IntervalsBridgeTest {
 
     @Test
+    fun `bulk acknowledgements require distinct requested external IDs`() {
+        val requested = listOf("a", "b")
+        val previous = setOf("a")
+        val result = reconcileIntervalsPush(requested, previous, listOf(
+            IntervalsEventResponse(1, "runflow-b"),
+            IntervalsEventResponse(2, "runflow-b"),
+            IntervalsEventResponse(3, "runflow-other"),
+            IntervalsEventResponse(4),
+        ), 14)
+        assertEquals(listOf("b"), result.pushedWorkoutIds)
+        assertEquals(1, result.pushed)
+        assertEquals(1, result.failed)
+        assertEquals(0, result.updated)
+
+        val unchanged = reconcileIntervalsPush(requested, previous, emptyList(), 14)
+        assertEquals(listOf("a"), unchanged.pushedWorkoutIds)
+        assertEquals(1, unchanged.failed)
+        val verified = reconcileIntervalsPush(requested, requested.toSet(), emptyList(), 14)
+        assertTrue(verified.alreadyPushed)
+        assertEquals(0, verified.failed)
+        assertEquals(0, verified.pushed)
+    }
+
+
+    @Test
     fun `validateAthleteId accepts valid forms and rejects invalid input`() {
         assertEquals("0", IntervalsMapping.validateAthleteId(" 0 "))
         assertEquals("i12345", IntervalsMapping.validateAthleteId("i12345"))
@@ -197,6 +222,17 @@ class IntervalsBridgeTest {
         assertTrue(payload.description.contains("- Threshold 8m 100%"))
         assertTrue(payload.description.contains("- Recovery 3m 50% intensity=rest"))
         assertTrue(payload.description.contains("- Cooldown 10m 55%"))
+        val group = RepeatGroup(times = 4, setRest = Duration.Time(180), steps = listOf(
+            StructuredStep(kind = "work", label = "Under", duration = Duration.Time(120), target = Target.Power(ftpPercent = 95.0)),
+            StructuredStep(kind = "work", label = "Over", duration = Duration.Time(60), target = Target.Power(ftpPercent = 105.0)),
+        ))
+        val compact = IntervalsMapping.formatWorkoutForIntervals(workout.copy(
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+                .encodeToString(StructuredWorkoutV2.serializer(), StructuredWorkoutV2(steps = listOf(group))),
+        ))
+        assertTrue(compact.startsWith("3x\n"))
+        assertEquals(1, compact.lines().count { it.contains("Recovery") })
+        assertTrue(compact.endsWith("- Over 1m 105%"))
         assertNotNull(IntervalsDirectApi.basicAuthHeader("secret-key"))
         assertTrue(IntervalsDirectApi.basicAuthHeader("secret-key").startsWith("Basic "))
     }
@@ -285,7 +321,8 @@ class IntervalsBridgeTest {
         )
         val desc = IntervalsMapping.formatWorkoutForIntervals(workout)
         assertTrue(desc.contains("- Walk WU 5m Z1 HR"))
-        assertTrue(desc.contains("8x"))
+        assertTrue(desc.contains("7x")) // seven sets with rest, then one without
+        assertEquals(2, desc.lineSequence().count { it.contains("400mtr") })
         assertTrue(desc.contains("- Easy Run 400mtr Z2 HR"))
         assertFalse(Regex("\\bZ2\\b").containsMatchIn(desc.lineSequence().first { it.contains("400mtr") }.substringBefore("400mtr")))
         assertTrue(desc.contains("- Walk 100mtr Z1 HR intensity=rest"))

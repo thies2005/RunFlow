@@ -61,6 +61,7 @@ export type ActivityAvgAggregateOutputType = {
   bikeTss: number | null
   efficiencyFactor: number | null
   aerobicDecoupling: number | null
+  actualRpe: number | null
   powerZone1Time: number | null
   powerZone2Time: number | null
   powerZone3Time: number | null
@@ -105,6 +106,7 @@ export type ActivitySumAggregateOutputType = {
   bikeTss: number | null
   efficiencyFactor: number | null
   aerobicDecoupling: number | null
+  actualRpe: number | null
   powerZone1Time: number | null
   powerZone2Time: number | null
   powerZone3Time: number | null
@@ -118,6 +120,8 @@ export type ActivityMinAggregateOutputType = {
   id: string | null
   userId: string | null
   stravaId: bigint | null
+  source: string | null
+  externalId: string | null
   type: $Enums.ActivityType | null
   sportType: string | null
   name: string | null
@@ -160,6 +164,10 @@ export type ActivityMinAggregateOutputType = {
   bikeTss: number | null
   efficiencyFactor: number | null
   aerobicDecoupling: number | null
+  locationLabel: string | null
+  gearId: string | null
+  actualRpe: number | null
+  feel: string | null
   powerZone1Time: number | null
   powerZone2Time: number | null
   powerZone3Time: number | null
@@ -175,6 +183,8 @@ export type ActivityMaxAggregateOutputType = {
   id: string | null
   userId: string | null
   stravaId: bigint | null
+  source: string | null
+  externalId: string | null
   type: $Enums.ActivityType | null
   sportType: string | null
   name: string | null
@@ -217,6 +227,10 @@ export type ActivityMaxAggregateOutputType = {
   bikeTss: number | null
   efficiencyFactor: number | null
   aerobicDecoupling: number | null
+  locationLabel: string | null
+  gearId: string | null
+  actualRpe: number | null
+  feel: string | null
   powerZone1Time: number | null
   powerZone2Time: number | null
   powerZone3Time: number | null
@@ -232,6 +246,8 @@ export type ActivityCountAggregateOutputType = {
   id: number
   userId: number
   stravaId: number
+  source: number
+  externalId: number
   type: number
   sportType: number
   name: number
@@ -276,6 +292,10 @@ export type ActivityCountAggregateOutputType = {
   bikeTss: number
   efficiencyFactor: number
   aerobicDecoupling: number
+  locationLabel: number
+  gearId: number
+  actualRpe: number
+  feel: number
   powerZone1Time: number
   powerZone2Time: number
   powerZone3Time: number
@@ -324,6 +344,7 @@ export type ActivityAvgAggregateInputType = {
   bikeTss?: true
   efficiencyFactor?: true
   aerobicDecoupling?: true
+  actualRpe?: true
   powerZone1Time?: true
   powerZone2Time?: true
   powerZone3Time?: true
@@ -368,6 +389,7 @@ export type ActivitySumAggregateInputType = {
   bikeTss?: true
   efficiencyFactor?: true
   aerobicDecoupling?: true
+  actualRpe?: true
   powerZone1Time?: true
   powerZone2Time?: true
   powerZone3Time?: true
@@ -381,6 +403,8 @@ export type ActivityMinAggregateInputType = {
   id?: true
   userId?: true
   stravaId?: true
+  source?: true
+  externalId?: true
   type?: true
   sportType?: true
   name?: true
@@ -423,6 +447,10 @@ export type ActivityMinAggregateInputType = {
   bikeTss?: true
   efficiencyFactor?: true
   aerobicDecoupling?: true
+  locationLabel?: true
+  gearId?: true
+  actualRpe?: true
+  feel?: true
   powerZone1Time?: true
   powerZone2Time?: true
   powerZone3Time?: true
@@ -438,6 +466,8 @@ export type ActivityMaxAggregateInputType = {
   id?: true
   userId?: true
   stravaId?: true
+  source?: true
+  externalId?: true
   type?: true
   sportType?: true
   name?: true
@@ -480,6 +510,10 @@ export type ActivityMaxAggregateInputType = {
   bikeTss?: true
   efficiencyFactor?: true
   aerobicDecoupling?: true
+  locationLabel?: true
+  gearId?: true
+  actualRpe?: true
+  feel?: true
   powerZone1Time?: true
   powerZone2Time?: true
   powerZone3Time?: true
@@ -495,6 +529,8 @@ export type ActivityCountAggregateInputType = {
   id?: true
   userId?: true
   stravaId?: true
+  source?: true
+  externalId?: true
   type?: true
   sportType?: true
   name?: true
@@ -539,6 +575,10 @@ export type ActivityCountAggregateInputType = {
   bikeTss?: true
   efficiencyFactor?: true
   aerobicDecoupling?: true
+  locationLabel?: true
+  gearId?: true
+  actualRpe?: true
+  feel?: true
   powerZone1Time?: true
   powerZone2Time?: true
   powerZone3Time?: true
@@ -640,7 +680,9 @@ export type ActivityGroupByArgs<ExtArgs extends runtime.Types.Extensions.Interna
 export type ActivityGroupByOutputType = {
   id: string
   userId: string
-  stravaId: bigint
+  stravaId: bigint | null
+  source: string
+  externalId: string | null
   type: $Enums.ActivityType
   sportType: string | null
   name: string
@@ -685,6 +727,10 @@ export type ActivityGroupByOutputType = {
   bikeTss: number | null
   efficiencyFactor: number | null
   aerobicDecoupling: number | null
+  locationLabel: string | null
+  gearId: string | null
+  actualRpe: number | null
+  feel: string | null
   powerZone1Time: number | null
   powerZone2Time: number | null
   powerZone3Time: number | null
@@ -722,7 +768,9 @@ export type ActivityWhereInput = {
   NOT?: Prisma.ActivityWhereInput | Prisma.ActivityWhereInput[]
   id?: Prisma.StringFilter<"Activity"> | string
   userId?: Prisma.StringFilter<"Activity"> | string
-  stravaId?: Prisma.BigIntFilter<"Activity"> | bigint | number
+  stravaId?: Prisma.BigIntNullableFilter<"Activity"> | bigint | number | null
+  source?: Prisma.StringFilter<"Activity"> | string
+  externalId?: Prisma.StringNullableFilter<"Activity"> | string | null
   type?: Prisma.EnumActivityTypeFilter<"Activity"> | $Enums.ActivityType
   sportType?: Prisma.StringNullableFilter<"Activity"> | string | null
   name?: Prisma.StringFilter<"Activity"> | string
@@ -767,6 +815,10 @@ export type ActivityWhereInput = {
   bikeTss?: Prisma.FloatNullableFilter<"Activity"> | number | null
   efficiencyFactor?: Prisma.FloatNullableFilter<"Activity"> | number | null
   aerobicDecoupling?: Prisma.FloatNullableFilter<"Activity"> | number | null
+  locationLabel?: Prisma.StringNullableFilter<"Activity"> | string | null
+  gearId?: Prisma.StringNullableFilter<"Activity"> | string | null
+  actualRpe?: Prisma.IntNullableFilter<"Activity"> | number | null
+  feel?: Prisma.StringNullableFilter<"Activity"> | string | null
   powerZone1Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   powerZone2Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   powerZone3Time?: Prisma.IntNullableFilter<"Activity"> | number | null
@@ -776,6 +828,7 @@ export type ActivityWhereInput = {
   powerZone7Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   createdAt?: Prisma.DateTimeFilter<"Activity"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Activity"> | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptListRelationFilter
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   ChatMessage?: Prisma.ChatMessageListRelationFilter
   laps?: Prisma.LapListRelationFilter
@@ -784,12 +837,15 @@ export type ActivityWhereInput = {
   raceResults?: Prisma.RaceResultListRelationFilter
   aiFeedback?: Prisma.XOR<Prisma.ActivityAiFeedbackNullableScalarRelationFilter, Prisma.ActivityAiFeedbackWhereInput> | null
   feedbackJob?: Prisma.XOR<Prisma.FeedbackJobNullableScalarRelationFilter, Prisma.FeedbackJobWhereInput> | null
+  gear?: Prisma.XOR<Prisma.GearNullableScalarRelationFilter, Prisma.GearWhereInput> | null
 }
 
 export type ActivityOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
-  stravaId?: Prisma.SortOrder
+  stravaId?: Prisma.SortOrderInput | Prisma.SortOrder
+  source?: Prisma.SortOrder
+  externalId?: Prisma.SortOrderInput | Prisma.SortOrder
   type?: Prisma.SortOrder
   sportType?: Prisma.SortOrderInput | Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -834,6 +890,10 @@ export type ActivityOrderByWithRelationInput = {
   bikeTss?: Prisma.SortOrderInput | Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrderInput | Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrderInput | Prisma.SortOrder
+  locationLabel?: Prisma.SortOrderInput | Prisma.SortOrder
+  gearId?: Prisma.SortOrderInput | Prisma.SortOrder
+  actualRpe?: Prisma.SortOrderInput | Prisma.SortOrder
+  feel?: Prisma.SortOrderInput | Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrderInput | Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrderInput | Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -843,6 +903,7 @@ export type ActivityOrderByWithRelationInput = {
   powerZone7Time?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  mobileReceipts?: Prisma.MobileActivityReceiptOrderByRelationAggregateInput
   user?: Prisma.UserOrderByWithRelationInput
   ChatMessage?: Prisma.ChatMessageOrderByRelationAggregateInput
   laps?: Prisma.LapOrderByRelationAggregateInput
@@ -851,15 +912,19 @@ export type ActivityOrderByWithRelationInput = {
   raceResults?: Prisma.RaceResultOrderByRelationAggregateInput
   aiFeedback?: Prisma.ActivityAiFeedbackOrderByWithRelationInput
   feedbackJob?: Prisma.FeedbackJobOrderByWithRelationInput
+  gear?: Prisma.GearOrderByWithRelationInput
 }
 
 export type ActivityWhereUniqueInput = Prisma.AtLeast<{
   id?: string
   stravaId?: bigint | number
+  userId_source_externalId?: Prisma.ActivityUserIdSourceExternalIdCompoundUniqueInput
   AND?: Prisma.ActivityWhereInput | Prisma.ActivityWhereInput[]
   OR?: Prisma.ActivityWhereInput[]
   NOT?: Prisma.ActivityWhereInput | Prisma.ActivityWhereInput[]
   userId?: Prisma.StringFilter<"Activity"> | string
+  source?: Prisma.StringFilter<"Activity"> | string
+  externalId?: Prisma.StringNullableFilter<"Activity"> | string | null
   type?: Prisma.EnumActivityTypeFilter<"Activity"> | $Enums.ActivityType
   sportType?: Prisma.StringNullableFilter<"Activity"> | string | null
   name?: Prisma.StringFilter<"Activity"> | string
@@ -904,6 +969,10 @@ export type ActivityWhereUniqueInput = Prisma.AtLeast<{
   bikeTss?: Prisma.FloatNullableFilter<"Activity"> | number | null
   efficiencyFactor?: Prisma.FloatNullableFilter<"Activity"> | number | null
   aerobicDecoupling?: Prisma.FloatNullableFilter<"Activity"> | number | null
+  locationLabel?: Prisma.StringNullableFilter<"Activity"> | string | null
+  gearId?: Prisma.StringNullableFilter<"Activity"> | string | null
+  actualRpe?: Prisma.IntNullableFilter<"Activity"> | number | null
+  feel?: Prisma.StringNullableFilter<"Activity"> | string | null
   powerZone1Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   powerZone2Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   powerZone3Time?: Prisma.IntNullableFilter<"Activity"> | number | null
@@ -913,6 +982,7 @@ export type ActivityWhereUniqueInput = Prisma.AtLeast<{
   powerZone7Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   createdAt?: Prisma.DateTimeFilter<"Activity"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Activity"> | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptListRelationFilter
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   ChatMessage?: Prisma.ChatMessageListRelationFilter
   laps?: Prisma.LapListRelationFilter
@@ -921,12 +991,15 @@ export type ActivityWhereUniqueInput = Prisma.AtLeast<{
   raceResults?: Prisma.RaceResultListRelationFilter
   aiFeedback?: Prisma.XOR<Prisma.ActivityAiFeedbackNullableScalarRelationFilter, Prisma.ActivityAiFeedbackWhereInput> | null
   feedbackJob?: Prisma.XOR<Prisma.FeedbackJobNullableScalarRelationFilter, Prisma.FeedbackJobWhereInput> | null
-}, "id" | "stravaId">
+  gear?: Prisma.XOR<Prisma.GearNullableScalarRelationFilter, Prisma.GearWhereInput> | null
+}, "id" | "stravaId" | "userId_source_externalId">
 
 export type ActivityOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
-  stravaId?: Prisma.SortOrder
+  stravaId?: Prisma.SortOrderInput | Prisma.SortOrder
+  source?: Prisma.SortOrder
+  externalId?: Prisma.SortOrderInput | Prisma.SortOrder
   type?: Prisma.SortOrder
   sportType?: Prisma.SortOrderInput | Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -971,6 +1044,10 @@ export type ActivityOrderByWithAggregationInput = {
   bikeTss?: Prisma.SortOrderInput | Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrderInput | Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrderInput | Prisma.SortOrder
+  locationLabel?: Prisma.SortOrderInput | Prisma.SortOrder
+  gearId?: Prisma.SortOrderInput | Prisma.SortOrder
+  actualRpe?: Prisma.SortOrderInput | Prisma.SortOrder
+  feel?: Prisma.SortOrderInput | Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrderInput | Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrderInput | Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -993,7 +1070,9 @@ export type ActivityScalarWhereWithAggregatesInput = {
   NOT?: Prisma.ActivityScalarWhereWithAggregatesInput | Prisma.ActivityScalarWhereWithAggregatesInput[]
   id?: Prisma.StringWithAggregatesFilter<"Activity"> | string
   userId?: Prisma.StringWithAggregatesFilter<"Activity"> | string
-  stravaId?: Prisma.BigIntWithAggregatesFilter<"Activity"> | bigint | number
+  stravaId?: Prisma.BigIntNullableWithAggregatesFilter<"Activity"> | bigint | number | null
+  source?: Prisma.StringWithAggregatesFilter<"Activity"> | string
+  externalId?: Prisma.StringNullableWithAggregatesFilter<"Activity"> | string | null
   type?: Prisma.EnumActivityTypeWithAggregatesFilter<"Activity"> | $Enums.ActivityType
   sportType?: Prisma.StringNullableWithAggregatesFilter<"Activity"> | string | null
   name?: Prisma.StringWithAggregatesFilter<"Activity"> | string
@@ -1038,6 +1117,10 @@ export type ActivityScalarWhereWithAggregatesInput = {
   bikeTss?: Prisma.FloatNullableWithAggregatesFilter<"Activity"> | number | null
   efficiencyFactor?: Prisma.FloatNullableWithAggregatesFilter<"Activity"> | number | null
   aerobicDecoupling?: Prisma.FloatNullableWithAggregatesFilter<"Activity"> | number | null
+  locationLabel?: Prisma.StringNullableWithAggregatesFilter<"Activity"> | string | null
+  gearId?: Prisma.StringNullableWithAggregatesFilter<"Activity"> | string | null
+  actualRpe?: Prisma.IntNullableWithAggregatesFilter<"Activity"> | number | null
+  feel?: Prisma.StringNullableWithAggregatesFilter<"Activity"> | string | null
   powerZone1Time?: Prisma.IntNullableWithAggregatesFilter<"Activity"> | number | null
   powerZone2Time?: Prisma.IntNullableWithAggregatesFilter<"Activity"> | number | null
   powerZone3Time?: Prisma.IntNullableWithAggregatesFilter<"Activity"> | number | null
@@ -1051,7 +1134,9 @@ export type ActivityScalarWhereWithAggregatesInput = {
 
 export type ActivityCreateInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -1096,6 +1181,9 @@ export type ActivityCreateInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -1105,6 +1193,7 @@ export type ActivityCreateInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
@@ -1113,12 +1202,15 @@ export type ActivityCreateInput = {
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -1163,6 +1255,10 @@ export type ActivityUncheckedCreateInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -1172,6 +1268,7 @@ export type ActivityUncheckedCreateInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
@@ -1183,7 +1280,9 @@ export type ActivityUncheckedCreateInput = {
 
 export type ActivityUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1228,6 +1327,9 @@ export type ActivityUpdateInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1237,6 +1339,7 @@ export type ActivityUpdateInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
@@ -1245,12 +1348,15 @@ export type ActivityUpdateInput = {
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1295,6 +1401,10 @@ export type ActivityUncheckedUpdateInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1304,6 +1414,7 @@ export type ActivityUncheckedUpdateInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
@@ -1316,7 +1427,9 @@ export type ActivityUncheckedUpdateInput = {
 export type ActivityCreateManyInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -1361,6 +1474,10 @@ export type ActivityCreateManyInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -1374,7 +1491,9 @@ export type ActivityCreateManyInput = {
 
 export type ActivityUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1419,6 +1538,9 @@ export type ActivityUpdateManyMutationInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1433,7 +1555,9 @@ export type ActivityUpdateManyMutationInput = {
 export type ActivityUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -1478,6 +1602,10 @@ export type ActivityUncheckedUpdateManyInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -1504,10 +1632,23 @@ export type ActivityScalarRelationFilter = {
   isNot?: Prisma.ActivityWhereInput
 }
 
+export type ActivityNullableScalarRelationFilter = {
+  is?: Prisma.ActivityWhereInput | null
+  isNot?: Prisma.ActivityWhereInput | null
+}
+
+export type ActivityUserIdSourceExternalIdCompoundUniqueInput = {
+  userId: string
+  source: string
+  externalId: string
+}
+
 export type ActivityCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   stravaId?: Prisma.SortOrder
+  source?: Prisma.SortOrder
+  externalId?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sportType?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -1552,6 +1693,10 @@ export type ActivityCountOrderByAggregateInput = {
   bikeTss?: Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrder
+  locationLabel?: Prisma.SortOrder
+  gearId?: Prisma.SortOrder
+  actualRpe?: Prisma.SortOrder
+  feel?: Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrder
@@ -1598,6 +1743,7 @@ export type ActivityAvgOrderByAggregateInput = {
   bikeTss?: Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrder
+  actualRpe?: Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrder
@@ -1611,6 +1757,8 @@ export type ActivityMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   stravaId?: Prisma.SortOrder
+  source?: Prisma.SortOrder
+  externalId?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sportType?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -1653,6 +1801,10 @@ export type ActivityMaxOrderByAggregateInput = {
   bikeTss?: Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrder
+  locationLabel?: Prisma.SortOrder
+  gearId?: Prisma.SortOrder
+  actualRpe?: Prisma.SortOrder
+  feel?: Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrder
@@ -1668,6 +1820,8 @@ export type ActivityMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   stravaId?: Prisma.SortOrder
+  source?: Prisma.SortOrder
+  externalId?: Prisma.SortOrder
   type?: Prisma.SortOrder
   sportType?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -1710,6 +1864,10 @@ export type ActivityMinOrderByAggregateInput = {
   bikeTss?: Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrder
+  locationLabel?: Prisma.SortOrder
+  gearId?: Prisma.SortOrder
+  actualRpe?: Prisma.SortOrder
+  feel?: Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrder
@@ -1756,6 +1914,7 @@ export type ActivitySumOrderByAggregateInput = {
   bikeTss?: Prisma.SortOrder
   efficiencyFactor?: Prisma.SortOrder
   aerobicDecoupling?: Prisma.SortOrder
+  actualRpe?: Prisma.SortOrder
   powerZone1Time?: Prisma.SortOrder
   powerZone2Time?: Prisma.SortOrder
   powerZone3Time?: Prisma.SortOrder
@@ -1763,11 +1922,6 @@ export type ActivitySumOrderByAggregateInput = {
   powerZone5Time?: Prisma.SortOrder
   powerZone6Time?: Prisma.SortOrder
   powerZone7Time?: Prisma.SortOrder
-}
-
-export type ActivityNullableScalarRelationFilter = {
-  is?: Prisma.ActivityWhereInput | null
-  isNot?: Prisma.ActivityWhereInput | null
 }
 
 export type ActivityCreateNestedManyWithoutUserInput = {
@@ -1840,12 +1994,20 @@ export type ActivityUpdateOneRequiredWithoutFeedbackJobNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ActivityUpdateToOneWithWhereWithoutFeedbackJobInput, Prisma.ActivityUpdateWithoutFeedbackJobInput>, Prisma.ActivityUncheckedUpdateWithoutFeedbackJobInput>
 }
 
-export type BigIntFieldUpdateOperationsInput = {
-  set?: bigint | number
-  increment?: bigint | number
-  decrement?: bigint | number
-  multiply?: bigint | number
-  divide?: bigint | number
+export type ActivityCreateNestedOneWithoutMobileReceiptsInput = {
+  create?: Prisma.XOR<Prisma.ActivityCreateWithoutMobileReceiptsInput, Prisma.ActivityUncheckedCreateWithoutMobileReceiptsInput>
+  connectOrCreate?: Prisma.ActivityCreateOrConnectWithoutMobileReceiptsInput
+  connect?: Prisma.ActivityWhereUniqueInput
+}
+
+export type ActivityUpdateOneWithoutMobileReceiptsNestedInput = {
+  create?: Prisma.XOR<Prisma.ActivityCreateWithoutMobileReceiptsInput, Prisma.ActivityUncheckedCreateWithoutMobileReceiptsInput>
+  connectOrCreate?: Prisma.ActivityCreateOrConnectWithoutMobileReceiptsInput
+  upsert?: Prisma.ActivityUpsertWithoutMobileReceiptsInput
+  disconnect?: Prisma.ActivityWhereInput | boolean
+  delete?: Prisma.ActivityWhereInput | boolean
+  connect?: Prisma.ActivityWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ActivityUpdateToOneWithWhereWithoutMobileReceiptsInput, Prisma.ActivityUpdateWithoutMobileReceiptsInput>, Prisma.ActivityUncheckedUpdateWithoutMobileReceiptsInput>
 }
 
 export type EnumActivityTypeFieldUpdateOperationsInput = {
@@ -1932,9 +2094,53 @@ export type ActivityUpdateOneWithoutChatMessageNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ActivityUpdateToOneWithWhereWithoutChatMessageInput, Prisma.ActivityUpdateWithoutChatMessageInput>, Prisma.ActivityUncheckedUpdateWithoutChatMessageInput>
 }
 
+export type ActivityCreateNestedManyWithoutGearInput = {
+  create?: Prisma.XOR<Prisma.ActivityCreateWithoutGearInput, Prisma.ActivityUncheckedCreateWithoutGearInput> | Prisma.ActivityCreateWithoutGearInput[] | Prisma.ActivityUncheckedCreateWithoutGearInput[]
+  connectOrCreate?: Prisma.ActivityCreateOrConnectWithoutGearInput | Prisma.ActivityCreateOrConnectWithoutGearInput[]
+  createMany?: Prisma.ActivityCreateManyGearInputEnvelope
+  connect?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+}
+
+export type ActivityUncheckedCreateNestedManyWithoutGearInput = {
+  create?: Prisma.XOR<Prisma.ActivityCreateWithoutGearInput, Prisma.ActivityUncheckedCreateWithoutGearInput> | Prisma.ActivityCreateWithoutGearInput[] | Prisma.ActivityUncheckedCreateWithoutGearInput[]
+  connectOrCreate?: Prisma.ActivityCreateOrConnectWithoutGearInput | Prisma.ActivityCreateOrConnectWithoutGearInput[]
+  createMany?: Prisma.ActivityCreateManyGearInputEnvelope
+  connect?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+}
+
+export type ActivityUpdateManyWithoutGearNestedInput = {
+  create?: Prisma.XOR<Prisma.ActivityCreateWithoutGearInput, Prisma.ActivityUncheckedCreateWithoutGearInput> | Prisma.ActivityCreateWithoutGearInput[] | Prisma.ActivityUncheckedCreateWithoutGearInput[]
+  connectOrCreate?: Prisma.ActivityCreateOrConnectWithoutGearInput | Prisma.ActivityCreateOrConnectWithoutGearInput[]
+  upsert?: Prisma.ActivityUpsertWithWhereUniqueWithoutGearInput | Prisma.ActivityUpsertWithWhereUniqueWithoutGearInput[]
+  createMany?: Prisma.ActivityCreateManyGearInputEnvelope
+  set?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  disconnect?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  delete?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  connect?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  update?: Prisma.ActivityUpdateWithWhereUniqueWithoutGearInput | Prisma.ActivityUpdateWithWhereUniqueWithoutGearInput[]
+  updateMany?: Prisma.ActivityUpdateManyWithWhereWithoutGearInput | Prisma.ActivityUpdateManyWithWhereWithoutGearInput[]
+  deleteMany?: Prisma.ActivityScalarWhereInput | Prisma.ActivityScalarWhereInput[]
+}
+
+export type ActivityUncheckedUpdateManyWithoutGearNestedInput = {
+  create?: Prisma.XOR<Prisma.ActivityCreateWithoutGearInput, Prisma.ActivityUncheckedCreateWithoutGearInput> | Prisma.ActivityCreateWithoutGearInput[] | Prisma.ActivityUncheckedCreateWithoutGearInput[]
+  connectOrCreate?: Prisma.ActivityCreateOrConnectWithoutGearInput | Prisma.ActivityCreateOrConnectWithoutGearInput[]
+  upsert?: Prisma.ActivityUpsertWithWhereUniqueWithoutGearInput | Prisma.ActivityUpsertWithWhereUniqueWithoutGearInput[]
+  createMany?: Prisma.ActivityCreateManyGearInputEnvelope
+  set?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  disconnect?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  delete?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  connect?: Prisma.ActivityWhereUniqueInput | Prisma.ActivityWhereUniqueInput[]
+  update?: Prisma.ActivityUpdateWithWhereUniqueWithoutGearInput | Prisma.ActivityUpdateWithWhereUniqueWithoutGearInput[]
+  updateMany?: Prisma.ActivityUpdateManyWithWhereWithoutGearInput | Prisma.ActivityUpdateManyWithWhereWithoutGearInput[]
+  deleteMany?: Prisma.ActivityScalarWhereInput | Prisma.ActivityScalarWhereInput[]
+}
+
 export type ActivityCreateWithoutUserInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -1979,6 +2185,9 @@ export type ActivityCreateWithoutUserInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -1988,6 +2197,7 @@ export type ActivityCreateWithoutUserInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitCreateNestedManyWithoutActivityInput
@@ -1995,11 +2205,14 @@ export type ActivityCreateWithoutUserInput = {
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutUserInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2044,6 +2257,10 @@ export type ActivityUncheckedCreateWithoutUserInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2053,6 +2270,7 @@ export type ActivityUncheckedCreateWithoutUserInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
@@ -2094,7 +2312,9 @@ export type ActivityScalarWhereInput = {
   NOT?: Prisma.ActivityScalarWhereInput | Prisma.ActivityScalarWhereInput[]
   id?: Prisma.StringFilter<"Activity"> | string
   userId?: Prisma.StringFilter<"Activity"> | string
-  stravaId?: Prisma.BigIntFilter<"Activity"> | bigint | number
+  stravaId?: Prisma.BigIntNullableFilter<"Activity"> | bigint | number | null
+  source?: Prisma.StringFilter<"Activity"> | string
+  externalId?: Prisma.StringNullableFilter<"Activity"> | string | null
   type?: Prisma.EnumActivityTypeFilter<"Activity"> | $Enums.ActivityType
   sportType?: Prisma.StringNullableFilter<"Activity"> | string | null
   name?: Prisma.StringFilter<"Activity"> | string
@@ -2139,6 +2359,10 @@ export type ActivityScalarWhereInput = {
   bikeTss?: Prisma.FloatNullableFilter<"Activity"> | number | null
   efficiencyFactor?: Prisma.FloatNullableFilter<"Activity"> | number | null
   aerobicDecoupling?: Prisma.FloatNullableFilter<"Activity"> | number | null
+  locationLabel?: Prisma.StringNullableFilter<"Activity"> | string | null
+  gearId?: Prisma.StringNullableFilter<"Activity"> | string | null
+  actualRpe?: Prisma.IntNullableFilter<"Activity"> | number | null
+  feel?: Prisma.StringNullableFilter<"Activity"> | string | null
   powerZone1Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   powerZone2Time?: Prisma.IntNullableFilter<"Activity"> | number | null
   powerZone3Time?: Prisma.IntNullableFilter<"Activity"> | number | null
@@ -2152,7 +2376,9 @@ export type ActivityScalarWhereInput = {
 
 export type ActivityCreateWithoutAiFeedbackInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2197,6 +2423,9 @@ export type ActivityCreateWithoutAiFeedbackInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2206,6 +2435,7 @@ export type ActivityCreateWithoutAiFeedbackInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
@@ -2213,12 +2443,15 @@ export type ActivityCreateWithoutAiFeedbackInput = {
   linkedWorkouts?: Prisma.WorkoutCreateNestedManyWithoutLinkedActivityInput
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutAiFeedbackInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2263,6 +2496,10 @@ export type ActivityUncheckedCreateWithoutAiFeedbackInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2272,6 +2509,7 @@ export type ActivityUncheckedCreateWithoutAiFeedbackInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
@@ -2298,7 +2536,9 @@ export type ActivityUpdateToOneWithWhereWithoutAiFeedbackInput = {
 
 export type ActivityUpdateWithoutAiFeedbackInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2343,6 +2583,9 @@ export type ActivityUpdateWithoutAiFeedbackInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2352,6 +2595,7 @@ export type ActivityUpdateWithoutAiFeedbackInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
@@ -2359,12 +2603,15 @@ export type ActivityUpdateWithoutAiFeedbackInput = {
   linkedWorkouts?: Prisma.WorkoutUpdateManyWithoutLinkedActivityNestedInput
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutAiFeedbackInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2409,6 +2656,10 @@ export type ActivityUncheckedUpdateWithoutAiFeedbackInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2418,6 +2669,7 @@ export type ActivityUncheckedUpdateWithoutAiFeedbackInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
@@ -2428,7 +2680,9 @@ export type ActivityUncheckedUpdateWithoutAiFeedbackInput = {
 
 export type ActivityCreateWithoutFeedbackJobInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2473,6 +2727,9 @@ export type ActivityCreateWithoutFeedbackJobInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2482,6 +2739,7 @@ export type ActivityCreateWithoutFeedbackJobInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
@@ -2489,12 +2747,15 @@ export type ActivityCreateWithoutFeedbackJobInput = {
   linkedWorkouts?: Prisma.WorkoutCreateNestedManyWithoutLinkedActivityInput
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutFeedbackJobInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2539,6 +2800,10 @@ export type ActivityUncheckedCreateWithoutFeedbackJobInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2548,6 +2813,7 @@ export type ActivityUncheckedCreateWithoutFeedbackJobInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
@@ -2574,7 +2840,9 @@ export type ActivityUpdateToOneWithWhereWithoutFeedbackJobInput = {
 
 export type ActivityUpdateWithoutFeedbackJobInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2619,6 +2887,313 @@ export type ActivityUpdateWithoutFeedbackJobInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
+  user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
+  ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
+  laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
+  splits?: Prisma.SplitUpdateManyWithoutActivityNestedInput
+  linkedWorkouts?: Prisma.WorkoutUpdateManyWithoutLinkedActivityNestedInput
+  raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
+  aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
+}
+
+export type ActivityUncheckedUpdateWithoutFeedbackJobInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
+  sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  startDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  distance?: Prisma.FloatFieldUpdateOperationsInput | number
+  movingTime?: Prisma.IntFieldUpdateOperationsInput | number
+  elapsedTime?: Prisma.IntFieldUpdateOperationsInput | number
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  gradeAdjustedSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxHr?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  averageCadence?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hasHeartrate?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  totalElevation?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevHigh?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevLow?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calories?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  trimp?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  runningTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  estimatedVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hrZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: Prisma.NullableEnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weightedAverageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  deviceWatts?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  maxWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  kilojoules?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  npWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  intensityFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  variabilityIndex?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
+  ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
+  laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
+  splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
+  linkedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutLinkedActivityNestedInput
+  raceResults?: Prisma.RaceResultUncheckedUpdateManyWithoutRaceActivityNestedInput
+  aiFeedback?: Prisma.ActivityAiFeedbackUncheckedUpdateOneWithoutActivityNestedInput
+}
+
+export type ActivityCreateWithoutMobileReceiptsInput = {
+  id?: string
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
+  type: $Enums.ActivityType
+  sportType?: string | null
+  name: string
+  description?: string | null
+  startDate: Date | string
+  timezone?: string | null
+  distance: number
+  movingTime: number
+  elapsedTime: number
+  averageSpeed?: number | null
+  maxSpeed?: number | null
+  gradeAdjustedSpeed?: number | null
+  averageHr?: number | null
+  maxHr?: number | null
+  averageCadence?: number | null
+  hasHeartrate?: boolean
+  totalElevation?: number | null
+  elevHigh?: number | null
+  elevLow?: number | null
+  calories?: number | null
+  trimp?: number | null
+  runningTss?: number | null
+  estimatedVdot?: number | null
+  hrZone1Time?: number | null
+  hrZone2Time?: number | null
+  hrZone3Time?: number | null
+  hrZone4Time?: number | null
+  hrZone5Time?: number | null
+  hrZone6Time?: number | null
+  hrZone7Time?: number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: $Enums.WorkoutType | null
+  averageWatts?: number | null
+  weightedAverageWatts?: number | null
+  deviceWatts?: boolean
+  maxWatts?: number | null
+  kilojoules?: number | null
+  npWatts?: number | null
+  intensityFactor?: number | null
+  variabilityIndex?: number | null
+  bikeTss?: number | null
+  efficiencyFactor?: number | null
+  aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
+  powerZone1Time?: number | null
+  powerZone2Time?: number | null
+  powerZone3Time?: number | null
+  powerZone4Time?: number | null
+  powerZone5Time?: number | null
+  powerZone6Time?: number | null
+  powerZone7Time?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutActivitiesInput
+  ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
+  laps?: Prisma.LapCreateNestedManyWithoutActivityInput
+  splits?: Prisma.SplitCreateNestedManyWithoutActivityInput
+  linkedWorkouts?: Prisma.WorkoutCreateNestedManyWithoutLinkedActivityInput
+  raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
+  aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
+  feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
+}
+
+export type ActivityUncheckedCreateWithoutMobileReceiptsInput = {
+  id?: string
+  userId: string
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
+  type: $Enums.ActivityType
+  sportType?: string | null
+  name: string
+  description?: string | null
+  startDate: Date | string
+  timezone?: string | null
+  distance: number
+  movingTime: number
+  elapsedTime: number
+  averageSpeed?: number | null
+  maxSpeed?: number | null
+  gradeAdjustedSpeed?: number | null
+  averageHr?: number | null
+  maxHr?: number | null
+  averageCadence?: number | null
+  hasHeartrate?: boolean
+  totalElevation?: number | null
+  elevHigh?: number | null
+  elevLow?: number | null
+  calories?: number | null
+  trimp?: number | null
+  runningTss?: number | null
+  estimatedVdot?: number | null
+  hrZone1Time?: number | null
+  hrZone2Time?: number | null
+  hrZone3Time?: number | null
+  hrZone4Time?: number | null
+  hrZone5Time?: number | null
+  hrZone6Time?: number | null
+  hrZone7Time?: number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: $Enums.WorkoutType | null
+  averageWatts?: number | null
+  weightedAverageWatts?: number | null
+  deviceWatts?: boolean
+  maxWatts?: number | null
+  kilojoules?: number | null
+  npWatts?: number | null
+  intensityFactor?: number | null
+  variabilityIndex?: number | null
+  bikeTss?: number | null
+  efficiencyFactor?: number | null
+  aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
+  powerZone1Time?: number | null
+  powerZone2Time?: number | null
+  powerZone3Time?: number | null
+  powerZone4Time?: number | null
+  powerZone5Time?: number | null
+  powerZone6Time?: number | null
+  powerZone7Time?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
+  laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
+  splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
+  linkedWorkouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutLinkedActivityInput
+  raceResults?: Prisma.RaceResultUncheckedCreateNestedManyWithoutRaceActivityInput
+  aiFeedback?: Prisma.ActivityAiFeedbackUncheckedCreateNestedOneWithoutActivityInput
+  feedbackJob?: Prisma.FeedbackJobUncheckedCreateNestedOneWithoutActivityInput
+}
+
+export type ActivityCreateOrConnectWithoutMobileReceiptsInput = {
+  where: Prisma.ActivityWhereUniqueInput
+  create: Prisma.XOR<Prisma.ActivityCreateWithoutMobileReceiptsInput, Prisma.ActivityUncheckedCreateWithoutMobileReceiptsInput>
+}
+
+export type ActivityUpsertWithoutMobileReceiptsInput = {
+  update: Prisma.XOR<Prisma.ActivityUpdateWithoutMobileReceiptsInput, Prisma.ActivityUncheckedUpdateWithoutMobileReceiptsInput>
+  create: Prisma.XOR<Prisma.ActivityCreateWithoutMobileReceiptsInput, Prisma.ActivityUncheckedCreateWithoutMobileReceiptsInput>
+  where?: Prisma.ActivityWhereInput
+}
+
+export type ActivityUpdateToOneWithWhereWithoutMobileReceiptsInput = {
+  where?: Prisma.ActivityWhereInput
+  data: Prisma.XOR<Prisma.ActivityUpdateWithoutMobileReceiptsInput, Prisma.ActivityUncheckedUpdateWithoutMobileReceiptsInput>
+}
+
+export type ActivityUpdateWithoutMobileReceiptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
+  sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  startDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  distance?: Prisma.FloatFieldUpdateOperationsInput | number
+  movingTime?: Prisma.IntFieldUpdateOperationsInput | number
+  elapsedTime?: Prisma.IntFieldUpdateOperationsInput | number
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  gradeAdjustedSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxHr?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  averageCadence?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hasHeartrate?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  totalElevation?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevHigh?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevLow?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calories?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  trimp?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  runningTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  estimatedVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hrZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: Prisma.NullableEnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weightedAverageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  deviceWatts?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  maxWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  kilojoules?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  npWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  intensityFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  variabilityIndex?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2635,12 +3210,16 @@ export type ActivityUpdateWithoutFeedbackJobInput = {
   linkedWorkouts?: Prisma.WorkoutUpdateManyWithoutLinkedActivityNestedInput
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
+  feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
-export type ActivityUncheckedUpdateWithoutFeedbackJobInput = {
+export type ActivityUncheckedUpdateWithoutMobileReceiptsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2685,6 +3264,10 @@ export type ActivityUncheckedUpdateWithoutFeedbackJobInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2700,11 +3283,14 @@ export type ActivityUncheckedUpdateWithoutFeedbackJobInput = {
   linkedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutLinkedActivityNestedInput
   raceResults?: Prisma.RaceResultUncheckedUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUncheckedUpdateOneWithoutActivityNestedInput
+  feedbackJob?: Prisma.FeedbackJobUncheckedUpdateOneWithoutActivityNestedInput
 }
 
 export type ActivityCreateWithoutLapsInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2749,6 +3335,9 @@ export type ActivityCreateWithoutLapsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2758,6 +3347,7 @@ export type ActivityCreateWithoutLapsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitCreateNestedManyWithoutActivityInput
@@ -2765,12 +3355,15 @@ export type ActivityCreateWithoutLapsInput = {
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutLapsInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -2815,6 +3408,10 @@ export type ActivityUncheckedCreateWithoutLapsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -2824,6 +3421,7 @@ export type ActivityUncheckedCreateWithoutLapsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
   linkedWorkouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutLinkedActivityInput
@@ -2850,7 +3448,9 @@ export type ActivityUpdateToOneWithWhereWithoutLapsInput = {
 
 export type ActivityUpdateWithoutLapsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2895,6 +3495,9 @@ export type ActivityUpdateWithoutLapsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2904,6 +3507,7 @@ export type ActivityUpdateWithoutLapsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUpdateManyWithoutActivityNestedInput
@@ -2911,12 +3515,15 @@ export type ActivityUpdateWithoutLapsInput = {
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutLapsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -2961,6 +3568,10 @@ export type ActivityUncheckedUpdateWithoutLapsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -2970,6 +3581,7 @@ export type ActivityUncheckedUpdateWithoutLapsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
   linkedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutLinkedActivityNestedInput
@@ -2980,7 +3592,9 @@ export type ActivityUncheckedUpdateWithoutLapsInput = {
 
 export type ActivityCreateWithoutSplitsInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3025,6 +3639,9 @@ export type ActivityCreateWithoutSplitsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3034,6 +3651,7 @@ export type ActivityCreateWithoutSplitsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
@@ -3041,12 +3659,15 @@ export type ActivityCreateWithoutSplitsInput = {
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutSplitsInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3091,6 +3712,10 @@ export type ActivityUncheckedCreateWithoutSplitsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3100,6 +3725,7 @@ export type ActivityUncheckedCreateWithoutSplitsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   linkedWorkouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutLinkedActivityInput
@@ -3126,7 +3752,9 @@ export type ActivityUpdateToOneWithWhereWithoutSplitsInput = {
 
 export type ActivityUpdateWithoutSplitsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3171,6 +3799,9 @@ export type ActivityUpdateWithoutSplitsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3180,6 +3811,7 @@ export type ActivityUpdateWithoutSplitsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
@@ -3187,12 +3819,15 @@ export type ActivityUpdateWithoutSplitsInput = {
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutSplitsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3237,6 +3872,10 @@ export type ActivityUncheckedUpdateWithoutSplitsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3246,6 +3885,7 @@ export type ActivityUncheckedUpdateWithoutSplitsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   linkedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutLinkedActivityNestedInput
@@ -3256,7 +3896,9 @@ export type ActivityUncheckedUpdateWithoutSplitsInput = {
 
 export type ActivityCreateWithoutRaceResultsInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3301,6 +3943,9 @@ export type ActivityCreateWithoutRaceResultsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3310,6 +3955,7 @@ export type ActivityCreateWithoutRaceResultsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
@@ -3317,12 +3963,15 @@ export type ActivityCreateWithoutRaceResultsInput = {
   linkedWorkouts?: Prisma.WorkoutCreateNestedManyWithoutLinkedActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutRaceResultsInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3367,6 +4016,10 @@ export type ActivityUncheckedCreateWithoutRaceResultsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3376,6 +4029,7 @@ export type ActivityUncheckedCreateWithoutRaceResultsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
@@ -3402,7 +4056,9 @@ export type ActivityUpdateToOneWithWhereWithoutRaceResultsInput = {
 
 export type ActivityUpdateWithoutRaceResultsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3447,6 +4103,9 @@ export type ActivityUpdateWithoutRaceResultsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3456,6 +4115,7 @@ export type ActivityUpdateWithoutRaceResultsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
@@ -3463,12 +4123,15 @@ export type ActivityUpdateWithoutRaceResultsInput = {
   linkedWorkouts?: Prisma.WorkoutUpdateManyWithoutLinkedActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutRaceResultsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3513,6 +4176,10 @@ export type ActivityUncheckedUpdateWithoutRaceResultsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3522,6 +4189,7 @@ export type ActivityUncheckedUpdateWithoutRaceResultsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
@@ -3532,7 +4200,9 @@ export type ActivityUncheckedUpdateWithoutRaceResultsInput = {
 
 export type ActivityCreateWithoutLinkedWorkoutsInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3577,6 +4247,9 @@ export type ActivityCreateWithoutLinkedWorkoutsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3586,6 +4259,7 @@ export type ActivityCreateWithoutLinkedWorkoutsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
@@ -3593,12 +4267,15 @@ export type ActivityCreateWithoutLinkedWorkoutsInput = {
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutLinkedWorkoutsInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3643,6 +4320,10 @@ export type ActivityUncheckedCreateWithoutLinkedWorkoutsInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3652,6 +4333,7 @@ export type ActivityUncheckedCreateWithoutLinkedWorkoutsInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
@@ -3678,7 +4360,9 @@ export type ActivityUpdateToOneWithWhereWithoutLinkedWorkoutsInput = {
 
 export type ActivityUpdateWithoutLinkedWorkoutsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3723,6 +4407,9 @@ export type ActivityUpdateWithoutLinkedWorkoutsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3732,6 +4419,7 @@ export type ActivityUpdateWithoutLinkedWorkoutsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
@@ -3739,12 +4427,15 @@ export type ActivityUpdateWithoutLinkedWorkoutsInput = {
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutLinkedWorkoutsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3789,6 +4480,10 @@ export type ActivityUncheckedUpdateWithoutLinkedWorkoutsInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -3798,6 +4493,7 @@ export type ActivityUncheckedUpdateWithoutLinkedWorkoutsInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
@@ -3808,7 +4504,9 @@ export type ActivityUncheckedUpdateWithoutLinkedWorkoutsInput = {
 
 export type ActivityCreateWithoutChatMessageInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3853,6 +4551,9 @@ export type ActivityCreateWithoutChatMessageInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3862,6 +4563,7 @@ export type ActivityCreateWithoutChatMessageInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
   user: Prisma.UserCreateNestedOneWithoutActivitiesInput
   laps?: Prisma.LapCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitCreateNestedManyWithoutActivityInput
@@ -3869,12 +4571,15 @@ export type ActivityCreateWithoutChatMessageInput = {
   raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
   aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
   feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+  gear?: Prisma.GearCreateNestedOneWithoutActivitiesInput
 }
 
 export type ActivityUncheckedCreateWithoutChatMessageInput = {
   id?: string
   userId: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -3919,6 +4624,10 @@ export type ActivityUncheckedCreateWithoutChatMessageInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -3928,6 +4637,7 @@ export type ActivityUncheckedCreateWithoutChatMessageInput = {
   powerZone7Time?: number | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
   laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
   splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
   linkedWorkouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutLinkedActivityInput
@@ -3954,7 +4664,9 @@ export type ActivityUpdateToOneWithWhereWithoutChatMessageInput = {
 
 export type ActivityUpdateWithoutChatMessageInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -3999,6 +4711,9 @@ export type ActivityUpdateWithoutChatMessageInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4008,6 +4723,7 @@ export type ActivityUpdateWithoutChatMessageInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUpdateManyWithoutActivityNestedInput
@@ -4015,12 +4731,15 @@ export type ActivityUpdateWithoutChatMessageInput = {
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutChatMessageInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -4065,6 +4784,10 @@ export type ActivityUncheckedUpdateWithoutChatMessageInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4074,6 +4797,7 @@ export type ActivityUncheckedUpdateWithoutChatMessageInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
   linkedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutLinkedActivityNestedInput
@@ -4082,9 +4806,11 @@ export type ActivityUncheckedUpdateWithoutChatMessageInput = {
   feedbackJob?: Prisma.FeedbackJobUncheckedUpdateOneWithoutActivityNestedInput
 }
 
-export type ActivityCreateManyUserInput = {
+export type ActivityCreateWithoutGearInput = {
   id?: string
-  stravaId: bigint | number
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
   type: $Enums.ActivityType
   sportType?: string | null
   name: string
@@ -4129,6 +4855,180 @@ export type ActivityCreateManyUserInput = {
   bikeTss?: number | null
   efficiencyFactor?: number | null
   aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
+  powerZone1Time?: number | null
+  powerZone2Time?: number | null
+  powerZone3Time?: number | null
+  powerZone4Time?: number | null
+  powerZone5Time?: number | null
+  powerZone6Time?: number | null
+  powerZone7Time?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutActivityInput
+  user: Prisma.UserCreateNestedOneWithoutActivitiesInput
+  ChatMessage?: Prisma.ChatMessageCreateNestedManyWithoutActivityInput
+  laps?: Prisma.LapCreateNestedManyWithoutActivityInput
+  splits?: Prisma.SplitCreateNestedManyWithoutActivityInput
+  linkedWorkouts?: Prisma.WorkoutCreateNestedManyWithoutLinkedActivityInput
+  raceResults?: Prisma.RaceResultCreateNestedManyWithoutRaceActivityInput
+  aiFeedback?: Prisma.ActivityAiFeedbackCreateNestedOneWithoutActivityInput
+  feedbackJob?: Prisma.FeedbackJobCreateNestedOneWithoutActivityInput
+}
+
+export type ActivityUncheckedCreateWithoutGearInput = {
+  id?: string
+  userId: string
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
+  type: $Enums.ActivityType
+  sportType?: string | null
+  name: string
+  description?: string | null
+  startDate: Date | string
+  timezone?: string | null
+  distance: number
+  movingTime: number
+  elapsedTime: number
+  averageSpeed?: number | null
+  maxSpeed?: number | null
+  gradeAdjustedSpeed?: number | null
+  averageHr?: number | null
+  maxHr?: number | null
+  averageCadence?: number | null
+  hasHeartrate?: boolean
+  totalElevation?: number | null
+  elevHigh?: number | null
+  elevLow?: number | null
+  calories?: number | null
+  trimp?: number | null
+  runningTss?: number | null
+  estimatedVdot?: number | null
+  hrZone1Time?: number | null
+  hrZone2Time?: number | null
+  hrZone3Time?: number | null
+  hrZone4Time?: number | null
+  hrZone5Time?: number | null
+  hrZone6Time?: number | null
+  hrZone7Time?: number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: $Enums.WorkoutType | null
+  averageWatts?: number | null
+  weightedAverageWatts?: number | null
+  deviceWatts?: boolean
+  maxWatts?: number | null
+  kilojoules?: number | null
+  npWatts?: number | null
+  intensityFactor?: number | null
+  variabilityIndex?: number | null
+  bikeTss?: number | null
+  efficiencyFactor?: number | null
+  aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
+  powerZone1Time?: number | null
+  powerZone2Time?: number | null
+  powerZone3Time?: number | null
+  powerZone4Time?: number | null
+  powerZone5Time?: number | null
+  powerZone6Time?: number | null
+  powerZone7Time?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutActivityInput
+  ChatMessage?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutActivityInput
+  laps?: Prisma.LapUncheckedCreateNestedManyWithoutActivityInput
+  splits?: Prisma.SplitUncheckedCreateNestedManyWithoutActivityInput
+  linkedWorkouts?: Prisma.WorkoutUncheckedCreateNestedManyWithoutLinkedActivityInput
+  raceResults?: Prisma.RaceResultUncheckedCreateNestedManyWithoutRaceActivityInput
+  aiFeedback?: Prisma.ActivityAiFeedbackUncheckedCreateNestedOneWithoutActivityInput
+  feedbackJob?: Prisma.FeedbackJobUncheckedCreateNestedOneWithoutActivityInput
+}
+
+export type ActivityCreateOrConnectWithoutGearInput = {
+  where: Prisma.ActivityWhereUniqueInput
+  create: Prisma.XOR<Prisma.ActivityCreateWithoutGearInput, Prisma.ActivityUncheckedCreateWithoutGearInput>
+}
+
+export type ActivityCreateManyGearInputEnvelope = {
+  data: Prisma.ActivityCreateManyGearInput | Prisma.ActivityCreateManyGearInput[]
+  skipDuplicates?: boolean
+}
+
+export type ActivityUpsertWithWhereUniqueWithoutGearInput = {
+  where: Prisma.ActivityWhereUniqueInput
+  update: Prisma.XOR<Prisma.ActivityUpdateWithoutGearInput, Prisma.ActivityUncheckedUpdateWithoutGearInput>
+  create: Prisma.XOR<Prisma.ActivityCreateWithoutGearInput, Prisma.ActivityUncheckedCreateWithoutGearInput>
+}
+
+export type ActivityUpdateWithWhereUniqueWithoutGearInput = {
+  where: Prisma.ActivityWhereUniqueInput
+  data: Prisma.XOR<Prisma.ActivityUpdateWithoutGearInput, Prisma.ActivityUncheckedUpdateWithoutGearInput>
+}
+
+export type ActivityUpdateManyWithWhereWithoutGearInput = {
+  where: Prisma.ActivityScalarWhereInput
+  data: Prisma.XOR<Prisma.ActivityUpdateManyMutationInput, Prisma.ActivityUncheckedUpdateManyWithoutGearInput>
+}
+
+export type ActivityCreateManyUserInput = {
+  id?: string
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
+  type: $Enums.ActivityType
+  sportType?: string | null
+  name: string
+  description?: string | null
+  startDate: Date | string
+  timezone?: string | null
+  distance: number
+  movingTime: number
+  elapsedTime: number
+  averageSpeed?: number | null
+  maxSpeed?: number | null
+  gradeAdjustedSpeed?: number | null
+  averageHr?: number | null
+  maxHr?: number | null
+  averageCadence?: number | null
+  hasHeartrate?: boolean
+  totalElevation?: number | null
+  elevHigh?: number | null
+  elevLow?: number | null
+  calories?: number | null
+  trimp?: number | null
+  runningTss?: number | null
+  estimatedVdot?: number | null
+  hrZone1Time?: number | null
+  hrZone2Time?: number | null
+  hrZone3Time?: number | null
+  hrZone4Time?: number | null
+  hrZone5Time?: number | null
+  hrZone6Time?: number | null
+  hrZone7Time?: number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: $Enums.WorkoutType | null
+  averageWatts?: number | null
+  weightedAverageWatts?: number | null
+  deviceWatts?: boolean
+  maxWatts?: number | null
+  kilojoules?: number | null
+  npWatts?: number | null
+  intensityFactor?: number | null
+  variabilityIndex?: number | null
+  bikeTss?: number | null
+  efficiencyFactor?: number | null
+  aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  gearId?: string | null
+  actualRpe?: number | null
+  feel?: string | null
   powerZone1Time?: number | null
   powerZone2Time?: number | null
   powerZone3Time?: number | null
@@ -4142,7 +5042,9 @@ export type ActivityCreateManyUserInput = {
 
 export type ActivityUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -4187,6 +5089,9 @@ export type ActivityUpdateWithoutUserInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4196,6 +5101,7 @@ export type ActivityUpdateWithoutUserInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUpdateManyWithoutActivityNestedInput
@@ -4203,11 +5109,14 @@ export type ActivityUpdateWithoutUserInput = {
   raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
   aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
   feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+  gear?: Prisma.GearUpdateOneWithoutActivitiesNestedInput
 }
 
 export type ActivityUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -4252,6 +5161,10 @@ export type ActivityUncheckedUpdateWithoutUserInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4261,6 +5174,7 @@ export type ActivityUncheckedUpdateWithoutUserInput = {
   powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
   ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
   laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
   splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
@@ -4272,7 +5186,9 @@ export type ActivityUncheckedUpdateWithoutUserInput = {
 
 export type ActivityUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  stravaId?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
   sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   name?: Prisma.StringFieldUpdateOperationsInput | string
@@ -4317,6 +5233,282 @@ export type ActivityUncheckedUpdateManyWithoutUserInput = {
   bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  gearId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
+export type ActivityCreateManyGearInput = {
+  id?: string
+  userId: string
+  stravaId?: bigint | number | null
+  source?: string
+  externalId?: string | null
+  type: $Enums.ActivityType
+  sportType?: string | null
+  name: string
+  description?: string | null
+  startDate: Date | string
+  timezone?: string | null
+  distance: number
+  movingTime: number
+  elapsedTime: number
+  averageSpeed?: number | null
+  maxSpeed?: number | null
+  gradeAdjustedSpeed?: number | null
+  averageHr?: number | null
+  maxHr?: number | null
+  averageCadence?: number | null
+  hasHeartrate?: boolean
+  totalElevation?: number | null
+  elevHigh?: number | null
+  elevLow?: number | null
+  calories?: number | null
+  trimp?: number | null
+  runningTss?: number | null
+  estimatedVdot?: number | null
+  hrZone1Time?: number | null
+  hrZone2Time?: number | null
+  hrZone3Time?: number | null
+  hrZone4Time?: number | null
+  hrZone5Time?: number | null
+  hrZone6Time?: number | null
+  hrZone7Time?: number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: $Enums.WorkoutType | null
+  averageWatts?: number | null
+  weightedAverageWatts?: number | null
+  deviceWatts?: boolean
+  maxWatts?: number | null
+  kilojoules?: number | null
+  npWatts?: number | null
+  intensityFactor?: number | null
+  variabilityIndex?: number | null
+  bikeTss?: number | null
+  efficiencyFactor?: number | null
+  aerobicDecoupling?: number | null
+  locationLabel?: string | null
+  actualRpe?: number | null
+  feel?: string | null
+  powerZone1Time?: number | null
+  powerZone2Time?: number | null
+  powerZone3Time?: number | null
+  powerZone4Time?: number | null
+  powerZone5Time?: number | null
+  powerZone6Time?: number | null
+  powerZone7Time?: number | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type ActivityUpdateWithoutGearInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
+  sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  startDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  distance?: Prisma.FloatFieldUpdateOperationsInput | number
+  movingTime?: Prisma.IntFieldUpdateOperationsInput | number
+  elapsedTime?: Prisma.IntFieldUpdateOperationsInput | number
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  gradeAdjustedSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxHr?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  averageCadence?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hasHeartrate?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  totalElevation?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevHigh?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevLow?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calories?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  trimp?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  runningTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  estimatedVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hrZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: Prisma.NullableEnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weightedAverageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  deviceWatts?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  maxWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  kilojoules?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  npWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  intensityFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  variabilityIndex?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutActivityNestedInput
+  user?: Prisma.UserUpdateOneRequiredWithoutActivitiesNestedInput
+  ChatMessage?: Prisma.ChatMessageUpdateManyWithoutActivityNestedInput
+  laps?: Prisma.LapUpdateManyWithoutActivityNestedInput
+  splits?: Prisma.SplitUpdateManyWithoutActivityNestedInput
+  linkedWorkouts?: Prisma.WorkoutUpdateManyWithoutLinkedActivityNestedInput
+  raceResults?: Prisma.RaceResultUpdateManyWithoutRaceActivityNestedInput
+  aiFeedback?: Prisma.ActivityAiFeedbackUpdateOneWithoutActivityNestedInput
+  feedbackJob?: Prisma.FeedbackJobUpdateOneWithoutActivityNestedInput
+}
+
+export type ActivityUncheckedUpdateWithoutGearInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
+  sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  startDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  distance?: Prisma.FloatFieldUpdateOperationsInput | number
+  movingTime?: Prisma.IntFieldUpdateOperationsInput | number
+  elapsedTime?: Prisma.IntFieldUpdateOperationsInput | number
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  gradeAdjustedSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxHr?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  averageCadence?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hasHeartrate?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  totalElevation?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevHigh?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevLow?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calories?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  trimp?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  runningTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  estimatedVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hrZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: Prisma.NullableEnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weightedAverageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  deviceWatts?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  maxWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  kilojoules?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  npWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  intensityFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  variabilityIndex?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  powerZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  mobileReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutActivityNestedInput
+  ChatMessage?: Prisma.ChatMessageUncheckedUpdateManyWithoutActivityNestedInput
+  laps?: Prisma.LapUncheckedUpdateManyWithoutActivityNestedInput
+  splits?: Prisma.SplitUncheckedUpdateManyWithoutActivityNestedInput
+  linkedWorkouts?: Prisma.WorkoutUncheckedUpdateManyWithoutLinkedActivityNestedInput
+  raceResults?: Prisma.RaceResultUncheckedUpdateManyWithoutRaceActivityNestedInput
+  aiFeedback?: Prisma.ActivityAiFeedbackUncheckedUpdateOneWithoutActivityNestedInput
+  feedbackJob?: Prisma.FeedbackJobUncheckedUpdateOneWithoutActivityNestedInput
+}
+
+export type ActivityUncheckedUpdateManyWithoutGearInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableBigIntFieldUpdateOperationsInput | bigint | number | null
+  source?: Prisma.StringFieldUpdateOperationsInput | string
+  externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  type?: Prisma.EnumActivityTypeFieldUpdateOperationsInput | $Enums.ActivityType
+  sportType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  startDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  timezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  distance?: Prisma.FloatFieldUpdateOperationsInput | number
+  movingTime?: Prisma.IntFieldUpdateOperationsInput | number
+  elapsedTime?: Prisma.IntFieldUpdateOperationsInput | number
+  averageSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  gradeAdjustedSpeed?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  averageHr?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  maxHr?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  averageCadence?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hasHeartrate?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  totalElevation?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevHigh?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  elevLow?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  calories?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  trimp?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  runningTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  estimatedVdot?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  hrZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone4Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone5Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone6Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone7Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  rawJson?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  streams?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingType?: Prisma.NullableEnumWorkoutTypeFieldUpdateOperationsInput | $Enums.WorkoutType | null
+  averageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  weightedAverageWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  deviceWatts?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  maxWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  kilojoules?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  npWatts?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  intensityFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  variabilityIndex?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  bikeTss?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  efficiencyFactor?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  aerobicDecoupling?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  locationLabel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  actualRpe?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  feel?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   powerZone1Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone2Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   powerZone3Time?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
@@ -4334,6 +5526,7 @@ export type ActivityUncheckedUpdateManyWithoutUserInput = {
  */
 
 export type ActivityCountOutputType = {
+  mobileReceipts: number
   ChatMessage: number
   laps: number
   splits: number
@@ -4342,6 +5535,7 @@ export type ActivityCountOutputType = {
 }
 
 export type ActivityCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  mobileReceipts?: boolean | ActivityCountOutputTypeCountMobileReceiptsArgs
   ChatMessage?: boolean | ActivityCountOutputTypeCountChatMessageArgs
   laps?: boolean | ActivityCountOutputTypeCountLapsArgs
   splits?: boolean | ActivityCountOutputTypeCountSplitsArgs
@@ -4357,6 +5551,13 @@ export type ActivityCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Ext
    * Select specific fields to fetch from the ActivityCountOutputType
    */
   select?: Prisma.ActivityCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * ActivityCountOutputType without action
+ */
+export type ActivityCountOutputTypeCountMobileReceiptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MobileActivityReceiptWhereInput
 }
 
 /**
@@ -4399,6 +5600,8 @@ export type ActivitySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   id?: boolean
   userId?: boolean
   stravaId?: boolean
+  source?: boolean
+  externalId?: boolean
   type?: boolean
   sportType?: boolean
   name?: boolean
@@ -4443,6 +5646,10 @@ export type ActivitySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   bikeTss?: boolean
   efficiencyFactor?: boolean
   aerobicDecoupling?: boolean
+  locationLabel?: boolean
+  gearId?: boolean
+  actualRpe?: boolean
+  feel?: boolean
   powerZone1Time?: boolean
   powerZone2Time?: boolean
   powerZone3Time?: boolean
@@ -4452,6 +5659,7 @@ export type ActivitySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   powerZone7Time?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  mobileReceipts?: boolean | Prisma.Activity$mobileReceiptsArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   ChatMessage?: boolean | Prisma.Activity$ChatMessageArgs<ExtArgs>
   laps?: boolean | Prisma.Activity$lapsArgs<ExtArgs>
@@ -4460,6 +5668,7 @@ export type ActivitySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs
   raceResults?: boolean | Prisma.Activity$raceResultsArgs<ExtArgs>
   aiFeedback?: boolean | Prisma.Activity$aiFeedbackArgs<ExtArgs>
   feedbackJob?: boolean | Prisma.Activity$feedbackJobArgs<ExtArgs>
+  gear?: boolean | Prisma.Activity$gearArgs<ExtArgs>
   _count?: boolean | Prisma.ActivityCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["activity"]>
 
@@ -4467,6 +5676,8 @@ export type ActivitySelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   id?: boolean
   userId?: boolean
   stravaId?: boolean
+  source?: boolean
+  externalId?: boolean
   type?: boolean
   sportType?: boolean
   name?: boolean
@@ -4511,6 +5722,10 @@ export type ActivitySelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   bikeTss?: boolean
   efficiencyFactor?: boolean
   aerobicDecoupling?: boolean
+  locationLabel?: boolean
+  gearId?: boolean
+  actualRpe?: boolean
+  feel?: boolean
   powerZone1Time?: boolean
   powerZone2Time?: boolean
   powerZone3Time?: boolean
@@ -4521,12 +5736,15 @@ export type ActivitySelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exte
   createdAt?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  gear?: boolean | Prisma.Activity$gearArgs<ExtArgs>
 }, ExtArgs["result"]["activity"]>
 
 export type ActivitySelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   userId?: boolean
   stravaId?: boolean
+  source?: boolean
+  externalId?: boolean
   type?: boolean
   sportType?: boolean
   name?: boolean
@@ -4571,6 +5789,10 @@ export type ActivitySelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   bikeTss?: boolean
   efficiencyFactor?: boolean
   aerobicDecoupling?: boolean
+  locationLabel?: boolean
+  gearId?: boolean
+  actualRpe?: boolean
+  feel?: boolean
   powerZone1Time?: boolean
   powerZone2Time?: boolean
   powerZone3Time?: boolean
@@ -4581,12 +5803,15 @@ export type ActivitySelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exte
   createdAt?: boolean
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  gear?: boolean | Prisma.Activity$gearArgs<ExtArgs>
 }, ExtArgs["result"]["activity"]>
 
 export type ActivitySelectScalar = {
   id?: boolean
   userId?: boolean
   stravaId?: boolean
+  source?: boolean
+  externalId?: boolean
   type?: boolean
   sportType?: boolean
   name?: boolean
@@ -4631,6 +5856,10 @@ export type ActivitySelectScalar = {
   bikeTss?: boolean
   efficiencyFactor?: boolean
   aerobicDecoupling?: boolean
+  locationLabel?: boolean
+  gearId?: boolean
+  actualRpe?: boolean
+  feel?: boolean
   powerZone1Time?: boolean
   powerZone2Time?: boolean
   powerZone3Time?: boolean
@@ -4642,8 +5871,9 @@ export type ActivitySelectScalar = {
   updatedAt?: boolean
 }
 
-export type ActivityOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "stravaId" | "type" | "sportType" | "name" | "description" | "startDate" | "timezone" | "distance" | "movingTime" | "elapsedTime" | "averageSpeed" | "maxSpeed" | "gradeAdjustedSpeed" | "averageHr" | "maxHr" | "averageCadence" | "hasHeartrate" | "totalElevation" | "elevHigh" | "elevLow" | "calories" | "trimp" | "runningTss" | "estimatedVdot" | "hrZone1Time" | "hrZone2Time" | "hrZone3Time" | "hrZone4Time" | "hrZone5Time" | "hrZone6Time" | "hrZone7Time" | "rawJson" | "streams" | "trainingType" | "averageWatts" | "weightedAverageWatts" | "deviceWatts" | "maxWatts" | "kilojoules" | "npWatts" | "intensityFactor" | "variabilityIndex" | "bikeTss" | "efficiencyFactor" | "aerobicDecoupling" | "powerZone1Time" | "powerZone2Time" | "powerZone3Time" | "powerZone4Time" | "powerZone5Time" | "powerZone6Time" | "powerZone7Time" | "createdAt" | "updatedAt", ExtArgs["result"]["activity"]>
+export type ActivityOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "stravaId" | "source" | "externalId" | "type" | "sportType" | "name" | "description" | "startDate" | "timezone" | "distance" | "movingTime" | "elapsedTime" | "averageSpeed" | "maxSpeed" | "gradeAdjustedSpeed" | "averageHr" | "maxHr" | "averageCadence" | "hasHeartrate" | "totalElevation" | "elevHigh" | "elevLow" | "calories" | "trimp" | "runningTss" | "estimatedVdot" | "hrZone1Time" | "hrZone2Time" | "hrZone3Time" | "hrZone4Time" | "hrZone5Time" | "hrZone6Time" | "hrZone7Time" | "rawJson" | "streams" | "trainingType" | "averageWatts" | "weightedAverageWatts" | "deviceWatts" | "maxWatts" | "kilojoules" | "npWatts" | "intensityFactor" | "variabilityIndex" | "bikeTss" | "efficiencyFactor" | "aerobicDecoupling" | "locationLabel" | "gearId" | "actualRpe" | "feel" | "powerZone1Time" | "powerZone2Time" | "powerZone3Time" | "powerZone4Time" | "powerZone5Time" | "powerZone6Time" | "powerZone7Time" | "createdAt" | "updatedAt", ExtArgs["result"]["activity"]>
 export type ActivityInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  mobileReceipts?: boolean | Prisma.Activity$mobileReceiptsArgs<ExtArgs>
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   ChatMessage?: boolean | Prisma.Activity$ChatMessageArgs<ExtArgs>
   laps?: boolean | Prisma.Activity$lapsArgs<ExtArgs>
@@ -4652,18 +5882,22 @@ export type ActivityInclude<ExtArgs extends runtime.Types.Extensions.InternalArg
   raceResults?: boolean | Prisma.Activity$raceResultsArgs<ExtArgs>
   aiFeedback?: boolean | Prisma.Activity$aiFeedbackArgs<ExtArgs>
   feedbackJob?: boolean | Prisma.Activity$feedbackJobArgs<ExtArgs>
+  gear?: boolean | Prisma.Activity$gearArgs<ExtArgs>
   _count?: boolean | Prisma.ActivityCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ActivityIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  gear?: boolean | Prisma.Activity$gearArgs<ExtArgs>
 }
 export type ActivityIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  gear?: boolean | Prisma.Activity$gearArgs<ExtArgs>
 }
 
 export type $ActivityPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Activity"
   objects: {
+    mobileReceipts: Prisma.$MobileActivityReceiptPayload<ExtArgs>[]
     user: Prisma.$UserPayload<ExtArgs>
     ChatMessage: Prisma.$ChatMessagePayload<ExtArgs>[]
     laps: Prisma.$LapPayload<ExtArgs>[]
@@ -4672,11 +5906,14 @@ export type $ActivityPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     raceResults: Prisma.$RaceResultPayload<ExtArgs>[]
     aiFeedback: Prisma.$ActivityAiFeedbackPayload<ExtArgs> | null
     feedbackJob: Prisma.$FeedbackJobPayload<ExtArgs> | null
+    gear: Prisma.$GearPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     userId: string
-    stravaId: bigint
+    stravaId: bigint | null
+    source: string
+    externalId: string | null
     type: $Enums.ActivityType
     sportType: string | null
     name: string
@@ -4721,6 +5958,10 @@ export type $ActivityPayload<ExtArgs extends runtime.Types.Extensions.InternalAr
     bikeTss: number | null
     efficiencyFactor: number | null
     aerobicDecoupling: number | null
+    locationLabel: string | null
+    gearId: string | null
+    actualRpe: number | null
+    feel: string | null
     powerZone1Time: number | null
     powerZone2Time: number | null
     powerZone3Time: number | null
@@ -5124,6 +6365,7 @@ readonly fields: ActivityFieldRefs;
  */
 export interface Prisma__ActivityClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  mobileReceipts<T extends Prisma.Activity$mobileReceiptsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$mobileReceiptsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MobileActivityReceiptPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   ChatMessage<T extends Prisma.Activity$ChatMessageArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$ChatMessageArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ChatMessagePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   laps<T extends Prisma.Activity$lapsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$lapsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$LapPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -5132,6 +6374,7 @@ export interface Prisma__ActivityClient<T, Null = never, ExtArgs extends runtime
   raceResults<T extends Prisma.Activity$raceResultsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$raceResultsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$RaceResultPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   aiFeedback<T extends Prisma.Activity$aiFeedbackArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$aiFeedbackArgs<ExtArgs>>): Prisma.Prisma__ActivityAiFeedbackClient<runtime.Types.Result.GetResult<Prisma.$ActivityAiFeedbackPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   feedbackJob<T extends Prisma.Activity$feedbackJobArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$feedbackJobArgs<ExtArgs>>): Prisma.Prisma__FeedbackJobClient<runtime.Types.Result.GetResult<Prisma.$FeedbackJobPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  gear<T extends Prisma.Activity$gearArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Activity$gearArgs<ExtArgs>>): Prisma.Prisma__GearClient<runtime.Types.Result.GetResult<Prisma.$GearPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -5164,6 +6407,8 @@ export interface ActivityFieldRefs {
   readonly id: Prisma.FieldRef<"Activity", 'String'>
   readonly userId: Prisma.FieldRef<"Activity", 'String'>
   readonly stravaId: Prisma.FieldRef<"Activity", 'BigInt'>
+  readonly source: Prisma.FieldRef<"Activity", 'String'>
+  readonly externalId: Prisma.FieldRef<"Activity", 'String'>
   readonly type: Prisma.FieldRef<"Activity", 'ActivityType'>
   readonly sportType: Prisma.FieldRef<"Activity", 'String'>
   readonly name: Prisma.FieldRef<"Activity", 'String'>
@@ -5208,6 +6453,10 @@ export interface ActivityFieldRefs {
   readonly bikeTss: Prisma.FieldRef<"Activity", 'Float'>
   readonly efficiencyFactor: Prisma.FieldRef<"Activity", 'Float'>
   readonly aerobicDecoupling: Prisma.FieldRef<"Activity", 'Float'>
+  readonly locationLabel: Prisma.FieldRef<"Activity", 'String'>
+  readonly gearId: Prisma.FieldRef<"Activity", 'String'>
+  readonly actualRpe: Prisma.FieldRef<"Activity", 'Int'>
+  readonly feel: Prisma.FieldRef<"Activity", 'String'>
   readonly powerZone1Time: Prisma.FieldRef<"Activity", 'Int'>
   readonly powerZone2Time: Prisma.FieldRef<"Activity", 'Int'>
   readonly powerZone3Time: Prisma.FieldRef<"Activity", 'Int'>
@@ -5618,6 +6867,30 @@ export type ActivityDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Inte
 }
 
 /**
+ * Activity.mobileReceipts
+ */
+export type Activity$mobileReceiptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MobileActivityReceipt
+   */
+  select?: Prisma.MobileActivityReceiptSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MobileActivityReceipt
+   */
+  omit?: Prisma.MobileActivityReceiptOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MobileActivityReceiptInclude<ExtArgs> | null
+  where?: Prisma.MobileActivityReceiptWhereInput
+  orderBy?: Prisma.MobileActivityReceiptOrderByWithRelationInput | Prisma.MobileActivityReceiptOrderByWithRelationInput[]
+  cursor?: Prisma.MobileActivityReceiptWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MobileActivityReceiptScalarFieldEnum | Prisma.MobileActivityReceiptScalarFieldEnum[]
+}
+
+/**
  * Activity.ChatMessage
  */
 export type Activity$ChatMessageArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -5773,6 +7046,25 @@ export type Activity$feedbackJobArgs<ExtArgs extends runtime.Types.Extensions.In
    */
   include?: Prisma.FeedbackJobInclude<ExtArgs> | null
   where?: Prisma.FeedbackJobWhereInput
+}
+
+/**
+ * Activity.gear
+ */
+export type Activity$gearArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Gear
+   */
+  select?: Prisma.GearSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Gear
+   */
+  omit?: Prisma.GearOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.GearInclude<ExtArgs> | null
+  where?: Prisma.GearWhereInput
 }
 
 /**

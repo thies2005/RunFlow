@@ -409,6 +409,7 @@ export const ModelName = {
   Session: 'Session',
   VerificationToken: 'VerificationToken',
   AuthCode: 'AuthCode',
+  MobileActivityReceipt: 'MobileActivityReceipt',
   Activity: 'Activity',
   Lap: 'Lap',
   Split: 'Split',
@@ -463,7 +464,11 @@ export const ModelName = {
   MobileRefreshToken: 'MobileRefreshToken',
   StravaWebhookJob: 'StravaWebhookJob',
   ActivityFeedClock: 'ActivityFeedClock',
-  ActivityFeedChange: 'ActivityFeedChange'
+  ActivityFeedChange: 'ActivityFeedChange',
+  Gear: 'Gear',
+  GearComponent: 'GearComponent',
+  CalendarStatusTag: 'CalendarStatusTag',
+  SyncConnection: 'SyncConnection'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -479,7 +484,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "userConsent" | "adminAuditLog" | "globalAiSettings" | "aiProvider" | "userAiSettings" | "activityAiFeedback" | "feedbackJob" | "account" | "session" | "verificationToken" | "authCode" | "activity" | "lap" | "split" | "dailyFitness" | "supplementStack" | "supplement" | "supplementLog" | "dailyHealthLog" | "goal" | "planImportRequest" | "raceResult" | "workout" | "notification" | "pushSubscription" | "reminderSettings" | "apiKey" | "chatMessage" | "chatSession" | "aiDailyTokenUsage" | "aiUsageHistory" | "foodItem" | "nutritionLog" | "userNutritionTarget" | "bodyMeasurement" | "fastingSession" | "healthInsight" | "savedMeal" | "savedMealItem" | "offFoodCache" | "fatSecretFoodCache" | "foodFavorite" | "apiRouteMetric" | "errorLog" | "performanceSummary" | "sessionReplay" | "deviceToken" | "release" | "dailyReadinessRecord" | "readinessBaseline" | "adaptedWorkout" | "weeklyReconciliationRecord" | "planSnapshot" | "weekTemplate" | "workoutTemplate" | "intervalProgression" | "aiPlanAnalysis" | "planPaceProfile" | "guidedPlanSession" | "mcpOAuthClient" | "mcpOAuthCode" | "mcpOAuthToken" | "mobileRefreshToken" | "stravaWebhookJob" | "activityFeedClock" | "activityFeedChange"
+    modelProps: "user" | "userConsent" | "adminAuditLog" | "globalAiSettings" | "aiProvider" | "userAiSettings" | "activityAiFeedback" | "feedbackJob" | "account" | "session" | "verificationToken" | "authCode" | "mobileActivityReceipt" | "activity" | "lap" | "split" | "dailyFitness" | "supplementStack" | "supplement" | "supplementLog" | "dailyHealthLog" | "goal" | "planImportRequest" | "raceResult" | "workout" | "notification" | "pushSubscription" | "reminderSettings" | "apiKey" | "chatMessage" | "chatSession" | "aiDailyTokenUsage" | "aiUsageHistory" | "foodItem" | "nutritionLog" | "userNutritionTarget" | "bodyMeasurement" | "fastingSession" | "healthInsight" | "savedMeal" | "savedMealItem" | "offFoodCache" | "fatSecretFoodCache" | "foodFavorite" | "apiRouteMetric" | "errorLog" | "performanceSummary" | "sessionReplay" | "deviceToken" | "release" | "dailyReadinessRecord" | "readinessBaseline" | "adaptedWorkout" | "weeklyReconciliationRecord" | "planSnapshot" | "weekTemplate" | "workoutTemplate" | "intervalProgression" | "aiPlanAnalysis" | "planPaceProfile" | "guidedPlanSession" | "mcpOAuthClient" | "mcpOAuthCode" | "mcpOAuthToken" | "mobileRefreshToken" | "stravaWebhookJob" | "activityFeedClock" | "activityFeedChange" | "gear" | "gearComponent" | "calendarStatusTag" | "syncConnection"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1368,6 +1373,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.AuthCodeCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.AuthCodeCountAggregateOutputType> | number
+        }
+      }
+    }
+    MobileActivityReceipt: {
+      payload: Prisma.$MobileActivityReceiptPayload<ExtArgs>
+      fields: Prisma.MobileActivityReceiptFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MobileActivityReceiptFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MobileActivityReceiptFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>
+        }
+        findFirst: {
+          args: Prisma.MobileActivityReceiptFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MobileActivityReceiptFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>
+        }
+        findMany: {
+          args: Prisma.MobileActivityReceiptFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>[]
+        }
+        create: {
+          args: Prisma.MobileActivityReceiptCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>
+        }
+        createMany: {
+          args: Prisma.MobileActivityReceiptCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MobileActivityReceiptCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>[]
+        }
+        delete: {
+          args: Prisma.MobileActivityReceiptDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>
+        }
+        update: {
+          args: Prisma.MobileActivityReceiptUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>
+        }
+        deleteMany: {
+          args: Prisma.MobileActivityReceiptDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MobileActivityReceiptUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MobileActivityReceiptUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>[]
+        }
+        upsert: {
+          args: Prisma.MobileActivityReceiptUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MobileActivityReceiptPayload>
+        }
+        aggregate: {
+          args: Prisma.MobileActivityReceiptAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMobileActivityReceipt>
+        }
+        groupBy: {
+          args: Prisma.MobileActivityReceiptGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MobileActivityReceiptGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MobileActivityReceiptCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MobileActivityReceiptCountAggregateOutputType> | number
         }
       }
     }
@@ -5441,6 +5520,302 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    Gear: {
+      payload: Prisma.$GearPayload<ExtArgs>
+      fields: Prisma.GearFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.GearFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.GearFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>
+        }
+        findFirst: {
+          args: Prisma.GearFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.GearFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>
+        }
+        findMany: {
+          args: Prisma.GearFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>[]
+        }
+        create: {
+          args: Prisma.GearCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>
+        }
+        createMany: {
+          args: Prisma.GearCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.GearCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>[]
+        }
+        delete: {
+          args: Prisma.GearDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>
+        }
+        update: {
+          args: Prisma.GearUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>
+        }
+        deleteMany: {
+          args: Prisma.GearDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.GearUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.GearUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>[]
+        }
+        upsert: {
+          args: Prisma.GearUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearPayload>
+        }
+        aggregate: {
+          args: Prisma.GearAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateGear>
+        }
+        groupBy: {
+          args: Prisma.GearGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GearGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.GearCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GearCountAggregateOutputType> | number
+        }
+      }
+    }
+    GearComponent: {
+      payload: Prisma.$GearComponentPayload<ExtArgs>
+      fields: Prisma.GearComponentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.GearComponentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.GearComponentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>
+        }
+        findFirst: {
+          args: Prisma.GearComponentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.GearComponentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>
+        }
+        findMany: {
+          args: Prisma.GearComponentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>[]
+        }
+        create: {
+          args: Prisma.GearComponentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>
+        }
+        createMany: {
+          args: Prisma.GearComponentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.GearComponentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>[]
+        }
+        delete: {
+          args: Prisma.GearComponentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>
+        }
+        update: {
+          args: Prisma.GearComponentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>
+        }
+        deleteMany: {
+          args: Prisma.GearComponentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.GearComponentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.GearComponentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>[]
+        }
+        upsert: {
+          args: Prisma.GearComponentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GearComponentPayload>
+        }
+        aggregate: {
+          args: Prisma.GearComponentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateGearComponent>
+        }
+        groupBy: {
+          args: Prisma.GearComponentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GearComponentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.GearComponentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GearComponentCountAggregateOutputType> | number
+        }
+      }
+    }
+    CalendarStatusTag: {
+      payload: Prisma.$CalendarStatusTagPayload<ExtArgs>
+      fields: Prisma.CalendarStatusTagFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CalendarStatusTagFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CalendarStatusTagFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>
+        }
+        findFirst: {
+          args: Prisma.CalendarStatusTagFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CalendarStatusTagFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>
+        }
+        findMany: {
+          args: Prisma.CalendarStatusTagFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>[]
+        }
+        create: {
+          args: Prisma.CalendarStatusTagCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>
+        }
+        createMany: {
+          args: Prisma.CalendarStatusTagCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CalendarStatusTagCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>[]
+        }
+        delete: {
+          args: Prisma.CalendarStatusTagDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>
+        }
+        update: {
+          args: Prisma.CalendarStatusTagUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>
+        }
+        deleteMany: {
+          args: Prisma.CalendarStatusTagDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CalendarStatusTagUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CalendarStatusTagUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>[]
+        }
+        upsert: {
+          args: Prisma.CalendarStatusTagUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CalendarStatusTagPayload>
+        }
+        aggregate: {
+          args: Prisma.CalendarStatusTagAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCalendarStatusTag>
+        }
+        groupBy: {
+          args: Prisma.CalendarStatusTagGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CalendarStatusTagGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CalendarStatusTagCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CalendarStatusTagCountAggregateOutputType> | number
+        }
+      }
+    }
+    SyncConnection: {
+      payload: Prisma.$SyncConnectionPayload<ExtArgs>
+      fields: Prisma.SyncConnectionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.SyncConnectionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.SyncConnectionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>
+        }
+        findFirst: {
+          args: Prisma.SyncConnectionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.SyncConnectionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>
+        }
+        findMany: {
+          args: Prisma.SyncConnectionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>[]
+        }
+        create: {
+          args: Prisma.SyncConnectionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>
+        }
+        createMany: {
+          args: Prisma.SyncConnectionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.SyncConnectionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>[]
+        }
+        delete: {
+          args: Prisma.SyncConnectionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>
+        }
+        update: {
+          args: Prisma.SyncConnectionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>
+        }
+        deleteMany: {
+          args: Prisma.SyncConnectionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.SyncConnectionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.SyncConnectionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>[]
+        }
+        upsert: {
+          args: Prisma.SyncConnectionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SyncConnectionPayload>
+        }
+        aggregate: {
+          args: Prisma.SyncConnectionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateSyncConnection>
+        }
+        groupBy: {
+          args: Prisma.SyncConnectionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncConnectionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.SyncConnectionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SyncConnectionCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -5528,6 +5903,9 @@ export const UserScalarFieldEnum = {
   stravaSyncToken: 'stravaSyncToken',
   stravaSyncExpiresAt: 'stravaSyncExpiresAt',
   stravaSyncRange: 'stravaSyncRange',
+  fitnessDirtyFrom: 'fitnessDirtyFrom',
+  stravaRetryAt: 'stravaRetryAt',
+  stravaSyncAttempts: 'stravaSyncAttempts',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   healthTrackingEnabled: 'healthTrackingEnabled',
@@ -5750,10 +6128,22 @@ export const AuthCodeScalarFieldEnum = {
 export type AuthCodeScalarFieldEnum = (typeof AuthCodeScalarFieldEnum)[keyof typeof AuthCodeScalarFieldEnum]
 
 
+export const MobileActivityReceiptScalarFieldEnum = {
+  userId: 'userId',
+  key: 'key',
+  activityId: 'activityId',
+  createdHere: 'createdHere'
+} as const
+
+export type MobileActivityReceiptScalarFieldEnum = (typeof MobileActivityReceiptScalarFieldEnum)[keyof typeof MobileActivityReceiptScalarFieldEnum]
+
+
 export const ActivityScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
   stravaId: 'stravaId',
+  source: 'source',
+  externalId: 'externalId',
   type: 'type',
   sportType: 'sportType',
   name: 'name',
@@ -5798,6 +6188,10 @@ export const ActivityScalarFieldEnum = {
   bikeTss: 'bikeTss',
   efficiencyFactor: 'efficiencyFactor',
   aerobicDecoupling: 'aerobicDecoupling',
+  locationLabel: 'locationLabel',
+  gearId: 'gearId',
+  actualRpe: 'actualRpe',
+  feel: 'feel',
   powerZone1Time: 'powerZone1Time',
   powerZone2Time: 'powerZone2Time',
   powerZone3Time: 'powerZone3Time',
@@ -5820,7 +6214,10 @@ export const LapScalarFieldEnum = {
   endDate: 'endDate',
   distance: 'distance',
   movingTime: 'movingTime',
-  totalElevationGain: 'totalElevationGain'
+  totalElevationGain: 'totalElevationGain',
+  averageHr: 'averageHr',
+  averageWatts: 'averageWatts',
+  averageSpeed: 'averageSpeed'
 } as const
 
 export type LapScalarFieldEnum = (typeof LapScalarFieldEnum)[keyof typeof LapScalarFieldEnum]
@@ -6136,6 +6533,7 @@ export const ChatMessageScalarFieldEnum = {
   userId: 'userId',
   role: 'role',
   content: 'content',
+  metadata: 'metadata',
   createdAt: 'createdAt',
   activityId: 'activityId',
   sessionId: 'sessionId'
@@ -6731,7 +7129,8 @@ export const StravaWebhookJobScalarFieldEnum = {
   dueAt: 'dueAt',
   attempts: 'attempts',
   completedAt: 'completedAt',
-  fitnessFrom: 'fitnessFrom'
+  fitnessFrom: 'fitnessFrom',
+  unavailableAttempts: 'unavailableAttempts'
 } as const
 
 export type StravaWebhookJobScalarFieldEnum = (typeof StravaWebhookJobScalarFieldEnum)[keyof typeof StravaWebhookJobScalarFieldEnum]
@@ -6754,6 +7153,81 @@ export const ActivityFeedChangeScalarFieldEnum = {
 } as const
 
 export type ActivityFeedChangeScalarFieldEnum = (typeof ActivityFeedChangeScalarFieldEnum)[keyof typeof ActivityFeedChangeScalarFieldEnum]
+
+
+export const GearScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  externalId: 'externalId',
+  name: 'name',
+  type: 'type',
+  brand: 'brand',
+  model: 'model',
+  initialDistanceMeters: 'initialDistanceMeters',
+  maxDistanceMeters: 'maxDistanceMeters',
+  purchasePrice: 'purchasePrice',
+  isPrimary: 'isPrimary',
+  isRetired: 'isRetired',
+  retiredAt: 'retiredAt',
+  notes: 'notes',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GearScalarFieldEnum = (typeof GearScalarFieldEnum)[keyof typeof GearScalarFieldEnum]
+
+
+export const GearComponentScalarFieldEnum = {
+  id: 'id',
+  gearId: 'gearId',
+  name: 'name',
+  type: 'type',
+  installedAt: 'installedAt',
+  installedDistanceMeters: 'installedDistanceMeters',
+  maxDistanceMeters: 'maxDistanceMeters',
+  isRetired: 'isRetired',
+  retiredAt: 'retiredAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GearComponentScalarFieldEnum = (typeof GearComponentScalarFieldEnum)[keyof typeof GearComponentScalarFieldEnum]
+
+
+export const CalendarStatusTagScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  startDate: 'startDate',
+  endDate: 'endDate',
+  status: 'status',
+  affectedSports: 'affectedSports',
+  volumeReductionPct: 'volumeReductionPct',
+  notes: 'notes',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CalendarStatusTagScalarFieldEnum = (typeof CalendarStatusTagScalarFieldEnum)[keyof typeof CalendarStatusTagScalarFieldEnum]
+
+
+export const SyncConnectionScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  provider: 'provider',
+  externalAthleteId: 'externalAthleteId',
+  encryptedApiKey: 'encryptedApiKey',
+  encryptedAccessToken: 'encryptedAccessToken',
+  encryptedRefreshToken: 'encryptedRefreshToken',
+  expiresAt: 'expiresAt',
+  autoPushWorkouts: 'autoPushWorkouts',
+  autoPullActivities: 'autoPullActivities',
+  lastSyncAt: 'lastSyncAt',
+  lastSyncStatus: 'lastSyncStatus',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type SyncConnectionScalarFieldEnum = (typeof SyncConnectionScalarFieldEnum)[keyof typeof SyncConnectionScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -7203,6 +7677,7 @@ export type GlobalOmitConfig = {
   session?: Prisma.SessionOmit
   verificationToken?: Prisma.VerificationTokenOmit
   authCode?: Prisma.AuthCodeOmit
+  mobileActivityReceipt?: Prisma.MobileActivityReceiptOmit
   activity?: Prisma.ActivityOmit
   lap?: Prisma.LapOmit
   split?: Prisma.SplitOmit
@@ -7258,6 +7733,10 @@ export type GlobalOmitConfig = {
   stravaWebhookJob?: Prisma.StravaWebhookJobOmit
   activityFeedClock?: Prisma.ActivityFeedClockOmit
   activityFeedChange?: Prisma.ActivityFeedChangeOmit
+  gear?: Prisma.GearOmit
+  gearComponent?: Prisma.GearComponentOmit
+  calendarStatusTag?: Prisma.CalendarStatusTagOmit
+  syncConnection?: Prisma.SyncConnectionOmit
 }
 
 /* Types for Logging */

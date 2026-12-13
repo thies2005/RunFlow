@@ -15,7 +15,8 @@ jest.mock('@/lib/db', () => ({
     activity: {
       findMany: jest.fn(),
     },
-    $transaction: jest.fn((args) => Promise.resolve(args)),
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(work => work(prisma)),
   },
 }));
 

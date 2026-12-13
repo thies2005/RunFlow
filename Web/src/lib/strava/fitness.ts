@@ -1,3 +1,4 @@
+import type { SyncLease } from './write';
 /**
  * Strava Fitness Metrics Module
  * 
@@ -17,9 +18,11 @@ export async function calculateAndSaveFitnessMetrics(
     userId: string,
     modifiedActivities: ModifiedActivity[],
     throwOnError = false,
+    lease?: SyncLease,
 ): Promise<void> {
     if (modifiedActivities.length > 0) {
-        if (throwOnError) await updateFitnessCache(userId, modifiedActivities, true);
+        if (lease) await updateFitnessCache(userId, modifiedActivities, throwOnError, lease);
+        else if (throwOnError) await updateFitnessCache(userId, modifiedActivities, true);
         else await updateFitnessCache(userId, modifiedActivities);
     }
 }

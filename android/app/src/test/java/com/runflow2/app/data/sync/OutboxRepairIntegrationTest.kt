@@ -168,6 +168,74 @@ class OutboxRepairIntegrationTest {
             Api.json.encodeToString(CreateActivityRequest.serializer(), a.toCreateRequest()))
     }
 
+    @Test fun `lost create retries the same key across restart and follows with the latest edit`() = runBlocking {
+        seedActivityCreate()
+        repo.updateActivityDetails("local-activity", "Before")
+        server.enqueue(MockResponse().setResponseCode(503))
+        manager.pushPendingNow("uncertain")
+        val first = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val key = first.getHeader("Idempotency-Key")
+        assertNotNull(key)
+        val body = first.body.readUtf8()
+        assertTrue(body.contains("Before"))
+        db.close()
+        openDatabase()
+        repo.updateActivityDetails("local-activity", "After")
+        server.enqueue(MockResponse().setBody("""{"activity":{"id":"remote","name":"Before"}}"""))
+        server.enqueue(MockResponse().setBody("""{"activity":{"id":"remote","name":"After"}}"""))
+        manager.pushPendingNow("replay")
+        val replay = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals(key, replay.getHeader("Idempotency-Key"))
+        assertEquals(body, replay.body.readUtf8())
+        val patch = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertTrue(patch.path!!.endsWith("/remote"))
+        assertTrue(patch.body.readUtf8().contains("After"))
+        assertEquals("After", db.activityDao().byServerId("remote")!!.name)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
+    @Test fun `in flight deletion cancels by key without resurrecting a row`() = runBlocking {
+        seedActivityCreate()
+        val pending = async(Dispatchers.IO) { manager.pushPendingNow("upload") }
+        val post = server.takeRequest(5, TimeUnit.SECONDS)!!
+        repo.deleteActivity("local-activity")
+        server.enqueue(MockResponse().setBody("""{"activity":{"id":"remote"}}"""))
+        server.enqueue(MockResponse().setResponseCode(204))
+        pending.await()
+        manager.pushPendingNow("cancel")
+        val cancel = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", cancel.method)
+        assertNotNull(post.getHeader("Idempotency-Key"))
+        assertEquals(post.getHeader("Idempotency-Key"), cancel.getHeader("Idempotency-Key"))
+        assertTrue(db.activityDao().all().isEmpty())
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
+    @Test fun `recent delete proceeds without history and disabled create cannot replay`() = runBlocking {
+        seedActivityCreate()
+        settings.setUploadActivitiesEnabled(false)
+        repo.deleteActivity("local-activity")
+        assertEquals(0, db.syncQueueDao().pendingCount())
+        settings.setUploadActivitiesEnabled(true)
+        settings.setUploadExistingActivitiesEnabled(false)
+        val start = settings.settingsOnce().uploadActivitiesConsentSince + 1
+        db.activityDao().upsert(activity().copy(serverId = "known", startDate = start))
+        repo.deleteActivity("local-activity")
+        server.enqueue(MockResponse().setResponseCode(204))
+        manager.pushPendingNow("recent")
+        assertEquals("/api/mobile/v1/activities/known", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
+    @Test fun `concurrent indoor imports resolve to one recording`() = runBlocking {
+        val ride = activity().copy(type = "RIDE", distanceMeters = 0.0)
+        val first = async(Dispatchers.IO) { repo.importActivityIfNew(ride.copy(hcRecordId = "hc")) }
+        val second = async(Dispatchers.IO) { repo.importActivityIfNew(ride.copy(id = "two",
+            type = "VIRTUAL_RIDE", intervalsActivityId = "icu", startDate = ride.startDate + 180000)) }
+        assertNotEquals(first.await(), second.await())
+        assertEquals(1, db.activityDao().all().size)
+    }
+
     @Test fun `activity create beyond full valid batch is prioritized before linked patch`() = runBlocking {
         seedLinkedUpdate()
         repeat(100) { queue(SyncManager.TYPE_WORKOUT_DELETE, "old-$it", """{"goalId":"goal"}""") }
@@ -406,6 +474,103 @@ class OutboxRepairIntegrationTest {
         // later syncs leave it alone instead of sending it again
         manager.pushPendingNow("nothing to resend")
         assertEquals(1, server.requestCount)
+    }
+
+    @Test fun `create requiring revision retains dirty workout and stops dependent edits`() = runBlocking {
+        seedCreatedWorkout()
+        server.enqueue(MockResponse().setResponseCode(428))
+        manager.pushPendingNow("create refused")
+        assertTrue(db.workoutDao().byId("local-workout")!!.dirty)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+        assertEquals(1, server.requestCount)
+        assertEquals(SyncManager.TYPE_WORKOUT_CREATE,
+            db.syncQueueDao().allForType(SyncManager.TYPE_REVISION_REQUIRED).single().revisionRequiredRequest()!!.originalType)
+    }
+
+    @Test fun `missing local create without deletion intent never issues a delete`() = runBlocking {
+        seedCreatedWorkout()
+        db.syncQueueDao().deletePendingFor(SyncManager.TYPE_WORKOUT_UPDATE, "local-workout")
+        db.workoutDao().delete("local-workout")
+        server.enqueue(createdResponse())
+        server.enqueue(MockResponse().setResponseCode(204))
+        manager.pushPendingNow("missing local row")
+        assertEquals(1, server.requestCount)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
+    @Test fun `field replay freezes linked id and enqueue revisions and keeps conflict dirty`() = runBlocking {
+        val original = goal().copy(requireWorkoutRevisions = true, planRevision = 3)
+        db.goalDao().upsert(original)
+        db.activityDao().upsert(activity().copy(serverId = null))
+        db.workoutDao().upsert(workout().copy(revision = 2))
+        repo.saveWorkout(workout(activityId = "local-activity").copy(description = "Local edit", isCompleted = true))
+        db.activityDao().upsert(activity().copy(serverId = "first"))
+        db.goalDao().upsert(original.copy(planRevision = 7))
+        server.enqueue(MockResponse().setResponseCode(503))
+        manager.pushPendingNow("first try")
+        val first = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val body = first.body.readUtf8()
+        val patch = Api.json.decodeFromString(PatchWorkoutRequest.serializer(), body)
+        assertEquals(3, patch.expectedPlanRevision)
+        assertEquals(2, patch.expectedWorkoutRevision)
+        assertEquals("first", patch.linkedActivityId)
+        db.activityDao().upsert(activity().copy(serverId = "second"))
+        db.goalDao().upsert(original.copy(planRevision = 10))
+        server.enqueue(MockResponse().setResponseCode(409))
+        manager.pushPendingNow("replay")
+        val second = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals(body, second.body.readUtf8())
+        assertNotNull(first.getHeader("Idempotency-Key"))
+        assertEquals(first.getHeader("Idempotency-Key"), second.getHeader("Idempotency-Key"))
+        assertTrue(db.workoutDao().byId("local-workout")!!.dirty)
+        assertEquals(409, db.syncQueueDao().allForType(SyncManager.TYPE_REVISION_REQUIRED).single().revisionRequiredRequest()!!.code)
+    }
+
+    @Test fun `own acknowledged patch advances only the next unsent edit`() = runBlocking {
+        db.goalDao().upsert(goal().copy(requireWorkoutRevisions = true, planRevision = 3))
+        db.workoutDao().upsert(workout().copy(revision = 2))
+        repo.saveWorkout(workout().copy(description = "First"))
+        server.enqueue(MockResponse().setResponseCode(503))
+        manager.pushPendingNow("retry later")
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        repo.saveWorkout(workout().copy(description = "Second"))
+        server.enqueue(MockResponse().setBody("""{"id":"local-workout","planRevision":4,"revision":3}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"local-workout","planRevision":5,"revision":4}"""))
+        manager.pushPendingNow("settle both")
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        val sent = server.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8()
+        val patch = Api.json.decodeFromString(PatchWorkoutRequest.serializer(), sent)
+        assertEquals("Second", patch.description)
+        assertEquals(4, patch.expectedPlanRevision)
+        assertEquals(3, patch.expectedWorkoutRevision)
+        assertFalse(db.workoutDao().byId("local-workout")!!.dirty)
+    }
+
+    @Test fun `move failures keep key and allow unrelated rows through`() = runBlocking {
+        client.awaitReady()
+        auth.saveSession(AuthResponse("test-token", "test-refresh", user = UserDto("user1")), origin = client.baseUrl)
+        db.goalDao().upsert(goal().copy(requireWorkoutRevisions = true, revisionedMoveAvailable = true, planRevision = 3))
+        db.workoutDao().upsert(workout().copy(revision = 2, scheduledDateLocal = "2027-01-15",
+            scheduledDateSource = "server", dirty = false))
+        assertTrue(repo.moveWorkout("local-workout", LocalDate.parse("2027-01-16")) is WorkoutMoveResult.Saved)
+        repo.saveWorkout(db.workoutDao().byId("local-workout")!!.copy(description = "After move"))
+        val move = db.syncQueueDao().pendingFor(SyncManager.TYPE_WORKOUT_MOVE, "local-workout").single()
+        for (response in listOf(MockResponse().setResponseCode(503), MockResponse().setBody("""{"id":"local-workout"}"""))) {
+            queue(SyncManager.TYPE_GOAL_DELETE, "other", "{}")
+            server.enqueue(response)
+            server.enqueue(MockResponse().setResponseCode(204))
+            manager.pushPendingNow("defer move")
+            assertEquals(move.idempotencyKey, server.takeRequest(5, TimeUnit.SECONDS)!!.getHeader("Idempotency-Key"))
+            assertEquals("DELETE", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
+            assertNotNull(db.syncQueueDao().pendingById(move.id))
+        }
+        server.enqueue(MockResponse().setBody("""{"id":"local-workout","goalId":"goal","scheduledDate":"2027-01-16","planRevision":4,"revision":3,"snapshotId":"receipt"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"local-workout","planRevision":5,"revision":4}"""))
+        manager.pushPendingNow("acknowledge move")
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        val fields = Api.json.parseToJsonElement(server.takeRequest(5, TimeUnit.SECONDS)!!.body.readUtf8()).jsonObject
+        assertEquals(setOf("description", "expectedPlanRevision", "expectedWorkoutRevision"), fields.keys)
+        assertEquals("4", fields["expectedPlanRevision"].toString())
     }
 
     // ---- plan upload ----

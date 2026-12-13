@@ -417,6 +417,28 @@ class PlanUploadTest {
         assertTrue(queued.payloadJson.contains("2026-06-05"))
     }
 
+    @Test
+    fun `import reconciles completion field edits deletion and a new completed workout`() {
+        val original = workout("w1")
+        val remap = remapUploadedPlan(
+            goal = goal().copy(isActive = false, completedAt = 123L),
+            workouts = listOf(original.copy(description = "Edited"), workout("new").copy(isCompleted = true)),
+            serverGoalId = "server",
+            idMap = mapOf("w1" to "s1", "gone" to "s2"),
+            workoutQueueItems = emptyMap(),
+            goalQueueItems = emptyList(),
+            uploadedGoal = goal(),
+            uploadedWorkouts = mapOf("w1" to original, "gone" to workout("gone")),
+        )
+        assertTrue(remap.goal.dirty)
+        assertFalse(remap.goal.isActive)
+        assertTrue(remap.workouts.all { it.dirty })
+        assertEquals(setOf("goal_update:server", "workout_update:s1", "workout_delete:s2",
+            "workout_create:new", "workout_update:new"),
+            remap.reQueued.map { "${it.entityType}:${it.localId}" }.toSet())
+        assertTrue(remap.reQueued.single { it.localId == "s1" }.payloadJson.contains("Edited"))
+    }
+
     // ---- migration sanity ----
 
     @Test

@@ -11,6 +11,10 @@ import { NextRequest } from 'next/server';
 import { logDailyHealthTool } from '@/lib/mcp/tools/telemetry';
 import { HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
+jest.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'user-1' } }) }));
+import { POST as checkIn } from '@/app/api/health/readiness/daily/route';
+import { biometricPatch } from '@/lib/readiness/write';
+
 jest.mock('@/lib/db', () => {
     const state: {
         user: unknown; consent: unknown; record: unknown; upserts: unknown[];
@@ -324,5 +328,31 @@ it('an MCP subjective edit invalidates the score, preserves the override and sup
             state: 'unavailable',
             computedAt: null,
         },
+    });
+});
+
+it('check-in updates aliases together, invalidates stale scores and skips repeated writes', async () => {
+    ENGINE.__state.record = buildRecord();
+    const body = { date: '2026-10-08', hrvMs: 44.5, restingHr: 55 };
+    const first = await checkIn(postRequest(body));
+    expect(await first.json()).toMatchObject({
+        state: 'unavailable', computedAt: null, componentScores: {},
+        hrvJson: { todayHrv: 44.5, rmssdMs: 44.5, source: 'WEB_CHECKIN' },
+        rhrJson: { todayRhr: 55, restingHrBpm: 55 },
+    });
+    await checkIn(postRequest(body));
+    expect(ENGINE.__state.upserts).toHaveLength(1);
+    const clear = await checkIn(postRequest({ date: body.date, todayHrv: null }));
+    expect(await clear.json()).toMatchObject({ hrvJson: { todayHrv: null, rmssdMs: null } });
+});
+
+it('Intervals only updates its own readings and skips identical imports', () => {
+    for (const source of ['hc', 'manual', 'WEB_CHECKIN']) {
+        expect(biometricPatch({ source, todayRhr: 54 }, 'todayRhr', 55, 'INTERVALS_ICU')).toBeUndefined();
+    }
+    const group = { source: 'INTERVALS_ICU', durationMinutes: 420, deepMinutes: 60 };
+    expect(biometricPatch(group, 'totalDurationMinutes', 420, 'INTERVALS_ICU')).toBeUndefined();
+    expect(biometricPatch(group, 'totalDurationMinutes', 430, 'INTERVALS_ICU')).toMatchObject({
+        totalDurationMinutes: 430, durationMinutes: 430, deepMinutes: 60,
     });
 });

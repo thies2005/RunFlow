@@ -1,3 +1,4 @@
+import { healthWrite, markFitnessDirty } from './write';
 /**
  * Strava Persistence Module
  * 
@@ -15,7 +16,7 @@ import type { ActivityData } from './transform';
 import { logger } from '@/lib/logging/logger';
 import { ActivityType } from '@/generated/prisma/browser';
 import { Prisma, type StravaWebhookJob } from '@/generated/prisma/client';
-import { findDuplicateActivity, lockActivityImportUser, shouldEnrichExisting } from '@/lib/activities/dedupe';
+import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
 
 export function validateActivityType(type: string): ActivityType {
     const valid: ActivityType[] = ['RUN', 'RIDE', 'VIRTUAL_RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -29,60 +30,42 @@ export async function resolveStravaGear(
         gear_id?: string | null;
         gear?: { id: string; name?: string | null; distance?: number | null } | null;
         type?: string;
-    }
+    },
+    tx: Prisma.TransactionClient
 ): Promise<string | null> {
     const stravaGearId = activity.gear_id || activity.gear?.id || null;
     if (!stravaGearId) return null;
-    try {
-        const isBike =
-            stravaGearId.startsWith('b') ||
-            activity.type === 'Ride' ||
-            activity.type === 'VirtualRide' ||
-            activity.type === 'GravelRide' ||
-            activity.type === 'MountainBikeRide' ||
-            activity.type === 'EBikeRide' ||
-            activity.type === 'EMountainBikeRide' ||
-            activity.type === 'Handcycle' ||
-            activity.type === 'Velomobile';
-        const gearName = (activity.gear?.name && activity.gear.name.trim()) || stravaGearId;
-        let gear: { id: string; name: string } | null = null;
-        try {
-            gear = await prisma.gear.upsert({
-                where: { userId_externalId: { userId, externalId: stravaGearId } },
-                create: {
-                    userId,
-                    externalId: stravaGearId,
-                    name: gearName,
-                    type: isBike ? 'BIKE' : 'SHOE',
-                    maxDistanceMeters: isBike ? 20_000_000 : 700_000,
-                    isPrimary: false,
-                },
-                update: {},
-                select: { id: true, name: true },
-            });
-        } catch (upsertErr) {
-            if (upsertErr instanceof Prisma.PrismaClientKnownRequestError && upsertErr.code === 'P2002') {
-                gear = await prisma.gear.findUnique({
-                    where: { userId_externalId: { userId, externalId: stravaGearId } },
-                    select: { id: true, name: true },
-                });
-            } else {
-                throw upsertErr;
-            }
-        }
-        if (!gear) return null;
-        if (activity.gear?.name && gear.name === stravaGearId && gearName !== stravaGearId) {
-            await prisma.gear.update({ where: { id: gear.id }, data: { name: gearName } }).catch(() => {});
-        }
-        return gear.id;
-    } catch (err) {
-        logger.warn('Failed to resolve Strava gear', {
+    const isBike =
+        stravaGearId.startsWith('b') ||
+        activity.type === 'Ride' ||
+        activity.type === 'VirtualRide' ||
+        activity.type === 'GravelRide' ||
+        activity.type === 'MountainBikeRide' ||
+        activity.type === 'EBikeRide' ||
+        activity.type === 'EMountainBikeRide' ||
+        activity.type === 'Handcycle' ||
+        activity.type === 'Velomobile';
+    const gearName = (activity.gear?.name && activity.gear.name.trim()) || stravaGearId;
+    await tx.gear.createMany({
+        data: [{
             userId,
-            stravaGearId,
-            error: err instanceof Error ? err.message : String(err),
-        });
-        return null;
+            externalId: stravaGearId,
+            name: gearName,
+            type: isBike ? 'BIKE' : 'SHOE',
+            maxDistanceMeters: isBike ? 20_000_000 : 700_000,
+            isPrimary: false,
+        }],
+        skipDuplicates: true,
+    });
+    const gear = await tx.gear.findUnique({
+        where: { userId_externalId: { userId, externalId: stravaGearId } },
+        select: { id: true, name: true },
+    });
+    if (!gear) return null;
+    if (activity.gear?.name && gear.name === stravaGearId && gearName !== stravaGearId) {
+        await tx.gear.update({ where: { id: gear.id }, data: { name: gearName } });
     }
+    return gear.id;
 }
 
 export async function persistActivityLaps(
@@ -98,48 +81,39 @@ export async function persistActivityLaps(
         average_watts?: number;
         total_elevation_gain?: number;
     }> | undefined | null,
-    fallbackStartDate: Date
+    fallbackStartDate: Date,
+    tx: Prisma.TransactionClient
 ): Promise<void> {
     // Guard: never wipe previously persisted laps on summary re-syncs that omit laps.
     if (!Array.isArray(laps) || laps.length === 0) return;
-    try {
-        await prisma.$transaction([
-            prisma.lap.deleteMany({ where: { activityId: activityDbId } }),
-            prisma.lap.createMany({
-                data: laps.map((lap, idx) => {
-                    const rawStart = lap.start_date ? new Date(lap.start_date) : null;
-                    const startDate = rawStart && Number.isFinite(rawStart.getTime()) ? rawStart : fallbackStartDate;
-                    const durSec = Math.max(0, Math.round(lap.elapsed_time ?? lap.moving_time ?? 0));
-                    return {
-                    activityId: activityDbId,
-                    index: lap.lap_index ?? idx + 1,
-                    startDate,
-                    endDate: new Date(startDate.getTime() + durSec * 1000),
-                    movingTime: Math.max(0, Math.round(lap.moving_time ?? lap.elapsed_time ?? 0)),
-                    distance: typeof lap.distance === 'number' && Number.isFinite(lap.distance) ? lap.distance : 0,
-                    totalElevationGain: typeof lap.total_elevation_gain === 'number' && Number.isFinite(lap.total_elevation_gain)
-                        ? lap.total_elevation_gain
-                        : 0,
-                    averageHr: typeof lap.average_heartrate === 'number' && Number.isFinite(lap.average_heartrate)
-                        ? lap.average_heartrate
-                        : null,
-                    averageWatts: typeof lap.average_watts === 'number' && Number.isFinite(lap.average_watts)
-                        ? lap.average_watts
-                        : null,
-                    averageSpeed: typeof lap.average_speed === 'number' && Number.isFinite(lap.average_speed)
-                        ? lap.average_speed
-                        : null,
-                    };
-                }),
-            }),
-        ]);
-    } catch (err) {
-        logger.warn('Failed to persist activity laps', {
-            activityDbId,
-            lapCount: laps.length,
-            error: err instanceof Error ? err.message : String(err),
-        });
-    }
+    await tx.lap.deleteMany({ where: { activityId: activityDbId } });
+    await tx.lap.createMany({
+        data: laps.map((lap, idx) => {
+            const rawStart = lap.start_date ? new Date(lap.start_date) : null;
+            const startDate = rawStart && Number.isFinite(rawStart.getTime()) ? rawStart : fallbackStartDate;
+            const durSec = Math.max(0, Math.round(lap.elapsed_time ?? lap.moving_time ?? 0));
+            return {
+                activityId: activityDbId,
+                index: lap.lap_index ?? idx + 1,
+                startDate,
+                endDate: new Date(startDate.getTime() + durSec * 1000),
+                movingTime: Math.max(0, Math.round(lap.moving_time ?? lap.elapsed_time ?? 0)),
+                distance: typeof lap.distance === 'number' && Number.isFinite(lap.distance) ? lap.distance : 0,
+                totalElevationGain: typeof lap.total_elevation_gain === 'number' && Number.isFinite(lap.total_elevation_gain)
+                    ? lap.total_elevation_gain
+                    : 0,
+                averageHr: typeof lap.average_heartrate === 'number' && Number.isFinite(lap.average_heartrate)
+                    ? lap.average_heartrate
+                    : null,
+                averageWatts: typeof lap.average_watts === 'number' && Number.isFinite(lap.average_watts)
+                    ? lap.average_watts
+                    : null,
+                averageSpeed: typeof lap.average_speed === 'number' && Number.isFinite(lap.average_speed)
+                    ? lap.average_speed
+                    : null,
+            };
+        }),
+    });
 }
 
 export async function saveActivitiesToDatabase(
@@ -149,7 +123,7 @@ export async function saveActivitiesToDatabase(
     let created = 0;
     let updated = 0;
 
-    await prisma.$transaction(async (tx) => {
+    await healthWrite(userId, undefined, async (tx) => {
         // Batch fetch all existing activities by stravaId scoped to userId to avoid N+1
         const stravaIds = activities.map(a => safeBigInt(a.activityId));
         const existingActivities = await tx.activity.findMany({
@@ -223,7 +197,7 @@ export async function saveActivitiesToDatabase(
                 }
             }
         }
-    });
+    }, true);
 
     return { created, updated };
 }
@@ -233,21 +207,23 @@ export async function updateExistingActivity(
     activityId: number,
     data: ActivityData
 ): Promise<void> {
-    const existing = await prisma.activity.findFirst({
-        where: { userId, stravaId: safeBigInt(activityId) },
-        select: { id: true }
-    });
-
-    if (existing) {
-        await prisma.activity.update({
-            where: { id: existing.id },
-            data: {
-                ...data,
-                type: validateActivityType(data.type),
-                updatedAt: new Date()
-            }
+    await healthWrite(userId, undefined, async tx => {
+        const existing = await tx.activity.findFirst({
+            where: { userId, stravaId: safeBigInt(activityId) },
+            select: { id: true }
         });
-    }
+
+        if (existing) {
+            await tx.activity.update({
+                where: { id: existing.id },
+                data: {
+                    ...data,
+                    type: validateActivityType(data.type),
+                    updatedAt: new Date()
+                }
+            });
+        }
+    }, true);
 }
 
 export type WebhookActivityJob = Pick<StravaWebhookJob, 'userId' | 'activityId' | 'version' | 'fitnessFrom'>;
@@ -255,87 +231,85 @@ export type WebhookActivityJob = Pick<StravaWebhookJob, 'userId' | 'activityId' 
 export async function upsertWebhookActivity(
     job: WebhookActivityJob,
     data: ActivityData,
-    gearId?: string | null
+    gearId: string | null,
+    tx: Prisma.TransactionClient
 ): Promise<{ created: boolean; id: string; startDate: Date; skipped?: boolean } | null> {
     const { userId, activityId, version, fitnessFrom } = job;
     const type = validateActivityType(data.type);
-    return prisma.$transaction(async tx => {
-        await lockActivityImportUser(tx, userId);
+    const existing = await tx.activity.findUnique({
+        where: { stravaId: activityId },
+        select: { id: true, userId: true, startDate: true, source: true, gearId: true },
+    });
+    if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
 
-        const existing = await tx.activity.findUnique({
-            where: { stravaId: activityId },
-            select: { id: true, userId: true, startDate: true, source: true, gearId: true },
+    const activityTimestamp = data.startDate.getTime();
+    const dup = existing
+        ? null
+        : await findDuplicateActivity(tx, {
+            userId,
+            type,
+            startDate: data.startDate,
+            movingTime: data.movingTime,
+            distance: data.distance,
         });
-        if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
+    const skipHigherPriority = dup != null && (dup.source === 'STRAVA' || !shouldEnrichExisting(dup.source, 'STRAVA'));
+    const previous = existing ?? (dup && !skipHigherPriority ? dup : null);
 
-        const activityTimestamp = data.startDate.getTime();
-        const dup = existing
-            ? null
-            : await findDuplicateActivity(tx, {
-                userId,
-                type,
-                startDate: data.startDate,
-                movingTime: data.movingTime,
-                distance: data.distance,
-            });
-        const skipHigherPriority = dup != null && (dup.source === 'STRAVA' || !shouldEnrichExisting(dup.source, 'STRAVA'));
-        const previous = existing ?? (dup && !skipHigherPriority ? dup : null);
+    const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? dup?.startDate ?? data.startDate),
+        +(fitnessFrom ?? data.startDate)));
+    // Keep the original day even if the worker crashes after the activity moves.
+    const marked = await tx.stravaWebhookJob.updateMany({
+        where: { userId, activityId, version }, data: { fitnessFrom: startDate },
+    });
+    if (marked.count === 0) return null;
+    await markFitnessDirty(tx, userId, startDate);
 
-        const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? dup?.startDate ?? data.startDate),
-            +(fitnessFrom ?? data.startDate)));
-        // Keep the original day even if the worker crashes after the activity moves.
-        const marked = await tx.stravaWebhookJob.updateMany({
-            where: { userId, activityId, version }, data: { fitnessFrom: startDate },
-        });
-        if (marked.count === 0) return null;
+    if (skipHigherPriority && dup) {
+        return { created: false, id: dup.id, startDate, skipped: true };
+    }
 
-        if (skipHigherPriority && dup) {
-            return { created: false, id: dup.id, startDate, skipped: true };
-        }
-
-        if (previous) {
-            const keepHigherPrioritySource = !shouldEnrichExisting(previous.source, 'STRAVA');
-            if (keepHigherPrioritySource) {
-                if (gearId && (!existing || !existing.gearId)) {
-                    await tx.activity.update({
-                        where: { id: previous.id },
-                        data: { gearId, updatedAt: new Date() },
-                    });
-                }
-                return { created: false, id: previous.id, startDate, skipped: true };
+    if (previous) {
+        const keepHigherPrioritySource = !shouldEnrichExisting(previous.source, 'STRAVA');
+        if (keepHigherPrioritySource) {
+            if (gearId && (!existing || !existing.gearId)) {
+                await tx.activity.update({
+                    where: { id: previous.id },
+                    data: { gearId, updatedAt: new Date() },
+                });
             }
-            await tx.activity.update({
-                where: { id: previous.id },
-                data: {
-                    ...data,
-                    stravaId: activityId,
-                    source: 'STRAVA',
-                    externalId: String(activityId),
-                    ...(gearId ? { gearId } : {}),
-                    type,
-                    updatedAt: new Date(),
-                },
-            });
-            return { created: false, id: previous.id, startDate };
+            return { created: false, id: previous.id, startDate, skipped: true };
         }
-        const activity = await tx.activity.create({
+        await tx.activity.update({
+            where: { id: previous.id },
             data: {
                 ...data,
-                userId,
                 stravaId: activityId,
                 source: 'STRAVA',
                 externalId: String(activityId),
                 ...(gearId ? { gearId } : {}),
                 type,
+                updatedAt: new Date(),
             },
         });
-        return { created: true, id: activity.id, startDate };
+        return { created: false, id: previous.id, startDate };
+    }
+    const activity = await tx.activity.create({
+        data: {
+            ...data,
+            userId,
+            stravaId: activityId,
+            source: 'STRAVA',
+            externalId: String(activityId),
+            ...(gearId ? { gearId } : {}),
+            type,
+        },
     });
+    return { created: true, id: activity.id, startDate };
 }
 
 export async function createNewActivityNotification(
     userId: string,
-    activityName: string
+    activityName: string,
 ): Promise<void> {
     try {
         await prisma.notification.create({
@@ -354,14 +328,15 @@ export async function updateUserProfile(
     data: {
         hrMax?: number;
         sex?: 'MALE' | 'FEMALE';
-    }
+    },
+    tx: Prisma.TransactionClient
 ): Promise<void> {
     const updateData: any = {};
     if (data.hrMax !== undefined) updateData.hrMax = data.hrMax;
     if (data.sex !== undefined) updateData.sex = data.sex;
 
     if (Object.keys(updateData).length > 0) {
-        await prisma.user.update({
+        await tx.user.update({
             where: { id: userId },
             data: updateData,
         });

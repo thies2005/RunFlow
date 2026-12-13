@@ -79,6 +79,7 @@ data class AppSettings(
     val lastStravaTriggerAt: Long = 0L,
     val uploadCooldownUntil: Long = 0L,
     val generalReadCooldownUntil: Long = 0L,
+    val activityReadCooldownUntil: Long = 0L,
     /** Account/origin that last supplied a successful signed-in profile GET. */
     val profileHydrationKey: String = "",
     val profileHydratedAt: Long = 0L,
@@ -159,6 +160,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val LAST_STRAVA_TRIGGER = longPreferencesKey(workspacePreference("last_strava_trigger"))
         val UPLOAD_COOLDOWN_UNTIL = longPreferencesKey(workspacePreference("upload_cooldown_until"))
         val GENERAL_READ_COOLDOWN_UNTIL = longPreferencesKey(workspacePreference("general_read_cooldown_until"))
+        val ACTIVITY_READ_COOLDOWN_UNTIL = longPreferencesKey(workspacePreference("activity_read_cooldown_until"))
         val PROFILE_HYDRATION_KEY = stringPreferencesKey(workspacePreference("profile_hydration_key"))
         val PROFILE_HYDRATED_AT = longPreferencesKey(workspacePreference("profile_hydrated_at"))
         val AI_SESSION_ID = stringPreferencesKey(workspacePreference("ai_session_id"))
@@ -285,6 +287,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
             lastStravaTriggerAt = p[Keys.LAST_STRAVA_TRIGGER] ?: 0L,
             uploadCooldownUntil = p[Keys.UPLOAD_COOLDOWN_UNTIL] ?: 0L,
             generalReadCooldownUntil = p[Keys.GENERAL_READ_COOLDOWN_UNTIL] ?: 0L,
+            activityReadCooldownUntil = p[Keys.ACTIVITY_READ_COOLDOWN_UNTIL] ?: 0L,
             profileHydrationKey = p[Keys.PROFILE_HYDRATION_KEY] ?: "",
             profileHydratedAt = p[Keys.PROFILE_HYDRATED_AT] ?: 0L,
             aiSessionId = p[Keys.AI_SESSION_ID] ?: "",
@@ -463,6 +466,8 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
 
     suspend fun setGeneralReadCooldownUntil(at: Long) =
         context.dataStore.edit { it[Keys.GENERAL_READ_COOLDOWN_UNTIL] = at }
+    suspend fun setActivityReadCooldownUntil(at: Long) =
+        context.dataStore.edit { it[Keys.ACTIVITY_READ_COOLDOWN_UNTIL] = at }
 
     suspend fun setAiSessionId(id: String) =
         context.dataStore.edit { it[Keys.AI_SESSION_ID] = id }

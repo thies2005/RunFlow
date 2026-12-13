@@ -44,6 +44,7 @@ class IntervalsCredentialStore(
     private val kLastSyncAt = longPreferencesKey("${prefix}last_sync_at")
     private val kLastAutoPushAt = longPreferencesKey("${prefix}last_auto_push_at")
     private val kLastSyncStatus = stringPreferencesKey("${prefix}last_sync_status")
+    private val kPushError = stringPreferencesKey("${prefix}push_error")
     private val kLastError = stringPreferencesKey("${prefix}last_error")
     private val kPushedWorkoutIds = stringSetPreferencesKey("${prefix}pushed_workout_ids")
 
@@ -90,7 +91,7 @@ class IntervalsCredentialStore(
             lastSyncAt = prefs[kLastSyncAt],
             lastAutoPushAt = prefs[kLastAutoPushAt],
             lastSyncStatus = prefs[kLastSyncStatus],
-            lastError = prefs[kLastError],
+            lastError = prefs[kLastError] ?: prefs[kPushError],
         )
     }
 
@@ -121,12 +122,20 @@ class IntervalsCredentialStore(
     ) {
         val encrypted = cipher.encrypt(apiKey)
         context.intervalsCredDataStore.edit { p ->
+            // The "0" alias may refer to a different athlete after a key change.
+            if (athleteId == "0" || p[kAthleteId] != athleteId) {
+                p.remove(kPushedWorkoutIds)
+                p.remove(kLastAutoPushAt)
+                p.remove(kLastSyncAt)
+                p.remove(kLastSyncStatus)
+            }
             p[kAthleteId] = athleteId
             if (athleteName != null) p[kAthleteName] = athleteName else p.remove(kAthleteName)
             p[kApiKey] = encrypted
             p[kAutoPush] = autoPushWorkouts
             p[kAutoPull] = autoPullActivities
             p.remove(kLastError)
+            p.remove(kPushError)
         }
     }
 
@@ -148,7 +157,20 @@ class IntervalsCredentialStore(
     suspend fun recordAutoPushResult(nowMs: Long, error: String? = null) {
         context.intervalsCredDataStore.edit { p ->
             p[kLastAutoPushAt] = nowMs
-            if (error != null) p[kLastError] = error else p.remove(kLastError)
+            if (error != null) p[kPushError] = error else p.remove(kPushError)
+        }
+    }
+
+    suspend fun recordPushError(error: String) {
+        context.intervalsCredDataStore.edit { p ->
+            p.remove(kLastAutoPushAt)
+            p[kPushError] = error
+        }
+    }
+
+    suspend fun clearPushError() {
+        context.intervalsCredDataStore.edit { p ->
+            p.remove(kPushError)
         }
     }
 
@@ -165,6 +187,10 @@ class IntervalsCredentialStore(
 
     suspend fun isWorkoutPushed(workoutId: String): Boolean =
         workoutId in pushedWorkoutIds()
+
+    suspend fun clearPushedWorkoutIds() {
+        context.intervalsCredDataStore.edit { it.remove(kPushedWorkoutIds) }
+    }
 
     suspend fun markWorkoutsPushed(workoutIds: Collection<String>) {
         val clean = workoutIds.filter { it.isNotBlank() }
@@ -186,6 +212,7 @@ class IntervalsCredentialStore(
             p.remove(kLastAutoPushAt)
             p.remove(kLastSyncStatus)
             p.remove(kLastError)
+            p.remove(kPushError)
             p.remove(kPushedWorkoutIds)
         }
     }

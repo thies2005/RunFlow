@@ -1,5 +1,10 @@
-import { fetchActivityStreams, rateLimiter, shouldFetchActivityStreams } from '../fetch';
+import { fetchActivityStreams, getStravaAthleteWeight, rateLimiter, shouldFetchActivityStreams } from '../fetch';
+import { refreshStravaToken } from '../oauth';
 import { logger } from '@/lib/logging/logger';
+
+jest.mock('../oauth', () => ({
+    refreshStravaToken: jest.fn(),
+}));
 
 // Mock the logger
 jest.mock('@/lib/logging/logger', () => ({
@@ -129,4 +134,29 @@ describe('fetchActivityStreams', () => {
 
         expect(result).toBeNull();
     });
+});
+
+it('propagates a typed Retry-After cooldown during sync', async () => {
+    jest.useFakeTimers();
+    try {
+        global.fetch = jest.fn().mockResolvedValue({ status: 429, headers: { get: () => '123' } });
+        jest.spyOn(rateLimiter, 'checkAndWait').mockResolvedValue();
+        await expect(fetchActivityStreams('token', 1, true)).rejects.toMatchObject({
+            retryAt: new Date(Date.now() + 123_000),
+        });
+    } finally {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    }
+});
+
+it('returns null from getStravaAthleteWeight on rate limit or OAuth failure', async () => {
+    (refreshStravaToken as jest.Mock).mockResolvedValueOnce('token');
+    jest.spyOn(rateLimiter, 'checkAndWait').mockResolvedValueOnce();
+    global.fetch = jest.fn().mockResolvedValueOnce({ status: 429, ok: false, headers: { get: () => '60' } });
+    await expect(getStravaAthleteWeight('user-1')).resolves.toBeNull();
+
+    (refreshStravaToken as jest.Mock).mockRejectedValueOnce(new Error('refresh failed'));
+    await expect(getStravaAthleteWeight('user-1')).resolves.toBeNull();
+    jest.restoreAllMocks();
 });

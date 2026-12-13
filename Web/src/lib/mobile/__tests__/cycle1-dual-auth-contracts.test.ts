@@ -96,7 +96,8 @@ jest.mock('@/lib/db', () => ({
         globalAiSettings: { findUnique: jest.fn() },
         syncConnection: { findUnique: jest.fn() },
         goal: { findMany: jest.fn() },
-        activity: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
+        activity: { findMany: jest.fn(async () => []), findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
+        $executeRaw: jest.fn(),
         $transaction: jest.fn(),
     },
 }));

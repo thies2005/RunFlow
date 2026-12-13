@@ -12,7 +12,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
-import kotlin.math.abs
+import com.runflow2.app.data.sync.matchesRecording
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -56,18 +56,25 @@ enum class HcSleepStageKind { DEEP, REM, LIGHT, OTHER }
 data class HcSleepStage(val startEpochMs: Long, val endEpochMs: Long, val kind: HcSleepStageKind)
 
 /**
- * One sleep session with its stage minutes already summed. [totalMinutes] is
+ * One sleep session with clipped, non-overlapping stages. [totalMinutes] is
  * the wall-clock session length (start..end) and can exceed deep+rem+light —
  * awake time inside the session is deliberately not redistributed.
  */
 data class HcSleepSession(
     val startEpochMs: Long,
     val endEpochMs: Long,
-    val deepMinutes: Int,
-    val remMinutes: Int,
-    val lightMinutes: Int,
-    val totalMinutes: Int,
-)
+    val stages: List<HcSleepStage>,
+    val writer: String,
+    val recordId: String,
+) {
+    private fun minutes(kind: HcSleepStageKind) =
+        (stages.filter { it.kind == kind }.sumOf { it.endEpochMs - it.startEpochMs } / 60_000L).toInt()
+
+    val deepMinutes get() = minutes(HcSleepStageKind.DEEP)
+    val remMinutes get() = minutes(HcSleepStageKind.REM)
+    val lightMinutes get() = minutes(HcSleepStageKind.LIGHT)
+    val totalMinutes get() = ((endEpochMs - startEpochMs).coerceAtLeast(0) / 60_000L).toInt()
+}
 
 /** Aggregated per-day sleep minutes — the daily_entries sleep columns. */
 data class HcSleepAggregate(
@@ -97,8 +104,6 @@ data class HcMetricAccess(
  */
 object HealthConnectMapping {
 
-    const val DUPLICATE_START_TOLERANCE_MS = 2 * 60 * 1000L
-    const val DUPLICATE_DISTANCE_TOLERANCE = 0.10
 
     fun movingTimeSec(s: HcRunSnapshot): Int =
         ((s.endEpochMs - s.startEpochMs) / 1000L).toInt().coerceAtLeast(1)
@@ -106,20 +111,14 @@ object HealthConnectMapping {
     fun isImportable(s: HcRunSnapshot): Boolean =
         s.endEpochMs > s.startEpochMs
 
-    /**
-     * True when the session is already known: by Health Connect record id, or
-     * by a start-time neighbour (±2 min) whose distance is within ±10%.
-     */
     fun isDuplicate(
         s: HcRunSnapshot,
         existingByRecordId: ActivityEntity?,
         sameStartWindow: List<ActivityEntity>,
     ): Boolean {
         if (existingByRecordId != null) return true
-        return sameStartWindow.any { e ->
-            e.type == s.activityType && e.distanceMeters > 0 &&
-                abs(e.distanceMeters - s.distanceMeters) / max(e.distanceMeters, s.distanceMeters) <=
-                DUPLICATE_DISTANCE_TOLERANCE
+        return sameStartWindow.any {
+            it.matchesRecording(s.activityType, s.startEpochMs, s.distanceMeters, movingTimeSec(s))
         }
     }
 
@@ -214,23 +213,45 @@ object HealthConnectMapping {
     fun aggregateHrv(samples: List<HcHrvSample>): Map<LocalDate, Double> =
         samples.groupBy { it.day }.mapValues { (_, day) -> day.maxBy { it.epochMs }.rmssdMs }
 
-    /**
-     * Builds a session from its stages: sums the tracked stage minutes and
-     * guards untracked/malformed stages (awake, out-of-bed, zero-length) —
-     * they contribute nothing instead of crashing or double-counting.
-     */
-    fun toSleepSession(startEpochMs: Long, endEpochMs: Long, stages: List<HcSleepStage>): HcSleepSession {
-        fun minutesOf(kind: HcSleepStageKind) = stages
-            .filter { it.kind == kind && it.endEpochMs > it.startEpochMs }
-            .sumOf { ((it.endEpochMs - it.startEpochMs) / 60_000L).toInt() }
-        return HcSleepSession(
-            startEpochMs = startEpochMs,
-            endEpochMs = endEpochMs,
-            deepMinutes = minutesOf(HcSleepStageKind.DEEP),
-            remMinutes = minutesOf(HcSleepStageKind.REM),
-            lightMinutes = minutesOf(HcSleepStageKind.LIGHT),
-            totalMinutes = ((endEpochMs - startEpochMs) / 60_000L).coerceAtLeast(0).toInt(),
-        )
+    fun toSleepSession(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        stages: List<HcSleepStage>,
+        writer: String = "",
+        recordId: String = "",
+    ): HcSleepSession {
+        var cursor = startEpochMs
+        val clipped = stages.filter { it.kind != HcSleepStageKind.OTHER }
+            .sortedWith(compareBy({ it.startEpochMs }, { it.endEpochMs }, { it.kind }))
+            .mapNotNull { stage ->
+                val start = maxOf(cursor, stage.startEpochMs)
+                val end = minOf(endEpochMs, stage.endEpochMs)
+                if (end <= start) return@mapNotNull null
+                cursor = end
+                stage.copy(startEpochMs = start, endEpochMs = end)
+            }
+        return HcSleepSession(startEpochMs, endEpochMs, clipped, writer, recordId)
+    }
+
+    // Resolve each covered span once. Package and record ID are stable across
+    // pages and imports. A losing writer still contributes its uncovered tails.
+    private fun episodeMinutes(sessions: List<HcSleepSession>): HcSleepAggregate {
+        val ordered = sessions.sortedWith(compareBy({ it.stages.isEmpty() }, { it.writer }, { it.recordId },
+            { it.startEpochMs }, { it.endEpochMs }, { it.stages.toString() }))
+        val bounds = sessions.flatMap { listOf(it.startEpochMs, it.endEpochMs) }.distinct().sorted()
+        var total = 0L
+        val durations = LongArray(HcSleepStageKind.entries.size)
+        for ((start, end) in bounds.zipWithNext()) {
+            val owner = ordered.firstOrNull { it.startEpochMs <= start && it.endEpochMs >= end } ?: continue
+            total += end - start
+            for (stage in owner.stages) {
+                val overlap = minOf(end, stage.endEpochMs) - maxOf(start, stage.startEpochMs)
+                if (overlap > 0) durations[stage.kind.ordinal] += overlap
+            }
+        }
+        fun minutes(kind: HcSleepStageKind) = (durations[kind.ordinal] / 60_000L).toInt()
+        return HcSleepAggregate((total / 60_000L).toInt(), minutes(HcSleepStageKind.DEEP),
+            minutes(HcSleepStageKind.REM), minutes(HcSleepStageKind.LIGHT))
     }
 
     /**
@@ -242,35 +263,29 @@ object HealthConnectMapping {
      * (wake-morning attribution).
      */
     fun aggregateSleep(sessions: List<HcSleepSession>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, HcSleepAggregate> {
-        if (sessions.isEmpty()) return emptyMap()
-        val sorted = sessions.sortedBy { it.startEpochMs }
-        val merged = mutableListOf<HcSleepSession>()
-        for (s in sorted) {
-            val last = merged.lastOrNull()
-            if (last != null && s.startEpochMs - last.endEpochMs <= SLEEP_COALESCE_GAP_MS) {
-                merged[merged.lastIndex] = HcSleepSession(
-                    startEpochMs = last.startEpochMs,
-                    endEpochMs = max(last.endEpochMs, s.endEpochMs),
-                    deepMinutes = last.deepMinutes + s.deepMinutes,
-                    remMinutes = last.remMinutes + s.remMinutes,
-                    lightMinutes = last.lightMinutes + s.lightMinutes,
-                    totalMinutes = last.totalMinutes + s.totalMinutes,
-                )
-            } else {
-                merged += s
+        val episodes = mutableListOf<MutableList<HcSleepSession>>()
+        var wake = 0L
+        for (session in sessions.sortedBy { it.startEpochMs }) {
+            if (session.endEpochMs <= session.startEpochMs) continue
+            if (episodes.isEmpty() || session.startEpochMs - wake > SLEEP_COALESCE_GAP_MS) {
+                episodes.add(mutableListOf())
+                wake = session.endEpochMs
             }
+            episodes.last().add(session)
+            wake = maxOf(wake, session.endEpochMs)
         }
-        return merged.asSequence()
-            .filter { it.totalMinutes >= MIN_SLEEP_SESSION_MINUTES }
-            .groupBy { Instant.ofEpochMilli(it.endEpochMs).atZone(zone).toLocalDate() }
-            .mapValues { (_, day) ->
-                HcSleepAggregate(
-                    sleepMinutes = day.sumOf { it.totalMinutes },
-                    deepMinutes = day.sumOf { it.deepMinutes },
-                    remMinutes = day.sumOf { it.remMinutes },
-                    lightMinutes = day.sumOf { it.lightMinutes },
-                )
-            }
+        val result = mutableMapOf<LocalDate, HcSleepAggregate>()
+        for (episode in episodes) {
+            val minutes = episodeMinutes(episode)
+            if (minutes.sleepMinutes < MIN_SLEEP_SESSION_MINUTES) continue
+            val day = Instant.ofEpochMilli(episode.maxOf { it.endEpochMs }).atZone(zone).toLocalDate()
+            val prior = result[day]
+            result[day] = if (prior == null) minutes else HcSleepAggregate(
+                prior.sleepMinutes + minutes.sleepMinutes, prior.deepMinutes + minutes.deepMinutes,
+                prior.remMinutes + minutes.remMinutes, prior.lightMinutes + minutes.lightMinutes,
+            )
+        }
+        return result
     }
 
     /**

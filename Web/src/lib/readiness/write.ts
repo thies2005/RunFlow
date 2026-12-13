@@ -44,3 +44,37 @@ export function readinessInputObject(value: Prisma.JsonValue | undefined): Prism
     }
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
+
+const biometricAliases = {
+    todayRhr: 'restingHrBpm',
+    todayHrv: 'rmssdMs',
+    totalDurationMinutes: 'durationMinutes',
+} as const;
+
+type Biometric = keyof typeof biometricAliases;
+
+export function biometricValue(group: Prisma.InputJsonObject, key: Biometric) {
+    // Canonical null is a clear, even when an older alias still has a value.
+    return key in group ? group[key] : group[biometricAliases[key]];
+}
+
+/** Undefined means no database patch, including on a repeated import. */
+export function biometricPatch(
+    previous: Prisma.JsonValue | undefined, key: Biometric, value: number | null | undefined,
+    source: 'INTERVALS_ICU' | 'WEB_CHECKIN',
+): Prisma.InputJsonObject | undefined {
+    if (value === undefined) return undefined;
+    const group = readinessInputObject(previous);
+    const before = biometricValue(group, key);
+    if (source === 'INTERVALS_ICU' && group.source !== source &&
+        (group.source != null || before !== undefined ||
+            (key === 'totalDurationMinutes' && ['deepMinutes', 'lightMinutes', 'remMinutes'].some(k => k in group)))) {
+        return undefined;
+    }
+    if (before === value) return undefined;
+    const next = { ...group, [key]: value, [biometricAliases[key]]: value, source };
+    const derived = key === 'totalDurationMinutes' ? ['deepPercent', 'remPercent']
+        : [key === 'todayRhr' ? 'rhrDelta' : 'hrvDelta', 'trendDirection'];
+    for (const field of derived) delete next[field];
+    return next;
+}

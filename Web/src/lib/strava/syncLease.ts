@@ -1,3 +1,5 @@
+import { LeaseExpiredError, type SyncLease } from './write';
+import { StravaRateLimitError } from './rateLimit';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { invalidateUserDashboardCache } from '@/lib/redis';
@@ -17,12 +19,14 @@ export async function acquireStravaSync(
         where: {
             id: userId,
             stravaSyncRange: request?.resume ? request.range : null,
+            AND: [{ OR: [{ stravaRetryAt: null }, { stravaRetryAt: { lte: now } }] }],
             lastSyncAt: request?.expectedLastSyncAt,
             OR: [{ stravaSyncExpiresAt: null }, { stravaSyncExpiresAt: { lte: now } }],
         },
         data: {
             stravaSyncToken: token, stravaSyncExpiresAt: new Date(+now + LEASE_MS), syncInProgress: true,
             stravaSyncRange: request?.range,
+            stravaSyncAttempts: request?.resume ? { increment: 1 } : 0,
         },
     });
     if (claimed.count === 0) return null;
@@ -30,10 +34,11 @@ export async function acquireStravaSync(
 }
 
 export async function runWithStravaSyncLease<T>(
-    userId: string, token: string, work: (assertLease: () => void) => Promise<T>,
+    userId: string, token: string, work: (_assertLease: SyncLease) => Promise<T>,
     retryOnFailure?: (_error: unknown) => boolean,
 ): Promise<T> {
     let lost = false;
+    let retryAt: Date | undefined;
     let keepRequest = false;
     let stopped = false;
     let expiresAt = Date.now() + LEASE_MS;
@@ -52,10 +57,11 @@ export async function runWithStravaSyncLease<T>(
         }).finally(() => { heartbeat = undefined; });
     }, HEARTBEAT_MS);
     try {
-        return await work(() => {
-            if (lost || Date.now() >= expiresAt) throw new Error('Strava sync lease expired');
-        });
+        return await work(Object.assign(() => {
+            if (lost || Date.now() >= expiresAt) throw new LeaseExpiredError('Strava sync lease expired');
+        }, { token }));
     } catch (error) {
+        if (error instanceof StravaRateLimitError) retryAt = error.retryAt;
         keepRequest = retryOnFailure?.(error) ?? false;
         throw error;
     } finally {
@@ -68,6 +74,7 @@ export async function runWithStravaSyncLease<T>(
         const released = await prisma.user.updateMany({
             where: { id: userId, stravaSyncToken: token, stravaSyncExpiresAt: { gt: new Date() } },
             data: {
+                stravaRetryAt: retryAt,
                 stravaSyncToken: null,
                 stravaSyncExpiresAt: null,
                 stravaSyncRange: keepRequest ? undefined : null,

@@ -28,6 +28,8 @@ import java.io.IOException
 import java.time.LocalDate
 import java.util.UUID
 
+internal class InvalidMoveReceipt(message: String, cause: Throwable? = null) : IOException(message, cause)
+
 sealed interface WorkoutMoveResult {
     data class Saved(val snapshotId: Long, val pending: Boolean) : WorkoutMoveResult
     data object NoChange : WorkoutMoveResult
@@ -353,9 +355,9 @@ internal class WorkoutMoves(
 
     private suspend fun send(item: SyncQueueEntity): Boolean {
         val account = account() ?: throw IOException("Workout edit requires the account workspace")
-        val key = item.idempotencyKey ?: throw IOException("Workout edit missing its request key")
-        val id = item.snapshotId ?: throw IOException("Workout edit missing its snapshot")
-        val body = item.body() ?: throw IOException("Invalid workout edit")
+        val key = item.idempotencyKey ?: throw InvalidMoveReceipt("Workout edit missing its request key")
+        val id = item.snapshotId ?: throw InvalidMoveReceipt("Workout edit missing its snapshot")
+        val body = item.body() ?: throw InvalidMoveReceipt("Invalid workout edit")
         val start = fenced(account) {
             val current = queue.pendingById(item.id)?.takeIf { it == item } ?: return@fenced null
             val workout = workouts.byId(current.localId) ?: return@fenced null
@@ -376,7 +378,7 @@ internal class WorkoutMoves(
         } catch (error: HttpException) {
             if (error.code() == 409) {
                 val server = error.response()?.errorBody()?.string()?.let { decode<ConflictResponse>(it) }
-                if (server?.isValidFor(item, goalId) != true) throw IOException("Unrecognized workout conflict")
+                if (server?.isValidFor(item, goalId) != true) throw InvalidMoveReceipt("Unrecognized workout conflict")
                 fenced(account) {
                     if (queue.pendingById(item.id) != null) {
                         saveConflict(item, WorkoutMoveConflict(
@@ -394,7 +396,10 @@ internal class WorkoutMoves(
             }
             throw error
         } catch (error: kotlinx.serialization.SerializationException) {
-            throw IOException("Unreadable workout edit receipt", error)
+            throw InvalidMoveReceipt("Unreadable workout edit receipt", error)
+        } catch (error: KotlinNullPointerException) {
+            // Retrofit received a successful status with no body for a non-null result.
+            throw InvalidMoveReceipt("Missing workout edit receipt", error)
         }
         val date = parsePlanDate(response.scheduledDate)
         val planRevision = response.planRevision
@@ -404,14 +409,16 @@ internal class WorkoutMoves(
             (response.scheduledDateLocal != null && response.scheduledDateLocal != intent.scheduledDate) ||
             planRevision == null || planRevision <= (item.expectedPlanRevision ?: Int.MAX_VALUE) ||
             revision == null || revision <= (item.expectedWorkoutRevision ?: Int.MAX_VALUE) || serverSnapshotId.isNullOrBlank()) {
-            throw IOException("Workout edit receipt is incomplete")
+            throw InvalidMoveReceipt("Workout edit receipt is incomplete")
         }
         return fenced(account) {
             val current = queue.pendingById(item.id) ?: return@fenced false
             val receipt = Receipt(intent.scheduledDate, planRevision, revision, serverSnapshotId)
             if (snapshots.recordTargetedResult(id, goalId, current.localId, planRevision, revision, serverSnapshotId, Api.json.encodeToString(receipt)) != 1) {
-                throw IOException("Workout edit receipt lost its local snapshot")
+                throw InvalidMoveReceipt("Workout edit receipt lost its local snapshot")
             }
+            queue.advanceWorkoutEdits(goalId, item.localId, requireNotNull(item.expectedPlanRevision),
+                requireNotNull(item.expectedWorkoutRevision), planRevision, revision)
             goals.byId(goalId)?.let { updateGoalRevision(it, planRevision) }
             workouts.byId(current.localId)?.let { workout ->
                 if (workout.goalId == goalId) {
@@ -472,7 +479,7 @@ internal class WorkoutMoves(
                 reject(item, intent.goalId, intent.date, 422, "A later workout edit is pending. Sync and review before moving it again.")
                 return@fenced false
             }
-            val target = parsePlanDate(intent.date) ?: throw IOException("Workout undo is missing its original date")
+            val target = parsePlanDate(intent.date) ?: throw InvalidMoveReceipt("Workout undo is missing its original date")
             updateGoalRevision(goal, planRevision)
             enqueueMove(account, workout.withDate(date, "server").copy(revision = workoutRevision), target, base, receipt.snapshotId)
             queue.markCompleted(item.id)
@@ -588,7 +595,7 @@ internal class WorkoutMoves(
     }
 
     private suspend fun hasLegacyEdit(workoutId: String): Boolean =
-        legacyTypes.any { queue.allForType(it).any { row -> row.localId == workoutId } }
+        legacyTypes.any { queue.pendingFor(it, workoutId).isNotEmpty() }
 
     private suspend fun hasEarlierLegacyEdit(item: SyncQueueEntity): Boolean =
         legacyTypes.any { queue.pendingFor(it, item.localId).any { row -> row.id < item.id } }

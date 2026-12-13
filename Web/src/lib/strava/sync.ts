@@ -1,3 +1,5 @@
+import { healthWrite, markFitnessDirty, type SyncLease, ConsentWithdrawnError, LeaseExpiredError } from './write';
+import { StravaRateLimitError } from './rateLimit';
 /**
  * Strava Activity Sync Service - Orchestration Module
  * 
@@ -10,7 +12,7 @@
  * Features:
  * - Paginated fetch (200 per page maximum)
  * - Rate limiting: 100 requests per 15 minutes
- * - Exponential backoff on 429 errors
+ * - Durable cooldown on 429 errors
  * - Stores raw JSON + parsed metrics
  */
 
@@ -20,9 +22,9 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, getLastActivityDate, resolveStravaGear, persistActivityLaps, type WebhookActivityJob } from './persistence';
+import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, resolveStravaGear, persistActivityLaps, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
-import { findDuplicateActivity, lockActivityImportUser, shouldEnrichExisting } from '@/lib/activities/dedupe';
+import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -55,7 +57,7 @@ export class StravaFitnessRebuildError extends Error {
 }
 
 export async function syncUserActivities(
-    userId: string, range?: string, assertLease: () => void = () => {}, recovering = false,
+    userId: string, range: string | undefined, assertLease: SyncLease, recovering = false,
 ): Promise<{
     synced: number;
     skipped: number;
@@ -64,7 +66,7 @@ export async function syncUserActivities(
 }> {
     const syncStartedAt = new Date();
     try {
-        let user = await prisma.user.findUnique({
+        let user = await healthWrite(userId, assertLease, tx => tx.user.findUnique({
             where: { id: userId },
             select: {
                 id: true,
@@ -88,12 +90,13 @@ export async function syncUserActivities(
                     take: 1
                 },
             },
-        });
+        }));
 
         let accessToken;
         try {
             accessToken = await refreshStravaToken(userId);
         } catch (tokenErr: unknown) {
+            if (tokenErr instanceof StravaRateLimitError) throw tokenErr;
             logger.error('Sync failed: Token refresh error', { userId, error: tokenErr instanceof Error ? tokenErr.message : 'Unknown error' });
             throw new Error(`Authentication failed: ${tokenErr instanceof Error ? tokenErr.message : 'Unknown error'}`);
         }
@@ -113,7 +116,7 @@ export async function syncUserActivities(
                     if (!user?.hrMax && profile.max_heart_rate) updateData.hrMax = profile.max_heart_rate;
 
                     if (Object.keys(updateData).length > 0) {
-                        const updatedUser = await prisma.user.update({
+                        const updatedUser = await healthWrite(userId, assertLease, tx => tx.user.update({
                             where: { id: userId },
                             data: updateData,
                             include: {
@@ -123,7 +126,7 @@ export async function syncUserActivities(
                                     take: 1
                                 }
                             }
-                        });
+                        }));
                         user = {
                             ...user,
                             ...updatedUser,
@@ -136,6 +139,7 @@ export async function syncUserActivities(
                     }
                 }
             } catch (err) {
+                if (err instanceof StravaRateLimitError || err instanceof ConsentWithdrawnError || err instanceof LeaseExpiredError) throw err;
                 logger.warn('Error fetching/updating athlete profile', { error: err instanceof Error ? err.message : String(err) });
             }
         }
@@ -149,7 +153,7 @@ export async function syncUserActivities(
                 // Webhooks can insert a newer activity before a delayed or
                 // missed one. Base catch-up on the last successful scan, and
                 // overlap to recover uploads dated before that scan.
-                const watermark = user?.lastSyncAt ?? await getLastActivityDate(userId);
+                const watermark = user?.lastSyncAt;
                 if (watermark) after = Math.floor((watermark.getTime() - 2 * DAY_MS) / 1000);
             } else {
                 after = getRangeStartTimestamp(range);
@@ -165,20 +169,19 @@ export async function syncUserActivities(
         let errors = 0;
         const syncedActivityIds: string[] = [];
         let page = 1;
-        let hasMore = true;
+        let previousPage: string | undefined;
         const modifiedActivities: ModifiedActivity[] = [];
         let earliestRecoveredActivity: Date | undefined;
         let currentHrMax = user?.hrMax || null;
 
-        while (hasMore) {
+        while (true) {
             assertLease();
-            const activities = await fetchStravaActivities(accessToken, page, after);
+            const activities = await fetchStravaActivities(accessToken, page, after, Math.floor(+syncStartedAt / 1000) + 1);
             assertLease();
 
             logger.info('Sync page fetched', { page, activityCount: activities.length, after });
 
             if (activities.length === 0) {
-                hasMore = false;
                 break;
             }
 
@@ -195,12 +198,18 @@ export async function syncUserActivities(
             }
 
             const stravaIds = activities.map(a => BigInt(a.id));
+            const signature = stravaIds.join(',');
+            if (signature === previousPage) throw new Error('Strava pagination did not advance');
+            previousPage = signature;
             const existingMap = await fetchExistingActivities(stravaIds, userId);
 
             const limit = pLimit(SYNC_CONCURRENCY);
 
+            let aborted: Error | undefined;
             const results = await Promise.all(activities.map((activity, index) => limit(async () => {
                 try {
+                    if (aborted) return { status: 'error' as const };
+                    assertLease();
                     const existing = existingMap.get(BigInt(activity.id).toString()) || null;
 
                     const isNew = !existing;
@@ -291,116 +300,53 @@ export async function syncUserActivities(
 
                     const metrics = enrichActivityMetrics(metricsInput);
                     const activityData = transformActivityData(activity, metrics);
-                    activityData.streams = streams ?? Prisma.JsonNull;
+                    activityData.streams = streams ?? undefined;
 
-                    if (streams?.watts && streams.watts.length > 0) {
-                        const powerCurve = calculatePowerCurve(streams.watts, streams.time);
-                        const eFtp = estimateFtpFromPowerCurve(powerCurve, activity.weighted_average_watts ?? activity.average_watts, {
-                            durationSeconds: activity.moving_time ?? activity.elapsed_time,
-                        });
-                        if (user?.autoEstimateFtp && eFtp && eFtp > (user.ftpWatts || 0)) {
-                            await prisma.user.update({
-                                where: { id: userId },
-                                data: { ftpWatts: eFtp },
-                            });
-                            logger.info('Auto-estimated higher cycling FTP', { userId, oldFtp: user.ftpWatts, newFtp: eFtp });
-                            user.ftpWatts = eFtp;
+                    const savedId = await healthWrite(userId, assertLease, async tx => {
+                        const gearId = await resolveStravaGear(userId, activity, tx);
+                        const dup = isNew ? await findDuplicateActivity(tx, {
+                            userId, type: activityData.type, startDate: activityData.startDate,
+                            movingTime: activityData.movingTime, distance: activityData.distance,
+                        }) : existing;
+                        if (dup && ((isNew && dup.source === 'STRAVA') || !shouldEnrichExisting(dup.source, 'STRAVA'))) {
+                            if (!isNew && gearId) {
+                                await tx.activity.update({ where: { id: dup.id }, data: { gearId } });
+                            }
+                            return null;
                         }
-                    }
-
-                    const gearId = await resolveStravaGear(userId, activity);
-                    let savedActivityId: string | null = null;
-                    if (isNew) {
-                        try {
-                            const txSavedId = await prisma.$transaction(async (tx) => {
-                                await lockActivityImportUser(tx, userId);
-                                const dup = await findDuplicateActivity(tx, {
-                                    userId,
-                                    type: activityData.type,
-                                    startDate: activityData.startDate,
-                                    movingTime: activityData.movingTime,
-                                    distance: activityData.distance,
-                                });
-                                if (dup) {
-                                    if (dup.source !== 'STRAVA' && shouldEnrichExisting(dup.source, 'STRAVA')) {
-                                        const enriched = await tx.activity.update({
-                                            where: { id: dup.id },
-                                            data: {
-                                                ...activityData,
-                                                stravaId: BigInt(activity.id),
-                                                source: 'STRAVA',
-                                                externalId: String(activity.id),
-                                                ...(gearId ? { gearId } : {}),
-                                                updatedAt: new Date(),
-                                            },
-                                        });
-                                        return enriched.id;
-                                    }
-                                    return null;
-                                }
-                                const createdActivity = await tx.activity.create({
-                                    data: {
-                                        userId,
-                                        stravaId: BigInt(activity.id),
-                                        source: 'STRAVA',
-                                        externalId: String(activity.id),
-                                        gearId,
-                                        ...activityData
-                                    },
-                                });
-                                return createdActivity.id;
-                            });
-                            if (!txSavedId) {
-                                return { status: 'skipped' as const };
-                            }
-                            savedActivityId = txSavedId;
-                            syncedActivityIds.push(txSavedId);
-                        } catch (createErr) {
-                            if (createErr instanceof Prisma.PrismaClientKnownRequestError && createErr.code === 'P2002') {
-                                return { status: 'skipped' as const };
-                            }
-                            throw createErr;
-                        }
-                    } else if (needsUpdate) {
-                        const keepHigherPrioritySource = !shouldEnrichExisting(existing.source, 'STRAVA');
-                        if (keepHigherPrioritySource) {
-                            if (gearId) {
-                                await prisma.activity.update({
-                                    where: { id: existing.id },
-                                    data: { gearId, updatedAt: new Date() },
-                                });
-                            }
-                            return { status: 'skipped' as const };
-                        }
-                        const updatedActivity = await prisma.activity.update({
-                            where: { id: existing.id },
-                            data: {
-                                ...activityData,
-                                source: 'STRAVA',
-                                externalId: String(activity.id),
-                                ...(gearId ? { gearId } : {}),
-                                updatedAt: new Date()
-                            }
-                        });
-                        savedActivityId = updatedActivity.id;
-                        syncedActivityIds.push(updatedActivity.id);
-                    }
-                    if (savedActivityId && Array.isArray(activity.laps) && activity.laps.length > 0) {
-                        await persistActivityLaps(savedActivityId, activity.laps, activityData.startDate);
-                    }
-
-                    if (isNew || needsUpdate) {
-                        return { status: 'synced' as const, modifiedDate: new Date(activity.start_date) };
-                    }
-
-                    return { status: 'skipped' as const };
+                        const data = {
+                            ...activityData, stravaId: BigInt(activity.id), source: 'STRAVA' as const,
+                            externalId: String(activity.id), ...(gearId ? { gearId } : {}),
+                        };
+                        const saved = dup
+                            ? await tx.activity.update({ where: { id: dup.id }, data })
+                            : await tx.activity.create({ data: { ...data, userId } });
+                        await persistActivityLaps(saved.id, activity.laps, activityData.startDate, tx);
+                        const from = new Date(Math.min(+activityData.startDate, +(dup?.startDate ?? activityData.startDate)));
+                        await markFitnessDirty(tx, userId, from);
+                        await saveEstimatedFtp(tx, userId, user, streams, activity);
+                        return saved.id;
+                    }, true);
+                    if (!savedId) return { status: 'skipped' as const };
+                    syncedActivityIds.push(savedId);
+                    return { status: 'synced' as const, modifiedDate: activityData.startDate };
 
                 } catch (err) {
+                    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+                        logger.warn('Skipping duplicate Strava activity', { activityId: activity.id, userId });
+                        return { status: 'skipped' as const };
+                    }
+                    if (err instanceof ConsentWithdrawnError || err instanceof LeaseExpiredError) {
+                        aborted = err;
+                    } else if (err instanceof StravaRateLimitError && !(aborted instanceof ConsentWithdrawnError || aborted instanceof LeaseExpiredError)) {
+                        aborted = err;
+                    }
                     logger.error('Error syncing activity', { activityId: activity.id, error: err instanceof Error ? err.message : String(err) });
                     return { status: 'error' as const };
                 }
             })));
 
+            if (aborted) throw aborted;
             for (const result of results) {
                 if (result.status === 'synced') {
                     synced++;
@@ -416,18 +362,13 @@ export async function syncUserActivities(
 
             if (activities.length < MAX_PER_PAGE) break;
             page++;
-
-            if (page > 50) {
-                logger.warn('Reached max pages limit', { userId, page });
-                errors++;
-                break;
-            }
         }
 
         // Commit derived maximum heart rate if we detected a new one (H-04 fix)
         assertLease();
         if (currentHrMax !== null && currentHrMax > (user?.hrMax || 0)) {
-            await updateUserProfile(userId, { hrMax: currentHrMax });
+            const hrMax = currentHrMax;
+            await healthWrite(userId, assertLease, tx => updateUserProfile(userId, { hrMax }, tx));
         }
 
         assertLease();
@@ -443,18 +384,19 @@ export async function syncUserActivities(
                 logger.warn('Auto-pair after Strava sync failed', { userId, error: err instanceof Error ? err.message : String(err) });
             }
         }
-        if (modifiedActivities.length > 0) {
-            try {
-                await recomputeStravaFitness(userId, modifiedActivities, true);
-            } catch (error) {
-                throw new StravaFitnessRebuildError(error);
-            }
+        try {
+            await recomputeStravaFitness(userId, modifiedActivities, true, assertLease);
+        } catch (error) {
+            if (error instanceof ConsentWithdrawnError || error instanceof LeaseExpiredError) throw error;
+            throw new StravaFitnessRebuildError(error);
         }
         assertLease();
         // Publish completion after dependent metrics are ready. Failed pages
         // retain the previous successful catch-up timestamp.
         if (errors === 0) {
-            await prisma.user.update({ where: { id: userId }, data: { lastSyncAt: syncStartedAt } });
+            await healthWrite(userId, assertLease, tx => tx.user.update({
+                where: { id: userId, fitnessDirtyFrom: null }, data: { lastSyncAt: syncStartedAt },
+            }));
         } else {
             logger.warn('Sync completed with errors; not advancing lastSyncAt', { userId, errors });
         }
@@ -465,13 +407,19 @@ export async function syncUserActivities(
     }
 }
 
-export async function recomputeStravaFitness(userId: string, activities: ModifiedActivity[], throwOnError = false) {
-    if (activities.length === 0) return;
-    await calculateAndSaveFitnessMetrics(userId, activities, throwOnError);
-    await updateAutoRevolvingVo2max(userId, throwOnError);
+export async function recomputeStravaFitness(userId: string, activities: ModifiedActivity[], throwOnError: boolean, lease: SyncLease) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fitnessDirtyFrom: true } });
+    const dirty = user?.fitnessDirtyFrom;
+    const changes = dirty ? [...activities, { startDate: dirty }] : activities;
+    if (!changes.length) return;
+    await calculateAndSaveFitnessMetrics(userId, changes, throwOnError, lease);
+    await updateAutoRevolvingVo2max(userId, throwOnError, lease);
+    if (dirty) await healthWrite(userId, lease, tx => tx.user.updateMany({
+        where: { id: userId, fitnessDirtyFrom: dirty }, data: { fitnessDirtyFrom: null },
+    }));
 }
 
-async function updateAutoRevolvingVo2max(userId: string, throwOnError: boolean): Promise<void> {
+async function updateAutoRevolvingVo2max(userId: string, throwOnError: boolean, lease: SyncLease): Promise<void> {
     try {
         const user = await prisma.user.findUnique({
             where: { id: userId },
@@ -505,13 +453,13 @@ async function updateAutoRevolvingVo2max(userId: string, throwOnError: boolean):
         const vdot = bestEffortVdot(runActivities, correctionFactor);
 
         if (vdot > 0) {
-            await prisma.user.update({
+            await healthWrite(userId, lease, tx => tx.user.update({
                 where: { id: userId },
                 data: {
                     autoRevolvingVo2max: vdot,
                     autoRevolvingCalculatedAt: new Date(),
                 }
-            });
+            }));
         }
     } catch (err) {
         logger.error('Failed to update auto revolving VO2max', { userId, error: err instanceof Error ? err.message : String(err) });
@@ -543,7 +491,7 @@ export async function getSyncStatus(userId: string) {
     };
 }
 
-export async function syncActivityById(job: WebhookActivityJob, assertLease: () => void) {
+export async function syncActivityById(job: WebhookActivityJob, assertLease: SyncLease) {
     const { userId, activityId } = job;
     const accessToken = await refreshStravaToken(userId);
     if (!accessToken) {
@@ -605,31 +553,24 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: () 
 
     const metrics = enrichActivityMetrics(metricsInput);
     const activityData = transformActivityData(activity, metrics);
-    activityData.streams = streams ?? Prisma.JsonNull;
+    activityData.streams = streams ?? undefined;
 
-    if (streams?.watts && streams.watts.length > 0) {
-        const powerCurve = calculatePowerCurve(streams.watts, streams.time);
-        const eFtp = estimateFtpFromPowerCurve(powerCurve, activity.weighted_average_watts ?? activity.average_watts, {
-            durationSeconds: activity.moving_time ?? activity.elapsed_time,
+    const result = await healthWrite(userId, assertLease, async tx => {
+        const current = await tx.stravaWebhookJob.updateMany({
+            where: { userId, activityId, version: job.version, completedAt: null }, data: { unavailableAttempts: 0 },
         });
-        if (user.autoEstimateFtp && eFtp && eFtp > (user.ftpWatts || 0)) {
-            await prisma.user.update({
-                where: { id: userId },
-                data: { ftpWatts: eFtp },
-            });
-            logger.info('Auto-estimated higher cycling FTP (syncActivityById)', { userId, oldFtp: user.ftpWatts, newFtp: eFtp });
-            user.ftpWatts = eFtp;
+        if (!current.count) return null;
+        const gearId = await resolveStravaGear(userId, activity, tx);
+        const saved = await upsertWebhookActivity(job, activityData, gearId, tx);
+        if (saved && !saved.skipped) {
+            await persistActivityLaps(saved.id, activity.laps, activityData.startDate, tx);
+            await saveEstimatedFtp(tx, userId, user, streams, activity);
         }
-    }
-
-    assertLease();
-    const gearId = await resolveStravaGear(userId, activity);
-    const result = await upsertWebhookActivity(job, activityData, gearId);
+        return saved;
+    }, true);
     if (!result) return null;
-    const { created, id, startDate, skipped } = result;
-    if (!skipped && Array.isArray(activity.laps) && activity.laps.length > 0) {
-        await persistActivityLaps(id, activity.laps, activityData.startDate);
-    }
+    if (result.created) await createNewActivityNotification(userId, activityData.name);
+    const { id, startDate } = result;
     try {
         await autoPairActivitiesToWorkouts(userId, [{
             id,
@@ -641,6 +582,23 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: () 
     } catch (err) {
         logger.warn('Auto-pair after webhook sync failed', { userId, activityId: id, error: err instanceof Error ? err.message : String(err) });
     }
-    if (created) await createNewActivityNotification(userId, activityData.name);
     return { id, startDate };
+}
+
+async function saveEstimatedFtp(
+    tx: import('@/generated/prisma/client').Prisma.TransactionClient, userId: string,
+    user: { autoEstimateFtp: boolean; ftpWatts: number | null } | null,
+    streams: MetricsInput['streams'], activity: MetricsInput['activity'],
+) {
+    if (!user?.autoEstimateFtp || !streams?.watts?.length) return;
+    const curve = calculatePowerCurve(streams.watts, streams.time);
+    const ftp = estimateFtpFromPowerCurve(curve, activity.weighted_average_watts ?? activity.average_watts, {
+        durationSeconds: activity.moving_time ?? activity.elapsed_time,
+    });
+    if (ftp && ftp > (user.ftpWatts ?? 0)) {
+        await tx.user.updateMany({
+            where: { id: userId, autoEstimateFtp: true, OR: [{ ftpWatts: null }, { ftpWatts: { lt: ftp } }] },
+            data: { ftpWatts: ftp },
+        });
+    }
 }

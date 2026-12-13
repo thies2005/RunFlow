@@ -30,12 +30,14 @@ export type StravaWebhookJobAvgAggregateOutputType = {
   activityId: number | null
   eventTime: number | null
   attempts: number | null
+  unavailableAttempts: number | null
 }
 
 export type StravaWebhookJobSumAggregateOutputType = {
   activityId: bigint | null
   eventTime: bigint | null
   attempts: number | null
+  unavailableAttempts: number | null
 }
 
 export type StravaWebhookJobMinAggregateOutputType = {
@@ -51,6 +53,7 @@ export type StravaWebhookJobMinAggregateOutputType = {
   attempts: number | null
   completedAt: Date | null
   fitnessFrom: Date | null
+  unavailableAttempts: number | null
 }
 
 export type StravaWebhookJobMaxAggregateOutputType = {
@@ -66,6 +69,7 @@ export type StravaWebhookJobMaxAggregateOutputType = {
   attempts: number | null
   completedAt: Date | null
   fitnessFrom: Date | null
+  unavailableAttempts: number | null
 }
 
 export type StravaWebhookJobCountAggregateOutputType = {
@@ -81,6 +85,7 @@ export type StravaWebhookJobCountAggregateOutputType = {
   attempts: number
   completedAt: number
   fitnessFrom: number
+  unavailableAttempts: number
   _all: number
 }
 
@@ -89,12 +94,14 @@ export type StravaWebhookJobAvgAggregateInputType = {
   activityId?: true
   eventTime?: true
   attempts?: true
+  unavailableAttempts?: true
 }
 
 export type StravaWebhookJobSumAggregateInputType = {
   activityId?: true
   eventTime?: true
   attempts?: true
+  unavailableAttempts?: true
 }
 
 export type StravaWebhookJobMinAggregateInputType = {
@@ -110,6 +117,7 @@ export type StravaWebhookJobMinAggregateInputType = {
   attempts?: true
   completedAt?: true
   fitnessFrom?: true
+  unavailableAttempts?: true
 }
 
 export type StravaWebhookJobMaxAggregateInputType = {
@@ -125,6 +133,7 @@ export type StravaWebhookJobMaxAggregateInputType = {
   attempts?: true
   completedAt?: true
   fitnessFrom?: true
+  unavailableAttempts?: true
 }
 
 export type StravaWebhookJobCountAggregateInputType = {
@@ -140,6 +149,7 @@ export type StravaWebhookJobCountAggregateInputType = {
   attempts?: true
   completedAt?: true
   fitnessFrom?: true
+  unavailableAttempts?: true
   _all?: true
 }
 
@@ -242,6 +252,7 @@ export type StravaWebhookJobGroupByOutputType = {
   attempts: number
   completedAt: Date | null
   fitnessFrom: Date | null
+  unavailableAttempts: number
   _count: StravaWebhookJobCountAggregateOutputType | null
   _avg: StravaWebhookJobAvgAggregateOutputType | null
   _sum: StravaWebhookJobSumAggregateOutputType | null
@@ -280,6 +291,7 @@ export type StravaWebhookJobWhereInput = {
   attempts?: Prisma.IntFilter<"StravaWebhookJob"> | number
   completedAt?: Prisma.DateTimeNullableFilter<"StravaWebhookJob"> | Date | string | null
   fitnessFrom?: Prisma.DateTimeNullableFilter<"StravaWebhookJob"> | Date | string | null
+  unavailableAttempts?: Prisma.IntFilter<"StravaWebhookJob"> | number
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
 }
 
@@ -296,6 +308,7 @@ export type StravaWebhookJobOrderByWithRelationInput = {
   attempts?: Prisma.SortOrder
   completedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   fitnessFrom?: Prisma.SortOrderInput | Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
 }
 
@@ -316,6 +329,7 @@ export type StravaWebhookJobWhereUniqueInput = Prisma.AtLeast<{
   attempts?: Prisma.IntFilter<"StravaWebhookJob"> | number
   completedAt?: Prisma.DateTimeNullableFilter<"StravaWebhookJob"> | Date | string | null
   fitnessFrom?: Prisma.DateTimeNullableFilter<"StravaWebhookJob"> | Date | string | null
+  unavailableAttempts?: Prisma.IntFilter<"StravaWebhookJob"> | number
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
 }, "userId_activityId">
 
@@ -332,6 +346,7 @@ export type StravaWebhookJobOrderByWithAggregationInput = {
   attempts?: Prisma.SortOrder
   completedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   fitnessFrom?: Prisma.SortOrderInput | Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
   _count?: Prisma.StravaWebhookJobCountOrderByAggregateInput
   _avg?: Prisma.StravaWebhookJobAvgOrderByAggregateInput
   _max?: Prisma.StravaWebhookJobMaxOrderByAggregateInput
@@ -355,6 +370,7 @@ export type StravaWebhookJobScalarWhereWithAggregatesInput = {
   attempts?: Prisma.IntWithAggregatesFilter<"StravaWebhookJob"> | number
   completedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"StravaWebhookJob"> | Date | string | null
   fitnessFrom?: Prisma.DateTimeNullableWithAggregatesFilter<"StravaWebhookJob"> | Date | string | null
+  unavailableAttempts?: Prisma.IntWithAggregatesFilter<"StravaWebhookJob"> | number
 }
 
 export type StravaWebhookJobCreateInput = {
@@ -369,6 +385,7 @@ export type StravaWebhookJobCreateInput = {
   attempts?: number
   completedAt?: Date | string | null
   fitnessFrom?: Date | string | null
+  unavailableAttempts?: number
   user: Prisma.UserCreateNestedOneWithoutStravaWebhookJobsInput
 }
 
@@ -385,6 +402,7 @@ export type StravaWebhookJobUncheckedCreateInput = {
   attempts?: number
   completedAt?: Date | string | null
   fitnessFrom?: Date | string | null
+  unavailableAttempts?: number
 }
 
 export type StravaWebhookJobUpdateInput = {
@@ -399,6 +417,7 @@ export type StravaWebhookJobUpdateInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   user?: Prisma.UserUpdateOneRequiredWithoutStravaWebhookJobsNestedInput
 }
 
@@ -415,6 +434,7 @@ export type StravaWebhookJobUncheckedUpdateInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type StravaWebhookJobCreateManyInput = {
@@ -430,6 +450,7 @@ export type StravaWebhookJobCreateManyInput = {
   attempts?: number
   completedAt?: Date | string | null
   fitnessFrom?: Date | string | null
+  unavailableAttempts?: number
 }
 
 export type StravaWebhookJobUpdateManyMutationInput = {
@@ -444,6 +465,7 @@ export type StravaWebhookJobUpdateManyMutationInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type StravaWebhookJobUncheckedUpdateManyInput = {
@@ -459,6 +481,7 @@ export type StravaWebhookJobUncheckedUpdateManyInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type StravaWebhookJobListRelationFilter = {
@@ -489,12 +512,14 @@ export type StravaWebhookJobCountOrderByAggregateInput = {
   attempts?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
   fitnessFrom?: Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
 }
 
 export type StravaWebhookJobAvgOrderByAggregateInput = {
   activityId?: Prisma.SortOrder
   eventTime?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
 }
 
 export type StravaWebhookJobMaxOrderByAggregateInput = {
@@ -510,6 +535,7 @@ export type StravaWebhookJobMaxOrderByAggregateInput = {
   attempts?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
   fitnessFrom?: Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
 }
 
 export type StravaWebhookJobMinOrderByAggregateInput = {
@@ -525,12 +551,14 @@ export type StravaWebhookJobMinOrderByAggregateInput = {
   attempts?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
   fitnessFrom?: Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
 }
 
 export type StravaWebhookJobSumOrderByAggregateInput = {
   activityId?: Prisma.SortOrder
   eventTime?: Prisma.SortOrder
   attempts?: Prisma.SortOrder
+  unavailableAttempts?: Prisma.SortOrder
 }
 
 export type StravaWebhookJobCreateNestedManyWithoutUserInput = {
@@ -575,6 +603,14 @@ export type StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput = {
   deleteMany?: Prisma.StravaWebhookJobScalarWhereInput | Prisma.StravaWebhookJobScalarWhereInput[]
 }
 
+export type BigIntFieldUpdateOperationsInput = {
+  set?: bigint | number
+  increment?: bigint | number
+  decrement?: bigint | number
+  multiply?: bigint | number
+  divide?: bigint | number
+}
+
 export type StravaWebhookJobCreateWithoutUserInput = {
   activityId: bigint | number
   ownerId: string
@@ -587,6 +623,7 @@ export type StravaWebhookJobCreateWithoutUserInput = {
   attempts?: number
   completedAt?: Date | string | null
   fitnessFrom?: Date | string | null
+  unavailableAttempts?: number
 }
 
 export type StravaWebhookJobUncheckedCreateWithoutUserInput = {
@@ -601,6 +638,7 @@ export type StravaWebhookJobUncheckedCreateWithoutUserInput = {
   attempts?: number
   completedAt?: Date | string | null
   fitnessFrom?: Date | string | null
+  unavailableAttempts?: number
 }
 
 export type StravaWebhookJobCreateOrConnectWithoutUserInput = {
@@ -645,6 +683,7 @@ export type StravaWebhookJobScalarWhereInput = {
   attempts?: Prisma.IntFilter<"StravaWebhookJob"> | number
   completedAt?: Prisma.DateTimeNullableFilter<"StravaWebhookJob"> | Date | string | null
   fitnessFrom?: Prisma.DateTimeNullableFilter<"StravaWebhookJob"> | Date | string | null
+  unavailableAttempts?: Prisma.IntFilter<"StravaWebhookJob"> | number
 }
 
 export type StravaWebhookJobCreateManyUserInput = {
@@ -659,6 +698,7 @@ export type StravaWebhookJobCreateManyUserInput = {
   attempts?: number
   completedAt?: Date | string | null
   fitnessFrom?: Date | string | null
+  unavailableAttempts?: number
 }
 
 export type StravaWebhookJobUpdateWithoutUserInput = {
@@ -673,6 +713,7 @@ export type StravaWebhookJobUpdateWithoutUserInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type StravaWebhookJobUncheckedUpdateWithoutUserInput = {
@@ -687,6 +728,7 @@ export type StravaWebhookJobUncheckedUpdateWithoutUserInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 export type StravaWebhookJobUncheckedUpdateManyWithoutUserInput = {
@@ -701,6 +743,7 @@ export type StravaWebhookJobUncheckedUpdateManyWithoutUserInput = {
   attempts?: Prisma.IntFieldUpdateOperationsInput | number
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   fitnessFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  unavailableAttempts?: Prisma.IntFieldUpdateOperationsInput | number
 }
 
 
@@ -718,6 +761,7 @@ export type StravaWebhookJobSelect<ExtArgs extends runtime.Types.Extensions.Inte
   attempts?: boolean
   completedAt?: boolean
   fitnessFrom?: boolean
+  unavailableAttempts?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["stravaWebhookJob"]>
 
@@ -734,6 +778,7 @@ export type StravaWebhookJobSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
   attempts?: boolean
   completedAt?: boolean
   fitnessFrom?: boolean
+  unavailableAttempts?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["stravaWebhookJob"]>
 
@@ -750,6 +795,7 @@ export type StravaWebhookJobSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
   attempts?: boolean
   completedAt?: boolean
   fitnessFrom?: boolean
+  unavailableAttempts?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["stravaWebhookJob"]>
 
@@ -766,9 +812,10 @@ export type StravaWebhookJobSelectScalar = {
   attempts?: boolean
   completedAt?: boolean
   fitnessFrom?: boolean
+  unavailableAttempts?: boolean
 }
 
-export type StravaWebhookJobOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"userId" | "activityId" | "ownerId" | "eventTime" | "eventKey" | "kind" | "title" | "version" | "dueAt" | "attempts" | "completedAt" | "fitnessFrom", ExtArgs["result"]["stravaWebhookJob"]>
+export type StravaWebhookJobOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"userId" | "activityId" | "ownerId" | "eventTime" | "eventKey" | "kind" | "title" | "version" | "dueAt" | "attempts" | "completedAt" | "fitnessFrom" | "unavailableAttempts", ExtArgs["result"]["stravaWebhookJob"]>
 export type StravaWebhookJobInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -797,6 +844,7 @@ export type $StravaWebhookJobPayload<ExtArgs extends runtime.Types.Extensions.In
     attempts: number
     completedAt: Date | null
     fitnessFrom: Date | null
+    unavailableAttempts: number
   }, ExtArgs["result"]["stravaWebhookJob"]>
   composites: {}
 }
@@ -1233,6 +1281,7 @@ export interface StravaWebhookJobFieldRefs {
   readonly attempts: Prisma.FieldRef<"StravaWebhookJob", 'Int'>
   readonly completedAt: Prisma.FieldRef<"StravaWebhookJob", 'DateTime'>
   readonly fitnessFrom: Prisma.FieldRef<"StravaWebhookJob", 'DateTime'>
+  readonly unavailableAttempts: Prisma.FieldRef<"StravaWebhookJob", 'Int'>
 }
     
 

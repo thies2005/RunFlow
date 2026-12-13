@@ -83,6 +83,8 @@ class SyncHydrationIntegrationTest {
                 totalElevation = 0.0, calories = null, trimp = 0.0, trainingType = null, estimatedVdot = null,
                 routeJson = null, lapsJson = null, serverId = "existing-server"))
             val payload = """{"name":"Run","type":"RUN","startDate":"2026-11-01T12:00:00Z","distance":1000.0,"movingTime":300,"elapsedTime":300}"""
+            val template = db.activityDao().byId("existing")!!
+            db.activityDao().upsertAll((0 until 300).map { template.copy(id = "local$it", serverId = null, dirty = true) })
             repeat(300) { db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_ACTIVITY_CREATE, localId = "local$it", payloadJson = payload)) }
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_GOAL_DELETE, localId = "deleted-goal", payloadJson = "{}"))
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_WORKOUT_DELETE, localId = "deleted-workout", payloadJson = "{\"goalId\":\"goal1\"}"))
@@ -98,7 +100,8 @@ class SyncHydrationIntegrationTest {
             assertEquals(185, db.profileDao().get()!!.hrMax)
             assertEquals(303, db.syncQueueDao().pendingCount())
             assertEquals(0, db.syncQueueDao().failedCount())
-            assertTrue(db.syncQueueDao().nextBatch(400).all { it.retryCount == 0 && it.lastAttemptAt == null })
+            assertTrue(db.syncQueueDao().nextBatch(400).all { it.retryCount == 0 })
+            assertNotNull(db.syncQueueDao().nextBatch(400).single { it.lastAttemptAt != null }.idempotencyKey)
             assertTrue(settings.settingsOnce().uploadCooldownUntil >= System.currentTimeMillis() + 110_000)
             assertNull(db.goalDao().byId("deleted-goal"))
             assertNull(db.workoutDao().byId("deleted-workout"))

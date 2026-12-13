@@ -13,6 +13,7 @@ import { POST } from '../route';
  *  prisma/schema.prisma. */
 const EXPECTED_HEALTH_TABLES = [
     'activity',
+    'mobileActivityReceipt',
     'dailyFitness',
     'dailyHealthLog',
     'supplementLog',
@@ -31,6 +32,7 @@ const EXPECTED_HEALTH_TABLES = [
     'userNutritionTarget',
     'foodItem',
     'calendarStatusTag',
+    'stravaWebhookJob',
 ];
 
 jest.mock('@/lib/db', () => {
@@ -83,6 +85,7 @@ jest.mock('@/lib/db', () => {
         },
         // every health model the cascade can touch
         activity: recorder('activity'),
+        mobileActivityReceipt: recorder('mobileActivityReceipt'),
         dailyFitness: recorder('dailyFitness'),
         dailyHealthLog: recorder('dailyHealthLog'),
         supplementLog: recorder('supplementLog'),
@@ -101,6 +104,7 @@ jest.mock('@/lib/db', () => {
         userNutritionTarget: recorder('userNutritionTarget'),
         foodItem: recorder('foodItem'),
         calendarStatusTag: recorder('calendarStatusTag'),
+        stravaWebhookJob: recorder('stravaWebhookJob'),
         // Like Prisma's batch transaction, operations run in array order.
         $transaction: jest.fn(async (operations: Array<Promise<unknown>>) => {
             const results: unknown[] = [];
@@ -164,7 +168,11 @@ describe('POST /api/user/consent HEALTH_DATA withdrawal cascade', () => {
         expect(ENGINE.__userUpdates).toHaveLength(1);
         expect(ENGINE.__userUpdates[0]).toEqual({
             where: { id: 'user-1' },
-            data: { healthTrackingEnabled: false },
+            data: {
+                        healthTrackingEnabled: false, syncInProgress: false,
+                        stravaSyncToken: null, stravaSyncExpiresAt: null, stravaSyncRange: null,
+                        fitnessDirtyFrom: null, stravaRetryAt: null, stravaSyncAttempts: 0,
+                    },
         });
     });
 

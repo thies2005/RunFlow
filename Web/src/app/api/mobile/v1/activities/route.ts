@@ -10,7 +10,8 @@ import { ActivityType } from '@/generated/prisma/browser';
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { enrichActivityMetrics, type MetricsInput } from '@/lib/strava/transform';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
-import { MINUTE_MS } from '@/lib/constants';
+import { lockActivityImportUser, findDuplicateActivity } from '@/lib/activities/dedupe';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { mobileActivitySelect, serializeMobileActivity } from '@/lib/mobile/activityList';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 
@@ -178,27 +179,9 @@ export async function POST(request: NextRequest) {
             return errorResponses.validation('Invalid activity type');
         }
 
-        const fiveMinutes = 5 * MINUTE_MS;
-        const existingActivity = await prisma.activity.findFirst({
-            where: {
-                userId: user.id,
-                type: activityType,
-                startDate: {
-                    gte: new Date(startDate.getTime() - fiveMinutes),
-                    lte: new Date(startDate.getTime() + fiveMinutes),
-                },
-            },
-        });
-
-        if (existingActivity) {
-            return NextResponse.json({
-                activity: {
-                    ...existingActivity,
-                    stravaId: (existingActivity.stravaId?.toString() ?? null),
-                    startDate: existingActivity.startDate.toISOString(),
-                },
-                duplicate: true,
-            });
+        const key = request.headers.get('Idempotency-Key');
+        if (key !== null && !recordingKey.safeParse(key).success) {
+            return errorResponses.badRequest('Invalid recording key');
         }
 
         const randomSuffix = crypto.randomInt(0, 1000000);
@@ -235,7 +218,35 @@ export async function POST(request: NextRequest) {
             hrZone7Time: data.hrZone7Time ?? null,
         };
 
-        const activity = await prisma.activity.create({ data: { ...createData, source: 'HEALTH_CONNECT' } });
+        const result = await prisma.$transaction(async tx => {
+            await lockHealthDataUser(tx, user.id);
+            await lockActivityImportUser(tx, user.id);
+            if (await healthDataConsentWithdrawn(user.id, tx)) return { status: 403 } as const;
+            if (key) {
+                const receipt = await tx.mobileActivityReceipt.findUnique({
+                    where: { userId_key: { userId: user.id, key } }, include: { activity: true },
+                });
+                if (receipt) return receipt.activity
+                    ? { status: 200, activity: receipt.activity } as const
+                    : { status: 410 } as const;
+            }
+            // Distinct keyed recordings are separate even when a runner ends a
+            // short interval and immediately starts another one.
+            const match = await findDuplicateActivity(tx, createData, { excludeMobileCreates: !!key, requireUnique: true });
+            const duplicate = match && await tx.activity.findFirst({ where: { id: match.id, userId: user.id } });
+            const activity = duplicate ?? await tx.activity.create({ data: { ...createData, source: 'HEALTH_CONNECT' } });
+            if (key) await tx.mobileActivityReceipt.create({
+                data: { userId: user.id, key, activityId: activity.id, createdHere: !duplicate },
+            });
+            return { status: duplicate ? 200 : 201, activity } as const;
+        });
+        if (result.status === 403) return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        if (result.status === 410) return NextResponse.json({ error: 'Recording deleted' }, { status: 410 });
+        const activity = result.activity;
+        if (result.status === 200) return NextResponse.json({
+            activity: { ...activity, stravaId: activity.stravaId?.toString() ?? null, startDate: activity.startDate.toISOString() },
+            duplicate: true,
+        });
 
         try {
             const dbUser = await prisma.user.findUnique({
@@ -328,6 +339,46 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({ activity: serialized }, { status: 201 });
 
+    } catch (error) {
+        return handleApiError(error, { path: '/api/mobile/v1/activities' });
+    }
+}
+
+
+// An upload whose response was lost can be cancelled without replaying the
+// deleted recording or guessing its server ID from a fuzzy duplicate.
+const recordingKey = z.uuid();
+
+export async function DELETE(request: NextRequest) {
+    try {
+        const user = await getAuthenticatedUser(request);
+        if (!user) return errorResponses.unauthorized();
+        const key = recordingKey.safeParse(request.headers.get('Idempotency-Key'));
+        if (!key.success) return errorResponses.badRequest('Invalid recording key');
+        const quota = await checkRateLimitAsync(user.id, RATE_LIMITS.activities);
+        if (!quota.allowed) return errorResponses.rateLimited(quota.retryAfter);
+        const removed = await prisma.$transaction(async tx => {
+            await lockHealthDataUser(tx, user.id);
+            await lockActivityImportUser(tx, user.id);
+            const where = { userId_key: { userId: user.id, key: key.data } };
+            const receipt = await tx.mobileActivityReceipt.findUnique({ where, include: { activity: true } });
+            if (!receipt) {
+                await tx.mobileActivityReceipt.create({ data: { ...where.userId_key, createdHere: false } });
+                return null;
+            }
+            await tx.mobileActivityReceipt.update({ where, data: { activityId: null } });
+            const activity = receipt.activity;
+            if (!receipt.createdHere || !activity || activity.userId !== user.id ||
+                activity.source !== 'HEALTH_CONNECT' || activity.externalId !== null) return null;
+            if (await tx.mobileActivityReceipt.findFirst({ where: { activityId: activity.id } })) return null;
+            await tx.activity.delete({ where: { id: activity.id } });
+            return activity.startDate;
+        });
+        if (removed) {
+            await updateFitnessCache(user.id, [{ startDate: removed }]);
+            await invalidateUserDashboardCache(user.id);
+        }
+        return new NextResponse(null, { status: 204 });
     } catch (error) {
         return handleApiError(error, { path: '/api/mobile/v1/activities' });
     }

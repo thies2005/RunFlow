@@ -424,6 +424,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals WHERE isLocalOnly = 1 AND (:includeExisting = 1 OR createdAt > :createdAfter) ORDER BY createdAt ASC LIMIT :limit")
     suspend fun localOnlyGoals(limit: Int, includeExisting: Boolean, createdAfter: Long): List<GoalEntity>
 
+    @Query("SELECT id FROM goals WHERE isLocalOnly = 1 AND (:includeExisting = 1 OR createdAt > :createdAfter) ORDER BY createdAt, id")
+    suspend fun localOnlyGoalIds(includeExisting: Boolean, createdAfter: Long): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(goal: GoalEntity)
 
@@ -442,6 +445,13 @@ interface GoalDao {
 
 @Dao
 interface WorkoutDao {
+    @Query("""UPDATE workouts SET
+        activityId = CASE WHEN activityId = :oldId THEN :newId ELSE activityId END,
+        suggestedActivityId = CASE WHEN suggestedActivityId = :oldId THEN :newId ELSE suggestedActivityId END,
+        dismissedActivityId = CASE WHEN dismissedActivityId = :oldId THEN :newId ELSE dismissedActivityId END
+        WHERE activityId = :oldId OR suggestedActivityId = :oldId OR dismissedActivityId = :oldId""")
+    suspend fun repointActivity(oldId: String, newId: String)
+
     @Query("SELECT * FROM workouts WHERE goalId = :goalId ORDER BY scheduledDate ASC, sortIndex ASC")
     fun observeForGoal(goalId: String): Flow<List<WorkoutEntity>>
 
@@ -490,6 +500,12 @@ interface ProfileDao {
 
 @Dao
 interface SyncQueueDao {
+    @Query("UPDATE sync_queue SET lastAttemptAt = :now, idempotencyKey = :key WHERE id = :id AND dead = 0")
+    suspend fun claimActivityCreate(id: Long, now: Long, key: String): Int
+
+    @Query("UPDATE sync_queue SET localId = :newId WHERE localId = :oldId AND entityType = 'activity_update' AND dead = 0")
+    suspend fun repointActivityEdits(oldId: String, newId: String)
+
     @Insert
     suspend fun insert(item: SyncQueueEntity): Long
 
@@ -517,6 +533,18 @@ interface SyncQueueDao {
 
     @Query("UPDATE sync_queue SET retryCount = retryCount + 1, lastAttemptAt = :now WHERE id = :id")
     suspend fun incrementRetry(id: Long, now: Long)
+
+    @Query("""UPDATE sync_queue SET payloadJson = :body, idempotencyKey = :key, lastAttemptAt = :now
+        WHERE id = :id AND dead = 0 AND lastAttemptAt IS NULL AND payloadJson = :original""")
+    suspend fun freezeWorkoutPatch(id: Long, original: String, body: String, key: String?, now: Long): Int
+
+    // Only our own acknowledged write can advance an unsent edit from the same base.
+    @Query("""UPDATE sync_queue SET expectedPlanRevision = :plan,
+        expectedWorkoutRevision = CASE WHEN localId = :workoutId THEN :revision ELSE expectedWorkoutRevision END
+        WHERE entityType = 'workout_update' AND dead = 0 AND lastAttemptAt IS NULL
+        AND expectedPlanRevision = :basePlan AND (localId != :workoutId OR expectedWorkoutRevision = :baseWorkout)
+        AND localId IN (SELECT id FROM workouts WHERE goalId = :goalId)""")
+    suspend fun advanceWorkoutEdits(goalId: String, workoutId: String, basePlan: Int, baseWorkout: Int, plan: Int, revision: Int)
 
     @Query("UPDATE sync_queue SET lastAttemptAt = :now WHERE id = :id AND dead = 0")
     suspend fun markAttemptStarted(id: Long, now: Long): Int
@@ -561,6 +589,9 @@ interface SyncQueueDao {
 
 @Dao
 interface ChatDao {
+    @Query("UPDATE chat_messages SET activityId = :newId WHERE activityId = :oldId")
+    suspend fun repointActivity(oldId: String, newId: String)
+
     @Query("SELECT * FROM chat_messages ORDER BY createdAt ASC, id ASC")
     fun observeAll(): Flow<List<ChatMessageEntity>>
 

@@ -63,6 +63,7 @@ export const ModelName = {
   Session: 'Session',
   VerificationToken: 'VerificationToken',
   AuthCode: 'AuthCode',
+  MobileActivityReceipt: 'MobileActivityReceipt',
   Activity: 'Activity',
   Lap: 'Lap',
   Split: 'Split',
@@ -117,7 +118,11 @@ export const ModelName = {
   MobileRefreshToken: 'MobileRefreshToken',
   StravaWebhookJob: 'StravaWebhookJob',
   ActivityFeedClock: 'ActivityFeedClock',
-  ActivityFeedChange: 'ActivityFeedChange'
+  ActivityFeedChange: 'ActivityFeedChange',
+  Gear: 'Gear',
+  GearComponent: 'GearComponent',
+  CalendarStatusTag: 'CalendarStatusTag',
+  SyncConnection: 'SyncConnection'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -184,6 +189,9 @@ export const UserScalarFieldEnum = {
   stravaSyncToken: 'stravaSyncToken',
   stravaSyncExpiresAt: 'stravaSyncExpiresAt',
   stravaSyncRange: 'stravaSyncRange',
+  fitnessDirtyFrom: 'fitnessDirtyFrom',
+  stravaRetryAt: 'stravaRetryAt',
+  stravaSyncAttempts: 'stravaSyncAttempts',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   healthTrackingEnabled: 'healthTrackingEnabled',
@@ -406,10 +414,22 @@ export const AuthCodeScalarFieldEnum = {
 export type AuthCodeScalarFieldEnum = (typeof AuthCodeScalarFieldEnum)[keyof typeof AuthCodeScalarFieldEnum]
 
 
+export const MobileActivityReceiptScalarFieldEnum = {
+  userId: 'userId',
+  key: 'key',
+  activityId: 'activityId',
+  createdHere: 'createdHere'
+} as const
+
+export type MobileActivityReceiptScalarFieldEnum = (typeof MobileActivityReceiptScalarFieldEnum)[keyof typeof MobileActivityReceiptScalarFieldEnum]
+
+
 export const ActivityScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
   stravaId: 'stravaId',
+  source: 'source',
+  externalId: 'externalId',
   type: 'type',
   sportType: 'sportType',
   name: 'name',
@@ -454,6 +474,10 @@ export const ActivityScalarFieldEnum = {
   bikeTss: 'bikeTss',
   efficiencyFactor: 'efficiencyFactor',
   aerobicDecoupling: 'aerobicDecoupling',
+  locationLabel: 'locationLabel',
+  gearId: 'gearId',
+  actualRpe: 'actualRpe',
+  feel: 'feel',
   powerZone1Time: 'powerZone1Time',
   powerZone2Time: 'powerZone2Time',
   powerZone3Time: 'powerZone3Time',
@@ -476,7 +500,10 @@ export const LapScalarFieldEnum = {
   endDate: 'endDate',
   distance: 'distance',
   movingTime: 'movingTime',
-  totalElevationGain: 'totalElevationGain'
+  totalElevationGain: 'totalElevationGain',
+  averageHr: 'averageHr',
+  averageWatts: 'averageWatts',
+  averageSpeed: 'averageSpeed'
 } as const
 
 export type LapScalarFieldEnum = (typeof LapScalarFieldEnum)[keyof typeof LapScalarFieldEnum]
@@ -792,6 +819,7 @@ export const ChatMessageScalarFieldEnum = {
   userId: 'userId',
   role: 'role',
   content: 'content',
+  metadata: 'metadata',
   createdAt: 'createdAt',
   activityId: 'activityId',
   sessionId: 'sessionId'
@@ -1387,7 +1415,8 @@ export const StravaWebhookJobScalarFieldEnum = {
   dueAt: 'dueAt',
   attempts: 'attempts',
   completedAt: 'completedAt',
-  fitnessFrom: 'fitnessFrom'
+  fitnessFrom: 'fitnessFrom',
+  unavailableAttempts: 'unavailableAttempts'
 } as const
 
 export type StravaWebhookJobScalarFieldEnum = (typeof StravaWebhookJobScalarFieldEnum)[keyof typeof StravaWebhookJobScalarFieldEnum]
@@ -1410,6 +1439,81 @@ export const ActivityFeedChangeScalarFieldEnum = {
 } as const
 
 export type ActivityFeedChangeScalarFieldEnum = (typeof ActivityFeedChangeScalarFieldEnum)[keyof typeof ActivityFeedChangeScalarFieldEnum]
+
+
+export const GearScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  externalId: 'externalId',
+  name: 'name',
+  type: 'type',
+  brand: 'brand',
+  model: 'model',
+  initialDistanceMeters: 'initialDistanceMeters',
+  maxDistanceMeters: 'maxDistanceMeters',
+  purchasePrice: 'purchasePrice',
+  isPrimary: 'isPrimary',
+  isRetired: 'isRetired',
+  retiredAt: 'retiredAt',
+  notes: 'notes',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GearScalarFieldEnum = (typeof GearScalarFieldEnum)[keyof typeof GearScalarFieldEnum]
+
+
+export const GearComponentScalarFieldEnum = {
+  id: 'id',
+  gearId: 'gearId',
+  name: 'name',
+  type: 'type',
+  installedAt: 'installedAt',
+  installedDistanceMeters: 'installedDistanceMeters',
+  maxDistanceMeters: 'maxDistanceMeters',
+  isRetired: 'isRetired',
+  retiredAt: 'retiredAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GearComponentScalarFieldEnum = (typeof GearComponentScalarFieldEnum)[keyof typeof GearComponentScalarFieldEnum]
+
+
+export const CalendarStatusTagScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  startDate: 'startDate',
+  endDate: 'endDate',
+  status: 'status',
+  affectedSports: 'affectedSports',
+  volumeReductionPct: 'volumeReductionPct',
+  notes: 'notes',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CalendarStatusTagScalarFieldEnum = (typeof CalendarStatusTagScalarFieldEnum)[keyof typeof CalendarStatusTagScalarFieldEnum]
+
+
+export const SyncConnectionScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  provider: 'provider',
+  externalAthleteId: 'externalAthleteId',
+  encryptedApiKey: 'encryptedApiKey',
+  encryptedAccessToken: 'encryptedAccessToken',
+  encryptedRefreshToken: 'encryptedRefreshToken',
+  expiresAt: 'expiresAt',
+  autoPushWorkouts: 'autoPushWorkouts',
+  autoPullActivities: 'autoPullActivities',
+  lastSyncAt: 'lastSyncAt',
+  lastSyncStatus: 'lastSyncStatus',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type SyncConnectionScalarFieldEnum = (typeof SyncConnectionScalarFieldEnum)[keyof typeof SyncConnectionScalarFieldEnum]
 
 
 export const SortOrder = {

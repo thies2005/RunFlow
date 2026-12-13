@@ -45,6 +45,7 @@ export type UserAvgAggregateOutputType = {
   autoRevolvingVo2max: number | null
   ftpWatts: number | null
   swimCssSecPer100m: number | null
+  stravaSyncAttempts: number | null
   tokenVersion: number | null
 }
 
@@ -67,6 +68,7 @@ export type UserSumAggregateOutputType = {
   autoRevolvingVo2max: number | null
   ftpWatts: number | null
   swimCssSecPer100m: number | null
+  stravaSyncAttempts: number | null
   tokenVersion: number | null
 }
 
@@ -117,6 +119,9 @@ export type UserMinAggregateOutputType = {
   stravaSyncToken: string | null
   stravaSyncExpiresAt: Date | null
   stravaSyncRange: string | null
+  fitnessDirtyFrom: Date | null
+  stravaRetryAt: Date | null
+  stravaSyncAttempts: number | null
   createdAt: Date | null
   updatedAt: Date | null
   healthTrackingEnabled: boolean | null
@@ -171,6 +176,9 @@ export type UserMaxAggregateOutputType = {
   stravaSyncToken: string | null
   stravaSyncExpiresAt: Date | null
   stravaSyncRange: string | null
+  fitnessDirtyFrom: Date | null
+  stravaRetryAt: Date | null
+  stravaSyncAttempts: number | null
   createdAt: Date | null
   updatedAt: Date | null
   healthTrackingEnabled: boolean | null
@@ -226,6 +234,9 @@ export type UserCountAggregateOutputType = {
   stravaSyncToken: number
   stravaSyncExpiresAt: number
   stravaSyncRange: number
+  fitnessDirtyFrom: number
+  stravaRetryAt: number
+  stravaSyncAttempts: number
   createdAt: number
   updatedAt: number
   healthTrackingEnabled: number
@@ -254,6 +265,7 @@ export type UserAvgAggregateInputType = {
   autoRevolvingVo2max?: true
   ftpWatts?: true
   swimCssSecPer100m?: true
+  stravaSyncAttempts?: true
   tokenVersion?: true
 }
 
@@ -276,6 +288,7 @@ export type UserSumAggregateInputType = {
   autoRevolvingVo2max?: true
   ftpWatts?: true
   swimCssSecPer100m?: true
+  stravaSyncAttempts?: true
   tokenVersion?: true
 }
 
@@ -326,6 +339,9 @@ export type UserMinAggregateInputType = {
   stravaSyncToken?: true
   stravaSyncExpiresAt?: true
   stravaSyncRange?: true
+  fitnessDirtyFrom?: true
+  stravaRetryAt?: true
+  stravaSyncAttempts?: true
   createdAt?: true
   updatedAt?: true
   healthTrackingEnabled?: true
@@ -380,6 +396,9 @@ export type UserMaxAggregateInputType = {
   stravaSyncToken?: true
   stravaSyncExpiresAt?: true
   stravaSyncRange?: true
+  fitnessDirtyFrom?: true
+  stravaRetryAt?: true
+  stravaSyncAttempts?: true
   createdAt?: true
   updatedAt?: true
   healthTrackingEnabled?: true
@@ -435,6 +454,9 @@ export type UserCountAggregateInputType = {
   stravaSyncToken?: true
   stravaSyncExpiresAt?: true
   stravaSyncRange?: true
+  fitnessDirtyFrom?: true
+  stravaRetryAt?: true
+  stravaSyncAttempts?: true
   createdAt?: true
   updatedAt?: true
   healthTrackingEnabled?: true
@@ -577,6 +599,9 @@ export type UserGroupByOutputType = {
   stravaSyncToken: string | null
   stravaSyncExpiresAt: Date | null
   stravaSyncRange: string | null
+  fitnessDirtyFrom: Date | null
+  stravaRetryAt: Date | null
+  stravaSyncAttempts: number
   createdAt: Date
   updatedAt: Date
   healthTrackingEnabled: boolean
@@ -655,6 +680,9 @@ export type UserWhereInput = {
   stravaSyncToken?: Prisma.StringNullableFilter<"User"> | string | null
   stravaSyncExpiresAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   stravaSyncRange?: Prisma.StringNullableFilter<"User"> | string | null
+  fitnessDirtyFrom?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  stravaRetryAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFilter<"User"> | number
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   healthTrackingEnabled?: Prisma.BoolFilter<"User"> | boolean
@@ -664,6 +692,7 @@ export type UserWhereInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenListRelationFilter
   stravaWebhookJobs?: Prisma.StravaWebhookJobListRelationFilter
   accounts?: Prisma.AccountListRelationFilter
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptListRelationFilter
   activities?: Prisma.ActivityListRelationFilter
   activityFeedClock?: Prisma.XOR<Prisma.ActivityFeedClockNullableScalarRelationFilter, Prisma.ActivityFeedClockWhereInput> | null
   activityFeedChanges?: Prisma.ActivityFeedChangeListRelationFilter
@@ -699,6 +728,9 @@ export type UserWhereInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionListRelationFilter
   foodItems?: Prisma.FoodItemListRelationFilter
   mobileRefreshTokens?: Prisma.MobileRefreshTokenListRelationFilter
+  gear?: Prisma.GearListRelationFilter
+  calendarStatusTags?: Prisma.CalendarStatusTagListRelationFilter
+  syncConnections?: Prisma.SyncConnectionListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -749,6 +781,9 @@ export type UserOrderByWithRelationInput = {
   stravaSyncToken?: Prisma.SortOrderInput | Prisma.SortOrder
   stravaSyncExpiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
   stravaSyncRange?: Prisma.SortOrderInput | Prisma.SortOrder
+  fitnessDirtyFrom?: Prisma.SortOrderInput | Prisma.SortOrder
+  stravaRetryAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   healthTrackingEnabled?: Prisma.SortOrder
@@ -758,6 +793,7 @@ export type UserOrderByWithRelationInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenOrderByRelationAggregateInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobOrderByRelationAggregateInput
   accounts?: Prisma.AccountOrderByRelationAggregateInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptOrderByRelationAggregateInput
   activities?: Prisma.ActivityOrderByRelationAggregateInput
   activityFeedClock?: Prisma.ActivityFeedClockOrderByWithRelationInput
   activityFeedChanges?: Prisma.ActivityFeedChangeOrderByRelationAggregateInput
@@ -793,6 +829,9 @@ export type UserOrderByWithRelationInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionOrderByRelationAggregateInput
   foodItems?: Prisma.FoodItemOrderByRelationAggregateInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenOrderByRelationAggregateInput
+  gear?: Prisma.GearOrderByRelationAggregateInput
+  calendarStatusTags?: Prisma.CalendarStatusTagOrderByRelationAggregateInput
+  syncConnections?: Prisma.SyncConnectionOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -846,6 +885,9 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   stravaSyncToken?: Prisma.StringNullableFilter<"User"> | string | null
   stravaSyncExpiresAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   stravaSyncRange?: Prisma.StringNullableFilter<"User"> | string | null
+  fitnessDirtyFrom?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  stravaRetryAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFilter<"User"> | number
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
   healthTrackingEnabled?: Prisma.BoolFilter<"User"> | boolean
@@ -855,6 +897,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   mcpOAuthTokens?: Prisma.McpOAuthTokenListRelationFilter
   stravaWebhookJobs?: Prisma.StravaWebhookJobListRelationFilter
   accounts?: Prisma.AccountListRelationFilter
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptListRelationFilter
   activities?: Prisma.ActivityListRelationFilter
   activityFeedClock?: Prisma.XOR<Prisma.ActivityFeedClockNullableScalarRelationFilter, Prisma.ActivityFeedClockWhereInput> | null
   activityFeedChanges?: Prisma.ActivityFeedChangeListRelationFilter
@@ -890,6 +933,9 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   guidedPlanSessions?: Prisma.GuidedPlanSessionListRelationFilter
   foodItems?: Prisma.FoodItemListRelationFilter
   mobileRefreshTokens?: Prisma.MobileRefreshTokenListRelationFilter
+  gear?: Prisma.GearListRelationFilter
+  calendarStatusTags?: Prisma.CalendarStatusTagListRelationFilter
+  syncConnections?: Prisma.SyncConnectionListRelationFilter
 }, "id" | "email" | "stravaId">
 
 export type UserOrderByWithAggregationInput = {
@@ -940,6 +986,9 @@ export type UserOrderByWithAggregationInput = {
   stravaSyncToken?: Prisma.SortOrderInput | Prisma.SortOrder
   stravaSyncExpiresAt?: Prisma.SortOrderInput | Prisma.SortOrder
   stravaSyncRange?: Prisma.SortOrderInput | Prisma.SortOrder
+  fitnessDirtyFrom?: Prisma.SortOrderInput | Prisma.SortOrder
+  stravaRetryAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   healthTrackingEnabled?: Prisma.SortOrder
@@ -1003,6 +1052,9 @@ export type UserScalarWhereWithAggregatesInput = {
   stravaSyncToken?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   stravaSyncExpiresAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
   stravaSyncRange?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
+  fitnessDirtyFrom?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  stravaRetryAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
+  stravaSyncAttempts?: Prisma.IntWithAggregatesFilter<"User"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
   healthTrackingEnabled?: Prisma.BoolWithAggregatesFilter<"User"> | boolean
@@ -1058,6 +1110,9 @@ export type UserCreateInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -1067,6 +1122,7 @@ export type UserCreateInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -1102,6 +1158,9 @@ export type UserCreateInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -1152,6 +1211,9 @@ export type UserUncheckedCreateInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -1161,6 +1223,7 @@ export type UserUncheckedCreateInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -1196,6 +1259,9 @@ export type UserUncheckedCreateInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserUpdateInput = {
@@ -1246,6 +1312,9 @@ export type UserUpdateInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1255,6 +1324,7 @@ export type UserUpdateInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -1290,6 +1360,9 @@ export type UserUpdateInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -1340,6 +1413,9 @@ export type UserUncheckedUpdateInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1349,6 +1425,7 @@ export type UserUncheckedUpdateInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -1384,6 +1461,9 @@ export type UserUncheckedUpdateInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -1434,6 +1514,9 @@ export type UserCreateManyInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -1489,6 +1572,9 @@ export type UserUpdateManyMutationInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1544,6 +1630,9 @@ export type UserUncheckedUpdateManyInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -1599,6 +1688,9 @@ export type UserCountOrderByAggregateInput = {
   stravaSyncToken?: Prisma.SortOrder
   stravaSyncExpiresAt?: Prisma.SortOrder
   stravaSyncRange?: Prisma.SortOrder
+  fitnessDirtyFrom?: Prisma.SortOrder
+  stravaRetryAt?: Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   healthTrackingEnabled?: Prisma.SortOrder
@@ -1625,6 +1717,7 @@ export type UserAvgOrderByAggregateInput = {
   autoRevolvingVo2max?: Prisma.SortOrder
   ftpWatts?: Prisma.SortOrder
   swimCssSecPer100m?: Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   tokenVersion?: Prisma.SortOrder
 }
 
@@ -1675,6 +1768,9 @@ export type UserMaxOrderByAggregateInput = {
   stravaSyncToken?: Prisma.SortOrder
   stravaSyncExpiresAt?: Prisma.SortOrder
   stravaSyncRange?: Prisma.SortOrder
+  fitnessDirtyFrom?: Prisma.SortOrder
+  stravaRetryAt?: Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   healthTrackingEnabled?: Prisma.SortOrder
@@ -1729,6 +1825,9 @@ export type UserMinOrderByAggregateInput = {
   stravaSyncToken?: Prisma.SortOrder
   stravaSyncExpiresAt?: Prisma.SortOrder
   stravaSyncRange?: Prisma.SortOrder
+  fitnessDirtyFrom?: Prisma.SortOrder
+  stravaRetryAt?: Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   healthTrackingEnabled?: Prisma.SortOrder
@@ -1755,6 +1854,7 @@ export type UserSumOrderByAggregateInput = {
   autoRevolvingVo2max?: Prisma.SortOrder
   ftpWatts?: Prisma.SortOrder
   swimCssSecPer100m?: Prisma.SortOrder
+  stravaSyncAttempts?: Prisma.SortOrder
   tokenVersion?: Prisma.SortOrder
 }
 
@@ -1892,6 +1992,20 @@ export type UserUpdateOneRequiredWithoutSessionsNestedInput = {
   upsert?: Prisma.UserUpsertWithoutSessionsInput
   connect?: Prisma.UserWhereUniqueInput
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSessionsInput, Prisma.UserUpdateWithoutSessionsInput>, Prisma.UserUncheckedUpdateWithoutSessionsInput>
+}
+
+export type UserCreateNestedOneWithoutMobileActivityReceiptsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutMobileActivityReceiptsInput, Prisma.UserUncheckedCreateWithoutMobileActivityReceiptsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutMobileActivityReceiptsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutMobileActivityReceiptsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutMobileActivityReceiptsInput, Prisma.UserUncheckedCreateWithoutMobileActivityReceiptsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutMobileActivityReceiptsInput
+  upsert?: Prisma.UserUpsertWithoutMobileActivityReceiptsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutMobileActivityReceiptsInput, Prisma.UserUpdateWithoutMobileActivityReceiptsInput>, Prisma.UserUncheckedUpdateWithoutMobileActivityReceiptsInput>
 }
 
 export type UserCreateNestedOneWithoutActivitiesInput = {
@@ -2372,6 +2486,48 @@ export type UserUpdateOneRequiredWithoutActivityFeedChangesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutActivityFeedChangesInput, Prisma.UserUpdateWithoutActivityFeedChangesInput>, Prisma.UserUncheckedUpdateWithoutActivityFeedChangesInput>
 }
 
+export type UserCreateNestedOneWithoutGearInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutGearInput, Prisma.UserUncheckedCreateWithoutGearInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutGearInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutGearNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutGearInput, Prisma.UserUncheckedCreateWithoutGearInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutGearInput
+  upsert?: Prisma.UserUpsertWithoutGearInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutGearInput, Prisma.UserUpdateWithoutGearInput>, Prisma.UserUncheckedUpdateWithoutGearInput>
+}
+
+export type UserCreateNestedOneWithoutCalendarStatusTagsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutCalendarStatusTagsInput, Prisma.UserUncheckedCreateWithoutCalendarStatusTagsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutCalendarStatusTagsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutCalendarStatusTagsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutCalendarStatusTagsInput, Prisma.UserUncheckedCreateWithoutCalendarStatusTagsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutCalendarStatusTagsInput
+  upsert?: Prisma.UserUpsertWithoutCalendarStatusTagsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutCalendarStatusTagsInput, Prisma.UserUpdateWithoutCalendarStatusTagsInput>, Prisma.UserUncheckedUpdateWithoutCalendarStatusTagsInput>
+}
+
+export type UserCreateNestedOneWithoutSyncConnectionsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSyncConnectionsInput, Prisma.UserUncheckedCreateWithoutSyncConnectionsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSyncConnectionsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutSyncConnectionsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSyncConnectionsInput, Prisma.UserUncheckedCreateWithoutSyncConnectionsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSyncConnectionsInput
+  upsert?: Prisma.UserUpsertWithoutSyncConnectionsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSyncConnectionsInput, Prisma.UserUpdateWithoutSyncConnectionsInput>, Prisma.UserUncheckedUpdateWithoutSyncConnectionsInput>
+}
+
 export type UserCreateWithoutConsentsInput = {
   id?: string
   email?: string | null
@@ -2420,6 +2576,9 @@ export type UserCreateWithoutConsentsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -2429,6 +2588,7 @@ export type UserCreateWithoutConsentsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -2463,6 +2623,9 @@ export type UserCreateWithoutConsentsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutConsentsInput = {
@@ -2513,6 +2676,9 @@ export type UserUncheckedCreateWithoutConsentsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -2522,6 +2688,7 @@ export type UserUncheckedCreateWithoutConsentsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -2556,6 +2723,9 @@ export type UserUncheckedCreateWithoutConsentsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutConsentsInput = {
@@ -2622,6 +2792,9 @@ export type UserUpdateWithoutConsentsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2631,6 +2804,7 @@ export type UserUpdateWithoutConsentsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -2665,6 +2839,9 @@ export type UserUpdateWithoutConsentsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutConsentsInput = {
@@ -2715,6 +2892,9 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -2724,6 +2904,7 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -2758,6 +2939,9 @@ export type UserUncheckedUpdateWithoutConsentsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutAiSettingsInput = {
@@ -2808,6 +2992,9 @@ export type UserCreateWithoutAiSettingsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -2817,6 +3004,7 @@ export type UserCreateWithoutAiSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -2851,6 +3039,9 @@ export type UserCreateWithoutAiSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutAiSettingsInput = {
@@ -2901,6 +3092,9 @@ export type UserUncheckedCreateWithoutAiSettingsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -2910,6 +3104,7 @@ export type UserUncheckedCreateWithoutAiSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -2944,6 +3139,9 @@ export type UserUncheckedCreateWithoutAiSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutAiSettingsInput = {
@@ -3010,6 +3208,9 @@ export type UserUpdateWithoutAiSettingsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3019,6 +3220,7 @@ export type UserUpdateWithoutAiSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -3053,6 +3255,9 @@ export type UserUpdateWithoutAiSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAiSettingsInput = {
@@ -3103,6 +3308,9 @@ export type UserUncheckedUpdateWithoutAiSettingsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3112,6 +3320,7 @@ export type UserUncheckedUpdateWithoutAiSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -3146,6 +3355,9 @@ export type UserUncheckedUpdateWithoutAiSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFeedbackJobsInput = {
@@ -3196,6 +3408,9 @@ export type UserCreateWithoutFeedbackJobsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -3205,6 +3420,7 @@ export type UserCreateWithoutFeedbackJobsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -3239,6 +3455,9 @@ export type UserCreateWithoutFeedbackJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFeedbackJobsInput = {
@@ -3289,6 +3508,9 @@ export type UserUncheckedCreateWithoutFeedbackJobsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -3298,6 +3520,7 @@ export type UserUncheckedCreateWithoutFeedbackJobsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -3332,6 +3555,9 @@ export type UserUncheckedCreateWithoutFeedbackJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFeedbackJobsInput = {
@@ -3398,6 +3624,9 @@ export type UserUpdateWithoutFeedbackJobsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3407,6 +3636,7 @@ export type UserUpdateWithoutFeedbackJobsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -3441,6 +3671,9 @@ export type UserUpdateWithoutFeedbackJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
@@ -3491,6 +3724,9 @@ export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3500,6 +3736,7 @@ export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -3534,6 +3771,9 @@ export type UserUncheckedUpdateWithoutFeedbackJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutAccountsInput = {
@@ -3584,6 +3824,9 @@ export type UserCreateWithoutAccountsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -3592,6 +3835,7 @@ export type UserCreateWithoutAccountsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -3627,6 +3871,9 @@ export type UserCreateWithoutAccountsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutAccountsInput = {
@@ -3677,6 +3924,9 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -3685,6 +3935,7 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -3720,6 +3971,9 @@ export type UserUncheckedCreateWithoutAccountsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutAccountsInput = {
@@ -3786,6 +4040,9 @@ export type UserUpdateWithoutAccountsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3794,6 +4051,7 @@ export type UserUpdateWithoutAccountsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -3829,6 +4087,9 @@ export type UserUpdateWithoutAccountsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAccountsInput = {
@@ -3879,6 +4140,9 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -3887,6 +4151,7 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -3922,6 +4187,9 @@ export type UserUncheckedUpdateWithoutAccountsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSessionsInput = {
@@ -3972,6 +4240,9 @@ export type UserCreateWithoutSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -3981,6 +4252,7 @@ export type UserCreateWithoutSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -4015,6 +4287,9 @@ export type UserCreateWithoutSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -4065,6 +4340,9 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -4074,6 +4352,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -4108,6 +4387,9 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -4174,6 +4456,9 @@ export type UserUpdateWithoutSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -4183,6 +4468,7 @@ export type UserUpdateWithoutSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -4217,6 +4503,9 @@ export type UserUpdateWithoutSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -4267,6 +4556,9 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -4276,6 +4568,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -4310,6 +4603,425 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutMobileActivityReceiptsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutMobileActivityReceiptsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyUncheckedCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionUncheckedCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementUncheckedCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackUncheckedCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionUncheckedCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightUncheckedCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutMobileActivityReceiptsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutMobileActivityReceiptsInput, Prisma.UserUncheckedCreateWithoutMobileActivityReceiptsInput>
+}
+
+export type UserUpsertWithoutMobileActivityReceiptsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutMobileActivityReceiptsInput, Prisma.UserUncheckedUpdateWithoutMobileActivityReceiptsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutMobileActivityReceiptsInput, Prisma.UserUncheckedCreateWithoutMobileActivityReceiptsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutMobileActivityReceiptsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutMobileActivityReceiptsInput, Prisma.UserUncheckedUpdateWithoutMobileActivityReceiptsInput>
+}
+
+export type UserUpdateWithoutMobileActivityReceiptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutMobileActivityReceiptsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUncheckedUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUncheckedUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUncheckedUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUncheckedUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUncheckedUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUncheckedUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUncheckedUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivitiesInput = {
@@ -4360,6 +5072,9 @@ export type UserCreateWithoutActivitiesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -4369,6 +5084,7 @@ export type UserCreateWithoutActivitiesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
   usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
@@ -4403,6 +5119,9 @@ export type UserCreateWithoutActivitiesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivitiesInput = {
@@ -4453,6 +5172,9 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -4462,6 +5184,7 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
   usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
@@ -4496,6 +5219,9 @@ export type UserUncheckedCreateWithoutActivitiesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivitiesInput = {
@@ -4562,6 +5288,9 @@ export type UserUpdateWithoutActivitiesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -4571,6 +5300,7 @@ export type UserUpdateWithoutActivitiesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
   usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
@@ -4605,6 +5335,9 @@ export type UserUpdateWithoutActivitiesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivitiesInput = {
@@ -4655,6 +5388,9 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -4664,6 +5400,7 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
   usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
@@ -4698,6 +5435,9 @@ export type UserUncheckedUpdateWithoutActivitiesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDailyFitnessInput = {
@@ -4748,6 +5488,9 @@ export type UserCreateWithoutDailyFitnessInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -4757,6 +5500,7 @@ export type UserCreateWithoutDailyFitnessInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -4791,6 +5535,9 @@ export type UserCreateWithoutDailyFitnessInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDailyFitnessInput = {
@@ -4841,6 +5588,9 @@ export type UserUncheckedCreateWithoutDailyFitnessInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -4850,6 +5600,7 @@ export type UserUncheckedCreateWithoutDailyFitnessInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -4884,6 +5635,9 @@ export type UserUncheckedCreateWithoutDailyFitnessInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDailyFitnessInput = {
@@ -4950,6 +5704,9 @@ export type UserUpdateWithoutDailyFitnessInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -4959,6 +5716,7 @@ export type UserUpdateWithoutDailyFitnessInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -4993,6 +5751,9 @@ export type UserUpdateWithoutDailyFitnessInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDailyFitnessInput = {
@@ -5043,6 +5804,9 @@ export type UserUncheckedUpdateWithoutDailyFitnessInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -5052,6 +5816,7 @@ export type UserUncheckedUpdateWithoutDailyFitnessInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -5086,6 +5851,9 @@ export type UserUncheckedUpdateWithoutDailyFitnessInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSupplementStacksInput = {
@@ -5136,6 +5904,9 @@ export type UserCreateWithoutSupplementStacksInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -5145,6 +5916,7 @@ export type UserCreateWithoutSupplementStacksInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -5179,6 +5951,9 @@ export type UserCreateWithoutSupplementStacksInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSupplementStacksInput = {
@@ -5229,6 +6004,9 @@ export type UserUncheckedCreateWithoutSupplementStacksInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -5238,6 +6016,7 @@ export type UserUncheckedCreateWithoutSupplementStacksInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -5272,6 +6051,9 @@ export type UserUncheckedCreateWithoutSupplementStacksInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSupplementStacksInput = {
@@ -5338,6 +6120,9 @@ export type UserUpdateWithoutSupplementStacksInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -5347,6 +6132,7 @@ export type UserUpdateWithoutSupplementStacksInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -5381,6 +6167,9 @@ export type UserUpdateWithoutSupplementStacksInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSupplementStacksInput = {
@@ -5431,6 +6220,9 @@ export type UserUncheckedUpdateWithoutSupplementStacksInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -5440,6 +6232,7 @@ export type UserUncheckedUpdateWithoutSupplementStacksInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -5474,6 +6267,9 @@ export type UserUncheckedUpdateWithoutSupplementStacksInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSupplementsInput = {
@@ -5524,6 +6320,9 @@ export type UserCreateWithoutSupplementsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -5533,6 +6332,7 @@ export type UserCreateWithoutSupplementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -5567,6 +6367,9 @@ export type UserCreateWithoutSupplementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSupplementsInput = {
@@ -5617,6 +6420,9 @@ export type UserUncheckedCreateWithoutSupplementsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -5626,6 +6432,7 @@ export type UserUncheckedCreateWithoutSupplementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -5660,6 +6467,9 @@ export type UserUncheckedCreateWithoutSupplementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSupplementsInput = {
@@ -5726,6 +6536,9 @@ export type UserUpdateWithoutSupplementsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -5735,6 +6548,7 @@ export type UserUpdateWithoutSupplementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -5769,6 +6583,9 @@ export type UserUpdateWithoutSupplementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSupplementsInput = {
@@ -5819,6 +6636,9 @@ export type UserUncheckedUpdateWithoutSupplementsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -5828,6 +6648,7 @@ export type UserUncheckedUpdateWithoutSupplementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -5862,6 +6683,9 @@ export type UserUncheckedUpdateWithoutSupplementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDailyHealthLogsInput = {
@@ -5912,6 +6736,9 @@ export type UserCreateWithoutDailyHealthLogsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -5921,6 +6748,7 @@ export type UserCreateWithoutDailyHealthLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -5955,6 +6783,9 @@ export type UserCreateWithoutDailyHealthLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
@@ -6005,6 +6836,9 @@ export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -6014,6 +6848,7 @@ export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -6048,6 +6883,9 @@ export type UserUncheckedCreateWithoutDailyHealthLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDailyHealthLogsInput = {
@@ -6114,6 +6952,9 @@ export type UserUpdateWithoutDailyHealthLogsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -6123,6 +6964,7 @@ export type UserUpdateWithoutDailyHealthLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -6157,6 +6999,9 @@ export type UserUpdateWithoutDailyHealthLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
@@ -6207,6 +7052,9 @@ export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -6216,6 +7064,7 @@ export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -6250,6 +7099,9 @@ export type UserUncheckedUpdateWithoutDailyHealthLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutGoalsInput = {
@@ -6300,6 +7152,9 @@ export type UserCreateWithoutGoalsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -6309,6 +7164,7 @@ export type UserCreateWithoutGoalsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -6343,6 +7199,9 @@ export type UserCreateWithoutGoalsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutGoalsInput = {
@@ -6393,6 +7252,9 @@ export type UserUncheckedCreateWithoutGoalsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -6402,6 +7264,7 @@ export type UserUncheckedCreateWithoutGoalsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -6436,6 +7299,9 @@ export type UserUncheckedCreateWithoutGoalsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutGoalsInput = {
@@ -6502,6 +7368,9 @@ export type UserUpdateWithoutGoalsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -6511,6 +7380,7 @@ export type UserUpdateWithoutGoalsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -6545,6 +7415,9 @@ export type UserUpdateWithoutGoalsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutGoalsInput = {
@@ -6595,6 +7468,9 @@ export type UserUncheckedUpdateWithoutGoalsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -6604,6 +7480,7 @@ export type UserUncheckedUpdateWithoutGoalsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -6638,6 +7515,9 @@ export type UserUncheckedUpdateWithoutGoalsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutNotificationsInput = {
@@ -6688,6 +7568,9 @@ export type UserCreateWithoutNotificationsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -6697,6 +7580,7 @@ export type UserCreateWithoutNotificationsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -6731,6 +7615,9 @@ export type UserCreateWithoutNotificationsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutNotificationsInput = {
@@ -6781,6 +7668,9 @@ export type UserUncheckedCreateWithoutNotificationsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -6790,6 +7680,7 @@ export type UserUncheckedCreateWithoutNotificationsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -6824,6 +7715,9 @@ export type UserUncheckedCreateWithoutNotificationsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutNotificationsInput = {
@@ -6890,6 +7784,9 @@ export type UserUpdateWithoutNotificationsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -6899,6 +7796,7 @@ export type UserUpdateWithoutNotificationsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -6933,6 +7831,9 @@ export type UserUpdateWithoutNotificationsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNotificationsInput = {
@@ -6983,6 +7884,9 @@ export type UserUncheckedUpdateWithoutNotificationsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -6992,6 +7896,7 @@ export type UserUncheckedUpdateWithoutNotificationsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -7026,6 +7931,9 @@ export type UserUncheckedUpdateWithoutNotificationsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutPushSubscriptionsInput = {
@@ -7076,6 +7984,9 @@ export type UserCreateWithoutPushSubscriptionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -7085,6 +7996,7 @@ export type UserCreateWithoutPushSubscriptionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -7119,6 +8031,9 @@ export type UserCreateWithoutPushSubscriptionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
@@ -7169,6 +8084,9 @@ export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -7178,6 +8096,7 @@ export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -7212,6 +8131,9 @@ export type UserUncheckedCreateWithoutPushSubscriptionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutPushSubscriptionsInput = {
@@ -7278,6 +8200,9 @@ export type UserUpdateWithoutPushSubscriptionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -7287,6 +8212,7 @@ export type UserUpdateWithoutPushSubscriptionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -7321,6 +8247,9 @@ export type UserUpdateWithoutPushSubscriptionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
@@ -7371,6 +8300,9 @@ export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -7380,6 +8312,7 @@ export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -7414,6 +8347,9 @@ export type UserUncheckedUpdateWithoutPushSubscriptionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutReminderSettingsInput = {
@@ -7464,6 +8400,9 @@ export type UserCreateWithoutReminderSettingsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -7473,6 +8412,7 @@ export type UserCreateWithoutReminderSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -7507,6 +8447,9 @@ export type UserCreateWithoutReminderSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReminderSettingsInput = {
@@ -7557,6 +8500,9 @@ export type UserUncheckedCreateWithoutReminderSettingsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -7566,6 +8512,7 @@ export type UserUncheckedCreateWithoutReminderSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -7600,6 +8547,9 @@ export type UserUncheckedCreateWithoutReminderSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReminderSettingsInput = {
@@ -7666,6 +8616,9 @@ export type UserUpdateWithoutReminderSettingsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -7675,6 +8628,7 @@ export type UserUpdateWithoutReminderSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -7709,6 +8663,9 @@ export type UserUpdateWithoutReminderSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReminderSettingsInput = {
@@ -7759,6 +8716,9 @@ export type UserUncheckedUpdateWithoutReminderSettingsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -7768,6 +8728,7 @@ export type UserUncheckedUpdateWithoutReminderSettingsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -7802,6 +8763,9 @@ export type UserUncheckedUpdateWithoutReminderSettingsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutApiKeyInput = {
@@ -7852,6 +8816,9 @@ export type UserCreateWithoutApiKeyInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -7861,6 +8828,7 @@ export type UserCreateWithoutApiKeyInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -7895,6 +8863,9 @@ export type UserCreateWithoutApiKeyInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutApiKeyInput = {
@@ -7945,6 +8916,9 @@ export type UserUncheckedCreateWithoutApiKeyInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -7954,6 +8928,7 @@ export type UserUncheckedCreateWithoutApiKeyInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -7988,6 +8963,9 @@ export type UserUncheckedCreateWithoutApiKeyInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutApiKeyInput = {
@@ -8054,6 +9032,9 @@ export type UserUpdateWithoutApiKeyInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -8063,6 +9044,7 @@ export type UserUpdateWithoutApiKeyInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -8097,6 +9079,9 @@ export type UserUpdateWithoutApiKeyInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutApiKeyInput = {
@@ -8147,6 +9132,9 @@ export type UserUncheckedUpdateWithoutApiKeyInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -8156,6 +9144,7 @@ export type UserUncheckedUpdateWithoutApiKeyInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -8190,6 +9179,9 @@ export type UserUncheckedUpdateWithoutApiKeyInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutChatMessagesInput = {
@@ -8240,6 +9232,9 @@ export type UserCreateWithoutChatMessagesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -8249,6 +9244,7 @@ export type UserCreateWithoutChatMessagesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -8283,6 +9279,9 @@ export type UserCreateWithoutChatMessagesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutChatMessagesInput = {
@@ -8333,6 +9332,9 @@ export type UserUncheckedCreateWithoutChatMessagesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -8342,6 +9344,7 @@ export type UserUncheckedCreateWithoutChatMessagesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -8376,6 +9379,9 @@ export type UserUncheckedCreateWithoutChatMessagesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutChatMessagesInput = {
@@ -8442,6 +9448,9 @@ export type UserUpdateWithoutChatMessagesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -8451,6 +9460,7 @@ export type UserUpdateWithoutChatMessagesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -8485,6 +9495,9 @@ export type UserUpdateWithoutChatMessagesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutChatMessagesInput = {
@@ -8535,6 +9548,9 @@ export type UserUncheckedUpdateWithoutChatMessagesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -8544,6 +9560,7 @@ export type UserUncheckedUpdateWithoutChatMessagesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -8578,6 +9595,9 @@ export type UserUncheckedUpdateWithoutChatMessagesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutChatSessionsInput = {
@@ -8628,6 +9648,9 @@ export type UserCreateWithoutChatSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -8637,6 +9660,7 @@ export type UserCreateWithoutChatSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -8671,6 +9695,9 @@ export type UserCreateWithoutChatSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutChatSessionsInput = {
@@ -8721,6 +9748,9 @@ export type UserUncheckedCreateWithoutChatSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -8730,6 +9760,7 @@ export type UserUncheckedCreateWithoutChatSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -8764,6 +9795,9 @@ export type UserUncheckedCreateWithoutChatSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutChatSessionsInput = {
@@ -8830,6 +9864,9 @@ export type UserUpdateWithoutChatSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -8839,6 +9876,7 @@ export type UserUpdateWithoutChatSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -8873,6 +9911,9 @@ export type UserUpdateWithoutChatSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutChatSessionsInput = {
@@ -8923,6 +9964,9 @@ export type UserUncheckedUpdateWithoutChatSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -8932,6 +9976,7 @@ export type UserUncheckedUpdateWithoutChatSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -8966,6 +10011,9 @@ export type UserUncheckedUpdateWithoutChatSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutUsageHistoryInput = {
@@ -9016,6 +10064,9 @@ export type UserCreateWithoutUsageHistoryInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -9025,6 +10076,7 @@ export type UserCreateWithoutUsageHistoryInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -9059,6 +10111,9 @@ export type UserCreateWithoutUsageHistoryInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutUsageHistoryInput = {
@@ -9109,6 +10164,9 @@ export type UserUncheckedCreateWithoutUsageHistoryInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -9118,6 +10176,7 @@ export type UserUncheckedCreateWithoutUsageHistoryInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -9152,6 +10211,9 @@ export type UserUncheckedCreateWithoutUsageHistoryInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutUsageHistoryInput = {
@@ -9218,6 +10280,9 @@ export type UserUpdateWithoutUsageHistoryInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -9227,6 +10292,7 @@ export type UserUpdateWithoutUsageHistoryInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -9261,6 +10327,9 @@ export type UserUpdateWithoutUsageHistoryInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutUsageHistoryInput = {
@@ -9311,6 +10380,9 @@ export type UserUncheckedUpdateWithoutUsageHistoryInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -9320,6 +10392,7 @@ export type UserUncheckedUpdateWithoutUsageHistoryInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -9354,6 +10427,9 @@ export type UserUncheckedUpdateWithoutUsageHistoryInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFoodItemsInput = {
@@ -9404,6 +10480,9 @@ export type UserCreateWithoutFoodItemsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -9413,6 +10492,7 @@ export type UserCreateWithoutFoodItemsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -9447,6 +10527,9 @@ export type UserCreateWithoutFoodItemsInput = {
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFoodItemsInput = {
@@ -9497,6 +10580,9 @@ export type UserUncheckedCreateWithoutFoodItemsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -9506,6 +10592,7 @@ export type UserUncheckedCreateWithoutFoodItemsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -9540,6 +10627,9 @@ export type UserUncheckedCreateWithoutFoodItemsInput = {
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFoodItemsInput = {
@@ -9606,6 +10696,9 @@ export type UserUpdateWithoutFoodItemsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -9615,6 +10708,7 @@ export type UserUpdateWithoutFoodItemsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -9649,6 +10743,9 @@ export type UserUpdateWithoutFoodItemsInput = {
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFoodItemsInput = {
@@ -9699,6 +10796,9 @@ export type UserUncheckedUpdateWithoutFoodItemsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -9708,6 +10808,7 @@ export type UserUncheckedUpdateWithoutFoodItemsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -9742,6 +10843,9 @@ export type UserUncheckedUpdateWithoutFoodItemsInput = {
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutNutritionLogsInput = {
@@ -9792,6 +10896,9 @@ export type UserCreateWithoutNutritionLogsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -9801,6 +10908,7 @@ export type UserCreateWithoutNutritionLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -9835,6 +10943,9 @@ export type UserCreateWithoutNutritionLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutNutritionLogsInput = {
@@ -9885,6 +10996,9 @@ export type UserUncheckedCreateWithoutNutritionLogsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -9894,6 +11008,7 @@ export type UserUncheckedCreateWithoutNutritionLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -9928,6 +11043,9 @@ export type UserUncheckedCreateWithoutNutritionLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutNutritionLogsInput = {
@@ -9994,6 +11112,9 @@ export type UserUpdateWithoutNutritionLogsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -10003,6 +11124,7 @@ export type UserUpdateWithoutNutritionLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -10037,6 +11159,9 @@ export type UserUpdateWithoutNutritionLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNutritionLogsInput = {
@@ -10087,6 +11212,9 @@ export type UserUncheckedUpdateWithoutNutritionLogsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -10096,6 +11224,7 @@ export type UserUncheckedUpdateWithoutNutritionLogsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -10130,6 +11259,9 @@ export type UserUncheckedUpdateWithoutNutritionLogsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutNutritionTargetInput = {
@@ -10180,6 +11312,9 @@ export type UserCreateWithoutNutritionTargetInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -10189,6 +11324,7 @@ export type UserCreateWithoutNutritionTargetInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -10223,6 +11359,9 @@ export type UserCreateWithoutNutritionTargetInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutNutritionTargetInput = {
@@ -10273,6 +11412,9 @@ export type UserUncheckedCreateWithoutNutritionTargetInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -10282,6 +11424,7 @@ export type UserUncheckedCreateWithoutNutritionTargetInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -10316,6 +11459,9 @@ export type UserUncheckedCreateWithoutNutritionTargetInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutNutritionTargetInput = {
@@ -10382,6 +11528,9 @@ export type UserUpdateWithoutNutritionTargetInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -10391,6 +11540,7 @@ export type UserUpdateWithoutNutritionTargetInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -10425,6 +11575,9 @@ export type UserUpdateWithoutNutritionTargetInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNutritionTargetInput = {
@@ -10475,6 +11628,9 @@ export type UserUncheckedUpdateWithoutNutritionTargetInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -10484,6 +11640,7 @@ export type UserUncheckedUpdateWithoutNutritionTargetInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -10518,6 +11675,9 @@ export type UserUncheckedUpdateWithoutNutritionTargetInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutBodyMeasurementsInput = {
@@ -10568,6 +11728,9 @@ export type UserCreateWithoutBodyMeasurementsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -10577,6 +11740,7 @@ export type UserCreateWithoutBodyMeasurementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -10611,6 +11775,9 @@ export type UserCreateWithoutBodyMeasurementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
@@ -10661,6 +11828,9 @@ export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -10670,6 +11840,7 @@ export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -10704,6 +11875,9 @@ export type UserUncheckedCreateWithoutBodyMeasurementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutBodyMeasurementsInput = {
@@ -10770,6 +11944,9 @@ export type UserUpdateWithoutBodyMeasurementsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -10779,6 +11956,7 @@ export type UserUpdateWithoutBodyMeasurementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -10813,6 +11991,9 @@ export type UserUpdateWithoutBodyMeasurementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
@@ -10863,6 +12044,9 @@ export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -10872,6 +12056,7 @@ export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -10906,6 +12091,9 @@ export type UserUncheckedUpdateWithoutBodyMeasurementsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFastingSessionsInput = {
@@ -10956,6 +12144,9 @@ export type UserCreateWithoutFastingSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -10965,6 +12156,7 @@ export type UserCreateWithoutFastingSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -10999,6 +12191,9 @@ export type UserCreateWithoutFastingSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFastingSessionsInput = {
@@ -11049,6 +12244,9 @@ export type UserUncheckedCreateWithoutFastingSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -11058,6 +12256,7 @@ export type UserUncheckedCreateWithoutFastingSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -11092,6 +12291,9 @@ export type UserUncheckedCreateWithoutFastingSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFastingSessionsInput = {
@@ -11158,6 +12360,9 @@ export type UserUpdateWithoutFastingSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -11167,6 +12372,7 @@ export type UserUpdateWithoutFastingSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -11201,6 +12407,9 @@ export type UserUpdateWithoutFastingSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFastingSessionsInput = {
@@ -11251,6 +12460,9 @@ export type UserUncheckedUpdateWithoutFastingSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -11260,6 +12472,7 @@ export type UserUncheckedUpdateWithoutFastingSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -11294,6 +12507,9 @@ export type UserUncheckedUpdateWithoutFastingSessionsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutHealthInsightsInput = {
@@ -11344,6 +12560,9 @@ export type UserCreateWithoutHealthInsightsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -11353,6 +12572,7 @@ export type UserCreateWithoutHealthInsightsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -11387,6 +12607,9 @@ export type UserCreateWithoutHealthInsightsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutHealthInsightsInput = {
@@ -11437,6 +12660,9 @@ export type UserUncheckedCreateWithoutHealthInsightsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -11446,6 +12672,7 @@ export type UserUncheckedCreateWithoutHealthInsightsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -11480,6 +12707,9 @@ export type UserUncheckedCreateWithoutHealthInsightsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutHealthInsightsInput = {
@@ -11546,6 +12776,9 @@ export type UserUpdateWithoutHealthInsightsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -11555,6 +12788,7 @@ export type UserUpdateWithoutHealthInsightsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -11589,6 +12823,9 @@ export type UserUpdateWithoutHealthInsightsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutHealthInsightsInput = {
@@ -11639,6 +12876,9 @@ export type UserUncheckedUpdateWithoutHealthInsightsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -11648,6 +12888,7 @@ export type UserUncheckedUpdateWithoutHealthInsightsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -11682,6 +12923,9 @@ export type UserUncheckedUpdateWithoutHealthInsightsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutSavedMealsInput = {
@@ -11732,6 +12976,9 @@ export type UserCreateWithoutSavedMealsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -11741,6 +12988,7 @@ export type UserCreateWithoutSavedMealsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -11775,6 +13023,9 @@ export type UserCreateWithoutSavedMealsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutSavedMealsInput = {
@@ -11825,6 +13076,9 @@ export type UserUncheckedCreateWithoutSavedMealsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -11834,6 +13088,7 @@ export type UserUncheckedCreateWithoutSavedMealsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -11868,6 +13123,9 @@ export type UserUncheckedCreateWithoutSavedMealsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutSavedMealsInput = {
@@ -11934,6 +13192,9 @@ export type UserUpdateWithoutSavedMealsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -11943,6 +13204,7 @@ export type UserUpdateWithoutSavedMealsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -11977,6 +13239,9 @@ export type UserUpdateWithoutSavedMealsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSavedMealsInput = {
@@ -12027,6 +13292,9 @@ export type UserUncheckedUpdateWithoutSavedMealsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -12036,6 +13304,7 @@ export type UserUncheckedUpdateWithoutSavedMealsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -12070,6 +13339,9 @@ export type UserUncheckedUpdateWithoutSavedMealsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutFoodFavoritesInput = {
@@ -12120,6 +13392,9 @@ export type UserCreateWithoutFoodFavoritesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -12129,6 +13404,7 @@ export type UserCreateWithoutFoodFavoritesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -12163,6 +13439,9 @@ export type UserCreateWithoutFoodFavoritesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutFoodFavoritesInput = {
@@ -12213,6 +13492,9 @@ export type UserUncheckedCreateWithoutFoodFavoritesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -12222,6 +13504,7 @@ export type UserUncheckedCreateWithoutFoodFavoritesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -12256,6 +13539,9 @@ export type UserUncheckedCreateWithoutFoodFavoritesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutFoodFavoritesInput = {
@@ -12322,6 +13608,9 @@ export type UserUpdateWithoutFoodFavoritesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -12331,6 +13620,7 @@ export type UserUpdateWithoutFoodFavoritesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -12365,6 +13655,9 @@ export type UserUpdateWithoutFoodFavoritesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
@@ -12415,6 +13708,9 @@ export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -12424,6 +13720,7 @@ export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -12458,6 +13755,9 @@ export type UserUncheckedUpdateWithoutFoodFavoritesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDeviceTokensInput = {
@@ -12508,6 +13808,9 @@ export type UserCreateWithoutDeviceTokensInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -12517,6 +13820,7 @@ export type UserCreateWithoutDeviceTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -12551,6 +13855,9 @@ export type UserCreateWithoutDeviceTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDeviceTokensInput = {
@@ -12601,6 +13908,9 @@ export type UserUncheckedCreateWithoutDeviceTokensInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -12610,6 +13920,7 @@ export type UserUncheckedCreateWithoutDeviceTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -12644,6 +13955,9 @@ export type UserUncheckedCreateWithoutDeviceTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDeviceTokensInput = {
@@ -12710,6 +14024,9 @@ export type UserUpdateWithoutDeviceTokensInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -12719,6 +14036,7 @@ export type UserUpdateWithoutDeviceTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -12753,6 +14071,9 @@ export type UserUpdateWithoutDeviceTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDeviceTokensInput = {
@@ -12803,6 +14124,9 @@ export type UserUncheckedUpdateWithoutDeviceTokensInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -12812,6 +14136,7 @@ export type UserUncheckedUpdateWithoutDeviceTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -12846,6 +14171,9 @@ export type UserUncheckedUpdateWithoutDeviceTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutDailyReadinessRecordsInput = {
@@ -12896,6 +14224,9 @@ export type UserCreateWithoutDailyReadinessRecordsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -12905,6 +14236,7 @@ export type UserCreateWithoutDailyReadinessRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -12939,6 +14271,9 @@ export type UserCreateWithoutDailyReadinessRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
@@ -12989,6 +14324,9 @@ export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -12998,6 +14336,7 @@ export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -13032,6 +14371,9 @@ export type UserUncheckedCreateWithoutDailyReadinessRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutDailyReadinessRecordsInput = {
@@ -13098,6 +14440,9 @@ export type UserUpdateWithoutDailyReadinessRecordsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -13107,6 +14452,7 @@ export type UserUpdateWithoutDailyReadinessRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -13141,6 +14487,9 @@ export type UserUpdateWithoutDailyReadinessRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
@@ -13191,6 +14540,9 @@ export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -13200,6 +14552,7 @@ export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -13234,6 +14587,9 @@ export type UserUncheckedUpdateWithoutDailyReadinessRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutReadinessBaselinesInput = {
@@ -13284,6 +14640,9 @@ export type UserCreateWithoutReadinessBaselinesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -13293,6 +14652,7 @@ export type UserCreateWithoutReadinessBaselinesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -13327,6 +14687,9 @@ export type UserCreateWithoutReadinessBaselinesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
@@ -13377,6 +14740,9 @@ export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -13386,6 +14752,7 @@ export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -13420,6 +14787,9 @@ export type UserUncheckedCreateWithoutReadinessBaselinesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutReadinessBaselinesInput = {
@@ -13486,6 +14856,9 @@ export type UserUpdateWithoutReadinessBaselinesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -13495,6 +14868,7 @@ export type UserUpdateWithoutReadinessBaselinesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -13529,6 +14903,9 @@ export type UserUpdateWithoutReadinessBaselinesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
@@ -13579,6 +14956,9 @@ export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -13588,6 +14968,7 @@ export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -13622,6 +15003,9 @@ export type UserUncheckedUpdateWithoutReadinessBaselinesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutAdaptedWorkoutsInput = {
@@ -13672,6 +15056,9 @@ export type UserCreateWithoutAdaptedWorkoutsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -13681,6 +15068,7 @@ export type UserCreateWithoutAdaptedWorkoutsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -13715,6 +15103,9 @@ export type UserCreateWithoutAdaptedWorkoutsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
@@ -13765,6 +15156,9 @@ export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -13774,6 +15168,7 @@ export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -13808,6 +15203,9 @@ export type UserUncheckedCreateWithoutAdaptedWorkoutsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutAdaptedWorkoutsInput = {
@@ -13874,6 +15272,9 @@ export type UserUpdateWithoutAdaptedWorkoutsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -13883,6 +15284,7 @@ export type UserUpdateWithoutAdaptedWorkoutsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -13917,6 +15319,9 @@ export type UserUpdateWithoutAdaptedWorkoutsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
@@ -13967,6 +15372,9 @@ export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -13976,6 +15384,7 @@ export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -14010,6 +15419,9 @@ export type UserUncheckedUpdateWithoutAdaptedWorkoutsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
@@ -14060,6 +15472,9 @@ export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -14069,6 +15484,7 @@ export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -14103,6 +15519,9 @@ export type UserCreateWithoutWeeklyReconciliationRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
@@ -14153,6 +15572,9 @@ export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -14162,6 +15584,7 @@ export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -14196,6 +15619,9 @@ export type UserUncheckedCreateWithoutWeeklyReconciliationRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutWeeklyReconciliationRecordsInput = {
@@ -14262,6 +15688,9 @@ export type UserUpdateWithoutWeeklyReconciliationRecordsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -14271,6 +15700,7 @@ export type UserUpdateWithoutWeeklyReconciliationRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -14305,6 +15735,9 @@ export type UserUpdateWithoutWeeklyReconciliationRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
@@ -14355,6 +15788,9 @@ export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -14364,6 +15800,7 @@ export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -14398,6 +15835,9 @@ export type UserUncheckedUpdateWithoutWeeklyReconciliationRecordsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutWeekTemplatesInput = {
@@ -14448,6 +15888,9 @@ export type UserCreateWithoutWeekTemplatesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -14457,6 +15900,7 @@ export type UserCreateWithoutWeekTemplatesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -14491,6 +15935,9 @@ export type UserCreateWithoutWeekTemplatesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutWeekTemplatesInput = {
@@ -14541,6 +15988,9 @@ export type UserUncheckedCreateWithoutWeekTemplatesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -14550,6 +16000,7 @@ export type UserUncheckedCreateWithoutWeekTemplatesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -14584,6 +16035,9 @@ export type UserUncheckedCreateWithoutWeekTemplatesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutWeekTemplatesInput = {
@@ -14650,6 +16104,9 @@ export type UserUpdateWithoutWeekTemplatesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -14659,6 +16116,7 @@ export type UserUpdateWithoutWeekTemplatesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -14693,6 +16151,9 @@ export type UserUpdateWithoutWeekTemplatesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
@@ -14743,6 +16204,9 @@ export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -14752,6 +16216,7 @@ export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -14786,6 +16251,9 @@ export type UserUncheckedUpdateWithoutWeekTemplatesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutGuidedPlanSessionsInput = {
@@ -14836,6 +16304,9 @@ export type UserCreateWithoutGuidedPlanSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -14845,6 +16316,7 @@ export type UserCreateWithoutGuidedPlanSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -14879,6 +16351,9 @@ export type UserCreateWithoutGuidedPlanSessionsInput = {
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
@@ -14929,6 +16404,9 @@ export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -14938,6 +16416,7 @@ export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -14972,6 +16451,9 @@ export type UserUncheckedCreateWithoutGuidedPlanSessionsInput = {
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutGuidedPlanSessionsInput = {
@@ -15038,6 +16520,9 @@ export type UserUpdateWithoutGuidedPlanSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -15047,6 +16532,7 @@ export type UserUpdateWithoutGuidedPlanSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -15081,6 +16567,9 @@ export type UserUpdateWithoutGuidedPlanSessionsInput = {
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
@@ -15131,6 +16620,9 @@ export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -15140,6 +16632,7 @@ export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -15174,6 +16667,9 @@ export type UserUncheckedUpdateWithoutGuidedPlanSessionsInput = {
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutMcpOAuthCodesInput = {
@@ -15224,6 +16720,9 @@ export type UserCreateWithoutMcpOAuthCodesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -15232,6 +16731,7 @@ export type UserCreateWithoutMcpOAuthCodesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -15267,6 +16767,9 @@ export type UserCreateWithoutMcpOAuthCodesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
@@ -15317,6 +16820,9 @@ export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -15325,6 +16831,7 @@ export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -15360,6 +16867,9 @@ export type UserUncheckedCreateWithoutMcpOAuthCodesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutMcpOAuthCodesInput = {
@@ -15426,6 +16936,9 @@ export type UserUpdateWithoutMcpOAuthCodesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -15434,6 +16947,7 @@ export type UserUpdateWithoutMcpOAuthCodesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -15469,6 +16983,9 @@ export type UserUpdateWithoutMcpOAuthCodesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
@@ -15519,6 +17036,9 @@ export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -15527,6 +17047,7 @@ export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -15562,6 +17083,9 @@ export type UserUncheckedUpdateWithoutMcpOAuthCodesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutMcpOAuthTokensInput = {
@@ -15612,6 +17136,9 @@ export type UserCreateWithoutMcpOAuthTokensInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -15620,6 +17147,7 @@ export type UserCreateWithoutMcpOAuthTokensInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -15655,6 +17183,9 @@ export type UserCreateWithoutMcpOAuthTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
@@ -15705,6 +17236,9 @@ export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -15713,6 +17247,7 @@ export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -15748,6 +17283,9 @@ export type UserUncheckedCreateWithoutMcpOAuthTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutMcpOAuthTokensInput = {
@@ -15814,6 +17352,9 @@ export type UserUpdateWithoutMcpOAuthTokensInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -15822,6 +17363,7 @@ export type UserUpdateWithoutMcpOAuthTokensInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -15857,6 +17399,9 @@ export type UserUpdateWithoutMcpOAuthTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
@@ -15907,6 +17452,9 @@ export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -15915,6 +17463,7 @@ export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -15950,6 +17499,9 @@ export type UserUncheckedUpdateWithoutMcpOAuthTokensInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutMobileRefreshTokensInput = {
@@ -16000,6 +17552,9 @@ export type UserCreateWithoutMobileRefreshTokensInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -16009,6 +17564,7 @@ export type UserCreateWithoutMobileRefreshTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -16043,6 +17599,9 @@ export type UserCreateWithoutMobileRefreshTokensInput = {
   weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutMobileRefreshTokensInput = {
@@ -16093,6 +17652,9 @@ export type UserUncheckedCreateWithoutMobileRefreshTokensInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -16102,6 +17664,7 @@ export type UserUncheckedCreateWithoutMobileRefreshTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -16136,6 +17699,9 @@ export type UserUncheckedCreateWithoutMobileRefreshTokensInput = {
   weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutMobileRefreshTokensInput = {
@@ -16202,6 +17768,9 @@ export type UserUpdateWithoutMobileRefreshTokensInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -16211,6 +17780,7 @@ export type UserUpdateWithoutMobileRefreshTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -16245,6 +17815,9 @@ export type UserUpdateWithoutMobileRefreshTokensInput = {
   weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMobileRefreshTokensInput = {
@@ -16295,6 +17868,9 @@ export type UserUncheckedUpdateWithoutMobileRefreshTokensInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -16304,6 +17880,7 @@ export type UserUncheckedUpdateWithoutMobileRefreshTokensInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -16338,6 +17915,9 @@ export type UserUncheckedUpdateWithoutMobileRefreshTokensInput = {
   weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutStravaWebhookJobsInput = {
@@ -16388,6 +17968,9 @@ export type UserCreateWithoutStravaWebhookJobsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -16396,6 +17979,7 @@ export type UserCreateWithoutStravaWebhookJobsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
@@ -16431,6 +18015,9 @@ export type UserCreateWithoutStravaWebhookJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
@@ -16481,6 +18068,9 @@ export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -16489,6 +18079,7 @@ export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
@@ -16524,6 +18115,9 @@ export type UserUncheckedCreateWithoutStravaWebhookJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutStravaWebhookJobsInput = {
@@ -16590,6 +18184,9 @@ export type UserUpdateWithoutStravaWebhookJobsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -16598,6 +18195,7 @@ export type UserUpdateWithoutStravaWebhookJobsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
@@ -16633,6 +18231,9 @@ export type UserUpdateWithoutStravaWebhookJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
@@ -16683,6 +18284,9 @@ export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -16691,6 +18295,7 @@ export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
   mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
@@ -16726,6 +18331,9 @@ export type UserUncheckedUpdateWithoutStravaWebhookJobsInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivityFeedClockInput = {
@@ -16776,6 +18384,9 @@ export type UserCreateWithoutActivityFeedClockInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -16785,6 +18396,7 @@ export type UserCreateWithoutActivityFeedClockInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
   usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
@@ -16819,6 +18431,9 @@ export type UserCreateWithoutActivityFeedClockInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivityFeedClockInput = {
@@ -16869,6 +18484,9 @@ export type UserUncheckedCreateWithoutActivityFeedClockInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -16878,6 +18496,7 @@ export type UserUncheckedCreateWithoutActivityFeedClockInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
   usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
@@ -16912,6 +18531,9 @@ export type UserUncheckedCreateWithoutActivityFeedClockInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivityFeedClockInput = {
@@ -16978,6 +18600,9 @@ export type UserUpdateWithoutActivityFeedClockInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -16987,6 +18612,7 @@ export type UserUpdateWithoutActivityFeedClockInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
   usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
@@ -17021,6 +18647,9 @@ export type UserUpdateWithoutActivityFeedClockInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
@@ -17071,6 +18700,9 @@ export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -17080,6 +18712,7 @@ export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
   usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
@@ -17114,6 +18747,9 @@ export type UserUncheckedUpdateWithoutActivityFeedClockInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
 }
 
 export type UserCreateWithoutActivityFeedChangesInput = {
@@ -17164,6 +18800,9 @@ export type UserCreateWithoutActivityFeedChangesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -17173,6 +18812,7 @@ export type UserCreateWithoutActivityFeedChangesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
   usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
@@ -17207,6 +18847,9 @@ export type UserCreateWithoutActivityFeedChangesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
 }
 
 export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
@@ -17257,6 +18900,9 @@ export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
   stravaSyncToken?: string | null
   stravaSyncExpiresAt?: Date | string | null
   stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   healthTrackingEnabled?: boolean
@@ -17266,6 +18912,7 @@ export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
   accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
   activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
   usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
@@ -17300,6 +18947,9 @@ export type UserUncheckedCreateWithoutActivityFeedChangesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
   foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
 }
 
 export type UserCreateOrConnectWithoutActivityFeedChangesInput = {
@@ -17366,6 +19016,9 @@ export type UserUpdateWithoutActivityFeedChangesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -17375,6 +19028,7 @@ export type UserUpdateWithoutActivityFeedChangesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
   usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
@@ -17409,6 +19063,9 @@ export type UserUpdateWithoutActivityFeedChangesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
 }
 
 export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
@@ -17459,6 +19116,9 @@ export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
   stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -17468,6 +19128,7 @@ export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
   mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
   stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
   accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
   activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
   activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
   usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
@@ -17502,6 +19163,1257 @@ export type UserUncheckedUpdateWithoutActivityFeedChangesInput = {
   guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
   foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
   mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutGearInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutGearInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyUncheckedCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionUncheckedCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementUncheckedCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackUncheckedCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionUncheckedCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightUncheckedCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutGearInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutGearInput, Prisma.UserUncheckedCreateWithoutGearInput>
+}
+
+export type UserUpsertWithoutGearInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutGearInput, Prisma.UserUncheckedUpdateWithoutGearInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutGearInput, Prisma.UserUncheckedCreateWithoutGearInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutGearInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutGearInput, Prisma.UserUncheckedUpdateWithoutGearInput>
+}
+
+export type UserUpdateWithoutGearInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutGearInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUncheckedUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUncheckedUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUncheckedUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUncheckedUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUncheckedUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUncheckedUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUncheckedUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutCalendarStatusTagsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutCalendarStatusTagsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyUncheckedCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionUncheckedCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementUncheckedCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackUncheckedCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionUncheckedCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightUncheckedCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  syncConnections?: Prisma.SyncConnectionUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutCalendarStatusTagsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutCalendarStatusTagsInput, Prisma.UserUncheckedCreateWithoutCalendarStatusTagsInput>
+}
+
+export type UserUpsertWithoutCalendarStatusTagsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutCalendarStatusTagsInput, Prisma.UserUncheckedUpdateWithoutCalendarStatusTagsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutCalendarStatusTagsInput, Prisma.UserUncheckedCreateWithoutCalendarStatusTagsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutCalendarStatusTagsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutCalendarStatusTagsInput, Prisma.UserUncheckedUpdateWithoutCalendarStatusTagsInput>
+}
+
+export type UserUpdateWithoutCalendarStatusTagsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutCalendarStatusTagsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUncheckedUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUncheckedUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUncheckedUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUncheckedUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUncheckedUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUncheckedUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUncheckedUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  syncConnections?: Prisma.SyncConnectionUncheckedUpdateManyWithoutUserNestedInput
+}
+
+export type UserCreateWithoutSyncConnectionsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagCreateNestedManyWithoutUserInput
+}
+
+export type UserUncheckedCreateWithoutSyncConnectionsInput = {
+  id?: string
+  email?: string | null
+  name?: string | null
+  image?: string | null
+  emailVerified?: Date | string | null
+  passwordHash?: string | null
+  authMethod?: string
+  stravaId?: string | null
+  stravaAccessToken?: string | null
+  stravaRefreshToken?: string | null
+  stravaTokenExpiry?: Date | string | null
+  sex?: $Enums.Sex
+  birthDate?: Date | string | null
+  hrMax?: number | null
+  hrRest?: number | null
+  weight?: number | null
+  height?: number | null
+  thresholdHeartRate?: number | null
+  thresholdPace?: number | null
+  hrZone1Max?: number
+  hrZone2Max?: number
+  hrZone3Max?: number
+  hrZone4Max?: number
+  hrZone5Max?: number
+  hrZone6Max?: number
+  hrZoneMethod?: string | null
+  vdotCorrectionFactor?: number
+  effectiveVo2maxCorrectionFactor?: number
+  vdotReferenceRaceDate?: Date | string | null
+  vdotReferenceRaceTime?: number | null
+  vdotReferenceRaceType?: string | null
+  autoRevolvingVo2max?: number | null
+  autoRevolvingCalculatedAt?: Date | string | null
+  includeCrossTraining?: boolean
+  useImperial?: boolean
+  ftpWatts?: number | null
+  autoEstimateFtp?: boolean
+  matchToMyWhoosh?: boolean
+  swimCssSecPer100m?: number | null
+  primaryLoadMetric?: string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: string | null
+  lastSyncAt?: Date | string | null
+  syncInProgress?: boolean
+  stravaSyncToken?: string | null
+  stravaSyncExpiresAt?: Date | string | null
+  stravaSyncRange?: string | null
+  fitnessDirtyFrom?: Date | string | null
+  stravaRetryAt?: Date | string | null
+  stravaSyncAttempts?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  healthTrackingEnabled?: boolean
+  isAdmin?: boolean
+  tokenVersion?: number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedCreateNestedManyWithoutUserInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedCreateNestedManyWithoutUserInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedCreateNestedManyWithoutUserInput
+  accounts?: Prisma.AccountUncheckedCreateNestedManyWithoutUserInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedCreateNestedManyWithoutUserInput
+  activities?: Prisma.ActivityUncheckedCreateNestedManyWithoutUserInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedCreateNestedOneWithoutUserInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedCreateNestedManyWithoutUserInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedCreateNestedManyWithoutUserInput
+  apiKey?: Prisma.ApiKeyUncheckedCreateNestedOneWithoutUserInput
+  chatMessages?: Prisma.ChatMessageUncheckedCreateNestedManyWithoutUserInput
+  chatSessions?: Prisma.ChatSessionUncheckedCreateNestedManyWithoutUserInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedCreateNestedManyWithoutUserInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedCreateNestedManyWithoutUserInput
+  goals?: Prisma.GoalUncheckedCreateNestedManyWithoutUserInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutUserInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedCreateNestedManyWithoutUserInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedCreateNestedManyWithoutUserInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedCreateNestedOneWithoutUserInput
+  savedMeals?: Prisma.SavedMealUncheckedCreateNestedManyWithoutUserInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  supplements?: Prisma.SupplementUncheckedCreateNestedManyWithoutUserInput
+  supplementStacks?: Prisma.SupplementStackUncheckedCreateNestedManyWithoutUserInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedCreateNestedOneWithoutUserInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedCreateNestedManyWithoutUserInput
+  consents?: Prisma.UserConsentUncheckedCreateNestedManyWithoutUserInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedCreateNestedOneWithoutUserInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedCreateNestedManyWithoutUserInput
+  fastingSessions?: Prisma.FastingSessionUncheckedCreateNestedManyWithoutUserInput
+  healthInsights?: Prisma.HealthInsightUncheckedCreateNestedManyWithoutUserInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedCreateNestedManyWithoutUserInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedCreateNestedManyWithoutUserInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedCreateNestedManyWithoutUserInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedCreateNestedManyWithoutUserInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedCreateNestedManyWithoutUserInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedCreateNestedManyWithoutUserInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedCreateNestedManyWithoutUserInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedCreateNestedManyWithoutUserInput
+  foodItems?: Prisma.FoodItemUncheckedCreateNestedManyWithoutUserInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedCreateNestedManyWithoutUserInput
+  gear?: Prisma.GearUncheckedCreateNestedManyWithoutUserInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedCreateNestedManyWithoutUserInput
+}
+
+export type UserCreateOrConnectWithoutSyncConnectionsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutSyncConnectionsInput, Prisma.UserUncheckedCreateWithoutSyncConnectionsInput>
+}
+
+export type UserUpsertWithoutSyncConnectionsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutSyncConnectionsInput, Prisma.UserUncheckedUpdateWithoutSyncConnectionsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutSyncConnectionsInput, Prisma.UserUncheckedCreateWithoutSyncConnectionsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutSyncConnectionsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutSyncConnectionsInput, Prisma.UserUncheckedUpdateWithoutSyncConnectionsInput>
+}
+
+export type UserUpdateWithoutSyncConnectionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUpdateManyWithoutUserNestedInput
+}
+
+export type UserUncheckedUpdateWithoutSyncConnectionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  image?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  emailVerified?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  authMethod?: Prisma.StringFieldUpdateOperationsInput | string
+  stravaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaAccessToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaRefreshToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaTokenExpiry?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  sex?: Prisma.EnumSexFieldUpdateOperationsInput | $Enums.Sex
+  birthDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  hrMax?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrRest?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  weight?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  height?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  thresholdHeartRate?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  thresholdPace?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  hrZone1Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone2Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone3Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone4Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone5Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZone6Max?: Prisma.IntFieldUpdateOperationsInput | number
+  hrZoneMethod?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  vdotCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  effectiveVo2maxCorrectionFactor?: Prisma.FloatFieldUpdateOperationsInput | number
+  vdotReferenceRaceDate?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  vdotReferenceRaceTime?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  vdotReferenceRaceType?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  autoRevolvingVo2max?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
+  autoRevolvingCalculatedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  includeCrossTraining?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  useImperial?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  ftpWatts?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  autoEstimateFtp?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  matchToMyWhoosh?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  swimCssSecPer100m?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  primaryLoadMetric?: Prisma.StringFieldUpdateOperationsInput | string
+  uiPreferences?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  trainingTimezone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  lastSyncAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  syncInProgress?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  stravaSyncToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  stravaSyncExpiresAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncRange?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fitnessDirtyFrom?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaRetryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  stravaSyncAttempts?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  healthTrackingEnabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  isAdmin?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  tokenVersion?: Prisma.IntFieldUpdateOperationsInput | number
+  mcpOAuthCodes?: Prisma.McpOAuthCodeUncheckedUpdateManyWithoutUserNestedInput
+  mcpOAuthTokens?: Prisma.McpOAuthTokenUncheckedUpdateManyWithoutUserNestedInput
+  stravaWebhookJobs?: Prisma.StravaWebhookJobUncheckedUpdateManyWithoutUserNestedInput
+  accounts?: Prisma.AccountUncheckedUpdateManyWithoutUserNestedInput
+  mobileActivityReceipts?: Prisma.MobileActivityReceiptUncheckedUpdateManyWithoutUserNestedInput
+  activities?: Prisma.ActivityUncheckedUpdateManyWithoutUserNestedInput
+  activityFeedClock?: Prisma.ActivityFeedClockUncheckedUpdateOneWithoutUserNestedInput
+  activityFeedChanges?: Prisma.ActivityFeedChangeUncheckedUpdateManyWithoutUserNestedInput
+  usageHistory?: Prisma.AiUsageHistoryUncheckedUpdateManyWithoutUserNestedInput
+  apiKey?: Prisma.ApiKeyUncheckedUpdateOneWithoutUserNestedInput
+  chatMessages?: Prisma.ChatMessageUncheckedUpdateManyWithoutUserNestedInput
+  chatSessions?: Prisma.ChatSessionUncheckedUpdateManyWithoutUserNestedInput
+  DailyFitness?: Prisma.DailyFitnessUncheckedUpdateManyWithoutUserNestedInput
+  dailyHealthLogs?: Prisma.DailyHealthLogUncheckedUpdateManyWithoutUserNestedInput
+  goals?: Prisma.GoalUncheckedUpdateManyWithoutUserNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutUserNestedInput
+  nutritionLogs?: Prisma.NutritionLogUncheckedUpdateManyWithoutUserNestedInput
+  pushSubscriptions?: Prisma.PushSubscriptionUncheckedUpdateManyWithoutUserNestedInput
+  reminderSettings?: Prisma.ReminderSettingsUncheckedUpdateOneWithoutUserNestedInput
+  savedMeals?: Prisma.SavedMealUncheckedUpdateManyWithoutUserNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  supplements?: Prisma.SupplementUncheckedUpdateManyWithoutUserNestedInput
+  supplementStacks?: Prisma.SupplementStackUncheckedUpdateManyWithoutUserNestedInput
+  aiSettings?: Prisma.UserAiSettingsUncheckedUpdateOneWithoutUserNestedInput
+  feedbackJobs?: Prisma.FeedbackJobUncheckedUpdateManyWithoutUserNestedInput
+  consents?: Prisma.UserConsentUncheckedUpdateManyWithoutUserNestedInput
+  nutritionTarget?: Prisma.UserNutritionTargetUncheckedUpdateOneWithoutUserNestedInput
+  bodyMeasurements?: Prisma.BodyMeasurementUncheckedUpdateManyWithoutUserNestedInput
+  fastingSessions?: Prisma.FastingSessionUncheckedUpdateManyWithoutUserNestedInput
+  healthInsights?: Prisma.HealthInsightUncheckedUpdateManyWithoutUserNestedInput
+  deviceTokens?: Prisma.DeviceTokenUncheckedUpdateManyWithoutUserNestedInput
+  dailyReadinessRecords?: Prisma.DailyReadinessRecordUncheckedUpdateManyWithoutUserNestedInput
+  foodFavorites?: Prisma.FoodFavoriteUncheckedUpdateManyWithoutUserNestedInput
+  readinessBaselines?: Prisma.ReadinessBaselineUncheckedUpdateManyWithoutUserNestedInput
+  adaptedWorkouts?: Prisma.AdaptedWorkoutUncheckedUpdateManyWithoutUserNestedInput
+  weeklyReconciliationRecords?: Prisma.WeeklyReconciliationRecordUncheckedUpdateManyWithoutUserNestedInput
+  weekTemplates?: Prisma.WeekTemplateUncheckedUpdateManyWithoutUserNestedInput
+  guidedPlanSessions?: Prisma.GuidedPlanSessionUncheckedUpdateManyWithoutUserNestedInput
+  foodItems?: Prisma.FoodItemUncheckedUpdateManyWithoutUserNestedInput
+  mobileRefreshTokens?: Prisma.MobileRefreshTokenUncheckedUpdateManyWithoutUserNestedInput
+  gear?: Prisma.GearUncheckedUpdateManyWithoutUserNestedInput
+  calendarStatusTags?: Prisma.CalendarStatusTagUncheckedUpdateManyWithoutUserNestedInput
 }
 
 
@@ -17514,6 +20426,7 @@ export type UserCountOutputType = {
   mcpOAuthTokens: number
   stravaWebhookJobs: number
   accounts: number
+  mobileActivityReceipts: number
   activities: number
   activityFeedChanges: number
   usageHistory: number
@@ -17544,6 +20457,9 @@ export type UserCountOutputType = {
   guidedPlanSessions: number
   foodItems: number
   mobileRefreshTokens: number
+  gear: number
+  calendarStatusTags: number
+  syncConnections: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -17551,6 +20467,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   mcpOAuthTokens?: boolean | UserCountOutputTypeCountMcpOAuthTokensArgs
   stravaWebhookJobs?: boolean | UserCountOutputTypeCountStravaWebhookJobsArgs
   accounts?: boolean | UserCountOutputTypeCountAccountsArgs
+  mobileActivityReceipts?: boolean | UserCountOutputTypeCountMobileActivityReceiptsArgs
   activities?: boolean | UserCountOutputTypeCountActivitiesArgs
   activityFeedChanges?: boolean | UserCountOutputTypeCountActivityFeedChangesArgs
   usageHistory?: boolean | UserCountOutputTypeCountUsageHistoryArgs
@@ -17581,6 +20498,9 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   guidedPlanSessions?: boolean | UserCountOutputTypeCountGuidedPlanSessionsArgs
   foodItems?: boolean | UserCountOutputTypeCountFoodItemsArgs
   mobileRefreshTokens?: boolean | UserCountOutputTypeCountMobileRefreshTokensArgs
+  gear?: boolean | UserCountOutputTypeCountGearArgs
+  calendarStatusTags?: boolean | UserCountOutputTypeCountCalendarStatusTagsArgs
+  syncConnections?: boolean | UserCountOutputTypeCountSyncConnectionsArgs
 }
 
 /**
@@ -17619,6 +20539,13 @@ export type UserCountOutputTypeCountStravaWebhookJobsArgs<ExtArgs extends runtim
  */
 export type UserCountOutputTypeCountAccountsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.AccountWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountMobileActivityReceiptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MobileActivityReceiptWhereInput
 }
 
 /**
@@ -17831,6 +20758,27 @@ export type UserCountOutputTypeCountMobileRefreshTokensArgs<ExtArgs extends runt
   where?: Prisma.MobileRefreshTokenWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountGearArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.GearWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountCalendarStatusTagsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.CalendarStatusTagWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountSyncConnectionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.SyncConnectionWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -17880,6 +20828,9 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   stravaSyncToken?: boolean
   stravaSyncExpiresAt?: boolean
   stravaSyncRange?: boolean
+  fitnessDirtyFrom?: boolean
+  stravaRetryAt?: boolean
+  stravaSyncAttempts?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   healthTrackingEnabled?: boolean
@@ -17889,6 +20840,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   mcpOAuthTokens?: boolean | Prisma.User$mcpOAuthTokensArgs<ExtArgs>
   stravaWebhookJobs?: boolean | Prisma.User$stravaWebhookJobsArgs<ExtArgs>
   accounts?: boolean | Prisma.User$accountsArgs<ExtArgs>
+  mobileActivityReceipts?: boolean | Prisma.User$mobileActivityReceiptsArgs<ExtArgs>
   activities?: boolean | Prisma.User$activitiesArgs<ExtArgs>
   activityFeedClock?: boolean | Prisma.User$activityFeedClockArgs<ExtArgs>
   activityFeedChanges?: boolean | Prisma.User$activityFeedChangesArgs<ExtArgs>
@@ -17924,6 +20876,9 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   guidedPlanSessions?: boolean | Prisma.User$guidedPlanSessionsArgs<ExtArgs>
   foodItems?: boolean | Prisma.User$foodItemsArgs<ExtArgs>
   mobileRefreshTokens?: boolean | Prisma.User$mobileRefreshTokensArgs<ExtArgs>
+  gear?: boolean | Prisma.User$gearArgs<ExtArgs>
+  calendarStatusTags?: boolean | Prisma.User$calendarStatusTagsArgs<ExtArgs>
+  syncConnections?: boolean | Prisma.User$syncConnectionsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -17975,6 +20930,9 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   stravaSyncToken?: boolean
   stravaSyncExpiresAt?: boolean
   stravaSyncRange?: boolean
+  fitnessDirtyFrom?: boolean
+  stravaRetryAt?: boolean
+  stravaSyncAttempts?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   healthTrackingEnabled?: boolean
@@ -18030,6 +20988,9 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   stravaSyncToken?: boolean
   stravaSyncExpiresAt?: boolean
   stravaSyncRange?: boolean
+  fitnessDirtyFrom?: boolean
+  stravaRetryAt?: boolean
+  stravaSyncAttempts?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   healthTrackingEnabled?: boolean
@@ -18085,6 +21046,9 @@ export type UserSelectScalar = {
   stravaSyncToken?: boolean
   stravaSyncExpiresAt?: boolean
   stravaSyncRange?: boolean
+  fitnessDirtyFrom?: boolean
+  stravaRetryAt?: boolean
+  stravaSyncAttempts?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   healthTrackingEnabled?: boolean
@@ -18092,12 +21056,13 @@ export type UserSelectScalar = {
   tokenVersion?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "name" | "image" | "emailVerified" | "passwordHash" | "authMethod" | "stravaId" | "stravaAccessToken" | "stravaRefreshToken" | "stravaTokenExpiry" | "sex" | "birthDate" | "hrMax" | "hrRest" | "weight" | "height" | "thresholdHeartRate" | "thresholdPace" | "hrZone1Max" | "hrZone2Max" | "hrZone3Max" | "hrZone4Max" | "hrZone5Max" | "hrZone6Max" | "hrZoneMethod" | "vdotCorrectionFactor" | "effectiveVo2maxCorrectionFactor" | "vdotReferenceRaceDate" | "vdotReferenceRaceTime" | "vdotReferenceRaceType" | "autoRevolvingVo2max" | "autoRevolvingCalculatedAt" | "includeCrossTraining" | "useImperial" | "ftpWatts" | "autoEstimateFtp" | "matchToMyWhoosh" | "swimCssSecPer100m" | "primaryLoadMetric" | "uiPreferences" | "trainingTimezone" | "lastSyncAt" | "syncInProgress" | "stravaSyncToken" | "stravaSyncExpiresAt" | "stravaSyncRange" | "createdAt" | "updatedAt" | "healthTrackingEnabled" | "isAdmin" | "tokenVersion", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "name" | "image" | "emailVerified" | "passwordHash" | "authMethod" | "stravaId" | "stravaAccessToken" | "stravaRefreshToken" | "stravaTokenExpiry" | "sex" | "birthDate" | "hrMax" | "hrRest" | "weight" | "height" | "thresholdHeartRate" | "thresholdPace" | "hrZone1Max" | "hrZone2Max" | "hrZone3Max" | "hrZone4Max" | "hrZone5Max" | "hrZone6Max" | "hrZoneMethod" | "vdotCorrectionFactor" | "effectiveVo2maxCorrectionFactor" | "vdotReferenceRaceDate" | "vdotReferenceRaceTime" | "vdotReferenceRaceType" | "autoRevolvingVo2max" | "autoRevolvingCalculatedAt" | "includeCrossTraining" | "useImperial" | "ftpWatts" | "autoEstimateFtp" | "matchToMyWhoosh" | "swimCssSecPer100m" | "primaryLoadMetric" | "uiPreferences" | "trainingTimezone" | "lastSyncAt" | "syncInProgress" | "stravaSyncToken" | "stravaSyncExpiresAt" | "stravaSyncRange" | "fitnessDirtyFrom" | "stravaRetryAt" | "stravaSyncAttempts" | "createdAt" | "updatedAt" | "healthTrackingEnabled" | "isAdmin" | "tokenVersion", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   mcpOAuthCodes?: boolean | Prisma.User$mcpOAuthCodesArgs<ExtArgs>
   mcpOAuthTokens?: boolean | Prisma.User$mcpOAuthTokensArgs<ExtArgs>
   stravaWebhookJobs?: boolean | Prisma.User$stravaWebhookJobsArgs<ExtArgs>
   accounts?: boolean | Prisma.User$accountsArgs<ExtArgs>
+  mobileActivityReceipts?: boolean | Prisma.User$mobileActivityReceiptsArgs<ExtArgs>
   activities?: boolean | Prisma.User$activitiesArgs<ExtArgs>
   activityFeedClock?: boolean | Prisma.User$activityFeedClockArgs<ExtArgs>
   activityFeedChanges?: boolean | Prisma.User$activityFeedChangesArgs<ExtArgs>
@@ -18133,6 +21098,9 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   guidedPlanSessions?: boolean | Prisma.User$guidedPlanSessionsArgs<ExtArgs>
   foodItems?: boolean | Prisma.User$foodItemsArgs<ExtArgs>
   mobileRefreshTokens?: boolean | Prisma.User$mobileRefreshTokensArgs<ExtArgs>
+  gear?: boolean | Prisma.User$gearArgs<ExtArgs>
+  calendarStatusTags?: boolean | Prisma.User$calendarStatusTagsArgs<ExtArgs>
+  syncConnections?: boolean | Prisma.User$syncConnectionsArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -18145,6 +21113,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     mcpOAuthTokens: Prisma.$McpOAuthTokenPayload<ExtArgs>[]
     stravaWebhookJobs: Prisma.$StravaWebhookJobPayload<ExtArgs>[]
     accounts: Prisma.$AccountPayload<ExtArgs>[]
+    mobileActivityReceipts: Prisma.$MobileActivityReceiptPayload<ExtArgs>[]
     activities: Prisma.$ActivityPayload<ExtArgs>[]
     activityFeedClock: Prisma.$ActivityFeedClockPayload<ExtArgs> | null
     activityFeedChanges: Prisma.$ActivityFeedChangePayload<ExtArgs>[]
@@ -18180,6 +21149,9 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     guidedPlanSessions: Prisma.$GuidedPlanSessionPayload<ExtArgs>[]
     foodItems: Prisma.$FoodItemPayload<ExtArgs>[]
     mobileRefreshTokens: Prisma.$MobileRefreshTokenPayload<ExtArgs>[]
+    gear: Prisma.$GearPayload<ExtArgs>[]
+    calendarStatusTags: Prisma.$CalendarStatusTagPayload<ExtArgs>[]
+    syncConnections: Prisma.$SyncConnectionPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -18229,6 +21201,9 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     stravaSyncToken: string | null
     stravaSyncExpiresAt: Date | null
     stravaSyncRange: string | null
+    fitnessDirtyFrom: Date | null
+    stravaRetryAt: Date | null
+    stravaSyncAttempts: number
     createdAt: Date
     updatedAt: Date
     healthTrackingEnabled: boolean
@@ -18632,6 +21607,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   mcpOAuthTokens<T extends Prisma.User$mcpOAuthTokensArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$mcpOAuthTokensArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$McpOAuthTokenPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   stravaWebhookJobs<T extends Prisma.User$stravaWebhookJobsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$stravaWebhookJobsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$StravaWebhookJobPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   accounts<T extends Prisma.User$accountsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$accountsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AccountPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  mobileActivityReceipts<T extends Prisma.User$mobileActivityReceiptsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$mobileActivityReceiptsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MobileActivityReceiptPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   activities<T extends Prisma.User$activitiesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$activitiesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ActivityPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   activityFeedClock<T extends Prisma.User$activityFeedClockArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$activityFeedClockArgs<ExtArgs>>): Prisma.Prisma__ActivityFeedClockClient<runtime.Types.Result.GetResult<Prisma.$ActivityFeedClockPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   activityFeedChanges<T extends Prisma.User$activityFeedChangesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$activityFeedChangesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ActivityFeedChangePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -18667,6 +21643,9 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   guidedPlanSessions<T extends Prisma.User$guidedPlanSessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$guidedPlanSessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GuidedPlanSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   foodItems<T extends Prisma.User$foodItemsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$foodItemsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FoodItemPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   mobileRefreshTokens<T extends Prisma.User$mobileRefreshTokensArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$mobileRefreshTokensArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MobileRefreshTokenPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  gear<T extends Prisma.User$gearArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$gearArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GearPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  calendarStatusTags<T extends Prisma.User$calendarStatusTagsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$calendarStatusTagsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CalendarStatusTagPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  syncConnections<T extends Prisma.User$syncConnectionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$syncConnectionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SyncConnectionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -18743,6 +21722,9 @@ export interface UserFieldRefs {
   readonly stravaSyncToken: Prisma.FieldRef<"User", 'String'>
   readonly stravaSyncExpiresAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly stravaSyncRange: Prisma.FieldRef<"User", 'String'>
+  readonly fitnessDirtyFrom: Prisma.FieldRef<"User", 'DateTime'>
+  readonly stravaRetryAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly stravaSyncAttempts: Prisma.FieldRef<"User", 'Int'>
   readonly createdAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly healthTrackingEnabled: Prisma.FieldRef<"User", 'Boolean'>
@@ -19234,6 +22216,30 @@ export type User$accountsArgs<ExtArgs extends runtime.Types.Extensions.InternalA
   take?: number
   skip?: number
   distinct?: Prisma.AccountScalarFieldEnum | Prisma.AccountScalarFieldEnum[]
+}
+
+/**
+ * User.mobileActivityReceipts
+ */
+export type User$mobileActivityReceiptsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MobileActivityReceipt
+   */
+  select?: Prisma.MobileActivityReceiptSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MobileActivityReceipt
+   */
+  omit?: Prisma.MobileActivityReceiptOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MobileActivityReceiptInclude<ExtArgs> | null
+  where?: Prisma.MobileActivityReceiptWhereInput
+  orderBy?: Prisma.MobileActivityReceiptOrderByWithRelationInput | Prisma.MobileActivityReceiptOrderByWithRelationInput[]
+  cursor?: Prisma.MobileActivityReceiptWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MobileActivityReceiptScalarFieldEnum | Prisma.MobileActivityReceiptScalarFieldEnum[]
 }
 
 /**
@@ -20049,6 +23055,78 @@ export type User$mobileRefreshTokensArgs<ExtArgs extends runtime.Types.Extension
   take?: number
   skip?: number
   distinct?: Prisma.MobileRefreshTokenScalarFieldEnum | Prisma.MobileRefreshTokenScalarFieldEnum[]
+}
+
+/**
+ * User.gear
+ */
+export type User$gearArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Gear
+   */
+  select?: Prisma.GearSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Gear
+   */
+  omit?: Prisma.GearOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.GearInclude<ExtArgs> | null
+  where?: Prisma.GearWhereInput
+  orderBy?: Prisma.GearOrderByWithRelationInput | Prisma.GearOrderByWithRelationInput[]
+  cursor?: Prisma.GearWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.GearScalarFieldEnum | Prisma.GearScalarFieldEnum[]
+}
+
+/**
+ * User.calendarStatusTags
+ */
+export type User$calendarStatusTagsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the CalendarStatusTag
+   */
+  select?: Prisma.CalendarStatusTagSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the CalendarStatusTag
+   */
+  omit?: Prisma.CalendarStatusTagOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.CalendarStatusTagInclude<ExtArgs> | null
+  where?: Prisma.CalendarStatusTagWhereInput
+  orderBy?: Prisma.CalendarStatusTagOrderByWithRelationInput | Prisma.CalendarStatusTagOrderByWithRelationInput[]
+  cursor?: Prisma.CalendarStatusTagWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.CalendarStatusTagScalarFieldEnum | Prisma.CalendarStatusTagScalarFieldEnum[]
+}
+
+/**
+ * User.syncConnections
+ */
+export type User$syncConnectionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the SyncConnection
+   */
+  select?: Prisma.SyncConnectionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the SyncConnection
+   */
+  omit?: Prisma.SyncConnectionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.SyncConnectionInclude<ExtArgs> | null
+  where?: Prisma.SyncConnectionWhereInput
+  orderBy?: Prisma.SyncConnectionOrderByWithRelationInput | Prisma.SyncConnectionOrderByWithRelationInput[]
+  cursor?: Prisma.SyncConnectionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.SyncConnectionScalarFieldEnum | Prisma.SyncConnectionScalarFieldEnum[]
 }
 
 /**

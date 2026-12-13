@@ -32,6 +32,10 @@ import com.runflow2.app.data.sync.readinessSyncState
 import com.runflow2.app.data.sync.rebaseManualEdit
 import com.runflow2.app.data.sync.reconcileReadiness
 import com.runflow2.app.data.workspace.WorkspaceKey
+import com.runflow2.app.data.sync.ACTIVITY_WINDOW_MS
+import com.runflow2.app.data.sync.createMutation
+import com.runflow2.app.data.sync.updateMutation
+import com.runflow2.app.data.sync.matchesRecording
 import com.runflow2.app.data.sync.SyncManager
 import com.runflow2.app.data.sync.MAX_PLAN_SNAPSHOTS_PER_GOAL
 import com.runflow2.app.data.sync.clearsAdaptationType
@@ -48,6 +52,7 @@ import com.runflow2.app.data.sync.toEntities
 import com.runflow2.app.data.sync.toEntity
 import com.runflow2.app.data.sync.toImportPlanRequest
 import com.runflow2.app.data.sync.toImportWorkoutRequest
+import com.runflow2.app.data.net.toWireBody
 import com.runflow2.app.data.sync.toPatchRequest
 import com.runflow2.app.data.sync.toSnapshotJson
 import com.runflow2.app.data.sync.toUpdateRequest
@@ -319,28 +324,58 @@ class RunFlowRepository(
     suspend fun activitiesBetweenStart(fromMs: Long, toMs: Long): List<ActivityEntity> =
         activityDao.betweenStart(fromMs, toMs)
 
-    /** Saves locally immediately; queues an upload when logged in. */
-    suspend fun saveActivity(a: ActivityEntity) {
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.mayUploadActivity(a.startDate) == true && a.serverId == null) {
-            val payload = Api.json.encodeToString(
-                com.runflow2.app.data.net.CreateActivityRequest.serializer(),
-                a.toCreateRequest(),
-            )
-            db.withTransaction {
-                activityDao.upsert(a.copy(dirty = true, updatedAt = System.currentTimeMillis()))
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_CREATE, a.id)
-                syncQueueDao.insert(
-                    SyncQueueEntity(
-                        entityType = SyncManager.TYPE_ACTIVITY_CREATE,
-                        localId = a.id,
-                        payloadJson = payload,
-                    )
-                )
+    /** The duplicate check and insertion share Room's writer transaction across both workers. */
+    suspend fun importActivityIfNew(a: ActivityEntity): Boolean {
+        val saved = db.withTransaction {
+            if (a.hcRecordId?.let { activityDao.byHcRecordId(it) } != null ||
+                a.intervalsActivityId?.let { activityDao.byIntervalsActivityId(it) } != null
+            ) return@withTransaction false
+            val nearby = activityDao.betweenStart(a.startDate - ACTIVITY_WINDOW_MS, a.startDate + ACTIVITY_WINDOW_MS)
+            if (nearby.any { it.matchesRecording(a.type, a.startDate, a.distanceMeters, a.movingTimeSec) }) {
+                return@withTransaction false
             }
+            storeActivity(a)
+            true
+        }
+        if (saved) afterActivitySave(a)
+        return saved
+    }
+
+    suspend fun saveActivity(a: ActivityEntity) {
+        db.withTransaction { storeActivity(a) }
+        afterActivitySave(a)
+    }
+
+    /** Recheck the provider snapshot under the same lock as a user edit or upload acknowledgment. */
+    suspend fun updateImportedActivity(expected: ActivityEntity, updated: ActivityEntity): Boolean {
+        val saved = db.withTransaction {
+            if (activityDao.byId(expected.id) != expected) return@withTransaction false
+            storeActivity(updated)
+            true
+        }
+        if (saved) afterActivitySave(updated)
+        return saved
+    }
+
+    private suspend fun storeActivity(a: ActivityEntity) {
+        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.mayUploadActivity(a.startDate) == true && a.serverId == null) {
+            activityDao.upsert(a.copy(dirty = true, updatedAt = System.currentTimeMillis()))
+            queueActivityChange(a)
         } else {
             activityDao.upsert(a)
         }
+    }
 
+    private suspend fun queueActivityChange(a: ActivityEntity) {
+        val creating = SyncManager.TYPE_ACTIVITY_CREATE
+        val updating = SyncManager.TYPE_ACTIVITY_UPDATE
+        val claimed = syncQueueDao.pendingFor(creating, a.id).any { it.lastAttemptAt != null }
+        syncQueueDao.deleteUnattemptedFor(creating, a.id)
+        syncQueueDao.deleteUnattemptedFor(updating, a.id)
+        syncQueueDao.insert(if (a.serverId == null && !claimed) a.createMutation() else a.updateMutation())
+    }
+
+    private suspend fun afterActivitySave(a: ActivityEntity) {
         // Auto-match same-day pending workouts (Decision U2 / D6)
         runCatching {
             val actDate = Format.localDate(a.startDate)
@@ -432,28 +467,26 @@ class RunFlowRepository(
     }
 
     suspend fun deleteActivity(id: String) {
-        val a = activityDao.byId(id) ?: return
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true) {
-            val pendingCreates = syncQueueDao.pendingFor(SyncManager.TYPE_ACTIVITY_CREATE, id)
-            db.withTransaction {
-                pendingCreates.forEach { syncQueueDao.markCompleted(it.id) }
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_UPDATE, id)
-                if (a.serverId != null) {
-                    val payload = buildJsonObject {
-                        put("activityId", a.serverId)
-                    }.toString()
-                    syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_DELETE, id)
-                    syncQueueDao.insert(
-                        SyncQueueEntity(
-                            entityType = SyncManager.TYPE_ACTIVITY_DELETE,
-                            localId = id,
-                            payloadJson = payload,
-                        )
-                    )
-                }
-                activityDao.delete(id)
+        db.withTransaction {
+            val a = activityDao.byId(id) ?: return@withTransaction
+            val claimed = syncQueueDao.pendingFor(SyncManager.TYPE_ACTIVITY_CREATE, id)
+                .firstOrNull { it.lastAttemptAt != null && it.idempotencyKey != null }
+            // Never leave a deleted recording queued for a later consent grant.
+            syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_CREATE, id)
+            syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_UPDATE, id)
+            val canDelete = authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true
+            if ((a.serverId != null && canDelete) || claimed != null) {
+                syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_DELETE, id)
+                syncQueueDao.insert(SyncQueueEntity(
+                    entityType = SyncManager.TYPE_ACTIVITY_DELETE,
+                    localId = id,
+                    payloadJson = buildJsonObject {
+                        a.serverId?.let { put("activityId", it) }
+                        put("startDate", a.startDate)
+                    }.toString(),
+                    idempotencyKey = claimed?.idempotencyKey,
+                ))
             }
-        } else {
             activityDao.delete(id)
         }
         invalidateAnalyticsCache()
@@ -470,37 +503,25 @@ class RunFlowRepository(
         newType: String? = null,
         newTrainingType: String? = null,
     ) {
-        val a = activityDao.byId(id) ?: return
-        val name = newName.trim().take(200).ifEmpty { a.name }
-        val resolvedType = newType?.takeIf { it.isNotBlank() } ?: a.type
-        val resolvedTraining = newTrainingType?.takeIf { it.isNotBlank() } ?: a.trainingType
-        if (name == a.name && resolvedType == a.type && resolvedTraining == a.trainingType) return
-        val updated = a.copy(
-            name = name,
-            type = resolvedType,
-            trainingType = resolvedTraining,
-            updatedAt = System.currentTimeMillis(),
-        )
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true && a.serverId != null) {
-            val payload = buildJsonObject {
-                put("activityId", a.serverId!!)
-                put("name", name)
-                put("type", com.runflow2.app.data.sync.serverTypeFromLocal(resolvedType))
-                if (resolvedTraining != null) put("trainingType", resolvedTraining)
-            }.toString()
-            db.withTransaction {
+        db.withTransaction {
+            val a = activityDao.byId(id) ?: return@withTransaction
+            val name = newName.trim().take(200).ifEmpty { a.name }
+            val resolvedType = newType?.takeIf { it.isNotBlank() } ?: a.type
+            val resolvedTraining = newTrainingType?.takeIf { it.isNotBlank() } ?: a.trainingType
+            if (name == a.name && resolvedType == a.type && resolvedTraining == a.trainingType) return@withTransaction
+            val updated = a.copy(
+                name = name,
+                type = resolvedType,
+                trainingType = resolvedTraining,
+                updatedAt = System.currentTimeMillis(),
+            )
+            val hasCreate = syncQueueDao.pendingFor(SyncManager.TYPE_ACTIVITY_CREATE, id).isNotEmpty()
+            if (hasCreate || (authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true && a.serverId != null)) {
                 activityDao.upsert(updated.copy(dirty = true))
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_UPDATE, a.id)
-                syncQueueDao.insert(
-                    SyncQueueEntity(
-                        entityType = SyncManager.TYPE_ACTIVITY_UPDATE,
-                        localId = a.id,
-                        payloadJson = payload,
-                    )
-                )
+                queueActivityChange(updated)
+            } else {
+                activityDao.upsert(updated)
             }
-        } else {
-            activityDao.upsert(updated)
         }
         invalidateAnalyticsCache()
         onMutationCommitted?.invoke("update_activity")
@@ -814,7 +835,21 @@ class RunFlowRepository(
         val request = workout.toPatchRequest(linkedActivityId, clearAdaptationType = clear).let {
             if (includeSchedule || carriesSchedule) it else it.copy(scheduledDate = null)
         }
-        workoutDao.upsert(workout.copy(dirty = true))
+        val goal = goalDao.byId(workout.goalId)
+        val base = superseded.minByOrNull { it.first.id }?.first
+        val revision = previous?.revision ?: workout.revision
+        val behindMove = workoutMoves.hasActiveEdit(workout.id) || superseded.any { it.second?.editedFields != null }
+        val mask = if (behindMove && previous != null) {
+            val before = previous.toPatchRequest().toWireBody()
+            val after = workout.toPatchRequest(clearAdaptationType = clear).toWireBody()
+            val changed = (before.keys + after.keys).filterTo(mutableSetOf()) { it != "scheduledDate" && before[it] != after[it] }
+            superseded.forEach { changed.addAll(it.second?.editedFields.orEmpty()) }
+            if (changed.isEmpty()) return
+            changed
+        } else null
+        val revisioned = goal?.requireWorkoutRevisions == true || goal?.revisionedMoveAvailable == true ||
+            base?.expectedPlanRevision != null
+        workoutDao.upsert(workout.copy(dirty = true, revision = revision))
         if (superseded.isNotEmpty()) {
             syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_WORKOUT_UPDATE, workout.id)
             if (linkedActivityId == null && previous?.activityId != null) {
@@ -827,7 +862,9 @@ class RunFlowRepository(
             SyncQueueEntity(
                 entityType = SyncManager.TYPE_WORKOUT_UPDATE,
                 localId = workout.id,
-                payloadJson = Api.json.encodeToString(serializer, request),
+                payloadJson = Api.json.encodeToString(serializer, request.copy(editedFields = mask)),
+                expectedPlanRevision = if (revisioned) base?.expectedPlanRevision ?: goal?.planRevision else null,
+                expectedWorkoutRevision = if (revisioned) base?.expectedWorkoutRevision ?: revision else null,
                 idempotencyKey = "workout-edit-${java.util.UUID.randomUUID()}",
             )
         )
@@ -1114,7 +1151,8 @@ class RunFlowRepository(
     private suspend fun queueWorkoutRemoval(w: WorkoutEntity) {
         val pendingCreate = syncQueueDao.pendingFor(SyncManager.TYPE_WORKOUT_CREATE, w.id)
         syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_WORKOUT_UPDATE, w.id)
-        if (pendingCreate.isEmpty()) {
+        pendingCreate.filter { it.lastAttemptAt == null }.forEach { syncQueueDao.markCompleted(it.id) }
+        if (pendingCreate.isEmpty() || pendingCreate.any { it.lastAttemptAt != null }) {
             syncQueueDao.deletePendingFor(SyncManager.TYPE_WORKOUT_DELETE, w.id)
             syncQueueDao.insert(
                 SyncQueueEntity(
@@ -1126,8 +1164,6 @@ class RunFlowRepository(
                     ),
                 )
             )
-        } else {
-            pendingCreate.filter { it.lastAttemptAt == null }.forEach { syncQueueDao.markCompleted(it.id) }
         }
     }
 
@@ -1143,6 +1179,7 @@ class RunFlowRepository(
             val goal = goalDao.byId(id)
             if (workoutDao.forGoal(id).any { workoutMoves.hasActiveEdit(it.id) }) return@withTransaction false
             if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) {
+                syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_GOAL_UPDATE, id)
                 syncQueueDao.deletePendingFor(SyncManager.TYPE_GOAL_DELETE, id)
                 syncQueueDao.insert(
                     SyncQueueEntity(
@@ -1164,25 +1201,27 @@ class RunFlowRepository(
     }
 
     suspend fun completeGoal(id: String) {
-        val goal = goalDao.byId(id)
-        if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) {
-            val payload = Api.json.encodeToString(
-                com.runflow2.app.data.net.UpdateGoalRequest.serializer(),
-                com.runflow2.app.data.net.UpdateGoalRequest(isActive = false),
-            )
-            db.withTransaction {
+        db.withTransaction {
+            val goal = goalDao.byId(id) ?: return@withTransaction
+            if (!goal.isLocalOnly && authStore.state.value.loggedIn) {
                 goalDao.upsert(goal.copy(isActive = false, completedAt = System.currentTimeMillis(), dirty = true))
-                syncQueueDao.deletePendingFor(SyncManager.TYPE_GOAL_UPDATE, id)
-                syncQueueDao.insert(
-                    SyncQueueEntity(
-                        entityType = SyncManager.TYPE_GOAL_UPDATE,
-                        localId = id,
-                        payloadJson = payload,
-                    )
-                )
+                val pending = syncQueueDao.pendingFor(SyncManager.TYPE_GOAL_UPDATE, id)
+                val unsent = pending.filter { it.lastAttemptAt == null }.sortedBy { it.id }
+                val serializer = com.runflow2.app.data.net.UpdateGoalRequest.serializer()
+                var change = com.runflow2.app.data.net.UpdateGoalRequest(isActive = false)
+                for (row in unsent) {
+                    val prior = runCatching { Api.json.decodeFromString(serializer, row.payloadJson) }.getOrNull() ?: continue
+                    change = change.copy(name = prior.name ?: change.name, targetTime = prior.targetTime ?: change.targetTime)
+                    syncQueueDao.markCompleted(row.id)
+                }
+                syncQueueDao.insert(SyncQueueEntity(
+                    entityType = SyncManager.TYPE_GOAL_UPDATE,
+                    localId = id,
+                    payloadJson = Api.json.encodeToString(serializer, change),
+                ))
+            } else {
+                goalDao.complete(id, System.currentTimeMillis())
             }
-        } else {
-            goalDao.complete(id, System.currentTimeMillis())
         }
         settings?.clearRejectedLocalGoalId(id)
         onMutationCommitted?.invoke("complete_goal")
@@ -1328,12 +1367,15 @@ class RunFlowRepository(
      * local; nothing is half-remapped.
      */
     suspend fun uploadLocalPlan(goalId: String): UploadResult = withContext(Dispatchers.IO) {
+        val generation = network.connectionGeneration()
         val policy = settings?.settingsOnce() ?: return@withContext UploadResult.Skipped
-        val goal = goalDao.byId(goalId) ?: return@withContext UploadResult.Skipped
+        val (goal, workouts) = db.withTransaction {
+            val current = goalDao.byId(goalId) ?: return@withTransaction null
+            current to workoutDao.forGoal(goalId)
+        } ?: return@withContext UploadResult.Skipped
         if (!policy.mayUploadLocalPlan(goal.createdAt)) return@withContext UploadResult.Skipped
         if (!goal.isLocalOnly) return@withContext UploadResult.Skipped
         if (goalId in policy.rejectedLocalGoalIds) return@withContext UploadResult.Skipped
-        val workouts = workoutDao.forGoal(goalId)
         if (workouts.isEmpty()) return@withContext UploadResult.Skipped // server rejects empty plans
         // Rows written before canonical days existed still travel as the
         // device-zone reading of their legacy millis. Say so instead of
@@ -1360,6 +1402,9 @@ class RunFlowRepository(
                 // user edits the plan or re-authenticates.
                 if (e.code() != 403) {
                     settings?.addRejectedLocalGoalId(goalId)
+                    if (goalDao.byId(goalId) != goal || workoutDao.forGoal(goalId) != workouts) {
+                        settings?.clearRejectedLocalGoalId(goalId)
+                    }
                 }
                 AppLog.e("Plan", "plan upload rejected: HTTP ${e.code()}", e)
                 return@withContext UploadResult.Rejected(e.code())
@@ -1373,11 +1418,20 @@ class RunFlowRepository(
         // id). They are re-pointed onto the server ids inside the remap.
 
         var uploadedCount = 0
-        db.withTransaction {
+        network.withConnectionFence(generation) { db.withTransaction {
             // Re-read inside the transaction: edits, completions, creations or
             // deletions that happened during the upload round-trip must
             // survive the id remap (the request above used the pre-read
             // snapshot; the remap below uses the live rows).
+            val liveGoal = goalDao.byId(goal.id)
+            if (liveGoal == null) {
+                // A simultaneous replay may already have remapped this exact import.
+                if (goalDao.byId(response.goalId) != null) return@withTransaction
+                syncQueueDao.insert(SyncQueueEntity(entityType = SyncManager.TYPE_GOAL_DELETE,
+                    localId = response.goalId, payloadJson = "{}"))
+                return@withTransaction
+            }
+            if (!liveGoal.isLocalOnly) return@withTransaction
             val fresh = workoutDao.forGoal(goal.id)
             val workoutQueueItems = buildMap {
                 for (w in fresh) {
@@ -1391,7 +1445,9 @@ class RunFlowRepository(
                 syncQueueDao.pendingFor(SyncManager.TYPE_GOAL_DELETE, goalId)
 
             val remap = remapUploadedPlan(
-                goal = goal,
+                goal = liveGoal,
+                uploadedGoal = goal,
+                uploadedWorkouts = workouts.associateBy { it.id },
                 workouts = fresh,
                 serverGoalId = response.goalId,
                 idMap = response.idMap,
@@ -1417,7 +1473,7 @@ class RunFlowRepository(
             remap.consumedQueueIds.forEach { syncQueueDao.markCompleted(it) }
             remap.reQueued.forEach { syncQueueDao.insert(it) }
             uploadedCount = fresh.size
-        }
+        } }
         settings?.clearRejectedLocalGoalId(goalId)
         AppLog.i("Plan", "plan '${goal.name}' uploaded ($uploadedCount workouts) → ${response.goalId}")
         UploadResult.Success(response.goalId, uploadedCount)
@@ -1594,7 +1650,9 @@ class RunFlowRepository(
         val load = dailyLoadSeries()
         val withCache = db.withTransaction {
             val current = dailyEntryDao.byDate(entry.date)
-            val stamped = entry.rebaseManualEdit(formBase, current).copy(
+            val rebased = entry.rebaseManualEdit(formBase, current)
+            if (rebased == current) return@withTransaction rebased
+            val stamped = rebased.copy(
                 manuallyEdited = true,
                 dirty = true,
                 updatedAt = System.currentTimeMillis(),

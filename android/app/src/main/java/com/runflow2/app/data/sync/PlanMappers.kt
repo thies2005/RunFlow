@@ -11,6 +11,9 @@ import com.runflow2.app.data.net.PatchWorkoutRequest
 import com.runflow2.app.data.net.PlanGoalDto
 import com.runflow2.app.data.net.PlanWorkoutDto
 import com.runflow2.app.data.net.WorkoutCreatePayload
+import com.runflow2.app.data.net.WorkoutDeletePayload
+import com.runflow2.app.data.net.UpdateGoalRequest
+import com.runflow2.app.data.net.toWireBody
 import com.runflow2.app.data.db.GoalEntity
 import com.runflow2.app.data.db.SyncQueueEntity
 import com.runflow2.app.data.db.WorkoutEntity
@@ -529,6 +532,8 @@ fun remapUploadedPlan(
     goalQueueItems: List<SyncQueueEntity>,
     /** Wire dates sent in the import request per old workout id, to detect moves during upload. */
     uploadedDates: Map<String, String> = emptyMap(),
+    uploadedGoal: GoalEntity = goal,
+    uploadedWorkouts: Map<String, WorkoutEntity> = emptyMap(),
 ): PlanRemap {
     // Plan import creates the schedule only; completion/link state,
     // adaptations, and any date move made while the upload was in flight
@@ -537,8 +542,8 @@ fun remapUploadedPlan(
         val dateChangedDuringUpload = uploadedDates[w.id]?.let { sentDate ->
             planDayOnTheWire(w.scheduledDateLocal, w.scheduledDate) != sentDate
         } == true
-        idMap[w.id] != null &&
-            (w.isCompleted || w.activityId != null || w.adaptationType in SERVER_ADAPTATION_TYPES || dateChangedDuringUpload) &&
+        val edited = uploadedWorkouts[w.id]?.let { it.toPatchRequest() != w.toPatchRequest() } == true
+        (w.isCompleted || w.activityId != null || w.adaptationType in SERVER_ADAPTATION_TYPES || dateChangedDuringUpload || edited) &&
             workoutQueueItems[w.id].orEmpty().none { it.entityType == SyncManager.TYPE_WORKOUT_UPDATE }
     }
     val dirtyWorkoutIds = stateUpdates.mapTo(mutableSetOf()) { it.id }
@@ -559,9 +564,30 @@ fun remapUploadedPlan(
     }
     val reQueued = mutableListOf<SyncQueueEntity>()
     val consumed = mutableListOf<Long>()
+    val removed = (uploadedWorkouts.keys + uploadedDates.keys) - workouts.map { it.id }.toSet()
+    for (oldId in removed) {
+        val serverId = idMap[oldId] ?: continue
+        reQueued += SyncQueueEntity(
+            entityType = SyncManager.TYPE_WORKOUT_DELETE,
+            localId = serverId,
+            payloadJson = Api.json.encodeToString(WorkoutDeletePayload.serializer(), WorkoutDeletePayload(serverGoalId)),
+        )
+    }
+    val goalChange = UpdateGoalRequest(
+        name = goal.name.takeIf { it != uploadedGoal.name },
+        targetTime = goal.targetTimeSec.takeIf { it != uploadedGoal.targetTimeSec },
+        isActive = goal.isActive.takeIf { !it || it != uploadedGoal.isActive },
+    )
+    if (goalChange != UpdateGoalRequest() && goalQueueItems.none { it.entityType == SyncManager.TYPE_GOAL_UPDATE }) {
+        reQueued += SyncQueueEntity(
+            entityType = SyncManager.TYPE_GOAL_UPDATE,
+            localId = serverGoalId,
+            payloadJson = Api.json.encodeToString(UpdateGoalRequest.serializer(), goalChange),
+        )
+    }
     // workouts the server has not seen yet must still reach it
     for (w in workouts) {
-        if (idMap[w.id] == null) {
+        if (idMap[w.id] == null && workoutQueueItems[w.id].orEmpty().none { it.entityType == SyncManager.TYPE_WORKOUT_CREATE }) {
             reQueued += SyncQueueEntity(
                 entityType = SyncManager.TYPE_WORKOUT_CREATE,
                 localId = w.id,
@@ -573,10 +599,15 @@ fun remapUploadedPlan(
         }
     }
     for (w in stateUpdates) {
+        val patch = w.toPatchRequest()
+        val before = uploadedWorkouts[w.id]?.toPatchRequest()?.toWireBody()
+        val after = patch.toWireBody()
+        val cleared = before?.keys.orEmpty() - after.keys
+        val request = if (cleared.isEmpty()) patch else patch.copy(editedFields = after.keys + cleared)
         reQueued += SyncQueueEntity(
             entityType = SyncManager.TYPE_WORKOUT_UPDATE,
-            localId = idMap.getValue(w.id),
-            payloadJson = Api.json.encodeToString(PatchWorkoutRequest.serializer(), w.toPatchRequest()),
+            localId = idMap[w.id] ?: w.id,
+            payloadJson = Api.json.encodeToString(PatchWorkoutRequest.serializer(), request),
         )
     }
     for ((oldWorkoutId, items) in workoutQueueItems) {
@@ -591,7 +622,8 @@ fun remapUploadedPlan(
         consumed += item.id
     }
     return PlanRemap(
-        goal = goal.copy(id = serverGoalId, isLocalOnly = false, dirty = false),
+        goal = goal.copy(id = serverGoalId, isLocalOnly = false,
+            dirty = reQueued.any { it.entityType == SyncManager.TYPE_GOAL_UPDATE }),
         workouts = remappedWorkouts,
         reQueued = reQueued,
         consumedQueueIds = consumed,

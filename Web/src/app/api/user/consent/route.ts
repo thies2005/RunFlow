@@ -120,6 +120,7 @@ export async function POST(req: Request) {
                 // re-ingestion while the consent stays withdrawn (see
                 // lib/health/consent-gate.ts).
                 operations.push(prisma.activity.deleteMany({ where: { userId: session.user.id } }));
+                operations.push(prisma.mobileActivityReceipt.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.dailyFitness.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.dailyHealthLog.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.supplementLog.deleteMany({ where: { supplement: { userId: session.user.id } } }));
@@ -138,10 +139,15 @@ export async function POST(req: Request) {
                 operations.push(prisma.userNutritionTarget.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.foodItem.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.calendarStatusTag.deleteMany({ where: { userId: session.user.id } }));
+                operations.push(prisma.stravaWebhookJob.deleteMany({ where: { userId: session.user.id } }));
                 // Disable tracking
                 operations.push(prisma.user.update({
                     where: { id: session.user.id },
-                    data: { healthTrackingEnabled: false }
+                    data: {
+                        healthTrackingEnabled: false, syncInProgress: false,
+                        stravaSyncToken: null, stravaSyncExpiresAt: null, stravaSyncRange: null,
+                        fitnessDirtyFrom: null, stravaRetryAt: null, stravaSyncAttempts: 0,
+                    }
                 }));
             }
         }

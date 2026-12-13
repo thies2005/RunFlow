@@ -6,6 +6,7 @@ import com.runflow2.app.data.net.ServerReadinessDto
 import com.runflow2.app.data.sync.cachedComponentScores
 import com.runflow2.app.data.sync.ReadinessChoice
 import com.runflow2.app.data.sync.acknowledgeReadiness
+import com.runflow2.app.data.sync.readinessBatch
 import com.runflow2.app.data.sync.readinessSyncState
 import com.runflow2.app.data.sync.readinessWriteBody
 import com.runflow2.app.data.sync.reconcileReadiness
@@ -260,5 +261,41 @@ class ReadinessSyncTest {
         val android = reconcileReadiness(scope, null, remote)!!.copy(note = "feeling fresh", dirty = true)
         val body = readinessWriteBody(android, remote, ReadinessPayload(date = android.date, loadJson = null))
         assertFalse("loadJson" in body)
+    }
+
+    @Test
+    fun `web aliases round trip clears and ownership`() {
+        val remote = decode().copy(
+            rhrJson = Api.json.parseToJsonElement("""{"restingHrBpm":54,"source":"WEB_CHECKIN"}"""),
+            hrvJson = Api.json.parseToJsonElement("""{"rmssdMs":48.5}"""),
+            sleepJson = Api.json.parseToJsonElement("""{"durationMinutes":450,"source":"hc"}"""),
+        )
+        val row = reconcileReadiness(scope, null, remote)!!
+        assertEquals(54, row.restingHr)
+        assertEquals(48.5, row.hrvMs!!, 0.0)
+        assertEquals(450, row.sleepMinutes)
+        assertEquals("manual", row.sourceRhr)
+        assertEquals("hc", row.sourceSleep)
+        val body = readinessWriteBody(row.copy(restingHr = null), remote, ReadinessPayload(date = row.date))
+        val group = body["rhrJson"] as JsonObject
+        assertEquals(JsonNull, group["todayRhr"])
+        assertEquals(JsonNull, group["restingHrBpm"])
+    }
+
+    @Test
+    fun `derived only changes survive a read of the same pending revision`() {
+        val remote = decode().copy(state = "unavailable", etag = "before")
+        val scored = reconcileReadiness(scope, null, remote)!!.copy(score = 73.0, state = "good", dirty = true)
+        assertEquals(scored, reconcileReadiness(scope, scored, remote))
+        val canonical = remote.copy(etag = "after", state = "good", compositeScore = 73.0)
+        assertFalse(acknowledgeReadiness(scope, scored, scored, canonical).dirty)
+    }
+
+    @Test
+    fun `eight retrying days do not block the ninth day`() {
+        val rows = (1..9).map { local(0, dirty = true).copy(date = "2026-10-0$it") }
+        val first = readinessBatch(rows, null, 8)
+        assertEquals(8, first.size)
+        assertEquals(rows.last(), readinessBatch(rows, first.last().date, 8).first())
     }
 }

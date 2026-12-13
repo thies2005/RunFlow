@@ -102,6 +102,11 @@ export type VerificationToken = Prisma.VerificationTokenModel
  */
 export type AuthCode = Prisma.AuthCodeModel
 /**
+ * Model MobileActivityReceipt
+ * 
+ */
+export type MobileActivityReceipt = Prisma.MobileActivityReceiptModel
+/**
  * Model Activity
  * 
  */
@@ -148,7 +153,7 @@ export type DailyHealthLog = Prisma.DailyHealthLogModel
 export type Goal = Prisma.GoalModel
 /**
  * Model PlanImportRequest
- *
+ * 
  */
 export type PlanImportRequest = Prisma.PlanImportRequestModel
 /**
@@ -376,3 +381,23 @@ export type ActivityFeedClock = Prisma.ActivityFeedClockModel
  * 
  */
 export type ActivityFeedChange = Prisma.ActivityFeedChangeModel
+/**
+ * Model Gear
+ * 
+ */
+export type Gear = Prisma.GearModel
+/**
+ * Model GearComponent
+ * 
+ */
+export type GearComponent = Prisma.GearComponentModel
+/**
+ * Model CalendarStatusTag
+ * 
+ */
+export type CalendarStatusTag = Prisma.CalendarStatusTagModel
+/**
+ * Model SyncConnection
+ * 
+ */
+export type SyncConnection = Prisma.SyncConnectionModel

@@ -8,9 +8,13 @@ import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 jest.mock('@/lib/db', () => ({
     prisma: {
         $transaction: jest.fn(),
+        userConsent: { findFirst: jest.fn() },
+        lap: { deleteMany: jest.fn(), createMany: jest.fn() },
         $executeRaw: jest.fn(),
+        $queryRaw: jest.fn(async () => [{ id: "user-123" }]),
         stravaWebhookJob: { updateMany: jest.fn() },
         user: {
+            updateMany: jest.fn(),
             update: jest.fn(),
             findUnique: jest.fn(),
         },
@@ -73,6 +77,7 @@ jest.mock('@/lib/redis', () => ({
 
 // Mock fetch globally
 global.fetch = jest.fn();
+const lease = Object.assign(jest.fn(), { token: 'lease' });
 
 describe('syncUserActivities Performance', () => {
     beforeEach(() => {
@@ -147,7 +152,7 @@ describe('syncUserActivities Performance', () => {
         });
 
         // Execute sync
-        await expect(syncUserActivities(userId)).resolves.toMatchObject({ synced: mockActivitiesCount, errors: 0 });
+        await expect(syncUserActivities(userId, undefined, lease)).resolves.toMatchObject({ synced: mockActivitiesCount, errors: 0 });
         expect((global.fetch as jest.Mock).mock.calls.filter(([url]) => url.includes('/athlete/activities'))).toHaveLength(1);
 
         // Verify N+1 optimization
@@ -163,6 +168,39 @@ describe('syncUserActivities Performance', () => {
         // findUnique should NOT be called for existence checks
         // It might be called for user lookup, but not for each activity
         expect(findUniqueCalls).toBeLessThan(mockActivitiesCount);
+    });
+
+    it('scans past 10,000 existing activities using a stable upper bound', async () => {
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE' });
+        (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
+        const bounds = new Set<string | null>();
+        (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+            const params = new URL(url).searchParams;
+            bounds.add(params.get('before'));
+            const page = Number(params.get('page'));
+            const rows = Array.from({ length: page <= 50 ? 200 : 1 }, (_, i) => ({ id: page * 200 + i }));
+            return { ok: true, json: async () => rows };
+        });
+        (prisma.activity.findMany as jest.Mock).mockImplementation(async ({ where }) =>
+            where.stravaId.in.map((stravaId: bigint) => ({ stravaId, type: 'OTHER' })));
+        await expect(syncUserActivities('runner', 'ALL', lease)).resolves.toMatchObject({ skipped: 10001, errors: 0 });
+        expect(bounds.size).toBe(1);
+        expect(bounds.has(null)).toBe(false);
+    });
+
+    it('repairs a dirty date from a failed page even if the next scan is empty', async () => {
+        const dirty = new Date('2023-01-02T10:00:00Z');
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE', fitnessDirtyFrom: dirty });
+        (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
+        (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => [] });
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([]);
+        await syncUserActivities('runner', 'ALL', lease);
+        expect(updateFitnessCache).toHaveBeenCalledWith('runner', [{ startDate: dirty }], true, lease);
+        expect(prisma.user.updateMany).toHaveBeenCalledWith({
+            where: { id: 'runner', fitnessDirtyFrom: dirty }, data: { fitnessDirtyFrom: null },
+        });
+        expect((prisma.user.updateMany as jest.Mock).mock.invocationCallOrder[0])
+            .toBeLessThan((prisma.user.update as jest.Mock).mock.invocationCallOrder[0]);
     });
 
     it('keeps the scan timestamp when fitness fails and rebuilds on recovery', async () => {
@@ -181,7 +219,7 @@ describe('syncUserActivities Performance', () => {
         (prisma.activity.create as jest.Mock).mockResolvedValue({ id: 'saved-activity' });
         (updateFitnessCache as jest.Mock).mockRejectedValueOnce(new Error('fitness write failed'));
 
-        await expect(syncUserActivities(userId)).rejects.toBeInstanceOf(StravaFitnessRebuildError);
+        await expect(syncUserActivities(userId, undefined, lease)).rejects.toBeInstanceOf(StravaFitnessRebuildError);
         expect(prisma.activity.create).toHaveBeenCalledTimes(1);
         expect(prisma.user.update).not.toHaveBeenCalledWith(expect.objectContaining({
             data: expect.objectContaining({ lastSyncAt: expect.any(Date) }),
@@ -190,10 +228,10 @@ describe('syncUserActivities Performance', () => {
         (prisma.activity.findMany as jest.Mock).mockResolvedValueOnce([{
             id: 'saved-activity', stravaId: BigInt(activity.id), name: activity.name,
         }]);
-        await expect(syncUserActivities(userId, 'ALL', undefined, true)).resolves.toMatchObject({ skipped: 1 });
+        await expect(syncUserActivities(userId, 'ALL', lease, true)).resolves.toMatchObject({ skipped: 1 });
         expect(prisma.activity.create).toHaveBeenCalledTimes(1);
         expect(updateFitnessCache).toHaveBeenLastCalledWith(
-            userId, [{ startDate: new Date(activity.start_date) }], true,
+            userId, [{ startDate: new Date(activity.start_date) }], true, lease,
         );
         expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
             data: { lastSyncAt: expect.any(Date) },
@@ -227,8 +265,33 @@ describe('single-activity webhook import', () => {
         });
     });
 
+    it('rejects a withdrawn consent before locking the activity or writing', async () => {
+        (prisma.userConsent.findFirst as jest.Mock).mockResolvedValueOnce({ action: 'WITHDRAWN' });
+        await expect(syncActivityById(job, lease)).rejects.toThrow('Health consent withdrawn');
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a stolen database lease even with a healthy local heartbeat', async () => {
+        (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]);
+        await expect(syncActivityById(job, lease)).rejects.toThrow('lease expired');
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        expect((prisma.$executeRaw as jest.Mock).mock.calls.map(call => JSON.parse(call[1])[0]))
+            .toEqual(['health-data', 'activity-import']);
+    });
+
+    it('propagates lap failures to roll back the activity and retry the job', async () => {
+        (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => ({
+            id: 1000, name: 'Run', type: 'Run', start_date: changedDate.toISOString(),
+            distance: 5000, moving_time: 1500, elapsed_time: 1500, total_elevation_gain: 50,
+            has_heartrate: false, laps: [{ elapsed_time: 90 }],
+        }) });
+        (prisma.lap.createMany as jest.Mock).mockRejectedValueOnce(new Error('lap failure'));
+        await expect(syncActivityById(job, lease)).rejects.toThrow('lap failure');
+    });
+
     it('records the old date before moving the activity so a rebuild retry can clear the old load', async () => {
-        await expect(syncActivityById(job, jest.fn())).resolves.toEqual({
+        await expect(syncActivityById(job, lease)).resolves.toEqual({
             id: 'saved-activity', startDate: originalDate,
         });
         expect(prisma.stravaWebhookJob.updateMany).toHaveBeenCalledWith({
@@ -236,7 +299,7 @@ describe('single-activity webhook import', () => {
             data: { fitnessFrom: originalDate },
         });
         expect(prisma.activity.update).toHaveBeenCalledWith(expect.objectContaining({
-            data: expect.objectContaining({ startDate: changedDate }),
+            data: expect.objectContaining({ startDate: changedDate, streams: undefined }),
         }));
         expect((prisma.stravaWebhookJob.updateMany as jest.Mock).mock.invocationCallOrder[0])
             .toBeLessThan((prisma.activity.update as jest.Mock).mock.invocationCallOrder[0]);
@@ -246,14 +309,14 @@ describe('single-activity webhook import', () => {
         (prisma.activity.findUnique as jest.Mock).mockResolvedValue({
             id: 'saved-activity', userId, startDate: changedDate,
         });
-        await expect(syncActivityById({ ...job, version: 'version-2', fitnessFrom: originalDate }, jest.fn()))
+        await expect(syncActivityById({ ...job, version: 'version-2', fitnessFrom: originalDate }, lease))
             .resolves.toMatchObject({ startDate: originalDate });
     });
 
     it('does not write an activity for a job that was superseded during fetch', async () => {
         (prisma.stravaWebhookJob.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
 
-        await expect(syncActivityById(job, jest.fn())).resolves.toBeNull();
+        await expect(syncActivityById(job, lease)).resolves.toBeNull();
         expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 });

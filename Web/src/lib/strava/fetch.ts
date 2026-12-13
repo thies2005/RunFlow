@@ -11,13 +11,14 @@
 import { getRedisClient, type RedisClient } from '@/lib/redis';
 import { MINUTE_MS } from '@/lib/constants';
 import { logger } from '@/lib/logging/logger';
-import { tryDecryptOrPlaintext } from './oauth';
+import { refreshStravaToken } from './oauth';
+import { checkRateLimit } from './rateLimit';
 
 const STRAVA_API_BASE = 'https://www.strava.com/api/v3';
 export const MAX_PER_PAGE = 200;
 const RATE_LIMIT_REQUESTS = 95;
 const RATE_LIMIT_WINDOW_MS = 15 * MINUTE_MS;
-const MAX_RETRIES = 3;
+
 
 const RATE_LIMIT_KEY = 'strava:rate_limit:requests';
 
@@ -148,7 +149,7 @@ export async function fetchStravaActivities(
     accessToken: string,
     page: number = 1,
     after?: number,
-    _retryCount: number = 0
+    before?: number,
 ): Promise<StravaActivity[]> {
     await rateLimiter.checkAndWait();
 
@@ -157,6 +158,7 @@ export async function fetchStravaActivities(
         per_page: MAX_PER_PAGE.toString(),
     });
 
+    if (before) params.append('before', String(before));
     if (after) {
         params.append('after', after.toString());
     }
@@ -170,16 +172,7 @@ export async function fetchStravaActivities(
         }
     );
 
-    if (response.status === 429) {
-        if (_retryCount >= MAX_RETRIES) {
-            throw new Error(`Strava rate limit exceeded: max retries (${MAX_RETRIES}) reached`);
-        }
-        const retryAfter = parseInt(response.headers.get('Retry-After') || '900');
-        logger.warn('Rate limited by Strava, waiting', { retryAfter });
-        await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
-        return fetchStravaActivities(accessToken, page, after, _retryCount + 1);
-    }
-
+    checkRateLimit(response);
     if (!response.ok) {
         throw new Error(`Strava API error: ${response.status} ${await response.text()}`);
     }
@@ -199,6 +192,7 @@ export async function fetchSingleActivity(accessToken: string, activityId: numbe
         }
     );
 
+    checkRateLimit(response);
     if (response.status === 404 || response.status === 410) {
         throw new StravaActivityUnavailableError('Strava activity is unavailable');
     }
@@ -223,7 +217,8 @@ export async function fetchActivityStreams(
         }
     );
 
-    if (retryTransientFailure && (response.status === 429 || response.status >= 500)) {
+    if (retryTransientFailure) checkRateLimit(response);
+    if (retryTransientFailure && response.status >= 500) {
         throw new Error(`Strava streams temporarily unavailable: ${response.status}`);
     }
     if (response.status === 429) {
@@ -253,6 +248,7 @@ export async function fetchAthleteProfile(accessToken: string) {
         headers: { Authorization: `Bearer ${accessToken}` },
     });
 
+    checkRateLimit(response);
     if (!response.ok) {
         logger.warn('Failed to fetch athlete profile', { status: response.status });
         return null;
@@ -283,59 +279,16 @@ export interface StravaAthleteProfile {
  * Returns weight in kg, or null if not set
  */
 export async function getStravaAthleteWeight(userId: string): Promise<number | null> {
-    const { prisma } = await import('@/lib/db');
-
-    // Find user's Strava account with access token
-    const account = await prisma.account.findFirst({
-        where: {
+    try {
+        const accessToken = await refreshStravaToken(userId);
+        if (!accessToken) return null;
+        const athlete: StravaAthleteProfile | null = await fetchAthleteProfile(accessToken);
+        return athlete?.weight ?? null;
+    } catch (err) {
+        logger.warn('Failed to fetch Strava athlete weight', {
             userId,
-            provider: 'strava'
-        },
-        select: {
-            access_token: true,
-            expires_at: true,
-            refresh_token: true,
-            id: true
-        }
-    });
-
-    if (!account?.access_token) {
-        logger.warn('No Strava account found for user', { userId });
+            error: err instanceof Error ? err.message : String(err),
+        });
         return null;
     }
-
-    // Decrypt the access token (fail closed on decryption failure)
-    let accessToken: string | null = tryDecryptOrPlaintext(account.access_token, 'access', userId);
-    if (!accessToken) {
-        logger.warn('Failed to decrypt Strava access token', { userId });
-        return null;
-    }
-
-    // Check if token needs refresh (with 5 min buffer)
-    const now = Math.floor(Date.now() / 1000);
-    if (account.expires_at && account.expires_at < now + 300) {
-        // Import refreshStravaToken dynamically to avoid circular dependency
-        const { refreshStravaToken } = await import('@/lib/strava/oauth');
-        accessToken = await refreshStravaToken(userId);
-        if (!accessToken) {
-            logger.warn('Failed to refresh Strava token for weight fetch', { userId });
-            return null;
-        }
-    }
-
-    await rateLimiter.checkAndWait();
-
-    const response = await fetch(`${STRAVA_API_BASE}/athlete`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-    });
-
-    if (!response.ok) {
-        logger.warn('Failed to fetch Strava athlete for weight', { status: response.status, userId });
-        return null;
-    }
-
-    const athlete: StravaAthleteProfile = await response.json();
-
-    // Strava returns weight in kg, may be null or undefined
-    return athlete.weight ?? null;
 }

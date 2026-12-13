@@ -49,6 +49,7 @@ export type ChatMessageCountAggregateOutputType = {
   userId: number
   role: number
   content: number
+  metadata: number
   createdAt: number
   activityId: number
   sessionId: number
@@ -81,6 +82,7 @@ export type ChatMessageCountAggregateInputType = {
   userId?: true
   role?: true
   content?: true
+  metadata?: true
   createdAt?: true
   activityId?: true
   sessionId?: true
@@ -164,6 +166,7 @@ export type ChatMessageGroupByOutputType = {
   userId: string
   role: string
   content: string
+  metadata: runtime.JsonValue | null
   createdAt: Date
   activityId: string | null
   sessionId: string | null
@@ -195,6 +198,7 @@ export type ChatMessageWhereInput = {
   userId?: Prisma.StringFilter<"ChatMessage"> | string
   role?: Prisma.StringFilter<"ChatMessage"> | string
   content?: Prisma.StringFilter<"ChatMessage"> | string
+  metadata?: Prisma.JsonNullableFilter<"ChatMessage">
   createdAt?: Prisma.DateTimeFilter<"ChatMessage"> | Date | string
   activityId?: Prisma.StringNullableFilter<"ChatMessage"> | string | null
   sessionId?: Prisma.StringNullableFilter<"ChatMessage"> | string | null
@@ -208,6 +212,7 @@ export type ChatMessageOrderByWithRelationInput = {
   userId?: Prisma.SortOrder
   role?: Prisma.SortOrder
   content?: Prisma.SortOrder
+  metadata?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   activityId?: Prisma.SortOrderInput | Prisma.SortOrder
   sessionId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -224,6 +229,7 @@ export type ChatMessageWhereUniqueInput = Prisma.AtLeast<{
   userId?: Prisma.StringFilter<"ChatMessage"> | string
   role?: Prisma.StringFilter<"ChatMessage"> | string
   content?: Prisma.StringFilter<"ChatMessage"> | string
+  metadata?: Prisma.JsonNullableFilter<"ChatMessage">
   createdAt?: Prisma.DateTimeFilter<"ChatMessage"> | Date | string
   activityId?: Prisma.StringNullableFilter<"ChatMessage"> | string | null
   sessionId?: Prisma.StringNullableFilter<"ChatMessage"> | string | null
@@ -237,6 +243,7 @@ export type ChatMessageOrderByWithAggregationInput = {
   userId?: Prisma.SortOrder
   role?: Prisma.SortOrder
   content?: Prisma.SortOrder
+  metadata?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   activityId?: Prisma.SortOrderInput | Prisma.SortOrder
   sessionId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -253,6 +260,7 @@ export type ChatMessageScalarWhereWithAggregatesInput = {
   userId?: Prisma.StringWithAggregatesFilter<"ChatMessage"> | string
   role?: Prisma.StringWithAggregatesFilter<"ChatMessage"> | string
   content?: Prisma.StringWithAggregatesFilter<"ChatMessage"> | string
+  metadata?: Prisma.JsonNullableWithAggregatesFilter<"ChatMessage">
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ChatMessage"> | Date | string
   activityId?: Prisma.StringNullableWithAggregatesFilter<"ChatMessage"> | string | null
   sessionId?: Prisma.StringNullableWithAggregatesFilter<"ChatMessage"> | string | null
@@ -262,6 +270,7 @@ export type ChatMessageCreateInput = {
   id?: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activity?: Prisma.ActivityCreateNestedOneWithoutChatMessageInput
   session?: Prisma.ChatSessionCreateNestedOneWithoutMessagesInput
@@ -273,6 +282,7 @@ export type ChatMessageUncheckedCreateInput = {
   userId: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activityId?: string | null
   sessionId?: string | null
@@ -282,6 +292,7 @@ export type ChatMessageUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activity?: Prisma.ActivityUpdateOneWithoutChatMessageNestedInput
   session?: Prisma.ChatSessionUpdateOneWithoutMessagesNestedInput
@@ -293,6 +304,7 @@ export type ChatMessageUncheckedUpdateInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activityId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -303,6 +315,7 @@ export type ChatMessageCreateManyInput = {
   userId: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activityId?: string | null
   sessionId?: string | null
@@ -312,6 +325,7 @@ export type ChatMessageUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -320,6 +334,7 @@ export type ChatMessageUncheckedUpdateManyInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activityId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -340,6 +355,7 @@ export type ChatMessageCountOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   role?: Prisma.SortOrder
   content?: Prisma.SortOrder
+  metadata?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   activityId?: Prisma.SortOrder
   sessionId?: Prisma.SortOrder
@@ -495,6 +511,7 @@ export type ChatMessageCreateWithoutUserInput = {
   id?: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activity?: Prisma.ActivityCreateNestedOneWithoutChatMessageInput
   session?: Prisma.ChatSessionCreateNestedOneWithoutMessagesInput
@@ -504,6 +521,7 @@ export type ChatMessageUncheckedCreateWithoutUserInput = {
   id?: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activityId?: string | null
   sessionId?: string | null
@@ -543,6 +561,7 @@ export type ChatMessageScalarWhereInput = {
   userId?: Prisma.StringFilter<"ChatMessage"> | string
   role?: Prisma.StringFilter<"ChatMessage"> | string
   content?: Prisma.StringFilter<"ChatMessage"> | string
+  metadata?: Prisma.JsonNullableFilter<"ChatMessage">
   createdAt?: Prisma.DateTimeFilter<"ChatMessage"> | Date | string
   activityId?: Prisma.StringNullableFilter<"ChatMessage"> | string | null
   sessionId?: Prisma.StringNullableFilter<"ChatMessage"> | string | null
@@ -552,6 +571,7 @@ export type ChatMessageCreateWithoutActivityInput = {
   id?: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   session?: Prisma.ChatSessionCreateNestedOneWithoutMessagesInput
   user: Prisma.UserCreateNestedOneWithoutChatMessagesInput
@@ -562,6 +582,7 @@ export type ChatMessageUncheckedCreateWithoutActivityInput = {
   userId: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   sessionId?: string | null
 }
@@ -596,6 +617,7 @@ export type ChatMessageCreateWithoutSessionInput = {
   id?: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activity?: Prisma.ActivityCreateNestedOneWithoutChatMessageInput
   user: Prisma.UserCreateNestedOneWithoutChatMessagesInput
@@ -606,6 +628,7 @@ export type ChatMessageUncheckedCreateWithoutSessionInput = {
   userId: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activityId?: string | null
 }
@@ -640,6 +663,7 @@ export type ChatMessageCreateManyUserInput = {
   id?: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activityId?: string | null
   sessionId?: string | null
@@ -649,6 +673,7 @@ export type ChatMessageUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activity?: Prisma.ActivityUpdateOneWithoutChatMessageNestedInput
   session?: Prisma.ChatSessionUpdateOneWithoutMessagesNestedInput
@@ -658,6 +683,7 @@ export type ChatMessageUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activityId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -667,6 +693,7 @@ export type ChatMessageUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activityId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -677,6 +704,7 @@ export type ChatMessageCreateManyActivityInput = {
   userId: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   sessionId?: string | null
 }
@@ -685,6 +713,7 @@ export type ChatMessageUpdateWithoutActivityInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   session?: Prisma.ChatSessionUpdateOneWithoutMessagesNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutChatMessagesNestedInput
@@ -695,6 +724,7 @@ export type ChatMessageUncheckedUpdateWithoutActivityInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
@@ -704,6 +734,7 @@ export type ChatMessageUncheckedUpdateManyWithoutActivityInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessionId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
@@ -713,6 +744,7 @@ export type ChatMessageCreateManySessionInput = {
   userId: string
   role: string
   content: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Date | string
   activityId?: string | null
 }
@@ -721,6 +753,7 @@ export type ChatMessageUpdateWithoutSessionInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activity?: Prisma.ActivityUpdateOneWithoutChatMessageNestedInput
   user?: Prisma.UserUpdateOneRequiredWithoutChatMessagesNestedInput
@@ -731,6 +764,7 @@ export type ChatMessageUncheckedUpdateWithoutSessionInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activityId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
@@ -740,6 +774,7 @@ export type ChatMessageUncheckedUpdateManyWithoutSessionInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   content?: Prisma.StringFieldUpdateOperationsInput | string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   activityId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
@@ -751,6 +786,7 @@ export type ChatMessageSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   userId?: boolean
   role?: boolean
   content?: boolean
+  metadata?: boolean
   createdAt?: boolean
   activityId?: boolean
   sessionId?: boolean
@@ -764,6 +800,7 @@ export type ChatMessageSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   userId?: boolean
   role?: boolean
   content?: boolean
+  metadata?: boolean
   createdAt?: boolean
   activityId?: boolean
   sessionId?: boolean
@@ -777,6 +814,7 @@ export type ChatMessageSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   userId?: boolean
   role?: boolean
   content?: boolean
+  metadata?: boolean
   createdAt?: boolean
   activityId?: boolean
   sessionId?: boolean
@@ -790,12 +828,13 @@ export type ChatMessageSelectScalar = {
   userId?: boolean
   role?: boolean
   content?: boolean
+  metadata?: boolean
   createdAt?: boolean
   activityId?: boolean
   sessionId?: boolean
 }
 
-export type ChatMessageOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "role" | "content" | "createdAt" | "activityId" | "sessionId", ExtArgs["result"]["chatMessage"]>
+export type ChatMessageOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "role" | "content" | "metadata" | "createdAt" | "activityId" | "sessionId", ExtArgs["result"]["chatMessage"]>
 export type ChatMessageInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   activity?: boolean | Prisma.ChatMessage$activityArgs<ExtArgs>
   session?: boolean | Prisma.ChatMessage$sessionArgs<ExtArgs>
@@ -824,6 +863,7 @@ export type $ChatMessagePayload<ExtArgs extends runtime.Types.Extensions.Interna
     userId: string
     role: string
     content: string
+    metadata: runtime.JsonValue | null
     createdAt: Date
     activityId: string | null
     sessionId: string | null
@@ -1257,6 +1297,7 @@ export interface ChatMessageFieldRefs {
   readonly userId: Prisma.FieldRef<"ChatMessage", 'String'>
   readonly role: Prisma.FieldRef<"ChatMessage", 'String'>
   readonly content: Prisma.FieldRef<"ChatMessage", 'String'>
+  readonly metadata: Prisma.FieldRef<"ChatMessage", 'Json'>
   readonly createdAt: Prisma.FieldRef<"ChatMessage", 'DateTime'>
   readonly activityId: Prisma.FieldRef<"ChatMessage", 'String'>
   readonly sessionId: Prisma.FieldRef<"ChatMessage", 'String'>

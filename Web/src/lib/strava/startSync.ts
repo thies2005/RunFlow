@@ -1,3 +1,4 @@
+import { StravaRateLimitError } from './rateLimit';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logging/logger';
@@ -27,7 +28,7 @@ export async function startStravaSync(userId: string, requestedRange: unknown, a
         if (elapsed < AUTO_SYNC_THRESHOLD_MS) return { status: 'skipped' as const, ...progress };
         if (elapsed < AUTOMATIC_CATCH_UP_MS) {
             const webhookWorked = await prisma.stravaWebhookJob.findFirst({
-                where: { userId, completedAt: { gte: new Date(Date.now() - RECENT_WEBHOOK_MS) } },
+                where: { userId, attempts: { lt: 8 }, completedAt: { gte: new Date(Date.now() - RECENT_WEBHOOK_MS) } },
                 select: { version: true },
             });
             if (webhookWorked) return { status: 'skipped' as const, ...progress };
@@ -47,10 +48,10 @@ export async function startStravaSync(userId: string, requestedRange: unknown, a
     return { ...progress, status: 'started' as const, syncInProgress: true };
 }
 
-async function runSyncRequest(userId: string, range: string, token: string, recovering = false) {
+async function runSyncRequest(userId: string, range: string, token: string, attempts = 0) {
     await runWithStravaSyncLease(userId, token, async assertLease => {
         await invalidateUserDashboardCache(userId);
-        const result = await syncUserActivities(userId, range, assertLease, recovering);
+        const result = await syncUserActivities(userId, range, assertLease, attempts > 0);
         if (result.syncedActivityIds.length) {
             try {
                 await enqueueFeedbackJobsForActivities(userId, result.syncedActivityIds);
@@ -58,7 +59,7 @@ async function runSyncRequest(userId: string, range: string, token: string, reco
                 logger.error('Failed to enqueue feedback after Strava sync', { userId, error: String(error) });
             }
         }
-    }, error => error instanceof StravaFitnessRebuildError);
+    }, error => attempts < 7 && (error instanceof StravaFitnessRebuildError || error instanceof StravaRateLimitError));
 }
 
 // The cron worker replays requests interrupted by a restart or left with an
@@ -67,15 +68,16 @@ export async function recoverStravaSyncRequests() {
     const expired = await prisma.user.findMany({
         where: {
             stravaSyncRange: { not: null },
+            AND: [{ OR: [{ stravaRetryAt: null }, { stravaRetryAt: { lte: new Date() } }] }],
             OR: [{ stravaSyncExpiresAt: null }, { stravaSyncExpiresAt: { lte: new Date() } }],
         },
-        select: { id: true, stravaSyncRange: true },
+        select: { id: true, stravaSyncRange: true, stravaSyncAttempts: true },
         orderBy: { stravaSyncExpiresAt: 'asc' },
         take: 8,
     });
-    await Promise.allSettled(expired.map(async ({ id, stravaSyncRange: range }) => {
+    await Promise.allSettled(expired.map(async ({ id, stravaSyncRange: range, stravaSyncAttempts }) => {
         if (range === null) return;
         const token = await acquireStravaSync(id, { range, resume: true });
-        if (token) runBackgroundTask(() => runSyncRequest(id, range, token, true));
+        if (token) runBackgroundTask(() => runSyncRequest(id, range, token, stravaSyncAttempts + 1));
     }));
 }

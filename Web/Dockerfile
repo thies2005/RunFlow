@@ -20,15 +20,13 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --prefer-offline --no-audit --no-fund
 
 # Prisma generate needs DATABASE_URL in prisma.config.ts but doesn't connect.
-# Dummy default is fine; the real URL is provided at runtime by the container env.
-ARG DATABASE_URL=postgresql://localhost:5432/dummy
-ENV DATABASE_URL=$DATABASE_URL
+# Pass a dummy URL inline so no real DATABASE_URL build arg or secret is baked into image layers.
 ENV CHECKPOINT_DISABLE=1
 
 # Copy Prisma schema and config before full source tree so Prisma generation is cached across code edits
 COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
-RUN npx prisma generate
+RUN DATABASE_URL="postgresql://localhost:5432/dummy" npx prisma generate
 
 # Stage Prisma CLI and its transitive runtime dependencies for migrator in runner
 RUN node -e ' \
@@ -55,7 +53,6 @@ ARG NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ARG HOSTNAME
 ARG PORT
-ARG REDIS_URL
 
 COPY . .
 

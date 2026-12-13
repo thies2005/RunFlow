@@ -49,6 +49,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Foreground service that drives [RecordingController] while a workout is in progress:
@@ -65,6 +66,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val stopping = AtomicBoolean(false)
 
     private val stepListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent?) {
@@ -117,6 +119,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         if (activation != container.activationId) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_START -> {
+                stopping.set(false)
                 val workoutId = intent.getStringExtra(EXTRA_WORKOUT_ID)
                 val autoPause = intent.getBooleanExtra(EXTRA_AUTO_PAUSE, true)
                 val voice = intent.getBooleanExtra(EXTRA_VOICE, true)
@@ -134,8 +137,9 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                         Triple(w, smooth, parsedSteps)
                     }
                     controller.gpsSmoothingEnabled = smoothing
+                    if (stopping.get()) return@launch
                     controller.start(workout, resolvedSteps = steps)
-                    if (sportType != "WORKOUT") startGps()
+                    if (controller.state.value.sportType != "WORKOUT") startGps()
                     startStepSensor()
                     startTicker()
                     collectVoice()
@@ -145,12 +149,17 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             ACTION_RESUME -> controller.resume()
             ACTION_LAP -> controller.onLapPressed()
             ACTION_STOP -> {
-                scope.launch { saveAndStop() }
+                if (stopping.compareAndSet(false, true)) {
+                    scope.launch { saveAndStop() }
+                }
             }
             ACTION_DISCARD -> {
-                scope.launch {
-                    controller.reset()
-                    stopSelf()
+                if (stopping.compareAndSet(false, true)) {
+                    scope.launch {
+                        stopGps()
+                        controller.reset()
+                        stopSelf()
+                    }
                 }
             }
             else -> if (controller.state.value.status == RecStatus.IDLE) stopSelf()
@@ -336,21 +345,25 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
     }
 
     private suspend fun saveAndStop() {
-        val s = controller.state.value
-        if (s.isSaveable()) {
-            val profile = container.repository.profileOnce()
-            val entity = buildActivity(
-                s, profile.thresholdPaceSecPerKm, profile.weightKg,
-                profile.hrMax, profile.hrRest,
-            )
-            container.repository.saveActivity(entity)
-            s.workoutId?.let { container.repository.completeWorkout(it, entity.id) }
-            controller.lastSavedActivityId = entity.id
-            // Upload opportunistically; if offline the outbox keeps it queued.
-            com.runflow2.app.data.sync.SyncWorker.syncNow(this, container.activationId)
+        stopGps()
+        try {
+            val s = controller.state.value
+            if (s.isSaveable()) {
+                val profile = container.repository.profileOnce()
+                val entity = buildActivity(
+                    s, profile.thresholdPaceSecPerKm, profile.weightKg,
+                    profile.hrMax, profile.hrRest,
+                )
+                container.repository.saveActivity(entity)
+                s.workoutId?.let { container.repository.completeWorkout(it, entity.id) }
+                controller.lastSavedActivityId = entity.id
+                // Upload opportunistically; if offline the outbox keeps it queued.
+                com.runflow2.app.data.sync.SyncWorker.syncNow(this, container.activationId)
+            }
+        } finally {
+            controller.reset()
+            stopSelf()
         }
-        controller.reset()
-        stopSelf()
     }
 
     private fun buildActivity(

@@ -171,9 +171,15 @@ export function getMemoryUsage(): { usedMB: number; totalMB: number; percentage:
     let containerLimitMB = 8192;
     try {
         if (process.env.NODE_OPTIONS) {
-            const match = process.env.NODE_OPTIONS.match(/--max-old-space-size=(\d+)/);
-            if (match) {
-                containerLimitMB = parseInt(match[1], 10);
+            const matches = Array.from(
+                process.env.NODE_OPTIONS.matchAll(/--max-old-space-size(?:=|\s+)(\d+)/g)
+            );
+            const lastMatch = matches[matches.length - 1];
+            if (lastMatch) {
+                const parsed = parseInt(lastMatch[1], 10);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                    containerLimitMB = parsed;
+                }
             }
         }
     } catch {}

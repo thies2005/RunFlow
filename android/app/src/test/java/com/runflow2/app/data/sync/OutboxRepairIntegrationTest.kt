@@ -219,14 +219,15 @@ class OutboxRepairIntegrationTest {
         assertEquals(0, db.syncQueueDao().pendingCount())
     }
 
-    @Test fun `real transport failure charges retry and stops the drain`() = runBlocking {
+    @Test fun `real transport failure marks retryable without burning retry budget and stops the drain`() = runBlocking {
         seedLinkedUpdate()
         seedActivityCreate()
         queue(SyncManager.TYPE_WORKOUT_DELETE, "other", """{"goalId":"goal"}""")
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-        manager.pushPendingNow("offline")
+        val result = manager.pushPendingNow("offline")
+        assertTrue(result.retryable)
         assertEquals(1, server.requestCount)
-        assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_CREATE, "local-activity").single().retryCount)
+        assertEquals(0, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_CREATE, "local-activity").single().retryCount)
         assertEquals(0, db.syncQueueDao().pendingFor(SyncManager.TYPE_WORKOUT_UPDATE, "linked").single().retryCount)
     }
 

@@ -322,6 +322,7 @@ object PlanFitExporter {
             fun emitNode(node: StepNode) {
                 when (node) {
                     is RepeatGroup -> {
+                        if (node.steps.isEmpty()) return
                         val times = node.times.coerceAtLeast(1)
                         if (times <= 1) {
                             for (child in node.steps) {
@@ -332,9 +333,11 @@ object PlanFitExporter {
 
                         if (node.setRest != null) {
                             if (times == 2) {
+                                val startIndex = descriptors.size
                                 for (child in node.steps) {
                                     emitNode(child)
                                 }
+                                if (descriptors.size == startIndex) return
                                 emitSetRest(node.setRest)
                                 for (child in node.steps) {
                                     emitNode(child)
@@ -344,6 +347,7 @@ object PlanFitExporter {
                                 for (child in node.steps) {
                                     emitNode(child)
                                 }
+                                if (descriptors.size == startIndex) return
                                 emitSetRest(node.setRest)
                                 descriptors.add(
                                     StepDescriptor(
@@ -366,6 +370,7 @@ object PlanFitExporter {
                             for (child in node.steps) {
                                 emitNode(child)
                             }
+                            if (descriptors.size == startIndex) return
                             descriptors.add(
                                 StepDescriptor(
                                     name = node.label ?: "Repeat",
@@ -418,10 +423,12 @@ object PlanFitExporter {
                 mainTargetType = TARGET_SPEED
                 mainTargetLow = (1_000_000.0 / paceMax.coerceAtLeast(paceMin)).roundToInt().toLong()
                 mainTargetHigh = (1_000_000.0 / paceMin).roundToInt().toLong()
-            } else if (hrMin > 0) {
+            } else if (hrMin > 0 || hrMax > 0) {
                 mainTargetType = TARGET_HEART_RATE
-                mainTargetLow = (hrMin + 100).toLong()
-                mainTargetHigh = (hrMax + 100).toLong()
+                val lowHr = (if (hrMin > 0) hrMin else hrMax).coerceIn(1, 255)
+                val highHr = (if (hrMax > 0) hrMax else lowHr).coerceIn(lowHr, 255)
+                mainTargetLow = (lowHr + 100).toLong()
+                mainTargetHigh = (highHr + 100).toLong()
             } else if (hrZone > 0) {
                 mainTargetType = TARGET_HEART_RATE
                 mainTargetVal = hrZone.toLong()
@@ -538,13 +545,23 @@ object PlanFitExporter {
         val dataOut = ByteArrayOutputStream()
 
         fun writeFixedString(str: String, len: Int) {
-            val bytes = str.toByteArray(Charsets.UTF_8)
-            for (i in 0 until len) {
-                if (i < bytes.size && i < len - 1) {
-                    dataOut.write(bytes[i].toInt())
-                } else {
-                    dataOut.write(0)
-                }
+            if (len <= 0) return
+            val maxBytes = len - 1
+            val outBytes = ByteArray(maxBytes)
+            var written = 0
+            var idx = 0
+            while (idx < str.length && written < maxBytes) {
+                val cp = str.codePointAt(idx)
+                val charCount = Character.charCount(cp)
+                val cpBytes = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8)
+                if (written + cpBytes.size > maxBytes) break
+                System.arraycopy(cpBytes, 0, outBytes, written, cpBytes.size)
+                written += cpBytes.size
+                idx += charCount
+            }
+            dataOut.write(outBytes, 0, written)
+            for (i in written until len) {
+                dataOut.write(0)
             }
         }
 

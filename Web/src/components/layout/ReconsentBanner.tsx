@@ -1,12 +1,19 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { CheckCircle, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
 export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
+    const pathname = usePathname();
+    const isPolicyPage =
+        pathname === '/terms' ||
+        pathname?.startsWith('/terms/') ||
+        pathname === '/privacy' ||
+        pathname?.startsWith('/privacy/');
     const { data: session, status } = useSession();
     const [needsConsent, setNeedsConsent] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -112,10 +119,34 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
 
     if (loading || !needsConsent) return null;
 
+    if (isPolicyPage) {
+        return (
+            <div className="fixed inset-x-0 bottom-0 z-50 px-4 py-3 pb-safe bg-background-secondary border-t border-line shadow-lg">
+                <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-sm text-foreground">
+                        <Shield className="w-4 h-4 text-accent-orange shrink-0" />
+                        <span>Reviewing policy details. Return to complete your consent.</span>
+                    </div>
+                    <Link
+                        href="/"
+                        className="bg-accent-orange hover:bg-accent-orange/90 text-white text-xs font-medium py-2 px-4 rounded-md transition-colors"
+                    >
+                        Return to RunFlow
+                    </Link>
+                </div>
+            </div>
+        );
+    }
+
     const allAccepted = termsAccepted && privacyAccepted && healthAccepted && ageAccepted;
 
     return (
-        <div className="fixed inset-x-0 bottom-0 z-50 p-4 pb-safe bg-background-secondary border-y border-line animate-slide-up">
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Important Legal Update (GDPR Compliance)"
+            className="fixed inset-x-0 bottom-0 z-50 p-4 pb-safe bg-background-secondary border-y border-line animate-slide-up"
+        >
             <div className="max-w-4xl mx-auto">
                 <div className="flex flex-col md:flex-row gap-6 items-start md:items-center">
 
@@ -137,7 +168,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                             <div className="relative flex items-start pt-0.5">
                                 <input type="checkbox" className="peer sr-only" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} />
                                 <div className="w-5 h-5 rounded-sm border border-line-strong peer-focus:border-accent-orange peer-checked:bg-accent-orange peer-checked:border-accent-orange transition-colors flex items-center justify-center">
-                                    <svg className="w-3.5 h-3.5 text-white opacity-0 peer-checked:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                                    <svg className={`w-3.5 h-3.5 text-white transition-opacity ${termsAccepted ? 'opacity-100' : 'opacity-0'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3" aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                                     </svg>
                                 </div>
@@ -151,7 +182,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                             <div className="relative flex items-start pt-0.5">
                                 <input type="checkbox" className="peer sr-only" checked={privacyAccepted} onChange={(e) => setPrivacyAccepted(e.target.checked)} />
                                 <div className="w-5 h-5 rounded-sm border border-line-strong peer-focus:border-accent-orange peer-checked:bg-accent-orange peer-checked:border-accent-orange transition-colors flex items-center justify-center">
-                                    <svg className="w-3.5 h-3.5 text-white opacity-0 peer-checked:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                                    <svg className={`w-3.5 h-3.5 text-white transition-opacity ${privacyAccepted ? 'opacity-100' : 'opacity-0'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3" aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                                     </svg>
                                 </div>
@@ -165,7 +196,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                             <div className="relative flex items-start pt-0.5">
                                 <input type="checkbox" className="peer sr-only" checked={healthAccepted} onChange={(e) => setHealthAccepted(e.target.checked)} />
                                 <div className="w-5 h-5 rounded-sm border border-line-strong peer-focus:border-accent-orange peer-checked:bg-accent-orange peer-checked:border-accent-orange transition-colors flex items-center justify-center">
-                                    <svg className="w-3.5 h-3.5 text-white opacity-0 peer-checked:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                                    <svg className={`w-3.5 h-3.5 text-white transition-opacity ${healthAccepted ? 'opacity-100' : 'opacity-0'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3" aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                                     </svg>
                                 </div>
@@ -179,7 +210,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                             <div className="relative flex items-start pt-0.5">
                                 <input type="checkbox" className="peer sr-only" checked={ageAccepted} onChange={(e) => setAgeAccepted(e.target.checked)} />
                                 <div className="w-5 h-5 rounded-sm border border-line-strong peer-focus:border-accent-orange peer-checked:bg-accent-orange peer-checked:border-accent-orange transition-colors flex items-center justify-center">
-                                    <svg className="w-3.5 h-3.5 text-white opacity-0 peer-checked:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                                    <svg className={`w-3.5 h-3.5 text-white transition-opacity ${ageAccepted ? 'opacity-100' : 'opacity-0'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3" aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                                     </svg>
                                 </div>

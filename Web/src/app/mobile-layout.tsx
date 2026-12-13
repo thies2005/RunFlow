@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -111,12 +112,85 @@ function MobileChatPane({
         onIncrementResetKey();
     }, [sessionId, router, onIncrementResetKey]);
 
+    useEffect(() => {
+        if (!isSidebarOpen && !isTelemetryOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                if (isTelemetryOpen) setIsTelemetryOpen(false);
+                else if (isSidebarOpen) onCloseSidebar();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isSidebarOpen, isTelemetryOpen, onCloseSidebar]);
+
     const handleSelectPlaybook = useCallback((prompt: string) => {
         setIsTelemetryOpen(false);
         setAutoSendQueued(true);
         setQueuedPrompt(prompt);
         onIncrementResetKey();
     }, [onIncrementResetKey]);
+
+    const historyDrawer = isSidebarOpen ? (
+        <div
+            className="fixed inset-0 z-[60] flex"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chat history"
+        >
+            <div className="fixed inset-0 bg-black/50" onClick={onCloseSidebar} />
+            <aside className="relative z-10 w-[280px] max-w-[85vw] bg-background-secondary h-full border-r border-line flex flex-col">
+                <div className="flex items-center justify-between px-3 py-2.5 border-b border-line shrink-0">
+                    <span className="text-xs font-semibold text-foreground">Chat history</span>
+                    <button
+                        type="button"
+                        aria-label="Close chat history"
+                        onClick={onCloseSidebar}
+                        className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                    >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                </div>
+                <div className="flex-1 min-h-0">
+                    <ChatSidebar
+                        isAiPending={isAiPending}
+                        sessionId={sessionId}
+                        onCloseMobile={onCloseSidebar}
+                        onNewChat={handleNewChat}
+                    />
+                </div>
+            </aside>
+        </div>
+    ) : null;
+
+    const telemetryDrawer = isTelemetryOpen ? (
+        <div
+            className="fixed inset-0 z-[60] flex justify-end"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Athlete telemetry"
+        >
+            <div className="fixed inset-0 bg-black/50" onClick={() => setIsTelemetryOpen(false)} />
+            <aside className="relative z-10 w-[300px] max-w-[88vw] bg-background-secondary h-full border-l border-line flex flex-col">
+                <div className="flex items-center justify-between px-4 py-2.5 border-b border-line shrink-0">
+                    <span className="text-xs font-semibold text-foreground">Athlete telemetry</span>
+                    <button
+                        type="button"
+                        aria-label="Close athlete telemetry"
+                        onClick={() => setIsTelemetryOpen(false)}
+                        className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                    >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                </div>
+                <CoachContextRail
+                    isAiPending={isAiPending}
+                    onSelectPrompt={handleSelectPlaybook}
+                    className="flex flex-1 min-h-0 border-l-0"
+                />
+            </aside>
+        </div>
+    ) : null;
 
     return (
         <div className="flex flex-col h-full w-full bg-background overflow-hidden">
@@ -154,55 +228,8 @@ function MobileChatPane({
                     </Link>
                 </div>
             </div>
-            {isSidebarOpen && (
-                <div className="fixed inset-0 z-[60] flex">
-                    <div className="fixed inset-0 bg-black/50" onClick={onCloseSidebar} />
-                    <aside className="relative z-10 w-[280px] max-w-[85vw] bg-background-secondary h-full border-r border-line flex flex-col">
-                        <div className="flex items-center justify-between px-3 py-2.5 border-b border-line shrink-0">
-                            <span className="text-xs font-semibold text-foreground">Chat history</span>
-                            <button
-                                type="button"
-                                aria-label="Close chat history"
-                                onClick={onCloseSidebar}
-                                className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
-                            >
-                                <X className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                        </div>
-                        <div className="flex-1 min-h-0">
-                            <ChatSidebar
-                                isAiPending={isAiPending}
-                                sessionId={sessionId}
-                                onCloseMobile={onCloseSidebar}
-                                onNewChat={handleNewChat}
-                            />
-                        </div>
-                    </aside>
-                </div>
-            )}
-            {isTelemetryOpen && (
-                <div className="fixed inset-0 z-[60] flex justify-end">
-                    <div className="fixed inset-0 bg-black/50" onClick={() => setIsTelemetryOpen(false)} />
-                    <aside className="relative z-10 w-[300px] max-w-[88vw] bg-background-secondary h-full border-l border-line flex flex-col">
-                        <div className="flex items-center justify-between px-4 py-2.5 border-b border-line shrink-0">
-                            <span className="text-xs font-semibold text-foreground">Athlete telemetry</span>
-                            <button
-                                type="button"
-                                aria-label="Close athlete telemetry"
-                                onClick={() => setIsTelemetryOpen(false)}
-                                className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
-                            >
-                                <X className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                        </div>
-                        <CoachContextRail
-                            isAiPending={isAiPending}
-                            onSelectPrompt={handleSelectPlaybook}
-                            className="flex flex-1 min-h-0 border-l-0"
-                        />
-                    </aside>
-                </div>
-            )}
+            {historyDrawer && (typeof document !== 'undefined' ? createPortal(historyDrawer, document.body) : historyDrawer)}
+            {telemetryDrawer && (typeof document !== 'undefined' ? createPortal(telemetryDrawer, document.body) : telemetryDrawer)}
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
                 <AiChat
                     key={chatResetKey}

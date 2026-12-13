@@ -92,6 +92,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
 
     useEffect(() => {
         setMounted(true);
+        const controller = new AbortController();
         if (activity) {
             const inferredType: WorkoutType =
                 activity.trainingType ||
@@ -114,41 +115,54 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
 
             const fetchCyclingSettings = async () => {
                 try {
-                    const res = await fetch('/api/settings/cycling');
+                    const res = await fetch('/api/settings/cycling', { signal: controller.signal });
                     if (res.ok) {
                         const data = await res.json();
-                        setCyclingSettings({
-                            weightKg: data.weightKg ?? null,
-                            ftpWatts: data.ftpWatts ?? data.eFtpWatts ?? null,
-                        });
+                        if (!controller.signal.aborted) {
+                            setCyclingSettings({
+                                weightKg: data.weightKg ?? null,
+                                ftpWatts: data.ftpWatts ?? data.eFtpWatts ?? null,
+                            });
+                        }
                     }
                 } catch (error) {
-                    console.error('Failed to fetch cycling settings:', error);
+                    if (!controller.signal.aborted) {
+                        console.error('Failed to fetch cycling settings:', error);
+                    }
                 }
             };
-            
+
             const fetchFeedback = async () => {
                 setIsLoadingFeedback(true);
                 setFeedbackError(null);
                 try {
-                    const res = await fetch(`/api/ai/activity-feedback?activityId=${activity.id}`);
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data.feedback) {
-                            setAiFeedback(data.feedback);
-                        }
+                    const res = await fetch(`/api/ai/activity-feedback?activityId=${activity.id}`, {
+                        signal: controller.signal,
+                    });
+                    if (!res.ok) {
+                        throw new Error('Could not load AI feedback.');
+                    }
+                    const data = await res.json();
+                    if (!controller.signal.aborted && data.feedback) {
+                        setAiFeedback(data.feedback);
                     }
                 } catch (error) {
-                    console.error('Failed to fetch AI feedback:', error);
+                    if (!controller.signal.aborted) {
+                        console.error('Failed to fetch AI feedback:', error);
+                        setFeedbackError('Could not load AI feedback.');
+                    }
                 } finally {
-                    setIsLoadingFeedback(false);
+                    if (!controller.signal.aborted) {
+                        setIsLoadingFeedback(false);
+                    }
                 }
             };
-            
+
             fetchCyclingSettings();
             fetchFeedback();
         }
         return () => {
+            controller.abort();
             document.body.style.overflow = 'unset';
         };
     }, [activity]);

@@ -128,6 +128,7 @@ export function RepeatGroupCard({
                         type="button"
                         disabled={isFirst}
                         onClick={onMoveUp}
+                        aria-label="Move repeat block up"
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary disabled:opacity-30"
                         title="Move Up"
                     >
@@ -137,6 +138,7 @@ export function RepeatGroupCard({
                         type="button"
                         disabled={isLast}
                         onClick={onMoveDown}
+                        aria-label="Move repeat block down"
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary disabled:opacity-30"
                         title="Move Down"
                     >
@@ -145,6 +147,7 @@ export function RepeatGroupCard({
                     <button
                         type="button"
                         onClick={onDuplicate}
+                        aria-label="Duplicate repeat block"
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary"
                         title="Duplicate Block"
                     >
@@ -153,6 +156,7 @@ export function RepeatGroupCard({
                     <button
                         type="button"
                         onClick={onDelete}
+                        aria-label="Delete repeat block"
                         className="p-1 rounded text-foreground-muted hover:text-negative hover:bg-negative/10"
                         title="Delete Block"
                     >

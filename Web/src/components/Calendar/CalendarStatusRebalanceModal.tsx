@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useId, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
 import { X, CalendarRange, Trash2, RefreshCw, Check, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -181,7 +182,7 @@ export function CalendarStatusRebalanceModal({
         }
     }
 
-    return (
+    const modalContent = (
         <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
             role="dialog"
@@ -376,4 +377,10 @@ export function CalendarStatusRebalanceModal({
             </div>
         </div>
     );
+
+    if (typeof document !== 'undefined') {
+        return createPortal(modalContent, document.body);
+    }
+
+    return modalContent;
 }

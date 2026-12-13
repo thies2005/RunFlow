@@ -2,7 +2,7 @@
 
 import { calendarDate } from '@/lib/plans/calendar-date';
 
-import React, { useCallback, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
     Plus,
@@ -82,7 +82,15 @@ function DraggableWorkoutItem({
         <div
             ref={setNodeRef}
             style={style}
+            role="button"
+            tabIndex={0}
             onClick={onClick}
+            onKeyDown={(e) => {
+                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onClick(e as unknown as React.MouseEvent);
+                }
+            }}
             className={`flex flex-wrap min-w-0 max-w-full items-center gap-1.5 px-2 py-1 rounded-md text-xs cursor-pointer select-none transition-all ${
                 isSelected
                     ? `${colors.bg} ring-1 ring-foreground-muted`
@@ -191,6 +199,7 @@ function DroppableDayRow({
             <button
                 type="button"
                 onClick={() => onAddWorkout(day)}
+                aria-label="Add workout"
                 className="ml-auto p-1 rounded text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary sm:opacity-0 group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-all shrink-0"
                 title="Add workout"
             >
@@ -220,6 +229,15 @@ export function WorkoutListPanel({
     const [scaleFactor, setScaleFactor] = useState(1.0);
     const [overwriteOnPaste, setOverwriteOnPaste] = useState(false);
     const [showPasteModal, setShowPasteModal] = useState(false);
+
+    useEffect(() => {
+        if (!showPasteModal) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setShowPasteModal(false);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [showPasteModal]);
 
     const sensors = useSensors(
         useSensor(PointerSensor, {
@@ -587,7 +605,15 @@ export function WorkoutListPanel({
 
             {/* Paste Week Modal with Scaling */}
             {showPasteModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Paste Week to Week ${week.weekNumber}`}
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setShowPasteModal(false);
+                    }}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+                >
                     <div className="bg-background-secondary border border-line rounded-md p-4 max-w-sm w-full space-y-3">
                         <div className="flex items-center justify-between">
                             <h3 className="text-xs font-semibold text-foreground">
@@ -595,6 +621,7 @@ export function WorkoutListPanel({
                             </h3>
                             <button
                                 type="button"
+                                aria-label="Close paste modal"
                                 onClick={() => setShowPasteModal(false)}
                                 className="text-foreground-muted hover:text-foreground"
                             >

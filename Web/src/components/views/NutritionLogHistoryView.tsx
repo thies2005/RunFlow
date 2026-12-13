@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
-import { X, Calendar, Trash2, Edit2, Loader2, Check, Bookmark } from 'lucide-react';
+import { X, Calendar, Trash2, Edit2, Loader2, Check, Bookmark, AlertCircle } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
@@ -48,16 +49,21 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
         if (!isOpen) return;
         window.history.pushState({ modal: 'NutritionHistory' }, '');
         const handlePopState = () => onClose();
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
         window.addEventListener('popstate', handlePopState);
+        window.addEventListener('keydown', handleKeyDown);
         return () => {
             window.removeEventListener('popstate', handlePopState);
+            window.removeEventListener('keydown', handleKeyDown);
             if (window.history.state?.modal === 'NutritionHistory') {
                 window.history.back();
             }
         };
     }, [isOpen, onClose]);
 
-    const { data: historyGroups, isLoading } = useQuery({
+    const { data: historyGroups, isLoading, isError, refetch } = useQuery({
         queryKey: ['nutrition-history', userId],
         queryFn: async () => {
             const res = await fetch(`/api/health/nutrition/log/history`);
@@ -165,8 +171,16 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
     // Convert grouped dates object to an array and sort descending
     const sortedDates = historyGroups ? Object.keys(historyGroups).sort((a, b) => b.localeCompare(a)) : [];
 
-    return (
-        <div className="fixed inset-0 z-[100] flex flex-col bg-black/60 sm:items-center sm:justify-center">
+    const modalContent = (
+        <div
+            className="fixed inset-0 z-[100] flex flex-col bg-black/60 sm:items-center sm:justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Food History"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) onClose();
+            }}
+        >
             <div className="bg-background-secondary border border-line w-full max-w-md h-full sm:h-auto sm:max-h-[90vh] sm:rounded-md flex flex-col overflow-hidden animate-in slide-in-from-bottom">
                 {/* Header */}
                 <div className="flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] border-b border-line shrink-0">
@@ -174,7 +188,12 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
                         <Calendar className="w-5 h-5 text-negative" />
                         <h2 className="text-lg font-semibold text-foreground">Food History</h2>
                     </div>
-                    <button onClick={onClose} className="p-2 -mr-2 text-foreground-muted hover:text-foreground transition-colors rounded-full hover:bg-background-tertiary">
+                    <button
+                        type="button"
+                        aria-label="Close food history"
+                        onClick={onClose}
+                        className="p-2 -mr-2 text-foreground-muted hover:text-foreground transition-colors rounded-full hover:bg-background-tertiary"
+                    >
                         <X className="w-5 h-5" />
                     </button>
                 </div>
@@ -183,6 +202,19 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
                     {isLoading ? (
                         <div className="flex items-center justify-center py-12">
                             <Loader2 className="w-6 h-6 animate-spin text-foreground-muted" />
+                        </div>
+                    ) : isError ? (
+                        <div className="rounded-md border border-negative/30 bg-negative/10 p-6 text-center space-y-3 my-4">
+                            <AlertCircle className="w-8 h-8 text-negative mx-auto" />
+                            <p className="text-sm font-medium text-foreground">Could not load food history</p>
+                            <p className="text-xs text-foreground-muted">Please check your connection and try again.</p>
+                            <button
+                                type="button"
+                                onClick={() => void refetch()}
+                                className="px-4 py-2 text-xs font-semibold rounded-md bg-negative text-white hover:bg-negative/90 transition-colors"
+                            >
+                                Retry
+                            </button>
                         </div>
                     ) : sortedDates.length === 0 ? (
                         <div className="text-center py-12">
@@ -349,4 +381,10 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
             </div>
         </div>
     );
+
+    if (typeof document !== 'undefined') {
+        return createPortal(modalContent, document.body);
+    }
+
+    return modalContent;
 }

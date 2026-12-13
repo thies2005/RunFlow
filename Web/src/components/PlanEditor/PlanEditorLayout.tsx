@@ -233,7 +233,7 @@ function EditorContent({
 
     const handleWorkoutUpdate = useCallback(
         (updatedWorkout: Workout) => {
-            setSelectedWorkout(updatedWorkout);
+            setSelectedWorkout((prev) => (prev && prev.id === updatedWorkout.id ? updatedWorkout : prev));
             queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
         },
         [goalId, queryClient]
@@ -248,21 +248,24 @@ function EditorContent({
 
     const handleUpdatePhaseBlocks = useCallback(
         async (updatedBlocks: PhaseBlock[]) => {
+            const previousBlocks = currentPhaseBlocks;
             setCurrentPhaseBlocks(updatedBlocks);
             try {
                 // Update goal phaseBlocks via PATCH
-                await fetch(`/api/plan-advanced/${goalId}`, {
+                const res = await fetch(`/api/plan-advanced/${goalId}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ phaseBlocks: updatedBlocks }),
                 });
+                if (!res.ok) throw new Error('Failed to save phase blocks');
                 toast.success('Phase blocks updated');
                 queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
             } catch {
+                setCurrentPhaseBlocks(previousBlocks);
                 toast.error('Failed to save phase blocks');
             }
         },
-        [goalId, queryClient]
+        [goalId, queryClient, currentPhaseBlocks]
     );
 
     const getGuidedTip = useCallback(

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { X, Save, Bookmark, Loader2, Minus, Plus, ChefHat, Flame, ArrowLeft } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -166,21 +167,38 @@ export function FoodScanResultView({ isOpen, result, onClose, onLogSuccess }: Pr
         }
     };
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, onClose]);
+
     if (!isOpen) return null;
 
-    return (
-        <div className="fixed inset-0 z-[100] flex flex-col bg-black/60 sm:items-center sm:justify-center">
+    const modalContent = (
+        <div
+            className="fixed inset-0 z-[100] flex flex-col bg-black/60 sm:items-center sm:justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Meal Breakdown"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) onClose();
+            }}
+        >
             <div className="bg-background-secondary border border-line w-full max-w-md h-full sm:h-auto sm:max-h-[90vh] sm:rounded-md flex flex-col overflow-hidden animate-in slide-in-from-bottom">
                 {/* Header */}
                 <div className="flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] border-b border-line shrink-0">
                     <div className="flex items-center gap-2">
-                        <button onClick={onClose} className="p-1 -ml-2 text-foreground-muted hover:text-foreground">
+                        <button type="button" aria-label="Back" onClick={onClose} className="p-1 -ml-2 text-foreground-muted hover:text-foreground">
                             <ArrowLeft className="w-5 h-5" />
                         </button>
                         <ChefHat className="w-5 h-5 text-workout-tempo" />
                         <h2 className="text-lg font-semibold text-foreground">Meal Breakdown</h2>
                     </div>
-                    <button onClick={onClose} className="p-2 -mr-2 text-foreground-muted hover:text-foreground">
+                    <button type="button" aria-label="Close meal breakdown" onClick={onClose} className="p-2 -mr-2 text-foreground-muted hover:text-foreground">
                         <X className="w-5 h-5" />
                     </button>
                 </div>
@@ -254,6 +272,8 @@ export function FoodScanResultView({ isOpen, result, onClose, onLogSuccess }: Pr
                                     <div className="flex items-center gap-2">
                                         <span className="text-[11px] text-foreground-muted">Portion:</span>
                                         <button
+                                            type="button"
+                                            aria-label={`Decrease portion for ${item.name}`}
                                             onClick={() => adjustMultiplier(index, -0.5)}
                                             className="w-6 h-6 rounded-full bg-glass-bg flex items-center justify-center hover:bg-background-tertiary transition-colors"
                                         >
@@ -263,6 +283,8 @@ export function FoodScanResultView({ isOpen, result, onClose, onLogSuccess }: Pr
                                             {multipliers[index]}x
                                         </span>
                                         <button
+                                            type="button"
+                                            aria-label={`Increase portion for ${item.name}`}
                                             onClick={() => adjustMultiplier(index, 0.5)}
                                             className="w-6 h-6 rounded-full bg-glass-bg flex items-center justify-center hover:bg-background-tertiary transition-colors"
                                         >
@@ -349,4 +371,10 @@ export function FoodScanResultView({ isOpen, result, onClose, onLogSuccess }: Pr
             </div>
         </div>
     );
+
+    if (typeof document !== 'undefined') {
+        return createPortal(modalContent, document.body);
+    }
+
+    return modalContent;
 }

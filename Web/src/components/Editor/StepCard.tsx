@@ -165,6 +165,8 @@ export function StepCard({
                     <button
                         type="button"
                         onClick={() => setExpanded(!expanded)}
+                        aria-label="Toggle step options"
+                        aria-expanded={expanded}
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary"
                         title="Toggle options"
                     >
@@ -174,6 +176,7 @@ export function StepCard({
                         type="button"
                         disabled={isFirst}
                         onClick={onMoveUp}
+                        aria-label="Move step up"
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary disabled:opacity-30"
                         title="Move Up"
                     >
@@ -183,6 +186,7 @@ export function StepCard({
                         type="button"
                         disabled={isLast}
                         onClick={onMoveDown}
+                        aria-label="Move step down"
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary disabled:opacity-30"
                         title="Move Down"
                     >
@@ -191,6 +195,7 @@ export function StepCard({
                     <button
                         type="button"
                         onClick={onDuplicate}
+                        aria-label="Duplicate step"
                         className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary"
                         title="Duplicate Step"
                     >
@@ -199,6 +204,7 @@ export function StepCard({
                     <button
                         type="button"
                         onClick={onDelete}
+                        aria-label="Delete step"
                         className="p-1 rounded text-foreground-muted hover:text-negative hover:bg-negative/10"
                         title="Delete Step"
                     >

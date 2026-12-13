@@ -179,20 +179,17 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
     const [showStructuredEditor, setShowStructuredEditor] = useState(true);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isDirtyRef = useRef(false);
-
-    useEffect(() => {
-        setForm({
-            ...workout,
-            sport: workout.sport || resolveWorkoutSport(workout.workoutType, workout.sport),
-        });
-        isDirtyRef.current = false;
-        setSaveState('idle');
-        setShowDeleteConfirm(false);
-    }, [workout.id]);
+    const currentWorkoutIdRef = useRef(workout.id);
+    const latestFormRef = useRef<Workout>(form);
+    latestFormRef.current = form;
 
     const updateField = useCallback((field: keyof Workout, value: any) => {
         isDirtyRef.current = true;
-        setForm((prev) => ({ ...prev, [field]: value }));
+        setForm((prev) => {
+            const next = { ...prev, [field]: value };
+            latestFormRef.current = next;
+            return next;
+        });
     }, []);
 
     const effectiveSport = useMemo(() => {
@@ -215,27 +212,77 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
     }, [form.targetPace, paceZoneOptions]);
 
     const saveMutation = useMutation({
-        mutationFn: async (data: Partial<Workout>) => {
-            const res = await fetch(`/api/plan-advanced/${goalId}/workouts/${workout.id}`, {
+        mutationFn: async ({ workoutId, patch }: { workoutId: string; patch: Partial<Workout> }) => {
+            const res = await fetch(`/api/plan-advanced/${goalId}/workouts/${workoutId}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(data),
+                body: JSON.stringify(patch),
             });
             if (!res.ok) throw new Error('Save failed');
             return res.json();
         },
-        onMutate: () => setSaveState('saving'),
-        onSuccess: (data) => {
-            setSaveState('saved');
-            onUpdate(data.workout ?? { ...workout, ...form });
-            queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
-            setTimeout(() => setSaveState('idle'), 2000);
+        onMutate: ({ workoutId }) => {
+            if (savedTimerRef.current) {
+                clearTimeout(savedTimerRef.current);
+                savedTimerRef.current = null;
+            }
+            if (workoutId === currentWorkoutIdRef.current) {
+                setSaveState('saving');
+            }
         },
-        onError: () => {
-            setSaveState('idle');
+        onSuccess: (data, { workoutId, patch }) => {
+            queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
+            if (workoutId === currentWorkoutIdRef.current) {
+                onUpdate(data.workout ?? { ...latestFormRef.current, ...patch, id: workoutId });
+                if (!isDirtyRef.current) {
+                    setSaveState('saved');
+                    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+                    savedTimerRef.current = setTimeout(() => {
+                        savedTimerRef.current = null;
+                        if (workoutId === currentWorkoutIdRef.current && !isDirtyRef.current) {
+                            setSaveState('idle');
+                        }
+                    }, 2000);
+                }
+            }
+        },
+        onError: (_err, { workoutId }) => {
+            if (workoutId === currentWorkoutIdRef.current) {
+                setSaveState('idle');
+            }
             toast.error('Failed to save workout');
         },
     });
+    const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const saveMutationRef = useRef(saveMutation);
+    saveMutationRef.current = saveMutation;
+
+    const flushPendingSave = useCallback(() => {
+        if (debounceRef.current) {
+            clearTimeout(debounceRef.current);
+            debounceRef.current = null;
+        }
+        if (!isDirtyRef.current) return;
+        isDirtyRef.current = false;
+        const { id: _ignoredId, ...patch } = latestFormRef.current;
+        saveMutationRef.current.mutate({ workoutId: currentWorkoutIdRef.current, patch });
+    }, []);
+
+    useEffect(() => {
+        if (currentWorkoutIdRef.current !== workout.id) {
+            flushPendingSave();
+            currentWorkoutIdRef.current = workout.id;
+        }
+        const nextForm: Workout = {
+            ...workout,
+            sport: workout.sport || resolveWorkoutSport(workout.workoutType, workout.sport),
+        };
+        latestFormRef.current = nextForm;
+        setForm(nextForm);
+        isDirtyRef.current = false;
+        setSaveState('idle');
+        setShowDeleteConfirm(false);
+    }, [workout.id, flushPendingSave]);
 
     const deleteMutation = useMutation({
         mutationFn: async () => {
@@ -245,7 +292,19 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
             if (!res.ok) throw new Error('Delete failed');
             return res.json();
         },
+        onMutate: () => {
+            if (debounceRef.current) {
+                clearTimeout(debounceRef.current);
+                debounceRef.current = null;
+            }
+            isDirtyRef.current = false;
+        },
         onSuccess: () => {
+            if (debounceRef.current) {
+                clearTimeout(debounceRef.current);
+                debounceRef.current = null;
+            }
+            isDirtyRef.current = false;
             toast.success('Workout deleted');
             queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
             onClose();
@@ -257,19 +316,26 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
 
     useEffect(() => {
         return () => {
-            if (debounceRef.current) clearTimeout(debounceRef.current);
+            if (savedTimerRef.current) {
+                clearTimeout(savedTimerRef.current);
+                savedTimerRef.current = null;
+            }
+            flushPendingSave();
         };
-    }, []);
+    }, [flushPendingSave]);
 
     const triggerAutoSave = useCallback(() => {
         if (!isDirtyRef.current) return;
         if (debounceRef.current) clearTimeout(debounceRef.current);
+        const targetWorkoutId = currentWorkoutIdRef.current;
         debounceRef.current = setTimeout(() => {
-            if (!isDirtyRef.current) return;
-            const { id, ...patch } = form;
-            void saveMutation.mutate(patch);
+            debounceRef.current = null;
+            if (!isDirtyRef.current || targetWorkoutId !== currentWorkoutIdRef.current) return;
+            isDirtyRef.current = false;
+            const { id: _ignoredId, ...patch } = latestFormRef.current;
+            saveMutationRef.current.mutate({ workoutId: targetWorkoutId, patch });
         }, 600);
-    }, [form, saveMutation]);
+    }, []);
 
     useEffect(() => {
         if (isDirtyRef.current) {
@@ -278,10 +344,14 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
     }, [form, triggerAutoSave]);
 
     const handleManualSave = useCallback(() => {
-        if (debounceRef.current) clearTimeout(debounceRef.current);
-        const { id, ...patch } = form;
-        void saveMutation.mutate(patch);
-    }, [form, saveMutation]);
+        if (debounceRef.current) {
+            clearTimeout(debounceRef.current);
+            debounceRef.current = null;
+        }
+        isDirtyRef.current = false;
+        const { id: _ignoredId, ...patch } = latestFormRef.current;
+        saveMutationRef.current.mutate({ workoutId: currentWorkoutIdRef.current, patch });
+    }, []);
 
     // Handle Structured Steps Update & Auto-sync summaries
     const handleStructuredChange = useCallback(
@@ -341,6 +411,7 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                     )}
                     <button
                         type="button"
+                        aria-label="Close workout editor"
                         onClick={onClose}
                         className="p-1 rounded-md text-foreground-muted hover:text-foreground-secondary hover:bg-background-tertiary transition-colors"
                     >

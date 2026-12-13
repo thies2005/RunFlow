@@ -11,6 +11,7 @@ import kotlin.math.min
  */
 enum class AdaptationMode {
     REDUCE,
+    SWAP_TO_EASY,
     RESCHEDULE,
 }
 

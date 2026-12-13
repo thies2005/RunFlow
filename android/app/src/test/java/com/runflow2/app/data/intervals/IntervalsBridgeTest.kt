@@ -161,15 +161,15 @@ class IntervalsBridgeTest {
     fun `formatWorkoutForIntervals renders StructuredWorkoutV2 and builds idempotent payload`() {
         val structured = StructuredWorkoutV2(
             steps = listOf(
-                StructuredStep(kind = "warmup", label = "Warmup", duration = Duration.Time(600), target = Target.Power(ftpPercent = 60)),
+                StructuredStep(kind = "warmup", label = "Warmup", duration = Duration.Time(600), target = Target.Power(ftpPercent = 60.0)),
                 RepeatGroup(
                     times = 4,
                     steps = listOf(
-                        StructuredStep(kind = "work", label = "Threshold", duration = Duration.Time(480), target = Target.Power(ftpPercent = 100)),
+                        StructuredStep(kind = "work", label = "Threshold", duration = Duration.Time(480), target = Target.Power(ftpPercent = 100.0)),
                     ),
                     setRest = Duration.Time(180),
                 ),
-                StructuredStep(kind = "cooldown", label = "Cooldown", duration = Duration.Time(600), target = Target.Power(ftpPercent = 55)),
+                StructuredStep(kind = "cooldown", label = "Cooldown", duration = Duration.Time(600), target = Target.Power(ftpPercent = 55.0)),
             ),
         )
         val workout = WorkoutEntity(
@@ -198,5 +198,43 @@ class IntervalsBridgeTest {
         assertTrue(payload.description.contains("- Recovery 3m\n\n- Cooldown 10m 55%"))
         assertNotNull(IntervalsDirectApi.basicAuthHeader("secret-key"))
         assertTrue(IntervalsDirectApi.basicAuthHeader("secret-key").startsWith("Basic "))
+    }
+
+    @Test
+    fun `formatWorkoutForIntervals preserves maxBpm-only HR and omits setRest when times is 1`() {
+        val structured = StructuredWorkoutV2(
+            steps = listOf(
+                StructuredStep(
+                    kind = "work",
+                    label = "Cap HR",
+                    duration = Duration.Time(600),
+                    target = Target.Hr(maxBpm = 155.0),
+                ),
+                RepeatGroup(
+                    times = 1,
+                    steps = listOf(
+                        StructuredStep(kind = "work", label = "Single", duration = Duration.Distance(400.0)),
+                    ),
+                    setRest = Duration.Time(90),
+                ),
+            ),
+        )
+        val workout = WorkoutEntity(
+            id = "wk-43",
+            goalId = "g1",
+            scheduledDate = 1_796_889_600_000L,
+            scheduledDateLocal = "2026-12-10",
+            workoutType = "EASY",
+            sport = "RUN",
+            description = "HR Cap",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(StructuredWorkoutV2.serializer(), structured),
+            phase = "BUILD",
+            targetDistanceKm = null,
+            targetPaceSecPerKm = null,
+            targetDurationSec = null,
+        )
+        val desc = IntervalsMapping.formatWorkoutForIntervals(workout)
+        assertTrue(desc.contains("- Cap HR 10m 155bpm HR"))
+        assertFalse(desc.contains("- Recovery"))
     }
 }

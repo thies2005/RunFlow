@@ -116,7 +116,10 @@ class RunFlowRepository(
     fun workoutMoveStates(goalId: String): Flow<List<WorkoutMoveState>> = workoutMoves.states(goalId)
 
     suspend fun moveWorkout(workoutId: String, date: LocalDate): WorkoutMoveResult =
-        workoutMoves.move(workoutId, date).also { notifyWorkoutMove(it) }
+        workoutMoves.move(workoutId, date).also {
+            if (it is WorkoutMoveResult.Saved) workoutDao.byId(workoutId)?.goalId?.let { gid -> settings?.clearRejectedLocalGoalId(gid) }
+            notifyWorkoutMove(it)
+        }
 
     /**
      * Records the day the user confirmed for a workout whose legacy date was
@@ -124,7 +127,10 @@ class RunFlowRepository(
      * Move on such a row is refused until this has happened.
      */
     suspend fun confirmWorkoutDate(workoutId: String, date: LocalDate): WorkoutMoveResult =
-        workoutMoves.confirmDate(workoutId, date).also { notifyWorkoutMove(it) }
+        workoutMoves.confirmDate(workoutId, date).also {
+            if (it is WorkoutMoveResult.Saved) workoutDao.byId(workoutId)?.goalId?.let { gid -> settings?.clearRejectedLocalGoalId(gid) }
+            notifyWorkoutMove(it)
+        }
 
     /** Plan writes of this goal that the server set aside until they carry revisions (HTTP 428). */
     fun revisionRequiredEdits(goalId: String): Flow<List<RevisionRequiredEdit>> =
@@ -145,7 +151,10 @@ class RunFlowRepository(
         }
 
     suspend fun undoWorkoutMove(goalId: String, workoutId: String, snapshotId: Long): WorkoutMoveResult =
-        workoutMoves.undo(goalId, workoutId, snapshotId).also { notifyWorkoutMove(it) }
+        workoutMoves.undo(goalId, workoutId, snapshotId).also {
+            if (it is WorkoutMoveResult.Saved) settings?.clearRejectedLocalGoalId(goalId)
+            notifyWorkoutMove(it)
+        }
 
     suspend fun resolveWorkoutMoveConflict(
         conflict: WorkoutMoveConflict,
@@ -191,7 +200,7 @@ class RunFlowRepository(
 
     private suspend fun queueProfileUpdate(profile: ProfileEntity? = null): Boolean = db.withTransaction {
         val s = settings?.settingsOnce() ?: return@withTransaction false
-        if (!authStore.state.value.loggedIn || !s.connectionEnabled || !s.uploadPlansEnabled) return@withTransaction false
+        if (!authStore.state.value.loggedIn || !s.uploadPlansEnabled) return@withTransaction false
         val updated = profile ?: profileOnce()
         val payload = Api.json.encodeToString(
             com.runflow2.app.data.net.UpdateProfileRequest.serializer(),
@@ -424,7 +433,7 @@ class RunFlowRepository(
 
     suspend fun deleteActivity(id: String) {
         val a = activityDao.byId(id) ?: return
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.let { it.connectionEnabled && it.uploadActivitiesEnabled } == true) {
+        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true) {
             val pendingCreates = syncQueueDao.pendingFor(SyncManager.TYPE_ACTIVITY_CREATE, id)
             db.withTransaction {
                 pendingCreates.forEach { syncQueueDao.markCompleted(it.id) }
@@ -472,7 +481,7 @@ class RunFlowRepository(
             trainingType = resolvedTraining,
             updatedAt = System.currentTimeMillis(),
         )
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.let { it.connectionEnabled && it.uploadActivitiesEnabled } == true && a.serverId != null) {
+        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true && a.serverId != null) {
             val payload = buildJsonObject {
                 put("activityId", a.serverId!!)
                 put("name", name)
@@ -713,6 +722,7 @@ class RunFlowRepository(
             planSnapshotDao.delete(snapshot.id)
             Triple(plan.updates.size, plan.reinstates.size, plan.removals.size)
         } ?: return false
+        if (goal?.isLocalOnly == true) settings?.clearRejectedLocalGoalId(goalId)
         AppLog.i("Plan", "undo on goal $goalId: ${stats.first} update(s), ${stats.second} reinstated, ${stats.third} removed")
         onMutationCommitted?.invoke("undo_last_edit")
         return true
@@ -762,6 +772,7 @@ class RunFlowRepository(
                 queueWorkoutUpdate(edit, current, linkedId, includeSchedule = changeSchedule)
             }
         }
+        settings?.clearRejectedLocalGoalId(w.goalId)
         onMutationCommitted?.invoke("workout_edit")
     }
 
@@ -809,6 +820,7 @@ class RunFlowRepository(
                 entityType = SyncManager.TYPE_WORKOUT_UPDATE,
                 localId = workout.id,
                 payloadJson = Api.json.encodeToString(serializer, request),
+                idempotencyKey = "workout-edit-${java.util.UUID.randomUUID()}",
             )
         )
     }
@@ -917,6 +929,21 @@ class RunFlowRepository(
                 )
                 persistWorkoutEdit(adapted)
             }
+            AdaptationMode.SWAP_TO_EASY -> {
+                val newDistance = w.targetDistanceKm?.let { (it * 0.75 * 10).roundToInt() / 10.0 }
+                val newDuration = w.targetDurationSec?.let { (it * 0.75).roundToInt() }
+                val updatedDesc = if (w.description.startsWith("[Swapped to Easy]")) w.description else "[Swapped to Easy] ${w.description}"
+                val adapted = w.copy(
+                    workoutType = "EASY",
+                    webWorkoutType = w.webWorkoutType?.let { "EASY" },
+                    targetDistanceKm = newDistance,
+                    targetDurationSec = newDuration,
+                    description = updatedDesc,
+                    // Server API restricts adaptationType enum to REDUCE | RESCHEDULE.
+                    adaptationType = "REDUCE",
+                )
+                persistWorkoutEdit(adapted)
+            }
             AdaptationMode.RESCHEDULE -> {
                 val allWorkouts = workoutDao.forGoal(w.goalId)
                 val newDate = findRescheduleDate(w, allWorkouts)
@@ -957,14 +984,14 @@ class RunFlowRepository(
      * Matches pending workouts across the last 30 days through next 7 days against
      * activities, setting suggestedActivityId when diffRatio <= 0.60. Never marks completed.
      */
-    suspend fun matchWorkoutsWithActivities() {
+    suspend fun matchWorkoutsWithActivities(): Int {
         val now = System.currentTimeMillis()
         val windowStart = now - 30 * 86_400_000L
         val windowEnd = now + 7 * 86_400_000L
         val pending = workoutDao.pendingBetween(windowStart, windowEnd)
-        if (pending.isEmpty()) return
+        if (pending.isEmpty()) return 0
         val activities = activityDao.betweenStart(windowStart - 86_400_000L, windowEnd + 86_400_000L)
-        if (activities.isEmpty()) return
+        if (activities.isEmpty()) return 0
 
         val activeGoal = goalDao.observeActive().first()
         val allGoalWorkouts = if (activeGoal != null) workoutDao.forGoal(activeGoal.id) else emptyList()
@@ -981,12 +1008,17 @@ class RunFlowRepository(
         }
 
         val updated = WorkoutMatcher.matchWorkouts(pending, activities, claimedActivityIds)
+        var pairedCount = 0
         db.withTransaction {
             for (w in updated) {
                 val current = workoutDao.byId(w.id) ?: continue
-                if (current == pending.firstOrNull { it.id == w.id }) workoutDao.upsert(w)
+                if (current == pending.firstOrNull { it.id == w.id }) {
+                    workoutDao.upsert(w)
+                    pairedCount++
+                }
             }
         }
+        return pairedCount
     }
 
     /**
@@ -1025,6 +1057,7 @@ class RunFlowRepository(
         )
         if (goal == null || goal.isLocalOnly || !authStore.state.value.loggedIn) {
             workoutDao.upsert(entity)
+            if (goal?.isLocalOnly == true) settings?.clearRejectedLocalGoalId(goalId)
         } else {
             val payload = Api.json.encodeToString(
                 com.runflow2.app.data.net.WorkoutCreatePayload.serializer(),
@@ -1052,6 +1085,7 @@ class RunFlowRepository(
      * attempted creates so sync can delete a workout whose response was lost.
      */
     suspend fun deleteWorkout(id: String) {
+        var removedGoalId: String? = null
         val removed = db.withTransaction {
             val w = workoutDao.byId(id) ?: return@withTransaction false
             if (workoutMoves.hasActiveEdit(id)) return@withTransaction false
@@ -1059,9 +1093,13 @@ class RunFlowRepository(
             val goal = goalDao.byId(w.goalId)
             if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) queueWorkoutRemoval(w)
             workoutDao.delete(id)
+            removedGoalId = w.goalId
             true
         }
-        if (removed) onMutationCommitted?.invoke("delete_workout")
+        if (removed) {
+            removedGoalId?.let { settings?.clearRejectedLocalGoalId(it) }
+            onMutationCommitted?.invoke("delete_workout")
+        }
     }
 
     /** Called inside the same transaction that removes the local workout. */
@@ -1111,7 +1149,10 @@ class RunFlowRepository(
             planSnapshotDao.deleteAllForGoal(id)
             true
         }
-        if (deleted) onMutationCommitted?.invoke("delete_goal")
+        if (deleted) {
+            settings?.clearRejectedLocalGoalId(id)
+            onMutationCommitted?.invoke("delete_goal")
+        }
     }
 
     suspend fun completeGoal(id: String) {
@@ -1135,6 +1176,7 @@ class RunFlowRepository(
         } else {
             goalDao.complete(id, System.currentTimeMillis())
         }
+        settings?.clearRejectedLocalGoalId(id)
         onMutationCommitted?.invoke("complete_goal")
     }
 
@@ -1282,6 +1324,7 @@ class RunFlowRepository(
         val goal = goalDao.byId(goalId) ?: return@withContext UploadResult.Skipped
         if (!policy.mayUploadLocalPlan(goal.createdAt)) return@withContext UploadResult.Skipped
         if (!goal.isLocalOnly) return@withContext UploadResult.Skipped
+        if (goalId in policy.rejectedLocalGoalIds) return@withContext UploadResult.Skipped
         val workouts = workoutDao.forGoal(goalId)
         if (workouts.isEmpty()) return@withContext UploadResult.Skipped // server rejects empty plans
         // Rows written before canonical days existed still travel as the
@@ -1304,10 +1347,12 @@ class RunFlowRepository(
         } catch (e: HttpException) {
             if (e.code() == 401 || e.code() == 429) throw e
             if (e.code() in 400..499 && e.code() != 408 && e.code() != 429) {
-                // Permanent rejection (bad payload, auth): retrying can never
-                // succeed. The plan stays local and un-mapped; a later sync
-                // may still upload it once whatever caused the rejection is
-                // fixed (e.g. re-login).
+                // Permanent rejection (e.g. 400/422, excluding auth 403): persist the
+                // rejected goalId so subsequent sync cycles stop retrying until the
+                // user edits the plan or re-authenticates.
+                if (e.code() != 403) {
+                    settings?.addRejectedLocalGoalId(goalId)
+                }
                 AppLog.e("Plan", "plan upload rejected: HTTP ${e.code()}", e)
                 return@withContext UploadResult.Rejected(e.code())
             }
@@ -1365,6 +1410,7 @@ class RunFlowRepository(
             remap.reQueued.forEach { syncQueueDao.insert(it) }
             uploadedCount = fresh.size
         }
+        settings?.clearRejectedLocalGoalId(goalId)
         AppLog.i("Plan", "plan '${goal.name}' uploaded ($uploadedCount workouts) → ${response.goalId}")
         UploadResult.Success(response.goalId, uploadedCount)
     }

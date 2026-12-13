@@ -119,14 +119,22 @@ fun RecordScreen(
 
     var pendingStart by remember { mutableStateOf(false) }
     fun startSession() {
-        RecordingService.start(context, container.activationId, container.recording.pendingWorkoutId, settings.autoPause, settings.voiceCoach)
+        RecordingService.start(
+            context,
+            container.activationId,
+            container.recording.pendingWorkoutId,
+            settings.autoPause,
+            settings.voiceCoach,
+            container.recording.selectedSportType,
+        )
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { _ ->
         hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (pendingStart && hasLocation) startSession()
+        val isIndoorWorkout = container.recording.selectedSportType == "WORKOUT" && container.recording.pendingWorkoutId == null
+        if (pendingStart && (hasLocation || isIndoorWorkout)) startSession()
         pendingStart = false
     }
     fun closeFinish() {
@@ -145,10 +153,12 @@ fun RecordScreen(
     }
 
     fun begin() {
-        val want = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        )
+        val isIndoorWorkout = container.recording.selectedSportType == "WORKOUT" && container.recording.pendingWorkoutId == null
+        val want = mutableListOf<String>()
+        if (!isIndoorWorkout) {
+            want.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            want.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
         if (Build.VERSION.SDK_INT >= 29) want.add(Manifest.permission.ACTIVITY_RECOGNITION)
         if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing = want.filter {
@@ -169,7 +179,7 @@ fun RecordScreen(
             onStart = ::begin,
         )
 
-        RecStatus.COUNTDOWN -> CountdownOverlay(seconds = rec.countdownRemaining)
+        RecStatus.COUNTDOWN -> CountdownOverlay(seconds = rec.countdownRemaining, sportType = rec.sportType)
 
         RecStatus.RUNNING, RecStatus.PAUSED -> RecordRunning(
             rec = rec,
@@ -248,7 +258,7 @@ private fun RecordIdle(
                         Text("Record")
                         Text(
                             when (selectedSport) {
-                                "WORKOUT" -> "Strength session · location required"
+                                "WORKOUT" -> "Indoor strength · timer & session tracking"
                                 "SWIM" -> "Outdoor swim · GPS route"
                                 else -> "${Format.activityNoun(selectedSport).replaceFirstChar { it.uppercase() }} recording · outdoor GPS"
                             },
@@ -269,7 +279,7 @@ private fun RecordIdle(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (!hasLocation) {
+            if (!hasLocation && selectedSport != "WORKOUT") {
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -413,7 +423,14 @@ private fun RecordIdle(
 }
 
 @Composable
-private fun CountdownOverlay(seconds: Int) {
+private fun CountdownOverlay(seconds: Int, sportType: String = "RUN") {
+    val noun = when (sportType.uppercase()) {
+        "RIDE", "VIRTUAL_RIDE" -> "ride"
+        "SWIM" -> "swim"
+        "WALK" -> "walk"
+        "WORKOUT", "STRENGTH" -> "workout"
+        else -> "run"
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -428,7 +445,7 @@ private fun CountdownOverlay(seconds: Int) {
                 color = Color.White,
             )
             Text(
-                "Starting your run",
+                "Starting your $noun",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White.copy(alpha = 0.80f),
             )
@@ -447,11 +464,16 @@ private fun RecordRunning(
     Column(
         Modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .systemBarsPadding(),
     ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         // header row: name + GPS chip
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -659,23 +681,47 @@ private fun RecordRunning(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        }
 
-        // Full-width primary action keeps exercise controls readable at large text sizes.
-        Button(onClick = onPauseResume, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Icon(if (rec.status == RecStatus.RUNNING) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (rec.status == RecStatus.RUNNING) "Pause" else "Resume", maxLines = 1)
-        }
-        androidx.compose.material3.OutlinedButton(onClick = onLap, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Icon(Icons.Outlined.Flag, null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (rec.steps.isNotEmpty() && rec.activeStepIndex < rec.steps.size) "Lap / Next" else "Lap", maxLines = 1)
-        }
-        androidx.compose.material3.OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Icon(Icons.Outlined.Stop, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Finish", maxLines = 1)
+        // Pinned bottom action bar keeps Pause/Lap/Finish always accessible without scrolling.
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(onClick = onPauseResume, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                    Icon(if (rec.status == RecStatus.RUNNING) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (rec.status == RecStatus.RUNNING) "Pause" else "Resume", maxLines = 1)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onLap,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    ) {
+                        Icon(Icons.Outlined.Flag, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (rec.steps.isNotEmpty() && rec.activeStepIndex < rec.steps.size) "Lap / Next" else "Lap", maxLines = 1)
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    ) {
+                        Icon(Icons.Outlined.Stop, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Finish", maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }

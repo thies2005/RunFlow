@@ -51,6 +51,20 @@ function sanitizeShellArg(value: string, fieldName: string): string {
   return value
 }
 
+export function isValidBackupFilename(
+  filename: string,
+  options?: { allowDump?: boolean }
+): boolean {
+  if (!filename || typeof filename !== 'string') return false
+  if (filename.startsWith('.') || filename.includes('..')) return false
+  if (!/^[A-Za-z0-9._-]+$/.test(filename)) return false
+  const lower = filename.toLowerCase()
+  const allowedExtensions = options?.allowDump
+    ? ['.sql', '.sql.gz', '.dump']
+    : ['.sql', '.sql.gz']
+  return allowedExtensions.some(ext => lower.endsWith(ext))
+}
+
 function parseDatabaseUrl(): { host: string; port: string; user: string; pass: string; name: string } | null {
   const dbUrl = process.env.DATABASE_URL
   if (!dbUrl) {
@@ -161,8 +175,8 @@ export function assertSafeSqlContent(content: string): void {
     | { kind: 'CODE' }
     | { kind: 'LINE_COMMENT' }
     | { kind: 'BLOCK_COMMENT'; depth: number }
-    | { kind: 'SINGLE_QUOTE'; escapeBackslash: boolean }
-    | { kind: 'DOUBLE_QUOTE' }
+    | { kind: 'SINGLE_QUOTE'; escapeBackslash: boolean; buf: string }
+    | { kind: 'DOUBLE_QUOTE'; buf: string }
     | { kind: 'DOLLAR_QUOTE'; tag: string }
 
   let state: LexState = { kind: 'CODE' }
@@ -171,11 +185,53 @@ export function assertSafeSqlContent(content: string): void {
   const checkStatement = (stmt: string, currentLine: number) => {
     const normalized = stmt.replace(/\s+/g, ' ').trim()
     if (!normalized) return
+
+    // Reject COPY ... FROM/TO PROGRAM
     if (/\b(?:FROM|TO)\s+PROGRAM\b/i.test(normalized)) {
       throw new Error(`Rejected unsafe COPY PROGRAM clause in backup at line ${currentLine}`)
     }
-    if (/^\s*COPY\b[\s\S]*?\bFROM\s+stdin\b/i.test(normalized)) {
-      pendingCopyStdin = true
+
+    // Reject SET standard_conforming_strings unless set to on/true/1
+    const scsMatch = normalized.match(
+      /^\s*SET\s+(?:(?:SESSION|LOCAL)\s+)?['"]?standard_conforming_strings['"]?\s*(?:=|TO)\s*(.+)$/i
+    )
+    if (scsMatch) {
+      const rawVal = scsMatch[1].trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase()
+      if (rawVal !== 'on' && rawVal !== 'true' && rawVal !== '1') {
+        throw new Error(`Rejected unsafe standard_conforming_strings setting in backup at line ${currentLine}`)
+      }
+    }
+
+    // Reject procedural and superuser primitives
+    if (/^\s*DO\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe DO block in backup at line ${currentLine}`)
+    }
+    if (/\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe CREATE FUNCTION/PROCEDURE statement in backup at line ${currentLine}`)
+    }
+    if (/\bLANGUAGE\s+['"]?C['"]?\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe C language clause in backup at line ${currentLine}`)
+    }
+    if (/^\s*LOAD\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe LOAD statement in backup at line ${currentLine}`)
+    }
+    if (/^\s*ALTER\s+SYSTEM\b/i.test(normalized)) {
+      throw new Error(`Rejected unsafe ALTER SYSTEM statement in backup at line ${currentLine}`)
+    }
+    if (/(?:\b|")(?:pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|lo_import|lo_export)"?\s*\(/i.test(normalized)) {
+      throw new Error(`Rejected unsafe PostgreSQL filesystem/large-object function in backup at line ${currentLine}`)
+    }
+
+    // Restrict COPY to only COPY ... FROM stdin (reject COPY ... TO ... and non-stdin COPY ... FROM ...)
+    if (/^\s*COPY\b/i.test(normalized)) {
+      if (/\bTO\b/i.test(normalized)) {
+        throw new Error(`Rejected unsafe COPY TO statement in backup at line ${currentLine}`)
+      }
+      if (/\bFROM\s+stdin(?:\s|$|\()/i.test(normalized)) {
+        pendingCopyStdin = true
+      } else {
+        throw new Error(`Rejected unsafe COPY statement (only COPY ... FROM stdin is allowed) in backup at line ${currentLine}`)
+      }
     }
   }
 
@@ -241,9 +297,12 @@ export function assertSafeSqlContent(content: string): void {
         if (content[i + 1] === "'") {
           i++ // escaped ''
         } else {
+          const preserved = /^(?:on|off|true|false|0|1|c)$/i.test(state.buf) ? state.buf : '_'
           state = { kind: 'CODE' }
-          codeStmt += "'_'"
+          codeStmt += `'${preserved}'`
         }
+      } else if (state.buf.length < 32) {
+        state.buf += ch
       }
       continue
     }
@@ -253,9 +312,12 @@ export function assertSafeSqlContent(content: string): void {
         if (content[i + 1] === '"') {
           i++
         } else {
+          const preserved = /^(?:c|standard_conforming_strings|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|lo_import|lo_export)$/i.test(state.buf) ? state.buf : '_'
           state = { kind: 'CODE' }
-          codeStmt += '"_"'
+          codeStmt += `"${preserved}"`
         }
+      } else if (state.buf.length < 32) {
+        state.buf += ch
       }
       continue
     }
@@ -292,13 +354,13 @@ export function assertSafeSqlContent(content: string): void {
       const prevChar = i > 0 ? content[i - 1] : ''
       const prevPrev = i > 1 ? content[i - 2] : ''
       const isEscapeString = (prevChar === 'e' || prevChar === 'E') && !/[A-Za-z0-9_$]/.test(prevPrev)
-      state = { kind: 'SINGLE_QUOTE', escapeBackslash: isEscapeString }
+      state = { kind: 'SINGLE_QUOTE', escapeBackslash: isEscapeString, buf: '' }
       atLineStart = false
       continue
     }
 
     if (ch === '"') {
-      state = { kind: 'DOUBLE_QUOTE' }
+      state = { kind: 'DOUBLE_QUOTE', buf: '' }
       atLineStart = false
       continue
     }
@@ -441,7 +503,14 @@ export async function createBackup(name?: string): Promise<BackupMetadata> {
 export async function restoreBackup(backupPath: string): Promise<void> {
   const startTime = Date.now()
   const safePath = path.basename(backupPath)
-  const fullPath = path.join(BACKUP_DIR, safePath)
+  if (!isValidBackupFilename(safePath, { allowDump: true })) {
+    throw new Error(`Invalid backup filename: ${safePath}`)
+  }
+  const resolvedDir = path.resolve(BACKUP_DIR)
+  const fullPath = path.resolve(BACKUP_DIR, safePath)
+  if (!fullPath.startsWith(resolvedDir + path.sep)) {
+    throw new Error(`Invalid backup path: ${safePath}`)
+  }
   let cleanupPath: string | null = null
 
   if (!fs.existsSync(fullPath)) {
@@ -611,7 +680,12 @@ export function listBackups(): BackupMetadata[] {
   }
 }
 
-export function startBackupScheduler(): NodeJS.Timeout {
+export function startBackupScheduler(): NodeJS.Timeout | null {
+  if (process.env.DISABLE_IN_APP_BACKUP === 'true') {
+    logger.info('[Backup] In-app backup scheduler disabled via DISABLE_IN_APP_BACKUP=true', {})
+    return null
+  }
+
   const daily = DAY_MS
 
   const scheduler = setInterval(async () => {

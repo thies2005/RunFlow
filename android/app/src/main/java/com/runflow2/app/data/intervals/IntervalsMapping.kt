@@ -273,9 +273,11 @@ object IntervalsMapping {
     private val UNIT_SLASH_REGEX = Regex("/(?:km|mi|100m|100y|500m|400m|250m)\\b", RegexOption.IGNORE_CASE)
     private val ZONE_TOKEN_REGEX = Regex("\\bZ[1-7](?:\\s*[-–]\\s*Z?[1-7])?\\b", RegexOption.IGNORE_CASE)
     private val DANIELS_PACE_REGEX = Regex("\\b[EMTIR]\\s+pace\\b", RegexOption.IGNORE_CASE)
-    private val POWER_HR_CADENCE_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:%|(?:watts?|w|rpm|bpm)\\b)", RegexOption.IGNORE_CASE)
+    private val POWER_HR_CADENCE_REGEX = Regex("\\b(?:\\d+(?:\\.\\d+)?\\s*[-–]\\s*)?\\d+(?:\\.\\d+)?\\s*(?:%|(?:watts?|w|rpm|bpm)\\b)", RegexOption.IGNORE_CASE)
     private val SMOOTHING_DIRECTIVE_REGEX = Regex("\\b(?:hr|power|pace)=\\d+s\\b", RegexOption.IGNORE_CASE)
-    private val PARSER_KEYWORD_REGEX = Regex("\\b(?:LTHR|MMP|FTP|maxeffort|free)\\b", RegexOption.IGNORE_CASE)
+    private val INTENSITY_DIRECTIVE_REGEX = Regex("\\bintensity=[a-z]+\\b", RegexOption.IGNORE_CASE)
+    private val PRESS_LAP_REGEX = Regex("\\bpress\\s+lap\\b", RegexOption.IGNORE_CASE)
+    private val PARSER_KEYWORD_REGEX = Regex("\\b(?:LTHR|MMP|FTP|maxeffort|free|ramp)\\b", RegexOption.IGNORE_CASE)
     private val EMPTY_PARENS_REGEX = Regex("\\(\\s*\\)")
     private val TRAILING_SEP_REGEX = Regex("\\s*[-–/]+\\s*$")
     private val LEADING_SEP_REGEX = Regex("^\\s*[-–/]+\\s*")
@@ -290,7 +292,12 @@ object IntervalsMapping {
     ): IntervalsEventPayload {
         val dateIso = workout.scheduledDateLocal?.takeIf { it.length >= 10 }?.substring(0, 10)
             ?: Instant.ofEpochMilli(workout.scheduledDate).atZone(zone).toLocalDate().toString()
-        val title = (workout.customName?.takeIf { it.isNotBlank() } ?: workout.description.ifBlank { workout.workoutType })
+        val title = (
+            workout.customName?.takeIf { it.isNotBlank() }
+                ?: workout.description.takeIf { it.isNotBlank() }
+                ?: workout.workoutType.takeIf { it.isNotBlank() }
+                ?: "Workout"
+            )
             .trim()
             .take(120)
         return IntervalsEventPayload(
@@ -316,20 +323,27 @@ object IntervalsMapping {
                 steps = structured.steps,
                 intervalsType = intervalsType,
                 trainingPaces = trainingPaces,
-                fallbackDescription = workout.description.ifBlank { workout.customName ?: workout.workoutType },
+                fallbackDescription = workout.description.takeIf { it.isNotBlank() }
+                    ?: workout.customName?.takeIf { it.isNotBlank() }
+                    ?: workout.workoutType,
             )
         }
         if (intervalsType == "WeightTraining") {
-            return (workout.description.ifBlank { workout.customName ?: workout.workoutType.ifBlank { "Strength" } }).trim()
+            return (
+                workout.description.takeIf { it.isNotBlank() }
+                    ?: workout.customName?.takeIf { it.isNotBlank() }
+                    ?: workout.workoutType.takeIf { it.isNotBlank() }
+                    ?: "Strength"
+                ).trim()
         }
         val label = sanitizeIntervalsLabel(
-            workout.description.ifBlank { workout.customName },
+            workout.description.takeIf { it.isNotBlank() } ?: workout.customName?.takeIf { it.isNotBlank() },
             workout.workoutType.ifBlank { "Workout" },
         ).take(80)
         val defaultTarget = if (intervalsType == "Ride") "65%" else "Z2 HR"
         val durSec = workout.targetDurationSec ?: 0
         if (durSec > 0) {
-            val mins = (durSec / 60).coerceAtLeast(1)
+            val mins = (durSec / 60.0).roundToInt().coerceAtLeast(1)
             return "- $label ${mins}m $defaultTarget"
         }
         val distKm = workout.targetDistanceKm ?: 0.0
@@ -352,6 +366,8 @@ object IntervalsMapping {
             .replace(LEADING_BULLET_REGEX, "")
             .replace(TRAILING_REPEAT_REGEX, "")
             .replace(SMOOTHING_DIRECTIVE_REGEX, " ")
+            .replace(INTENSITY_DIRECTIVE_REGEX, " ")
+            .replace(PRESS_LAP_REGEX, " ")
             .replace(REPEAT_PAREN_REGEX, " ")
             .replace(REPEAT_TOKEN_REGEX, " ")
             .replace(COMPOUND_HMS_REGEX, " ")
@@ -450,7 +466,12 @@ object IntervalsMapping {
             if ((s.kind.equals("work", true) || s.kind.equals("steady", true))) {
                 val p = s.target as? Target.Pace ?: continue
                 if (p.unit.equals("sec_per_100m", ignoreCase = true)) continue
-                val cand = p.max ?: p.min ?: continue
+                val cand = when {
+                    p.min != null && p.max != null -> maxOf(p.min, p.max)
+                    p.max != null -> p.max
+                    p.min != null -> p.min
+                    else -> continue
+                }
                 if (cand > 0.0) {
                     slowest = if (slowest == null) cand else maxOf(slowest, cand)
                 }
@@ -503,11 +524,12 @@ object IntervalsMapping {
             }
         }
         return when (key) {
+            "RECOVERY", "REC" -> "Z1 Pace"
             "E", "EASY" -> "Z2 Pace"
             "M", "MARATHON" -> "Z3 Pace"
             "T", "THRESHOLD", "TEMPO" -> "Z4 Pace"
-            "I", "INTERVAL" -> "Z5 Pace"
-            "R", "REPETITION" -> "Z6 Pace"
+            "I", "INTERVAL", "VO2" -> "Z5 Pace"
+            "R", "REPETITION", "REP" -> "Z6 Pace"
             else -> if (VALID_ZONE_KEY_REGEX.matches(key)) "$key Pace" else "Z2 Pace"
         }
     }
@@ -651,6 +673,7 @@ object IntervalsMapping {
             }
             val times = node.times.coerceIn(1, 100)
             val normalizedChildren = normalizeRepeatNodes(node.steps, depth + 1)
+            if (normalizedChildren.isEmpty()) continue
 
             if (normalizedChildren.any { it is RepeatGroup }) {
                 for (i in 0 until times) {
@@ -682,21 +705,48 @@ object IntervalsMapping {
         return out
     }
 
-    private fun formatStrengthNotes(steps: List<StepNode>, fallbackDescription: String): String {
-        val flat = collectAllSteps(steps)
-        if (flat.isEmpty()) return fallbackDescription.trim()
-        return flat.joinToString("\n") { s ->
-            val label = (s.label?.takeIf { it.isNotBlank() } ?: defaultStepLabel(s.kind))
-                .replace(NEWLINE_TAB_REGEX, " ")
-                .trim()
-            val dur = when (val d = s.duration) {
-                is Duration.Time -> formatSeconds(d.seconds.coerceAtLeast(1))
-                is Duration.Distance -> formatDistanceForIntervals(d.meters)
-                Duration.LapPress -> "lap"
+    private fun formatStrengthStepLine(s: StructuredStep): String {
+        val label = (s.label?.takeIf { it.isNotBlank() } ?: defaultStepLabel(s.kind))
+            .replace(NEWLINE_TAB_REGEX, " ")
+            .trim()
+        val dur = when (val d = s.duration) {
+            is Duration.Time -> formatSeconds(d.seconds.coerceAtLeast(1))
+            is Duration.Distance -> formatDistanceForIntervals(d.meters)
+            Duration.LapPress -> "lap"
+        }
+        val note = s.note?.takeIf { it.isNotBlank() }?.let { " (${it.replace(NEWLINE_TAB_REGEX, " ").trim()})" } ?: ""
+        return "$label $dur$note"
+    }
+
+    private fun formatStrengthNodes(nodes: List<StepNode>, indent: String = "", depth: Int = 0): List<String> {
+        if (depth > 4) return emptyList()
+        val lines = mutableListOf<String>()
+        for (node in nodes) {
+            when (node) {
+                is RepeatGroup -> {
+                    val times = node.times.coerceIn(1, 100)
+                    val childLines = formatStrengthNodes(node.steps, "$indent  ", depth + 1)
+                    if (childLines.isEmpty()) continue
+                    if (times > 1) {
+                        val restSuffix = node.setRest?.let {
+                            " (rest ${formatStrengthStepLine(makeSetRestStep(it))})"
+                        } ?: ""
+                        lines.add("$indent${times}x:$restSuffix")
+                        lines.addAll(childLines)
+                    } else {
+                        lines.addAll(formatStrengthNodes(node.steps, indent, depth + 1))
+                    }
+                }
+                is StructuredStep -> lines.add("$indent${formatStrengthStepLine(node)}")
             }
-            val note = s.note?.takeIf { it.isNotBlank() }?.let { " (${it.replace(NEWLINE_TAB_REGEX, " ").trim()})" } ?: ""
-            "$label $dur$note"
-        }.trim()
+        }
+        return lines
+    }
+
+    private fun formatStrengthNotes(steps: List<StepNode>, fallbackDescription: String): String {
+        val lines = formatStrengthNodes(steps)
+        if (lines.isEmpty()) return fallbackDescription.trim()
+        return lines.joinToString("\n").trim()
     }
 
     private fun renderSingleStep(

@@ -116,8 +116,10 @@ export function sanitizeIntervalsLabel(raw: string | null | undefined, fallback:
         .replace(/\b\d+\^/g, ' ')
         .replace(/^[\s\-#*•]+/, '')
         .replace(/\b\d+\s*[x×]\s*$/i, '')
-        // Smoothing directives first so "hr=10s" isn't left as "hr="
+        // Smoothing & step directives first so "hr=10s" / "intensity=rest" aren't left half-stripped
         .replace(/\b(?:hr|power|pace)=\d+s\b/gi, ' ')
+        .replace(/\bintensity=[a-z]+\b/gi, ' ')
+        .replace(/\bpress\s+lap\b/gi, ' ')
         // Repeat expressions like 6x800m, 4x5mins, 8x(400m/100m)
         .replace(/\b\d+\s*[x×]\s*(?=\()/gi, ' ')
         .replace(/\b\d+\s*[x×]\s*\d+(?:\.\d+)?\s*(?:km|mtr|meters?|mi|yds?|y|mins?|secs?|hrs?|[hms])?\b/gi, ' ')
@@ -135,10 +137,10 @@ export function sanitizeIntervalsLabel(raw: string | null | undefined, fallback:
         .replace(/\bZ[1-7](?:\s*[-–]\s*Z?[1-7])?\b/gi, ' ')
         // Daniels single-letter pace labels when followed by "pace"
         .replace(/\b[EMTIR]\s+pace\b/gi, ' ')
-        // Power / HR / cadence / percentage tokens like 100w, 90 rpm, 70%, 150 bpm
-        .replace(/\b\d+(?:\.\d+)?\s*(?:%|(?:watts?|w|rpm|bpm)\b)/gi, ' ')
+        // Power / HR / cadence / percentage tokens (including ranges like 70-80%, 140-155 bpm, 200-220w, 85-95 rpm)
+        .replace(/\b(?:\d+(?:\.\d+)?\s*[-–]\s*)?\d+(?:\.\d+)?\s*(?:%|(?:watts?|w|rpm|bpm)\b)/gi, ' ')
         // Remaining parser keywords (and bare FTP left over after stripping % FTP)
-        .replace(/\b(?:LTHR|MMP|FTP|maxeffort|free)\b/gi, ' ')
+        .replace(/\b(?:LTHR|MMP|FTP|maxeffort|free|ramp)\b/gi, ' ')
         .replace(/[+@]/g, ' ')
         .replace(/\(\s*\)/g, ' ')
         .replace(/\s*[-–/]+\s*$/g, '')
@@ -280,6 +282,9 @@ function resolvePaceZoneLabel(
         }
     }
     switch (key) {
+        case 'RECOVERY':
+        case 'REC':
+            return 'Z1 Pace';
         case 'E':
         case 'EASY':
             return 'Z2 Pace';
@@ -292,9 +297,11 @@ function resolvePaceZoneLabel(
             return 'Z4 Pace';
         case 'I':
         case 'INTERVAL':
+        case 'VO2':
             return 'Z5 Pace';
         case 'R':
         case 'REPETITION':
+        case 'REP':
             return 'Z6 Pace';
         default:
             if (/^Z[1-6]$/.test(key)) return `${key} Pace`;
@@ -446,6 +453,7 @@ function normalizeRepeatNodes(nodes: StepNode[], depth = 0): StepNode[] {
         }
         const times = Math.max(1, Math.min(100, Math.round(node.times)));
         const normalizedChildren = normalizeRepeatNodes(node.steps, depth + 1);
+        if (normalizedChildren.length === 0) continue;
 
         // If children contain a repeat (nested repeat), unroll this outer repeat
         if (containsNestedRepeat(normalizedChildren)) {
@@ -492,23 +500,46 @@ function normalizeRepeatNodes(nodes: StepNode[], depth = 0): StepNode[] {
     return out;
 }
 
+function formatStrengthStepLine(s: StructuredStep): string {
+    const label = (s.label || defaultStepLabel(s.kind)).replace(/[\r\n]+/g, ' ').trim();
+    const dur =
+        s.duration.type === 'time'
+            ? formatDurationForIntervals(s.duration.seconds)
+            : s.duration.type === 'distance'
+              ? formatDistanceForIntervals(s.duration.meters)
+              : 'lap';
+    const note = s.note ? ` (${s.note.replace(/[\r\n]+/g, ' ').trim()})` : '';
+    return `${label} ${dur}${note}`;
+}
+
+function formatStrengthNodes(nodes: StepNode[], indent = '', depth = 0): string[] {
+    if (depth > 4) return [];
+    const lines: string[] = [];
+    for (const node of nodes) {
+        if (node.kind === 'repeat') {
+            const times = Math.max(1, Math.min(100, Math.round(node.times)));
+            const childLines = formatStrengthNodes(node.steps, `${indent}  `, depth + 1);
+            if (childLines.length === 0) continue;
+            if (times > 1) {
+                const restSuffix = node.setRest
+                    ? ` (rest ${formatStrengthStepLine(makeSetRestStep(node.setRest))})`
+                    : '';
+                lines.push(`${indent}${times}x:${restSuffix}`);
+                lines.push(...childLines);
+            } else {
+                lines.push(...formatStrengthNodes(node.steps, indent, depth + 1));
+            }
+        } else {
+            lines.push(`${indent}${formatStrengthStepLine(node)}`);
+        }
+    }
+    return lines;
+}
+
 function formatStrengthNotes(steps: StepNode[], fallbackDescription: string): string {
-    const flat = collectAllSteps(steps);
-    if (flat.length === 0) return fallbackDescription.trim();
-    return flat
-        .map((s) => {
-            const label = (s.label || defaultStepLabel(s.kind)).replace(/[\r\n]+/g, ' ').trim();
-            const dur =
-                s.duration.type === 'time'
-                    ? formatDurationForIntervals(s.duration.seconds)
-                    : s.duration.type === 'distance'
-                      ? formatDistanceForIntervals(s.duration.meters)
-                      : 'lap';
-            const note = s.note ? ` (${s.note.replace(/[\r\n]+/g, ' ').trim()})` : '';
-            return `${label} ${dur}${note}`;
-        })
-        .join('\n')
-        .trim();
+    const lines = formatStrengthNodes(steps);
+    if (lines.length === 0) return fallbackDescription.trim();
+    return lines.join('\n').trim();
 }
 
 function renderSingleStep(

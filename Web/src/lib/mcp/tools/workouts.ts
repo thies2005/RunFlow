@@ -141,16 +141,19 @@ function auditMcpStructuredSteps(
 ): void {
     const flat = flattenStructuredWorkout(structured);
     let hasLapPress = false;
-    let hasHrOnlyStep = false;
+    let hasUncertainDistanceDuration = false;
+    const seenSub100m = new Set<string>();
 
     for (const step of flat) {
         if (step.duration.type === 'lap_press') {
             hasLapPress = true;
         }
         if (step.duration.type === 'distance' && sport === 'RUN' && step.duration.meters < 100) {
-            warningsOut?.push(
-                `${workoutLabel}: step "${step.label || step.kind}" is ${step.duration.meters}m (<100m); GPS watches may struggle with sub-100m auto-lap steps.`
-            );
+            const msg = `${workoutLabel}: step "${step.label || step.kind}" is ${step.duration.meters}m (<100m); GPS watches may struggle with sub-100m auto-lap steps.`;
+            if (!seenSub100m.has(msg)) {
+                seenSub100m.add(msg);
+                warningsOut?.push(msg);
+            }
         }
         if (step.target?.type === 'pace') {
             const isSwimUnit = sport === 'SWIM' || step.target.unit === 'sec_per_100m';
@@ -164,8 +167,8 @@ function auditMcpStructuredSteps(
                     );
                 }
             }
-        } else if (step.target?.type === 'hr' || (!step.target && step.hrZone != null)) {
-            hasHrOnlyStep = true;
+        } else if (step.duration.type === 'distance') {
+            hasUncertainDistanceDuration = true;
         }
     }
 
@@ -174,7 +177,7 @@ function auditMcpStructuredSteps(
         explicitDurationSec > 0 &&
         summaryDurationSec > 0 &&
         !hasLapPress &&
-        !hasHrOnlyStep
+        !hasUncertainDistanceDuration
     ) {
         const diffRatio = Math.abs(summaryDurationSec - explicitDurationSec) / explicitDurationSec;
         if (diffRatio > 0.15) {
@@ -529,7 +532,8 @@ export const createStructuredWorkoutTool: McpTool = {
 async function applyWorkoutModification(
     workout: any,
     params: any,
-    recalculateTssFromStepsDefault = false
+    recalculateTssFromStepsDefault = false,
+    warningsOut?: string[]
 ) {
     const workoutType = (params.workoutType || workout.workoutType) as WorkoutType;
     const sport = resolveWorkoutSport(workoutType, params.sport || workout.sport);
@@ -557,7 +561,6 @@ async function applyWorkoutModification(
                     'Invalid structuredSteps payload. Check step kind, duration (time/distance/lap_press), and target bounds.'
                 );
             }
-            auditMcpStructuredSteps(normalizedMod, sport, null, 0, params.customName || workout.description || workoutType);
             structuredSteps = normalizedMod;
         }
     }
@@ -569,14 +572,21 @@ async function applyWorkoutModification(
             ? null
             : workout.targetDistance;
     let targetDuration = params.targetDuration !== undefined ? params.targetDuration : workout.targetDuration;
-    let targetPaceMinSecondsPerKm =
+    const rawPaceMin =
         params.targetPaceMinSecondsPerKm !== undefined ? params.targetPaceMinSecondsPerKm : workout.targetPaceMinSecondsPerKm;
-    let targetPaceMaxSecondsPerKm =
+    const rawPaceMax =
         params.targetPaceMaxSecondsPerKm !== undefined ? params.targetPaceMaxSecondsPerKm : workout.targetPaceMaxSecondsPerKm;
-    let targetPowerMinWatts =
+    let [targetPaceMinSecondsPerKm, targetPaceMaxSecondsPerKm] = swapIfInverted(rawPaceMin, rawPaceMax);
+    const rawPowerMin =
         params.targetPowerMinWatts !== undefined ? params.targetPowerMinWatts : workout.targetPowerMinWatts;
-    let targetPowerMaxWatts =
+    const rawPowerMax =
         params.targetPowerMaxWatts !== undefined ? params.targetPowerMaxWatts : workout.targetPowerMaxWatts;
+    let [targetPowerMinWatts, targetPowerMaxWatts] = swapIfInverted(rawPowerMin, rawPowerMax);
+    const rawHrMin =
+        params.targetHrMinBpm !== undefined ? params.targetHrMinBpm : workout.targetHrMinBpm;
+    const rawHrMax =
+        params.targetHrMaxBpm !== undefined ? params.targetHrMaxBpm : workout.targetHrMaxBpm;
+    const [targetHrMinBpm, targetHrMaxBpm] = swapIfInverted(rawHrMin, rawHrMax);
     let plannedTss = params.plannedTss;
 
     if (params.structuredSteps !== undefined && structuredSteps) {
@@ -585,6 +595,14 @@ async function applyWorkoutModification(
             params.targetPace ?? workout.targetPace,
             ftpWatts,
             sport
+        );
+        auditMcpStructuredSteps(
+            structuredSteps,
+            sport,
+            params.targetDuration !== undefined ? params.targetDuration : null,
+            summary.totalDurationSeconds,
+            params.customName || workout.description || workoutType,
+            warningsOut
         );
         const flattened = flattenStructuredWorkout(structuredSteps);
 
@@ -673,8 +691,10 @@ async function applyWorkoutModification(
         ...(params.targetCadenceRpm !== undefined && { targetCadenceRpm: params.targetCadenceRpm }),
         ...(params.targetRpe !== undefined && { targetRpe: params.targetRpe }),
         ...(params.targetHrZone !== undefined && { targetHrZone: params.targetHrZone }),
-        ...(params.targetHrMinBpm !== undefined && { targetHrMinBpm: params.targetHrMinBpm }),
-        ...(params.targetHrMaxBpm !== undefined && { targetHrMaxBpm: params.targetHrMaxBpm }),
+        ...((params.targetHrMinBpm !== undefined || params.targetHrMaxBpm !== undefined) && {
+            targetHrMinBpm,
+            targetHrMaxBpm,
+        }),
         ...(params.isCompleted !== undefined && {
             isCompleted: Boolean(params.isCompleted),
             completedAt: params.isCompleted ? new Date() : null,
@@ -750,7 +770,8 @@ export const modifyWorkoutTool: McpTool = {
             }
         }
 
-        const updateData = await applyWorkoutModification(workout, params, params.plannedTss === undefined);
+        const warnings: string[] = [];
+        const updateData = await applyWorkoutModification(workout, params, params.plannedTss === undefined, warnings);
 
         const updated = await prisma.$transaction(async tx => {
             await lockGoalsForMcpWrite(tx, [workout.goalId], userId);
@@ -772,6 +793,7 @@ export const modifyWorkoutTool: McpTool = {
             success: true,
             workout: updated,
             safetyAdvisory,
+            ...(warnings.length > 0 ? { warnings } : {}),
         };
     },
 };
@@ -874,7 +896,7 @@ export const modifyWorkoutsBatchTool: McpTool = {
         const workoutMap = new Map(existingWorkouts.map(w => [w.id, w]));
         const recalculateTssFromSteps = Boolean(params.recalculateTssFromSteps);
 
-        const { snapshot, updatedWorkouts } = await prisma.$transaction(
+        const { snapshot, updatedWorkouts, warnings } = await prisma.$transaction(
             async tx => {
                 const lockedGoalIds = await lockGoalsForMcpWrite(tx, affectedGoalIds, userId);
                 const snapshot = await createSnapshot(
@@ -883,10 +905,11 @@ export const modifyWorkoutsBatchTool: McpTool = {
                     'ai_mcp_batch_mutation',
                     tx
                 );
+                const warnings: string[] = [];
                 const results = [];
                 for (const item of params.updates) {
                     const existing = workoutMap.get(String(item.workoutId))!;
-                    const data = await applyWorkoutModification(existing, item, recalculateTssFromSteps);
+                    const data = await applyWorkoutModification(existing, item, recalculateTssFromSteps, warnings);
                     const updated = await tx.workout.update({
                         where: { id: existing.id },
                         data: {
@@ -906,7 +929,7 @@ export const modifyWorkoutsBatchTool: McpTool = {
                     });
                 }
                 await bumpGoalPlanRevisions(tx, lockedGoalIds);
-                return { snapshot, updatedWorkouts: results };
+                return { snapshot, updatedWorkouts: results, warnings };
             }
         );
 
@@ -919,6 +942,7 @@ export const modifyWorkoutsBatchTool: McpTool = {
             updatedCount: updatedWorkouts.length,
             updatedWorkouts,
             safetyAdvisory,
+            ...(warnings.length > 0 ? { warnings } : {}),
         };
     },
 };

@@ -366,5 +366,47 @@ describe('Structured Workout v2 Schema & Parser', () => {
             expect(summary.estimatedTss).toBeGreaterThan(0);
             expect(summary.summaryText).toContain('2.0km warmup + 5.0km work');
         });
+
+        it('auto-swaps inverted pace, HR, and power bounds during parseStructuredWorkout', () => {
+            const parsed = parseStructuredWorkout({
+                version: 2,
+                source: 'mcp',
+                sport: 'RUN',
+                steps: [
+                    { kind: 'work', duration: { type: 'distance', meters: 1000 }, target: { type: 'pace', unit: 'sec_per_km', min: 355, max: 320 } },
+                    { kind: 'steady', duration: { type: 'time', seconds: 600 }, target: { type: 'hr', minBpm: 160, maxBpm: 140 } },
+                    { kind: 'work', duration: { type: 'time', seconds: 300 }, target: { type: 'power', minWatts: 250, maxWatts: 220 } },
+                ],
+            }, 'RUN');
+            expect(parsed).not.toBeNull();
+            const [s1, s2, s3] = parsed!.steps as any[];
+            expect(s1.target).toMatchObject({ min: 320, max: 355 });
+            expect(s2.target).toMatchObject({ minBpm: 140, maxBpm: 160 });
+            expect(s3.target).toMatchObject({ minWatts: 220, maxWatts: 250 });
+        });
+
+        it('uses walking pace and lower intensity factor for walk steps', () => {
+            const walkWorkout: StructuredWorkoutV2 = {
+                version: 2,
+                source: 'mcp',
+                sport: 'RUN',
+                steps: [
+                    { kind: 'warmup', label: 'Brisk Walk', duration: { type: 'distance', meters: 1000 }, target: { type: 'hr', zone: 1 } },
+                ],
+            };
+            const runWorkout: StructuredWorkoutV2 = {
+                version: 2,
+                source: 'mcp',
+                sport: 'RUN',
+                steps: [
+                    { kind: 'warmup', label: 'Easy Jog', duration: { type: 'distance', meters: 1000 }, target: { type: 'hr', zone: 1 } },
+                ],
+            };
+            const walkSummary = summarizeStructuredWorkout(walkWorkout, 300, 200, 'RUN');
+            const runSummary = summarizeStructuredWorkout(runWorkout, 300, 200, 'RUN');
+            expect(walkSummary.totalDurationSeconds).toBe(645);
+            expect(runSummary.totalDurationSeconds).toBe(300);
+            expect(walkSummary.estimatedTss).toBeLessThanOrEqual(runSummary.estimatedTss + 5);
+        });
     });
 });

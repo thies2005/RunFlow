@@ -313,6 +313,7 @@ describe('Intervals.icu integration helpers', () => {
 
     it('sanitizes hostile parser tokens and provides safe fallback targets', () => {
         expect(sanitizeIntervalsLabel('Easy Z2 800m 5\'30" 90 rpm 100w LTHR maxeffort free 33^go <!>', 'Run')).toBe('Easy go');
+        expect(sanitizeIntervalsLabel('Ramp Warmup 70-80% FTP 140-155 bpm 200-220w 85-95 rpm press lap intensity=rest', 'Warmup')).toBe('Warmup');
 
         const fallbackText = formatWorkoutForIntervals({
             description: 'Easy 8km + 4x100m Strides',
@@ -324,5 +325,49 @@ describe('Intervals.icu integration helpers', () => {
         });
         expect(fallbackText).toBe('- Easy Strides 8km Z2 HR');
         expect(fallbackText).not.toMatch(/\b100m\b/);
+    });
+
+    it('maps RECOVERY/VO2/REP pace labels without TrainingPaces and preserves Strength repeat circuits', () => {
+        const noVdot = formatWorkoutForIntervals({
+            description: 'Zone Labels Fallback',
+            workoutType: 'INTERVALS',
+            sport: 'RUN',
+            structuredSteps: {
+                version: 2,
+                source: 'mcp',
+                sport: 'RUN',
+                steps: [
+                    { kind: 'work', label: 'VO2 Rep', duration: { type: 'distance', meters: 1000 }, target: { type: 'pace', unit: 'sec_per_km', zoneLabel: 'VO2' } },
+                    { kind: 'work', label: 'Fast Rep', duration: { type: 'distance', meters: 400 }, target: { type: 'pace', unit: 'sec_per_km', zoneLabel: 'REP' } },
+                    { kind: 'work', label: 'Rec Jog', duration: { type: 'distance', meters: 200 }, target: { type: 'pace', unit: 'sec_per_km', zoneLabel: 'REC' } },
+                ],
+            },
+        });
+        expect(noVdot).toContain('- VO2 Rep 1km Z5 Pace');
+        expect(noVdot).toContain('- Fast Rep 400mtr Z6 Pace');
+        expect(noVdot).toContain('- Rec Jog 200mtr Z1 Pace');
+
+        const strengthCircuit = formatWorkoutForIntervals({
+            description: 'Core Circuit',
+            workoutType: 'STRENGTH',
+            sport: 'STRENGTH',
+            structuredSteps: {
+                version: 2,
+                source: 'mcp',
+                sport: 'STRENGTH',
+                steps: [
+                    {
+                        kind: 'repeat',
+                        times: 3,
+                        setRest: { type: 'time', seconds: 90 },
+                        steps: [
+                            { kind: 'work', label: 'Plank', duration: { type: 'time', seconds: 60 } },
+                            { kind: 'work', label: 'Lunges', duration: { type: 'time', seconds: 45 }, note: '10 each leg' },
+                        ],
+                    },
+                ],
+            },
+        });
+        expect(strengthCircuit).toBe('3x: (rest Recovery 1m30s)\n  Plank 1m\n  Lunges 45s (10 each leg)');
     });
 });

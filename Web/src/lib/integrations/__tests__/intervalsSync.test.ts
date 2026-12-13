@@ -30,6 +30,7 @@ import { prisma } from '@/lib/db';
 import { safeFetch } from '@/lib/ai/safeFetch';
 import {
     buildIntervalsEventPayload,
+    ensureIntervalsRunPaceSettings,
     pushUpcomingWorkoutsToIntervals,
     pushWorkoutToIntervals,
     runScheduledIntervalsAutoPush,
@@ -422,5 +423,61 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             total: 1,
             daysAhead: 1,
         });
+    });
+
+    it('auto-provisions missing Intervals.icu Run pace zones and workout_order without overwriting configured zones', async () => {
+        mockSafeFetch
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    threshold_pace: null,
+                    pace_units: 'NONE',
+                    pace_zones: [],
+                    ftp: null,
+                    workout_order: 'POWER_HR_PACE',
+                }),
+            } as Response)
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                body: { cancel: async () => {} },
+            } as unknown as Response);
+
+        const patched = await ensureIntervalsRunPaceSettings('i12345', 'Basic test', {
+            easy: { min: 320, max: 355 },
+            marathon: 295,
+            threshold: 270,
+            interval: 245,
+            repetition: 230,
+        });
+        expect(patched).toBe(true);
+        expect(mockSafeFetch).toHaveBeenCalledTimes(2);
+        const [putUrl, putInit] = mockSafeFetch.mock.calls[1];
+        expect(putUrl).toBe('https://intervals.icu/api/v1/athlete/i12345/sport-settings/Run?recalcHrZones=false');
+        expect(putInit?.method).toBe('PUT');
+        const patchBody = JSON.parse(String(putInit?.body));
+        expect(patchBody.threshold_pace).toBeCloseTo(1000 / 270, 3);
+        expect(patchBody.pace_units).toBe('MINS_KM');
+        expect(patchBody.pace_zones).toHaveLength(7);
+        expect(patchBody.workout_order).toBe('PACE_HR_POWER');
+
+        // When Run pace settings are already configured, no PUT should be issued
+        mockSafeFetch.mockReset();
+        mockSafeFetch.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                threshold_pace: 3.8,
+                pace_units: 'MINS_KM',
+                pace_zones: [77.5, 87.7, 94.3, 100, 103.4, 111.5, 999],
+                ftp: null,
+                workout_order: 'PACE_HR_POWER',
+            }),
+        } as Response);
+
+        const skipped = await ensureIntervalsRunPaceSettings('i12345', 'Basic test', null);
+        expect(skipped).toBe(false);
+        expect(mockSafeFetch).toHaveBeenCalledTimes(1);
     });
 });

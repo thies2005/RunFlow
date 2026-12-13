@@ -527,6 +527,83 @@ async function resolveAthleteTrainingPaces(userId: string): Promise<TrainingPace
     }
 }
 
+const DEFAULT_RUN_PACE_ZONES = [77.5, 87.7, 94.3, 100.0, 103.4, 111.5, 999.0];
+const DEFAULT_RUN_PACE_ZONE_NAMES = ['Zone 1', 'Zone 2', 'Zone 3', 'Zone 4', 'Zone 5a', 'Zone 5b', 'Zone 5c'];
+
+/**
+ * Best-effort auto-provisioning of Intervals.icu Run pace settings (`threshold_pace`,
+ * `pace_units`, `pace_zones`, and `workout_order`) when missing or defaulted to POWER
+ * without a running FTP. Intervals.icu's Huawei Health exporter rejects pace-targeted
+ * Run workouts with "Workout has no suitable steps" unless Run pace zones are configured.
+ * Never overwrites user-configured zones or thresholds.
+ */
+export async function ensureIntervalsRunPaceSettings(
+    athleteId: string,
+    authHeader: string,
+    trainingPaces?: TrainingPaces | null
+): Promise<boolean> {
+    try {
+        const getUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/sport-settings/Run`;
+        const getRes = await safeFetch(getUrl, {
+            method: 'GET',
+            headers: { Authorization: authHeader, Accept: 'application/json' },
+            allowedUrls: INTERVALS_ALLOWED_URLS,
+        });
+        if (!getRes.ok) {
+            await getRes.body?.cancel().catch(() => {});
+            return false;
+        }
+        const current = (await getRes.json().catch(() => null)) as {
+            threshold_pace?: number | null;
+            pace_units?: string | null;
+            pace_zones?: number[] | null;
+            pace_zone_names?: string[] | null;
+            ftp?: number | null;
+            workout_order?: string | null;
+        } | null;
+        if (!current || typeof current !== 'object') return false;
+
+        const patch: Record<string, unknown> = {};
+        if (!current.threshold_pace || current.threshold_pace <= 0) {
+            const thresholdSecPerKm =
+                trainingPaces?.threshold && trainingPaces.threshold > 0 ? trainingPaces.threshold : 300;
+            patch.threshold_pace = Number((1000 / thresholdSecPerKm).toFixed(4));
+        }
+        if (!current.pace_units || current.pace_units === 'NONE') {
+            patch.pace_units = 'MINS_KM';
+        }
+        if (!Array.isArray(current.pace_zones) || current.pace_zones.length < 5) {
+            patch.pace_zones = DEFAULT_RUN_PACE_ZONES;
+            if (!Array.isArray(current.pace_zone_names) || current.pace_zone_names.length < 5) {
+                patch.pace_zone_names = DEFAULT_RUN_PACE_ZONE_NAMES;
+            }
+        }
+        const hasRunFtp = typeof current.ftp === 'number' && current.ftp > 0;
+        const order = current.workout_order ?? '';
+        if (!hasRunFtp && (!order || order.startsWith('POWER_'))) {
+            patch.workout_order = 'PACE_HR_POWER';
+        }
+
+        if (Object.keys(patch).length === 0) return false;
+
+        const putUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/sport-settings/Run?recalcHrZones=false`;
+        const putRes = await safeFetch(putUrl, {
+            method: 'PUT',
+            headers: {
+                Authorization: authHeader,
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+            },
+            body: JSON.stringify(patch),
+            allowedUrls: INTERVALS_ALLOWED_URLS,
+        });
+        await putRes.body?.cancel().catch(() => {});
+        return putRes.ok;
+    } catch {
+        return false;
+    }
+}
+
 export function buildIntervalsEventPayload(
     workout: PushableWorkout,
     trainingPaces?: TrainingPaces | null
@@ -600,6 +677,9 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
     const authHeader = buildAuthHeader(apiKey);
     const trainingPaces = await resolveAthleteTrainingPaces(userId);
     const payload = buildIntervalsEventPayload(workout, trainingPaces);
+    if (payload.type === 'Run' && payload.target === 'PACE') {
+        await ensureIntervalsRunPaceSettings(athleteId, authHeader, trainingPaces);
+    }
     const dateIso = payload.start_date_local.slice(0, 10);
 
     // Best-effort check whether this workout already exists on Intervals.icu so the UI
@@ -723,6 +803,9 @@ export async function pushUpcomingWorkoutsToIntervals(
     const endpoint = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/events/bulk?upsert=true`;
     const trainingPaces = await resolveAthleteTrainingPaces(userId);
     const payloads = workouts.map((w) => buildIntervalsEventPayload(w, trainingPaces));
+    if (payloads.some((p) => p.type === 'Run' && p.target === 'PACE')) {
+        await ensureIntervalsRunPaceSettings(athleteId, buildAuthHeader(apiKey), trainingPaces);
+    }
 
     try {
         const res = await safeFetch(endpoint, {

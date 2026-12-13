@@ -2,6 +2,7 @@ package com.runflow2.app.data.intervals
 
 import com.runflow2.app.core.math.TrainingPaces
 import com.runflow2.app.core.util.AppLog
+import com.runflow2.app.domain.model.PaceZone
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.ConnectIntervalsRequest
 import com.runflow2.app.data.db.WorkoutEntity
@@ -215,6 +216,9 @@ class IntervalsBridge(
                 val trainingPaces = resolveAnalyticsTrainingPaces()
                 val payload = IntervalsMapping.buildEventPayload(workout, trainingPaces = trainingPaces)
                 val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
+                if (payload.type == "Run" && payload.target == "PACE") {
+                    ensureRunPaceSettings(authHeader, athleteId, trainingPaces)
+                }
                 val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = listOf(payload))
                 credentialStore.recordAutoPushResult(System.currentTimeMillis())
                 if (created.isNotEmpty()) {
@@ -305,6 +309,42 @@ class IntervalsBridge(
         null
     }
 
+    private suspend fun ensureRunPaceSettings(
+        authHeader: String,
+        athleteId: String,
+        trainingPaces: TrainingPaces?,
+    ) {
+        try {
+            val current = directApi.getSportSettings(authHeader, athleteId, "Run")
+            val missingThreshold = (current.thresholdPace ?: 0.0) <= 0.0
+            val missingUnits = current.paceUnits.isNullOrBlank() || current.paceUnits == "NONE"
+            val missingZones = (current.paceZones?.size ?: 0) < 5
+            val hasRunFtp = (current.ftp ?: 0.0) > 0.0
+            val order = current.workoutOrder.orEmpty()
+            val needsPaceOrder = !hasRunFtp && (order.isBlank() || order.startsWith("POWER_"))
+
+            if (!missingThreshold && !missingUnits && !missingZones && !needsPaceOrder) return
+
+            val thresholdSecPerKm = trainingPaces?.takeIf { it.vdot > 0.0 }?.mid(PaceZone.THRESHOLD)?.takeIf { it > 0.0 } ?: 300.0
+            val patch = IntervalsSportSettingsDto(
+                thresholdPace = if (missingThreshold) 1000.0 / thresholdSecPerKm else null,
+                paceUnits = if (missingUnits) "MINS_KM" else null,
+                paceZones = if (missingZones) listOf(77.5, 87.7, 94.3, 100.0, 103.4, 111.5, 999.0) else null,
+                paceZoneNames = if (missingZones && (current.paceZoneNames?.size ?: 0) < 5) {
+                    listOf("Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5a", "Zone 5b", "Zone 5c")
+                } else {
+                    null
+                },
+                workoutOrder = if (needsPaceOrder) "PACE_HR_POWER" else null,
+            )
+            directApi.updateSportSettings(authHeader, athleteId, "Run", recalcHrZones = false, settings = patch)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort; never block workout push
+        }
+    }
+
     private suspend fun pushUpcomingDirect(daysAhead: Int): PushIntervalsResponse {
         val (rawAthleteId, apiKey) = credentialStore.credentials()
             ?: throw IllegalStateException("Intervals.icu is not connected.")
@@ -319,6 +359,9 @@ class IntervalsBridge(
         val trainingPaces = resolveAnalyticsTrainingPaces()
         val payloads = workouts.map { IntervalsMapping.buildEventPayload(it, trainingPaces = trainingPaces) }
         val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
+        if (payloads.any { it.type == "Run" && it.target == "PACE" }) {
+            ensureRunPaceSettings(authHeader, athleteId, trainingPaces)
+        }
         val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = payloads)
         credentialStore.recordAutoPushResult(System.currentTimeMillis())
         val workoutIds = workouts.map { it.id }

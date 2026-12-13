@@ -11,6 +11,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.util.Base64
@@ -71,6 +72,16 @@ data class IntervalsEventResponse(
     @SerialName("external_id") val externalId: String? = null,
 )
 
+@Serializable
+data class IntervalsSportSettingsDto(
+    @SerialName("threshold_pace") val thresholdPace: Double? = null,
+    @SerialName("pace_units") val paceUnits: String? = null,
+    @SerialName("pace_zones") val paceZones: List<Double>? = null,
+    @SerialName("pace_zone_names") val paceZoneNames: List<String>? = null,
+    val ftp: Double? = null,
+    @SerialName("workout_order") val workoutOrder: String? = null,
+)
+
 interface IntervalsDirectRetrofit {
     @GET("api/v1/athlete/{athleteId}")
     suspend fun getAthlete(
@@ -101,6 +112,22 @@ interface IntervalsDirectRetrofit {
         @Query("upsert") upsert: Boolean = true,
         @Body events: List<IntervalsEventPayload>,
     ): List<IntervalsEventResponse>
+
+    @GET("api/v1/athlete/{athleteId}/sport-settings/{sportType}")
+    suspend fun getSportSettings(
+        @Header("Authorization") authHeader: String,
+        @Path("athleteId") athleteId: String,
+        @Path("sportType") sportType: String,
+    ): IntervalsSportSettingsDto
+
+    @PUT("api/v1/athlete/{athleteId}/sport-settings/{sportType}")
+    suspend fun updateSportSettings(
+        @Header("Authorization") authHeader: String,
+        @Path("athleteId") athleteId: String,
+        @Path("sportType") sportType: String,
+        @Query("recalcHrZones") recalcHrZones: Boolean = false,
+        @Body settings: IntervalsSportSettingsDto,
+    ): IntervalsSportSettingsDto
 }
 
 /**

@@ -286,8 +286,10 @@ object IntervalsMapping {
             else buildString {
                 append("\n${node.times}x\n")
                 append(node.steps.joinToString("\n") { formatNode(it, isSwim, depth + 1) })
-                node.setRest?.let { rest ->
-                    append("\n- Recovery ${formatDuration(rest)}")
+                if (node.times > 1) {
+                    node.setRest?.let { rest ->
+                        append("\n- Recovery ${formatDuration(rest)}")
+                    }
                 }
                 append("\n")
             }
@@ -322,17 +324,21 @@ object IntervalsMapping {
         }
     }
 
+    private fun formatNum(value: Double): String =
+        if (value % 1.0 == 0.0) value.roundToInt().toString() else String.format(Locale.US, "%.1f", value)
+
     private fun formatTarget(t: Target, isSwim: Boolean): String? = when (t) {
         is Target.Power -> when {
-            t.ftpPercent != null -> "${t.ftpPercent}%"
-            t.minWatts != null && t.maxWatts != null && t.minWatts != t.maxWatts -> "${t.minWatts}-${t.maxWatts}w"
-            t.minWatts != null -> "${t.minWatts}w"
-            t.maxWatts != null -> "${t.maxWatts}w"
+            t.ftpPercent != null -> "${formatNum(t.ftpPercent)}%"
+            t.minWatts != null && t.maxWatts != null && t.minWatts != t.maxWatts -> "${formatNum(t.minWatts)}-${formatNum(t.maxWatts)}w"
+            t.minWatts != null -> "${formatNum(t.minWatts)}w"
+            t.maxWatts != null -> "${formatNum(t.maxWatts)}w"
             else -> null
         }
         is Target.Hr -> when {
-            t.minBpm != null && t.maxBpm != null && t.minBpm != t.maxBpm -> "${t.minBpm}-${t.maxBpm}bpm HR"
-            t.minBpm != null -> "${t.minBpm}bpm HR"
+            t.minBpm != null && t.maxBpm != null && t.minBpm != t.maxBpm -> "${formatNum(t.minBpm)}-${formatNum(t.maxBpm)}bpm HR"
+            t.minBpm != null -> "${formatNum(t.minBpm)}bpm HR"
+            t.maxBpm != null -> "${formatNum(t.maxBpm)}bpm HR"
             t.zone != null -> "Z${t.zone} HR"
             else -> null
         }
@@ -348,7 +354,7 @@ object IntervalsMapping {
                 else -> null
             }
         }
-        is Target.Rpe -> "RPE ${t.value}"
+        is Target.Rpe -> "RPE ${formatNum(t.value)}"
         Target.Free -> null
     }
 

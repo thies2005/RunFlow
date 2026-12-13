@@ -99,12 +99,12 @@ object PlanZwoExporter {
 
     private fun powerFraction(target: Target?, ftpWatts: Int): Double = when (target) {
         is Target.Power -> when {
-            target.ftpPercent != null && target.ftpPercent > 0 -> target.ftpPercent / 100.0
+            target.ftpPercent != null && target.ftpPercent > 0.0 -> target.ftpPercent / 100.0
             target.minWatts != null && target.maxWatts != null -> ((target.minWatts + target.maxWatts) / 2.0) / ftpWatts
-            target.minWatts != null -> target.minWatts.toDouble() / ftpWatts
+            target.minWatts != null -> target.minWatts / ftpWatts
             else -> 0.65
         }
-        is Target.Rpe -> (target.value.coerceIn(1, 10) * 0.10)
+        is Target.Rpe -> (target.value.coerceIn(1.0, 10.0) * 0.10)
         else -> 0.65
     }.coerceIn(0.30, 1.80)
 

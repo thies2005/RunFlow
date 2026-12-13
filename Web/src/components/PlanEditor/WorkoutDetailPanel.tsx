@@ -799,7 +799,7 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                 <div className="flex items-center gap-2 pb-1">
                     {form.workoutType !== 'REST' && <button
                         type="button"
-                        onClick={() => downloadWorkoutFit(form)}
+                        onClick={() => downloadWorkoutFit(form, undefined, { ftpWatts, vdot: currentVdot })}
                         className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-glass-border bg-background-tertiary text-foreground text-xs font-medium hover:bg-surface-hover transition-colors"
                         title="Download Garmin/Coros/Wahoo FIT workout file"
                     >

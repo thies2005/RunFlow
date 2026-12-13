@@ -25,6 +25,13 @@ function formatDurationForIntervals(seconds: number): string {
     return rem === 0 ? `${mins}m` : `${mins}m${rem}s`;
 }
 
+function formatDistanceForIntervals(meters: number): string {
+    const m = Math.max(1, Math.round(meters));
+    if (m < 1000) return `${m}m`;
+    if (m % 1000 === 0) return `${m / 1000}km`;
+    return `${(m / 1000).toFixed(2)}km`;
+}
+
 function formatPacePerKm(secPerKm: number): string {
     const rounded = Math.max(1, Math.round(secPerKm));
     const mins = Math.floor(rounded / 60);
@@ -38,11 +45,11 @@ function renderStepsToIntervalsText(steps: StepNode[]): string[] {
         if (node.kind === 'repeat') {
             lines.push(`\n${node.times}x`);
             lines.push(...renderStepsToIntervalsText(node.steps));
-            if (node.setRest) {
+            if (node.times > 1 && node.setRest) {
                 const restDur = node.setRest.type === 'time'
                     ? formatDurationForIntervals(node.setRest.seconds)
                     : node.setRest.type === 'distance'
-                        ? `${(node.setRest.meters / 1000).toFixed(2)}km`
+                        ? formatDistanceForIntervals(node.setRest.meters)
                         : '2m';
                 lines.push(`- Recovery ${restDur}`);
             }
@@ -52,25 +59,45 @@ function renderStepsToIntervalsText(steps: StepNode[]): string[] {
             if (node.duration.type === 'time') {
                 dur = formatDurationForIntervals(node.duration.seconds);
             } else if (node.duration.type === 'distance') {
-                dur = `${(node.duration.meters / 1000).toFixed(2)}km`;
+                dur = formatDistanceForIntervals(node.duration.meters);
             }
             let target = '';
             if (node.target?.type === 'power') {
                 if (node.target.ftpPercent != null) {
                     target = ` ${node.target.ftpPercent}%`;
                 } else if (node.target.minWatts != null && node.target.maxWatts != null) {
-                    target = ` ${node.target.minWatts}-${node.target.maxWatts}w`;
+                    target = node.target.minWatts === node.target.maxWatts
+                        ? ` ${node.target.minWatts}w`
+                        : ` ${node.target.minWatts}-${node.target.maxWatts}w`;
+                } else if (node.target.minWatts != null) {
+                    target = ` ${node.target.minWatts}w`;
+                } else if (node.target.maxWatts != null) {
+                    target = ` ${node.target.maxWatts}w`;
                 }
             } else if (node.target?.type === 'hr') {
                 if (node.target.zone != null) {
                     target = ` Z${node.target.zone} HR`;
                 } else if (node.target.minBpm != null && node.target.maxBpm != null) {
-                    target = ` ${node.target.minBpm}-${node.target.maxBpm}bpm HR`;
+                    target = node.target.minBpm === node.target.maxBpm
+                        ? ` ${node.target.minBpm}bpm HR`
+                        : ` ${node.target.minBpm}-${node.target.maxBpm}bpm HR`;
+                } else if (node.target.minBpm != null) {
+                    target = ` ${node.target.minBpm}bpm HR`;
+                } else if (node.target.maxBpm != null) {
+                    target = ` ${node.target.maxBpm}bpm HR`;
                 }
             } else if (node.target?.type === 'pace') {
-                if (node.target.min != null && node.target.max != null) {
-                    const unitSuffix = node.target.unit === 'sec_per_100m' ? '/100m' : '/km';
-                    target = ` ${formatPacePerKm(node.target.min)}-${formatPacePerKm(node.target.max)}${unitSuffix} Pace`;
+                const unitSuffix = node.target.unit === 'sec_per_100m' ? '/100m' : '/km';
+                const lo = node.target.min != null ? formatPacePerKm(node.target.min) : null;
+                const hi = node.target.max != null ? formatPacePerKm(node.target.max) : null;
+                if (lo != null && hi != null) {
+                    target = lo === hi
+                        ? ` ${lo}${unitSuffix} Pace`
+                        : ` ${lo}-${hi}${unitSuffix} Pace`;
+                } else if (lo != null) {
+                    target = ` ${lo}${unitSuffix} Pace`;
+                } else if (hi != null) {
+                    target = ` ${hi}${unitSuffix} Pace`;
                 } else if (node.target.zoneLabel) {
                     target = ` ${node.target.zoneLabel} Pace`;
                 }
@@ -91,7 +118,7 @@ export function formatWorkoutForIntervals(workout: {
     structuredSteps?: unknown;
 }): string {
     const parsed = workout.structuredSteps
-        ? parseStructuredWorkout(workout.structuredSteps, workout.workoutType)
+        ? parseStructuredWorkout(workout.structuredSteps, workout.sport || workout.workoutType)
         : null;
     if (parsed && parsed.steps.length > 0) {
         return renderStepsToIntervalsText(parsed.steps).join('\n').trim();

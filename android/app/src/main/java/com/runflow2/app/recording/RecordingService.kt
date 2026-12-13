@@ -145,11 +145,11 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                     }
                     controller.gpsSmoothingMode = smoothingMode
                     if (stopping.get()) return@launch
+                    collectVoice()
                     controller.start(workout, resolvedSteps = steps)
                     if (controller.state.value.sportType != "WORKOUT") startGps()
                     startStepSensor()
                     startTicker()
-                    collectVoice()
                 }
             }
             ACTION_PAUSE -> controller.pause()
@@ -311,7 +311,14 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                 val text = when (event) {
                     is VoiceEvent.Countdown -> "${event.n}"
                     is VoiceEvent.Started -> "Go!"
-                    is VoiceEvent.KmDone -> "Kilometer ${event.km}, ${paceSpeech(event.paceSecPerKm)} per kilometer."
+                    is VoiceEvent.KmDone -> {
+                        val pace = paceSpeech(event.paceSecPerKm)
+                        if (pace.isNotEmpty()) "Kilometer ${event.km}, $pace per kilometer." else "Kilometer ${event.km}."
+                    }
+                    is VoiceEvent.LapDone -> {
+                        val pace = paceSpeech(event.paceSecPerKm)
+                        if (pace.isNotEmpty()) "Lap ${event.lapNumber}, $pace per kilometer." else "Lap ${event.lapNumber}."
+                    }
                     is VoiceEvent.StepStart -> when (event.label) {
                         "Main set" -> "Start main set. Settle into your target pace."
                         "Warm-up" -> "Start warm-up. Keep it easy."
@@ -325,6 +332,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                         else -> ""
                     }
                     is VoiceEvent.AutoPaused -> "Auto paused."
+                    is VoiceEvent.AutoResumed -> "Auto resumed."
                 }
                 val priority = when (event) {
                     is VoiceEvent.Countdown,
@@ -333,8 +341,10 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                     is VoiceEvent.StepDone,
                     -> VoicePriority.HIGH
                     is VoiceEvent.KmDone,
+                    is VoiceEvent.LapDone,
                     is VoiceEvent.PaceWarning,
                     is VoiceEvent.AutoPaused,
+                    is VoiceEvent.AutoResumed,
                     -> VoicePriority.LOW
                 }
                 speak(text, priority, dropIfBusy = event is VoiceEvent.PaceWarning)
@@ -419,7 +429,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             hrRest = hrRest,
             isRun = isRun,
         )
-        val route = s.points.take(MAX_ROUTE_POINTS).joinToString(",", "[", "]") {
+        val route = downsampleRoutePoints(s.points, MAX_ROUTE_POINTS).joinToString(",", "[", "]") {
             "[${"%.5f".format(Locale.ENGLISH, it.lat)},${"%.5f".format(Locale.ENGLISH, it.lng)}]"
         }
         val laps = s.laps.joinToString(",", "[", "]") {
@@ -443,7 +453,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             calories = calories,
             trimp = trimp,
             trainingType = null,
-            estimatedVdot = com.runflow2.app.data.repo.RunFlowRepository.estimateVdot(km, moving),
+            estimatedVdot = if (isRun) com.runflow2.app.data.repo.RunFlowRepository.estimateVdot(km, moving) else null,
             routeJson = if (s.points.size > 1) route else null,
             lapsJson = if (s.laps.isNotEmpty()) laps else null,
             streamsJson = streamsJson,
@@ -474,7 +484,12 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             val voice = engine.voices?.firstOrNull {
                 !it.isNetworkConnectionRequired && it.locale.language == Locale.ENGLISH.language
             }
-            if (voice != null) ttsReady = engine.setVoice(voice) == TextToSpeech.SUCCESS
+            ttsReady = if (voice != null) {
+                engine.setVoice(voice) == TextToSpeech.SUCCESS
+            } else {
+                val langResult = engine.setLanguage(Locale.ENGLISH)
+                langResult != TextToSpeech.LANG_MISSING_DATA && langResult != TextToSpeech.LANG_NOT_SUPPORTED
+            }
         }
     }
 
@@ -565,7 +580,20 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_VOICE = "voice"
         const val EXTRA_SPORT_TYPE = "sport_type"
         private const val EXTRA_ACTIVATION = "workspace_activation"
-        private const val MAX_ROUTE_POINTS = 4000
+        internal const val MAX_ROUTE_POINTS = 4000
+
+        /** Uniformly downsamples GPS points while always preserving first and last points. */
+        internal fun downsampleRoutePoints(points: List<GeoPt>, maxPoints: Int = MAX_ROUTE_POINTS): List<GeoPt> {
+            if (points.size <= maxPoints || maxPoints < 2) return points
+            val out = ArrayList<GeoPt>(maxPoints)
+            val lastIndex = points.lastIndex
+            val step = lastIndex.toDouble() / (maxPoints - 1)
+            for (i in 0 until maxPoints - 1) {
+                out.add(points[(i * step).toInt()])
+            }
+            out.add(points[lastIndex])
+            return out
+        }
 
         fun start(
             context: Context,

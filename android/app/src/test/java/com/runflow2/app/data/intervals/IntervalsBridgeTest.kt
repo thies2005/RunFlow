@@ -176,10 +176,25 @@ class IntervalsBridgeTest {
         assertEquals(90, merged.deepMinutes)
         assertEquals("hc", merged.sourceSleep)
 
-        // Manually edited row is never touched
-        val manual = hcRow.copy(manuallyEdited = true)
-        val mergedManual = IntervalsMapping.mergeWellnessIntoEntry(manual, day, 50.0, 60.0, 28000.0)
-        assertEquals(manual, mergedManual)
+        // Subjective-only manual check-in still permits Intervals biometric import for unedited fields
+        val subjectiveManual = hcRow.copy(manuallyEdited = true, exhaustionLevel = 6)
+        val mergedSubjective = IntervalsMapping.mergeWellnessIntoEntry(subjectiveManual, day, 50.0, 60.0, 28000.0)!!
+        assertEquals(50, mergedSubjective.restingHr)
+        assertEquals("intervals", mergedSubjective.sourceRhr)
+        assertEquals(60.0, mergedSubjective.hrvMs!!, 0.01)
+        assertEquals("intervals", mergedSubjective.sourceHrv)
+        assertEquals(450, mergedSubjective.sleepMinutes) // HC sleep preserved
+
+        // Manually owned biometric fields are never overwritten
+        val manualBiometrics = hcRow.copy(
+            restingHr = 55,
+            hrvMs = 68.0,
+            sourceRhr = "manual",
+            sourceHrv = "manual",
+            manuallyEdited = true,
+        )
+        val mergedManual = IntervalsMapping.mergeWellnessIntoEntry(manualBiometrics, day, 50.0, 60.0, 28000.0)
+        assertEquals(manualBiometrics, mergedManual)
         assertNull(IntervalsMapping.mergeWellnessIntoEntry(null, day, 10.0, 1.0, 0.0))
     }
 

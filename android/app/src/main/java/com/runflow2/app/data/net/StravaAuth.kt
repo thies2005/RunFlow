@@ -1,29 +1,36 @@
 package com.runflow2.app.data.net
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 /**
- * Strava OAuth flow, mirroring the Flutter app exactly:
+ * Strava OAuth flow:
  *
- *  1. open https://www.strava.com/oauth/authorize?...redirect_uri=<server>/api/auth/strava/callback
- *     (state = flutter_<epochMillis>_<nonce>; the nonce is minted by
- *     [beginFlow] and held in memory for this flow only)
- *  2. user consents; Strava 302s to the server callback
- *  3. the server callback 302s to runflow2://auth/callback?code=...&state=...
- *     (the scheme is chosen by the state prefix — `flutter_` maps to runflow2 —
- *     and the state timestamp must be under 10 minutes old)
- *  4. the app receives the deep link and accepts the code only when the state
- *     matches the in-flight flow ([validateAndConsumeCallbackState]) — the
- *     runflow2:// scheme is deliverable by any app on the device, so an
- *     unsolicited or forged callback must never reach the exchange — then
- *     exchanges the code via POST /api/mobile/v1/auth/login {code, redirectUri}
- *
- * Pure java.net only — unit-testable on the JVM.
+ *  1. POST <server>/api/mobile/v1/auth/strava/start with `{ codeChallenge, platform: "android" }`
+ *     to register the PKCE challenge server-side and receive a server-issued single-use `state`.
+ *  2. Open https://www.strava.com/oauth/authorize?...redirect_uri=<server>/api/auth/strava/callback&state=<state>
+ *  3. User consents; Strava 302s to the server callback which looks up and consumes the
+ *     server-stored `codeChallenge` for `state` and wraps the code in a `pkce1.` envelope.
+ *  4. The app receives the App Link / deep link and accepts the code only when `state`
+ *     matches the in-flight flow ([validateAndConsumeCallbackState]), then exchanges the
+ *     wrapped code + `codeVerifier` via POST /api/mobile/v1/auth/login.
  */
 object StravaAuth {
     /** Public Strava API client id (same as the Flutter app, see AGENTS.md). */
@@ -39,12 +46,10 @@ object StravaAuth {
     const val SCOPE = "read,activity:read_all,profile:read_all"
 
     /**
-     * State prefix the server's mobile branch routes on. The full format is
-     * `flutter_<epochMillis>_<nonce>` — the server validates the prefix and
-     * the timestamp (10-minute window) and forwards the state verbatim; only
-     * the app knows the nonce and checks it when the deep link lands.
+     * State prefix the server's mobile branch routes on (`android_<epochMillis>_<nonce>`
+     * or `flutter_<epochMillis>_<nonce>`).
      */
-    const val STATE_PREFIX = "flutter_"
+    const val STATE_PREFIX = "android_"
 
     /**
      * How long a pending authorization flow may complete in — mirrors the
@@ -52,13 +57,23 @@ object StravaAuth {
      */
     const val FLOW_TTL_MS = 10 * 60 * 1000L
 
-    /** 128 bits of SecureRandom per flow, hex-encoded (no `_`, so the state
-     *  stays trivially splittable for the server's timestamp check). */
-    private const val NONCE_BYTES = 16
+    private const val NONCE_BYTES = 24
     private const val PKCE_VERIFIER_BYTES = 32
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
 
     /** Server callback endpoint the browser is redirected to after consent. */
     fun callbackUriFor(baseUrl: String): String = "${baseUrl.trimEnd('/')}/api/auth/strava/callback"
+
+    /** Server endpoint that binds the PKCE codeChallenge and issues a single-use state. */
+    fun startEndpointFor(baseUrl: String): String = "${baseUrl.trimEnd('/')}/api/mobile/v1/auth/strava/start"
 
     /**
      * An authorization flow this app instance started. Held in memory only:
@@ -72,6 +87,7 @@ object StravaAuth {
         val expiresAtMillis: Long,
         val codeVerifier: String = newCodeVerifier(),
         val codeChallenge: String = computeCodeChallenge(codeVerifier),
+        val serverState: String? = null,
     )
 
     /**
@@ -81,7 +97,7 @@ object StravaAuth {
     @Volatile
     private var pendingFlow: PendingFlow? = null
 
-    /** Cryptographically random per-flow nonce (SecureRandom, 128 bits, hex). */
+    /** Cryptographically random per-flow nonce (SecureRandom, 192 bits, hex). */
     fun newNonce(): String {
         val bytes = ByteArray(NONCE_BYTES)
         SecureRandom().nextBytes(bytes)
@@ -101,15 +117,19 @@ object StravaAuth {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
-    /** Starts an authorization flow: mints the nonce and PKCE verifier/challenge. */
-    fun beginFlow(nowMillis: Long = System.currentTimeMillis()): PendingFlow {
-        val verifier = newCodeVerifier()
+    /** Starts an authorization flow: mints the PKCE verifier/challenge and binds [serverState]. */
+    fun beginFlow(
+        nowMillis: Long = System.currentTimeMillis(),
+        serverState: String? = null,
+        codeVerifier: String = newCodeVerifier(),
+    ): PendingFlow {
         val flow = PendingFlow(
             nonce = newNonce(),
             createdAtMillis = nowMillis,
             expiresAtMillis = nowMillis + FLOW_TTL_MS,
-            codeVerifier = verifier,
-            codeChallenge = computeCodeChallenge(verifier),
+            codeVerifier = codeVerifier,
+            codeChallenge = computeCodeChallenge(codeVerifier),
+            serverState = serverState,
         )
         pendingFlow = flow
         return flow
@@ -120,17 +140,43 @@ object StravaAuth {
         pendingFlow = null
     }
 
-    /** The state a flow's callback must carry back verbatim. */
+    /**
+     * The state a flow's callback must carry back verbatim. Uses the server-issued
+     * state when present (production flow) and never embeds `codeChallenge` in `state`.
+     */
     fun stateFor(flow: PendingFlow): String =
-        "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}_${flow.codeChallenge}"
+        flow.serverState ?: "${STATE_PREFIX}${flow.createdAtMillis}_${flow.nonce}"
 
     /**
-     * Builds the Strava consent page URL for [flow]. The state embeds the
-     * flow's nonce so the deep link can be bound back to this login attempt:
-     * `flutter_<epochMillis>_<nonce>`. `approval_prompt=force` keeps the
-     * consent screen visible even for returning users: the Authorize click
-     * gives the browser the user activation it needs to follow the 302 back
-     * to runflow2://.
+     * Calls `POST <baseUrl>/api/mobile/v1/auth/strava/start` with `{ codeChallenge, platform: "android" }`
+     * to obtain a server-issued single-use `state`. Returns `null` on failure.
+     */
+    internal fun requestServerState(
+        baseUrl: String,
+        codeChallenge: String,
+        client: OkHttpClient = httpClient,
+    ): String? {
+        val payload = buildJsonObject {
+            put("codeChallenge", codeChallenge)
+            put("platform", "android")
+        }.toString()
+        val request = Request.Builder()
+            .url(startEndpointFor(baseUrl))
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val bodyText = response.body?.string() ?: return@use null
+                val obj = Json.parseToJsonElement(bodyText).jsonObject
+                val state = obj["state"]?.jsonPrimitive?.contentOrNull?.trim()
+                state?.takeIf { it.startsWith("android_") || it.startsWith("flutter_") }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Builds the Strava consent page URL for [flow] using the server-issued `state`.
      */
     fun authorizeUrl(baseUrl: String, flow: PendingFlow): String {
         val state = stateFor(flow)
@@ -145,12 +191,9 @@ object StravaAuth {
 
     /**
      * Decides whether an arriving callback's [state] completes the flow this
-     * app started. Accepts only an exact match with the in-flight nonce while
+     * app started. Accepts only an exact match with the in-flight state while
      * the flow is live; consumes the flow on success (single use) and on
-     * expiry. Anything else — including a forged `flutter_<now>` link fired
-     * by another app on the device, or a callback with no flow in flight at
-     * all — is rejected, leaving the pending flow intact so a legit callback
-     * that is still on its way can still complete.
+     * expiry.
      */
     fun validateAndConsumeCallbackState(
         state: String?,
@@ -238,36 +281,40 @@ object StravaAuth {
     private fun decode(v: String) = URLDecoder.decode(v, Charsets.UTF_8.name())
 
     /**
-     * Opens the Strava consent page in a Custom Tab — matching the Flutter
-     * app's flutter_web_auth_2 behaviour. Custom Tabs let the server's 302 to
-     * runflow2:// return to the app even when Strava auto-approves (no consent
-     * click = no user activation, which plain Chrome blocks). Falls back to
-     * the default browser when no Custom Tabs provider exists. Begins the
-     * nonce-bound flow whose state the eventual deep link must echo; the flow
-     * is dropped again when no browser could be opened at all.
+     * Registers the PKCE challenge with the server (`POST /api/mobile/v1/auth/strava/start`)
+     * to obtain a server-issued `state`, then opens the Strava consent page in a Custom Tab
+     * (falling back to the default browser). Fails closed if the server cannot issue a state.
      */
-    fun openForAuthorization(context: android.content.Context, baseUrl: String): Boolean {
-        val flow = beginFlow()
+    suspend fun openForAuthorization(context: android.content.Context, baseUrl: String): Boolean {
+        val verifier = newCodeVerifier()
+        val challenge = computeCodeChallenge(verifier)
+        val serverState = withContext(Dispatchers.IO) {
+            runCatching { requestServerState(baseUrl, challenge) }.getOrNull()
+        } ?: return false
+
+        val flow = beginFlow(serverState = serverState, codeVerifier = verifier)
         val uri = android.net.Uri.parse(authorizeUrl(baseUrl, flow))
-        val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder()
-            .setShowTitle(true)
-            .build()
-        val viaCustomTab = runCatching {
-            customTabs.launchUrl(context, uri)
-            true
-        }.getOrDefault(false)
-        if (viaCustomTab) return true
-        // No Custom Tabs provider (or launch failed) — plain browser.
-        val opened = runCatching {
-            context.startActivity(
-                android.content.Intent(
-                    android.content.Intent.ACTION_VIEW,
-                    uri,
-                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            true
-        }.getOrDefault(false)
-        if (!opened) clearPendingFlow()
-        return opened
+        return withContext(Dispatchers.Main.immediate) {
+            val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .build()
+            val viaCustomTab = runCatching {
+                customTabs.launchUrl(context, uri)
+                true
+            }.getOrDefault(false)
+            if (viaCustomTab) return@withContext true
+            // No Custom Tabs provider (or launch failed) — plain browser.
+            val opened = runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        uri,
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            }.getOrDefault(false)
+            if (!opened) clearPendingFlow()
+            opened
+        }
     }
 }

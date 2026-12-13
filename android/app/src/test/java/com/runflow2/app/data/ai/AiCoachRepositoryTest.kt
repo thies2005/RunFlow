@@ -56,6 +56,7 @@ class AiCoachRepositoryTest {
     @After
     fun tearDown() {
         coach.cancelStreaming()
+        client.retire()
         server.shutdown()
         db.close()
     }

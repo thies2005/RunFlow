@@ -74,18 +74,33 @@ object PlanZwoExporter {
                 }
             }
             is RepeatGroup -> {
-                val work = node.steps.filterIsInstance<StructuredStep>().firstOrNull { it.kind == "work" || it.kind == "steady" }
-                    ?: node.steps.filterIsInstance<StructuredStep>().firstOrNull()
-                val rec = node.steps.filterIsInstance<StructuredStep>().firstOrNull { it.kind == "recovery" }
-                if (work != null) {
-                    val onDur = durationSeconds(work.duration)
-                    val offDur = rec?.let { durationSeconds(it.duration) }
-                        ?: node.setRest?.let { durationSeconds(it) }
-                        ?: 120
-                    val onPower = powerFraction(work.target, ftpWatts)
-                    val offPower = rec?.let { powerFraction(it.target, ftpWatts) } ?: 0.50
-                    val cadAttr = work.cadenceRpm?.let { """ Cadence="$it"""" } ?: ""
-                    out += """        <IntervalsT Repeat="${node.times.coerceAtLeast(1)}" OnDuration="$onDur" OffDuration="$offDur" OnPower="${fmtPower(onPower)}" OffPower="${fmtPower(offPower)}"$cadAttr />"""
+                val times = node.times.coerceIn(1, 200)
+                val firstStep = if (node.steps.size == 2) node.steps[0] as? StructuredStep else null
+                val secondStep = if (node.steps.size == 2) node.steps[1] as? StructuredStep else null
+                val isSimpleIntervalPair = node.setRest == null &&
+                    firstStep != null &&
+                    secondStep != null &&
+                    (firstStep.kind == "work" || firstStep.kind == "steady") &&
+                    secondStep.kind == "recovery"
+                if (isSimpleIntervalPair) {
+                    val onDur = durationSeconds(firstStep!!.duration)
+                    val offDur = durationSeconds(secondStep!!.duration)
+                    val onPower = powerFraction(firstStep.target, ftpWatts)
+                    val offPower = powerFraction(secondStep.target, ftpWatts)
+                    val cadAttr = firstStep.cadenceRpm?.let { """ Cadence="$it"""" } ?: ""
+                    val restCadAttr = secondStep.cadenceRpm?.let { """ CadenceResting="$it"""" } ?: ""
+                    out += """        <IntervalsT Repeat="$times" OnDuration="$onDur" OffDuration="$offDur" OnPower="${fmtPower(onPower)}" OffPower="${fmtPower(offPower)}"$cadAttr$restCadAttr />"""
+                } else {
+                    for (rep in 0 until times) {
+                        if (out.size >= 1000) break
+                        node.steps.forEach { child ->
+                            if (out.size < 1000) renderNode(child, ftpWatts, out)
+                        }
+                        if (rep < times - 1 && node.setRest != null && out.size < 1000) {
+                            val restDur = durationSeconds(node.setRest)
+                            out += """        <SteadyState Duration="$restDur" Power="${fmtPower(0.50)}" />"""
+                        }
+                    }
                 }
             }
         }

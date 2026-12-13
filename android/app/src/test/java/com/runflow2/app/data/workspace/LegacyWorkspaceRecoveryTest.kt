@@ -146,9 +146,8 @@ class LegacyWorkspaceRecoveryTest {
     fun historyThatRestoreWouldRejectIsReportedInsteadOfHandedOutAsABackup() = runBlocking {
         installLegacyDatabase(version = 18, wal = false) { sqlite ->
             populateHistory(sqlite)
-            insert(sqlite, "workouts", mapOf(
-                "id" to "w2", "goalId" to "goal-1", "scheduledDate" to 1L, "workoutType" to "EASY",
-                "phase" to "BASE", "description" to "", "activityId" to "missing-activity",
+            insert(sqlite, "plan_snapshots", mapOf(
+                "goalId" to "goal-1", "createdAtEpochMs" to 1L, "workoutsJson" to "not-valid-json",
             ))
         }
         // Rollback-journal databases leave an emptied journal next to the file.
@@ -160,7 +159,7 @@ class LegacyWorkspaceRecoveryTest {
 
         assertTrue("$error", error is LegacyRecoveryException)
         assertTrue(error!!.message!!.contains("Restore backup"))
-        assertTrue(error.message!!.contains("missing-activity"))
+        assertTrue(error.message!!.contains("Invalid snapshot contents"))
         assertSameFiles(before, snapshotLegacyFiles())
         assertTrue(copies.listFiles().orEmpty().isEmpty())
     }

@@ -628,14 +628,20 @@ class ApiContractTest {
     }
 
     @Test
-    fun `normalizeServerUrl preserves explicit http for RFC1918 and Tailscale IPs and upgrades public hosts`() {
-        // RFC 1918 private LAN and Tailscale CGNAT (100.64.0.0/10) preserve explicit http://
-        assertEquals("http://10.0.0.1:3000", Api.normalizeServerUrl("http://10.0.0.1:3000"))
-        assertEquals("http://172.16.0.5:8080", Api.normalizeServerUrl("http://172.16.0.5:8080"))
-        assertEquals("http://172.31.255.254", Api.normalizeServerUrl("http://172.31.255.254"))
-        assertEquals("http://192.168.1.50:3000", Api.normalizeServerUrl("http://192.168.1.50:3000"))
-        assertEquals("http://100.64.0.1:3000", Api.normalizeServerUrl("http://100.64.0.1:3000"))
-        assertEquals("http://100.127.255.254:8080", Api.normalizeServerUrl("http://100.127.255.254:8080"))
+    fun `normalizeServerUrl restricts cleartext http to loopback hosts only`() {
+        // Loopback hosts preserve explicit http://
+        assertTrue(Api.isCleartextAllowedHost("localhost"))
+        assertTrue(Api.isCleartextAllowedHost("127.0.0.1"))
+        assertTrue(Api.isCleartextAllowedHost("::1"))
+        assertTrue(Api.isCleartextAllowedHost("10.0.2.2"))
+
+        // RFC 1918 private LAN and Tailscale CGNAT upgrade http:// to https://
+        assertEquals("https://10.0.0.1:3000", Api.normalizeServerUrl("http://10.0.0.1:3000"))
+        assertEquals("https://172.16.0.5:8080", Api.normalizeServerUrl("http://172.16.0.5:8080"))
+        assertEquals("https://172.31.255.254", Api.normalizeServerUrl("http://172.31.255.254"))
+        assertEquals("https://192.168.1.50:3000", Api.normalizeServerUrl("http://192.168.1.50:3000"))
+        assertEquals("https://100.64.0.1:3000", Api.normalizeServerUrl("http://100.64.0.1:3000"))
+        assertEquals("https://100.127.255.254:8080", Api.normalizeServerUrl("http://100.127.255.254:8080"))
 
         // Bare private IPs without scheme still default to https://
         assertEquals("https://192.168.1.50:3000", Api.normalizeServerUrl("192.168.1.50:3000"))
@@ -650,7 +656,7 @@ class ApiContractTest {
         assertEquals("https://intervals.icu", Api.normalizeServerUrl("http://intervals.icu"))
         assertEquals("https://localhost.evil.com", Api.normalizeServerUrl("http://localhost.evil.com"))
 
-        // Strict IPv4 octet check rejects leading-zero octal tricks
+        // Leading-zero octal and suffix tricks are rejected
         assertTrue(!Api.isCleartextAllowedHost("010.0.0.1"))
         assertTrue(!Api.isCleartextAllowedHost("192.168.1.1.evil.com"))
     }

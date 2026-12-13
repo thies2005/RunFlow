@@ -151,7 +151,7 @@ object HealthConnectMapping {
             calories = s.caloriesKcal ?: estimateCalories(s, weightKg),
             trimp = 0.0,
             trainingType = null,
-            estimatedVdot = RunFlowRepository.estimateVdot(km, moving),
+            estimatedVdot = if (s.activityType == "RUN") RunFlowRepository.estimateVdot(km, moving) else null,
             routeJson = null,
             lapsJson = null,
             hcRecordId = s.recordId,
@@ -195,7 +195,7 @@ object HealthConnectMapping {
 
     /** MET fallback for sessions whose source app wrote no calorie records. */
     fun estimateCalories(s: HcRunSnapshot, weightKg: Double = 72.0): Int? =
-        com.runflow2.app.core.math.CalorieMath.estimate(movingTimeSec(s), s.distanceMeters, weightKg)
+        com.runflow2.app.core.math.CalorieMath.estimate(movingTimeSec(s), s.distanceMeters, weightKg, s.activityType)
 
     // ---- daily recovery metrics (readiness inputs) ----
 
@@ -339,8 +339,6 @@ object HealthConnectMapping {
                 componentScoresJson = null,
             )
         }
-        if (existing.manuallyEdited) return existing
-
         var changed = false
         var restingHr = existing.restingHr
         var sourceRhr = existing.sourceRhr

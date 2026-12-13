@@ -23,6 +23,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
@@ -77,6 +78,7 @@ class LocalBackupManager(
     }
 
     /** Parsed and validated without modifying the database or settings. */
+    @ConsistentCopyVisibility
     data class PreparedBackup internal constructor(
         internal val profiles: List<ProfileEntity>,
         internal val goals: List<GoalEntity>,
@@ -88,6 +90,7 @@ class LocalBackupManager(
         internal val analytics: AnalyticsSettings?,
     )
 
+    @ConsistentCopyVisibility
     data class AnalyticsSettings internal constructor(
         val ftp: Int, val autoFtp: Boolean, val crossTraining: Boolean,
         val myWhoosh: Boolean, val correction: Double, val loadMetric: String, val effortMode: String,
@@ -140,6 +143,7 @@ class LocalBackupManager(
                         put("content", JsonPrimitive(c.reqString("content")))
                         put("createdAt", JsonPrimitive(c.reqLong("createdAt")))
                         c.optString("activityId")?.let { put("activityId", JsonPrimitive(it)) }
+                        c.optString("cardsJson")?.let { put("cardsJson", JsonPrimitive(it)) }
                     })
                 }
             })
@@ -247,7 +251,8 @@ class LocalBackupManager(
                 role = o.getValue("role").jsonPrimitive.content,
                 content = o.getValue("content").jsonPrimitive.content,
                 createdAt = o.getValue("createdAt").jsonPrimitive.long,
-                activityId = o["activityId"]?.jsonPrimitive?.content)
+                activityId = o["activityId"]?.jsonPrimitive?.contentOrNull,
+                cardsJson = o["cardsJson"]?.jsonPrimitive?.contentOrNull)
         }
         fun unique(values: List<String>) = values.all { it.isNotBlank() } && values.distinct().size == values.size
         require(profiles.size <= 1 && profiles.all { it.id == 1 }) { "Invalid profile" }
@@ -260,12 +265,13 @@ class LocalBackupManager(
         val remoteIds = activities.mapNotNull { activity -> activity.serverId?.let { it to activity.id } }
         require(remoteIds.map { it.first }.distinct().size == remoteIds.size) { "Ambiguous remote activity identifiers" }
         val remoteToLocal = remoteIds.toMap()
-        // Local identifiers take precedence. Reject missing references before any
-        // restore mutation so an incomplete backup cannot silently lose links.
+        // Local identifiers take precedence; remap remote server IDs to local IDs,
+        // and gracefully null out dangling references to deleted/pruned activities
+        // so restores never abort.
         fun localActivityId(id: String?): String? = when {
             id == null -> null
             id in localActivityIds -> id
-            else -> requireNotNull(remoteToLocal[id]) { "Backup references a missing activity: $id" }
+            else -> remoteToLocal[id]
         }
         val normalizedWorkouts = workouts.map { workout -> workout.copy(
             activityId = localActivityId(workout.activityId),
@@ -301,7 +307,10 @@ class LocalBackupManager(
         val parsedAnalytics = if (analytics == null) null else AnalyticsSettings(
             ftp!!, autoFtp!!, crossTraining!!, myWhoosh!!, correction!!, loadMetric!!, effortMode!!,
         )
-        return PreparedBackup(profiles, goals, normalizedWorkouts, activities, dailyEntries, normalizedSnapshots, messages, parsedAnalytics)
+        val normalizedMessages = messages.map { msg ->
+            msg.copy(activityId = localActivityId(msg.activityId))
+        }
+        return PreparedBackup(profiles, goals, normalizedWorkouts, activities, dailyEntries, normalizedSnapshots, normalizedMessages, parsedAnalytics)
     }
 
     /** Apply only after sync has stopped and the durable restore marker has been set. */
@@ -483,6 +492,9 @@ class LocalBackupManager(
             suggestedActivityId = c.optString("suggestedActivityId"),
             dismissedActivityId = c.optString("dismissedActivityId"),
             adaptationType = c.optString("adaptationType"),
+            revision = c.optInt("revision"),
+            scheduledDateLocal = c.optString("scheduledDateLocal"),
+            scheduledDateSource = c.optString("scheduledDateSource"),
         )
     }
 
@@ -599,6 +611,13 @@ class LocalBackupManager(
         g.ftpAtCreation?.let { put("ftpAtCreation", JsonPrimitive(it)) }
         g.swimCssAtCreation?.let { put("swimCssAtCreation", JsonPrimitive(it)) }
         g.phaseBlocksJson?.let { put("phaseBlocksJson", JsonPrimitive(it)) }
+        g.planRevision?.let { put("planRevision", JsonPrimitive(it)) }
+        g.raceDateLocal?.let { put("raceDateLocal", JsonPrimitive(it)) }
+        g.raceDateSource?.let { put("raceDateSource", JsonPrimitive(it)) }
+        g.planStartDateLocal?.let { put("planStartDateLocal", JsonPrimitive(it)) }
+        g.planStartDateSource?.let { put("planStartDateSource", JsonPrimitive(it)) }
+        put("requireWorkoutRevisions", JsonPrimitive(g.requireWorkoutRevisions))
+        put("revisionedMoveAvailable", JsonPrimitive(g.revisionedMoveAvailable))
     }
 
     private fun mapJsonToGoal(o: JsonObject): GoalEntity = GoalEntity(
@@ -628,7 +647,14 @@ class LocalBackupManager(
         guidanceLevel = o["guidanceLevel"]?.jsonPrimitive?.content,
         ftpAtCreation = o["ftpAtCreation"]?.jsonPrimitive?.intOrNull,
         swimCssAtCreation = o["swimCssAtCreation"]?.jsonPrimitive?.intOrNull,
-        phaseBlocksJson = o["phaseBlocksJson"]?.jsonPrimitive?.content,
+        phaseBlocksJson = o["phaseBlocksJson"]?.jsonPrimitive?.contentOrNull,
+        planRevision = o["planRevision"]?.jsonPrimitive?.intOrNull,
+        raceDateLocal = o["raceDateLocal"]?.jsonPrimitive?.contentOrNull,
+        raceDateSource = o["raceDateSource"]?.jsonPrimitive?.contentOrNull,
+        planStartDateLocal = o["planStartDateLocal"]?.jsonPrimitive?.contentOrNull,
+        planStartDateSource = o["planStartDateSource"]?.jsonPrimitive?.contentOrNull,
+        requireWorkoutRevisions = o["requireWorkoutRevisions"]?.jsonPrimitive?.booleanOrNull ?: false,
+        revisionedMoveAvailable = o["revisionedMoveAvailable"]?.jsonPrimitive?.booleanOrNull ?: false,
     )
 
     private fun mapWorkoutToJson(w: WorkoutEntity): JsonObject = buildJsonObject {
@@ -668,6 +694,9 @@ class LocalBackupManager(
         w.suggestedActivityId?.let { put("suggestedActivityId", JsonPrimitive(it)) }
         w.dismissedActivityId?.let { put("dismissedActivityId", JsonPrimitive(it)) }
         w.adaptationType?.let { put("adaptationType", JsonPrimitive(it)) }
+        w.revision?.let { put("revision", JsonPrimitive(it)) }
+        w.scheduledDateLocal?.let { put("scheduledDateLocal", JsonPrimitive(it)) }
+        w.scheduledDateSource?.let { put("scheduledDateSource", JsonPrimitive(it)) }
     }
 
     private fun mapJsonToWorkout(o: JsonObject): WorkoutEntity = WorkoutEntity(
@@ -704,9 +733,12 @@ class LocalBackupManager(
         targetRpe = o["targetRpe"]?.jsonPrimitive?.intOrNull,
         plannedTss = o["plannedTss"]?.jsonPrimitive?.doubleOrNull,
         sport = o["sport"]?.jsonPrimitive?.content ?: "RUN",
-        suggestedActivityId = o["suggestedActivityId"]?.jsonPrimitive?.content,
-        dismissedActivityId = o["dismissedActivityId"]?.jsonPrimitive?.content,
-        adaptationType = o["adaptationType"]?.jsonPrimitive?.content,
+        suggestedActivityId = o["suggestedActivityId"]?.jsonPrimitive?.contentOrNull,
+        dismissedActivityId = o["dismissedActivityId"]?.jsonPrimitive?.contentOrNull,
+        adaptationType = o["adaptationType"]?.jsonPrimitive?.contentOrNull,
+        revision = o["revision"]?.jsonPrimitive?.intOrNull,
+        scheduledDateLocal = o["scheduledDateLocal"]?.jsonPrimitive?.contentOrNull,
+        scheduledDateSource = o["scheduledDateSource"]?.jsonPrimitive?.contentOrNull,
     )
 
     private fun mapActivityToJson(a: ActivityEntity): JsonObject = buildJsonObject {
@@ -741,6 +773,7 @@ class LocalBackupManager(
         put("isDemo", JsonPrimitive(a.isDemo))
         a.hcRecordId?.let { put("hcRecordId", JsonPrimitive(it)) }
         a.hcSourceSnapshotJson?.let { put("hcSourceSnapshotJson", JsonPrimitive(it)) }
+        a.intervalsActivityId?.let { put("intervalsActivityId", JsonPrimitive(it)) }
         a.averageWatts?.let { put("averageWatts", JsonPrimitive(it)) }
         a.weightedAverageWatts?.let { put("weightedAverageWatts", JsonPrimitive(it)) }
         a.maxWatts?.let { put("maxWatts", JsonPrimitive(it)) }
@@ -790,8 +823,9 @@ class LocalBackupManager(
         updatedAt = o["updatedAt"]?.jsonPrimitive?.long ?: 0L,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
         isDemo = o["isDemo"]?.jsonPrimitive?.boolean ?: false,
-        hcRecordId = o["hcRecordId"]?.jsonPrimitive?.content,
-        hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.content,
+        hcRecordId = o["hcRecordId"]?.jsonPrimitive?.contentOrNull,
+        hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.contentOrNull,
+        intervalsActivityId = o["intervalsActivityId"]?.jsonPrimitive?.contentOrNull,
         averageWatts = o["averageWatts"]?.jsonPrimitive?.doubleOrNull,
         weightedAverageWatts = o["weightedAverageWatts"]?.jsonPrimitive?.doubleOrNull,
         maxWatts = o["maxWatts"]?.jsonPrimitive?.doubleOrNull,

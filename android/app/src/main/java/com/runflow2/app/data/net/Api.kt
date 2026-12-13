@@ -63,33 +63,13 @@ object Api {
     }
 
     /**
-     * Returns true only for loopback (`localhost`, `127.0.0.1`, `::1`, `10.0.2.2`),
-     * RFC 1918 private LAN (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`),
-     * and Tailscale CGNAT (`100.64.0.0/10`) hosts.
-     * Uses strict decimal IPv4 octet parsing to prevent suffix or octal bypasses.
+     * Returns true only for loopback (`localhost`, `127.0.0.1`, `::1`, `10.0.2.2`) hosts.
+     * Private LAN (RFC 1918) and CGNAT hosts require HTTPS so untrusted Wi-Fi networks
+     * cannot silently downgrade traffic to cleartext HTTP.
      */
     fun isCleartextAllowedHost(host: String): Boolean {
         val normalized = host.trim().lowercase().removePrefix("[").removeSuffix("]")
-        if (normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1" || normalized == "10.0.2.2") {
-            return true
-        }
-        val parts = normalized.split('.')
-        if (parts.size != 4) return false
-        val octets = IntArray(4)
-        for (i in 0 until 4) {
-            val p = parts[i]
-            if (p.isEmpty() || p.length > 3 || (p.length > 1 && p[0] == '0')) return false
-            if (!p.all { it in '0'..'9' }) return false
-            val v = p.toIntOrNull() ?: return false
-            if (v !in 0..255) return false
-            octets[i] = v
-        }
-        val a = octets[0]
-        val b = octets[1]
-        return a == 10 ||
-            (a == 172 && b in 16..31) ||
-            (a == 192 && b == 168) ||
-            (a == 100 && b in 64..127)
+        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1" || normalized == "10.0.2.2"
     }
 
     /**
@@ -98,10 +78,9 @@ object Api {
      * host-absolute, but the OAuth redirect URI is built by concatenation and
      * a path would silently produce a nonexistent callback URL.
      *
-     * Insecure HTTP is upgraded to HTTPS for all public/remote hosts;
-     * explicit `http://` is preserved only for loopback, RFC 1918 private LAN,
-     * and Tailscale CGNAT (`100.64.0.0/10`) hosts. Bare hostnames without a
-     * scheme always default to `https://`.
+     * Insecure HTTP is upgraded to HTTPS for all non-loopback hosts;
+     * explicit `http://` is preserved only for loopback (`localhost`, `127.0.0.1`,
+     * `::1`, `10.0.2.2`). Bare hostnames without a scheme always default to `https://`.
      */
     fun normalizeServerUrl(input: String): String {
         val raw = input.trim()

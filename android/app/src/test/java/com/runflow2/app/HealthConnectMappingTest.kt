@@ -224,4 +224,19 @@ class HealthConnectMappingTest {
         assertEquals(HealthConnectMapping.estimateCalories(s, 72.0), a.calories)
         assertTrue(a.calories!! in 300..700)
     }
+
+    @Test
+    fun `non-running sessions omit estimatedVdot and use sport-specific calorie METs`() {
+        val ride = snapshot(recordId = "hc-ride", distanceM = 25_000.0, minutes = 60).copy(
+            activityType = "RIDE",
+            caloriesKcal = null,
+        )
+        val rideEntity = HealthConnectMapping.toActivityEntity(ride, weightKg = 72.0)
+        assertNull(rideEntity.estimatedVdot)
+        val runSameDist = ride.copy(activityType = "RUN")
+        assertTrue(
+            "Ride calorie estimate should differ from running MET estimate",
+            HealthConnectMapping.estimateCalories(ride, 72.0) != HealthConnectMapping.estimateCalories(runSameDist, 72.0),
+        )
+    }
 }

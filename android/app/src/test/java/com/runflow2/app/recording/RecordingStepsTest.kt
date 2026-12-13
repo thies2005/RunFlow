@@ -165,7 +165,8 @@ class RecordingStepsTest {
         controller.onLapPressed()
         assertEquals(-1, controller.state.value.activeStepIndex)
         assertEquals(1, controller.state.value.laps.size)
-        assertEquals(1, events.filterIsInstance<VoiceEvent.KmDone>().size)
+        assertEquals(1, events.filterIsInstance<VoiceEvent.LapDone>().size)
+        assertTrue(events.filterIsInstance<VoiceEvent.KmDone>().isEmpty())
     }
 
     @Test

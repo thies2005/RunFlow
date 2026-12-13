@@ -74,17 +74,90 @@ class LocalBackupRoomTest {
     }
 
 
-    @Test fun `unresolved activity links reject backup without changing existing data`() = runTest {
+    @Test fun `unresolved activity links are nulled out instead of aborting restore`() = runTest {
         val workout = WorkoutEntity(id = "w", goalId = "g", scheduledDate = 123,
             workoutType = "EASY", phase = "BASE", description = "", targetDistanceKm = null,
-            targetPaceSecPerKm = null, targetDurationSec = null, activityId = "missing")
+            targetPaceSecPerKm = null, targetDurationSec = null, activityId = "missing",
+            suggestedActivityId = "missing-suggested", dismissedActivityId = "missing-dismissed")
         db.workoutDao().upsertAll(listOf(workout))
-        db.syncQueueDao().insert(SyncQueueEntity(entityType = "activity_update", localId = "a", payloadJson = "{}"))
+        db.planSnapshotDao().insertSnapshot(PlanSnapshotEntity(goalId = "g", createdAtEpochMs = 123,
+            workoutsJson = listOf(workout).toSnapshotJson()))
         val manager = LocalBackupManager(db)
         val backup = manager.exportToString()
-        assertTrue(runCatching { manager.prepareImport(backup) }.isFailure)
-        assertEquals("missing", db.workoutDao().forGoal("g").single().activityId)
-        assertEquals(1, db.syncQueueDao().pendingCount())
+        val prepared = manager.prepareImport(backup)
+        manager.applyPrepared(prepared)
+        val restoredWorkout = db.workoutDao().forGoal("g").single()
+        assertNull(restoredWorkout.activityId)
+        assertNull(restoredWorkout.suggestedActivityId)
+        assertNull(restoredWorkout.dismissedActivityId)
+        val snapshot = db.planSnapshotDao().latestForGoal("g", 1).single()
+        val restoredSnapshotWorkout = parseSnapshotJson(snapshot.workoutsJson)!!.single()
+        assertNull(restoredSnapshotWorkout.activityId)
+        assertNull(restoredSnapshotWorkout.suggestedActivityId)
+        assertNull(restoredSnapshotWorkout.dismissedActivityId)
+    }
+
+    @Test fun `roundtrip preserves v19 to v21 schema columns`() = runTest {
+        val goal = GoalEntity(
+            id = "g1", name = "Marathon", raceType = "MARATHON", raceDate = 1_700_000_000_000L,
+            targetTimeSec = 10800, weeklyKmGoal = 70.0, planWeeks = 16, runsPerWeek = 5,
+            strengthPerWeek = 2, longRunDay = 7, workoutDay = 2, restDays = "1,5", taperWeeks = 2,
+            vdotAtCreation = 52.0, isActive = true, createdAt = 1_690_000_000_000L,
+            planRevision = 7, raceDateLocal = "2027-04-18", raceDateSource = "user",
+            planStartDateLocal = "2026-12-28", planStartDateSource = "server",
+            requireWorkoutRevisions = true, revisionedMoveAvailable = true,
+        )
+        val workout = WorkoutEntity(
+            id = "w1", goalId = "g1", scheduledDate = 1_695_000_000_000L,
+            workoutType = "TEMPO", phase = "BUILD", description = "Tempo",
+            targetDistanceKm = 12.0, targetPaceSecPerKm = 260, targetDurationSec = null,
+            revision = 4, scheduledDateLocal = "2027-01-15", scheduledDateSource = "server",
+        )
+        val activity = ActivityEntity(
+            id = "a1", name = "Intervals Ride", type = "RIDE", startDate = 1_695_000_000_000L,
+            distanceMeters = 40000.0, movingTimeSec = 4500, averageHr = 148.0, maxHr = 172,
+            averageCadence = 88.0, totalElevation = 450.0, calories = 900, trimp = 85.0,
+            trainingType = null, estimatedVdot = null, routeJson = null, lapsJson = null,
+            intervalsActivityId = "i987654",
+        )
+        val message = ChatMessageEntity(
+            id = "m1", sessionId = "s1", role = "assistant", content = "Summary",
+            createdAt = 1_695_000_000_000L, activityId = "a1",
+            cardsJson = """[{"type":"metric","title":"Load"}]""",
+        )
+        db.goalDao().upsert(goal)
+        db.workoutDao().upsert(workout)
+        db.activityDao().upsert(activity)
+        db.chatDao().upsert(message)
+
+        val manager = LocalBackupManager(db)
+        val backup = manager.exportToString()
+        db.goalDao().clear()
+        db.workoutDao().clear()
+        db.activityDao().clear()
+        db.chatDao().clear()
+
+        manager.applyPrepared(manager.prepareImport(backup))
+
+        val restoredGoal = db.goalDao().byId("g1")!!
+        assertEquals(7, restoredGoal.planRevision)
+        assertEquals("2027-04-18", restoredGoal.raceDateLocal)
+        assertEquals("user", restoredGoal.raceDateSource)
+        assertEquals("2026-12-28", restoredGoal.planStartDateLocal)
+        assertEquals("server", restoredGoal.planStartDateSource)
+        assertTrue(restoredGoal.requireWorkoutRevisions)
+        assertTrue(restoredGoal.revisionedMoveAvailable)
+
+        val restoredWorkout = db.workoutDao().byId("w1")!!
+        assertEquals(4, restoredWorkout.revision)
+        assertEquals("2027-01-15", restoredWorkout.scheduledDateLocal)
+        assertEquals("server", restoredWorkout.scheduledDateSource)
+
+        val restoredActivity = db.activityDao().byId("a1")!!
+        assertEquals("i987654", restoredActivity.intervalsActivityId)
+
+        val restoredMsg = db.chatDao().newestForActivity("a1")!!
+        assertEquals("""[{"type":"metric","title":"Load"}]""", restoredMsg.cardsJson)
     }
 
     @Test fun `unsupported or incomplete backups leave data untouched`() = runTest {

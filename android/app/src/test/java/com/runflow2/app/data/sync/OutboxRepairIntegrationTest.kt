@@ -80,7 +80,7 @@ class OutboxRepairIntegrationTest {
     }
 
     @After fun tearDown() {
-        client.okHttp.dispatcher.cancelAll()
+        client.retire()
         db.close()
         server.shutdown()
         context.deleteDatabase(databaseName)

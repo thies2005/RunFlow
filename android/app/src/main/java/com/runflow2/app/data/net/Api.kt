@@ -63,14 +63,45 @@ object Api {
     }
 
     /**
+     * Returns true only for loopback (`localhost`, `127.0.0.1`, `::1`, `10.0.2.2`),
+     * RFC 1918 private LAN (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`),
+     * and Tailscale CGNAT (`100.64.0.0/10`) hosts.
+     * Uses strict decimal IPv4 octet parsing to prevent suffix or octal bypasses.
+     */
+    fun isCleartextAllowedHost(host: String): Boolean {
+        val normalized = host.trim().lowercase().removePrefix("[").removeSuffix("]")
+        if (normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1" || normalized == "10.0.2.2") {
+            return true
+        }
+        val parts = normalized.split('.')
+        if (parts.size != 4) return false
+        val octets = IntArray(4)
+        for (i in 0 until 4) {
+            val p = parts[i]
+            if (p.isEmpty() || p.length > 3 || (p.length > 1 && p[0] == '0')) return false
+            if (!p.all { it in '0'..'9' }) return false
+            val v = p.toIntOrNull() ?: return false
+            if (v !in 0..255) return false
+            octets[i] = v
+        }
+        val a = octets[0]
+        val b = octets[1]
+        return a == 10 ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168) ||
+            (a == 100 && b in 64..127)
+    }
+
+    /**
      * Server URLs are origin-only (scheme + host + optional port). Paths like
      * /api/mobile/v1 must never be part of the base: API endpoints are
      * host-absolute, but the OAuth redirect URI is built by concatenation and
      * a path would silently produce a nonexistent callback URL.
      *
-     * Insecure HTTP is rejected / upgraded to HTTPS for all remote hosts;
-     * only loopback / emulator hosts (10.0.2.2, localhost, 127.0.0.1, or local dev domains)
-     * are permitted over HTTP.
+     * Insecure HTTP is upgraded to HTTPS for all public/remote hosts;
+     * explicit `http://` is preserved only for loopback, RFC 1918 private LAN,
+     * and Tailscale CGNAT (`100.64.0.0/10`) hosts. Bare hostnames without a
+     * scheme always default to `https://`.
      */
     fun normalizeServerUrl(input: String): String {
         val raw = input.trim()
@@ -86,9 +117,7 @@ object Api {
             require(uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) { "Unsupported scheme" }
             val host = uri.host?.lowercase() ?: throw IllegalArgumentException("Missing host")
             require(uri.port in -1..65535) { "Invalid port" }
-            val isLoopback = host == "10.0.2.2" || host == "localhost" || host == "127.0.0.1" ||
-                host == "::1" || host == "[::1]"
-            val scheme = if (isLoopback && uri.scheme?.equals("http", ignoreCase = true) == true) "http" else "https"
+            val scheme = if (isCleartextAllowedHost(host) && uri.scheme?.equals("http", ignoreCase = true) == true) "http" else "https"
             val port = if (uri.port > 0 && !(scheme == "https" && uri.port == 443) && !(scheme == "http" && uri.port == 80)) ":${uri.port}" else ""
             "$scheme://$host$port"
         }
@@ -611,6 +640,9 @@ data class PatchWorkoutRequest(
      * and [toWireBody] expands it. Only the wire body is ever sent.
      */
     val clearAdaptationType: Boolean = false,
+    // ---- revisioned workout edits ----
+    val expectedPlanRevision: Int? = null,
+    val expectedWorkoutRevision: Int? = null,
 )
 
 /**

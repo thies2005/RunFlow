@@ -13,6 +13,10 @@ class DiagnosticsFormatterTest {
         assertTrue(report.indexOf("event 0\n") < report.indexOf("event 299\n"))
         assertTrue(report.contains("stack line 1") && report.contains("stack line 2"))
         assertTrue(report.contains("20 pending, 2 failed"))
+        assertTrue(report.contains("Account ID: sha256:"))
+        assertFalse(report.contains("user-1"))
+        assertFalse(report.contains("Thies"))
+        assertFalse(report.contains("Account name:"))
         listOf("top-secret", "refresh-secret", "pass-secret", "access-secret").forEach { assertFalse(report.contains(it)) }
     }
     @Test fun `large repeated stacks are exported once while every event remains`() {

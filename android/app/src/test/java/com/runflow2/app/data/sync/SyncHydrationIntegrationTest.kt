@@ -76,6 +76,7 @@ class SyncHydrationIntegrationTest {
         ctx.deleteDatabase(fixtureName)
         val db = Room.databaseBuilder(ctx, AppDatabase::class.java, fixtureName).build()
         var succeeded = false
+        var client: NetworkClient? = null
         try {
             db.profileDao().upsert(ProfileEntity())
             db.activityDao().upsert(ActivityEntity(id = "existing", name = "Existing", type = "RUN", startDate = 0,
@@ -89,7 +90,7 @@ class SyncHydrationIntegrationTest {
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_GOAL_DELETE, localId = "deleted-goal", payloadJson = "{}"))
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_WORKOUT_DELETE, localId = "deleted-workout", payloadJson = "{\"goalId\":\"goal1\"}"))
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_ACTIVITY_DELETE, localId = "local-deleted", payloadJson = "{\"activityId\":\"deleted-activity\"}"))
-            val client = NetworkClient(auth, settings = settings)
+            client = NetworkClient(auth, settings = settings)
             val repo = RunFlowRepository(db, db.activityDao(), db.goalDao(), db.workoutDao(), db.profileDao(), db.syncQueueDao(), db.planSnapshotDao(), db.dailyEntryDao(), auth, client, settings)
             val manager = SyncManager(db, client, auth, settings, repo)
             manager.syncNow("integration")
@@ -132,6 +133,7 @@ class SyncHydrationIntegrationTest {
             assertTrue(requests.indexOfFirst { it.path?.startsWith("/api/mobile/v1/activities?") == true } < firstPost)
             succeeded = true
         } finally {
+            client?.retire()
             db.close()
             if (succeeded) System.getenv("RUNFLOW_SYNC_FIXTURE_DIR")?.let { directory ->
                 val target = java.io.File(directory).also { it.mkdirs() }

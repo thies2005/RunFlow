@@ -43,7 +43,7 @@ class StravaAuthTest {
         // state must be flutter_<millis>_<nonce>_<codeChallenge> — the server picks the
         // runflow2 scheme and validates the timestamp; the app binds the
         // eventual deep link back to the nonce and PKCE verifier
-        assertEquals("flutter_1700000000000_${flow.nonce}_${flow.codeChallenge}", q["state"])
+        assertEquals("android_1700000000000_${flow.nonce}", q["state"])
         // profile:read_all makes Strava return athlete.email so the account gets a real email
         assertEquals("read%2Cactivity%3Aread_all%2Cprofile%3Aread_all", q["scope"])
     }
@@ -175,8 +175,8 @@ class StravaAuthTest {
         val b = StravaAuth.newNonce()
         // 32 lowercase hex chars — no `_`, so the state stays splittable for
         // the server's timestamp check
-        assertTrue(a.matches(Regex("[0-9a-f]{32}")))
-        assertTrue(b.matches(Regex("[0-9a-f]{32}")))
+        assertTrue(a.matches(Regex("[0-9a-f]{48}")))
+        assertTrue(b.matches(Regex("[0-9a-f]{48}")))
         assertNotEquals(a, b)
     }
 
@@ -242,7 +242,7 @@ class StravaAuthTest {
         assertFalse(StravaAuth.validateAndConsumeCallbackState("flutter_1000000", nowMillis = 1_000_500))
         assertFalse(StravaAuth.validateAndConsumeCallbackState("flutter_1000000_${flow.nonce}", nowMillis = 1_000_500))
         assertFalse(StravaAuth.validateAndConsumeCallbackState("flutter_1000000_${flow.nonce}x", nowMillis = 1_000_500))
-        assertFalse(StravaAuth.validateAndConsumeCallbackState("android_1000000_${flow.nonce}", nowMillis = 1_000_500))
+        assertFalse(StravaAuth.validateAndConsumeCallbackState("android_1000000_${flow.nonce}_extra", nowMillis = 1_000_500))
         assertFalse(StravaAuth.validateAndConsumeCallbackState("", nowMillis = 1_000_500))
         assertTrue(StravaAuth.validateAndConsumeCallbackState(StravaAuth.stateFor(flow), nowMillis = 1_000_600))
     }

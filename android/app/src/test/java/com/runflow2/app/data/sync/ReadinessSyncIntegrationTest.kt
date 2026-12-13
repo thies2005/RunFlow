@@ -118,7 +118,7 @@ class ReadinessSyncIntegrationTest {
             assertFalse(dao.byDate(date)!!.readinessSyncState()!!.conflict)
         } finally {
             acknowledge.countDown()
-            client.okHttp.dispatcher.cancelAll()
+            client.retire()
             db.close()
             server.shutdown()
         }

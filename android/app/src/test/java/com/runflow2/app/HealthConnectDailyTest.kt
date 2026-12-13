@@ -395,7 +395,7 @@ class HealthConnectDailyTest {
     }
 
     @Test
-    fun `a manually edited row is never touched`() {
+    fun `manually edited row protects manual biometric fields while allowing unedited biometrics to import`() {
         val existing = entry(
             restingHr = 58,
             sourceRhr = "manual",
@@ -411,10 +411,39 @@ class HealthConnectDailyTest {
             sleep = HcSleepAggregate(sleepMinutes = 450, deepMinutes = 80, remMinutes = 100, lightMinutes = 270),
             nowMs = nowMs,
         )
-        // byte-for-byte the same row — HC import is a no-op on manual rows
-        assertEquals(existing, merged)
-        assertEquals(1_234, merged.updatedAt)
-        assertFalse(merged.dirty)
+        // Manual RHR is preserved, while unedited HRV and sleep import from HC
+        assertEquals(58, merged.restingHr)
+        assertEquals("manual", merged.sourceRhr)
+        assertEquals(65.0, merged.hrvMs!!, 1e-9)
+        assertEquals("hc", merged.sourceHrv)
+        assertEquals(450, merged.sleepMinutes)
+        assertEquals("hc", merged.sourceSleep)
+        assertEquals(nowMs, merged.updatedAt)
+        assertTrue(merged.dirty)
+
+        // When all three biometrics are manually owned, HC import is a no-op
+        val allManual = entry(
+            restingHr = 58,
+            hrvMs = 70.0,
+            sleepMinutes = 480,
+            sourceRhr = "manual",
+            sourceHrv = "manual",
+            sourceSleep = "manual",
+            manuallyEdited = true,
+            updatedAt = 1_234,
+            dirty = false,
+        )
+        val untouched = HealthConnectMapping.mergeIntoEntry(
+            existing = allManual,
+            day = day,
+            rhr = 50.0,
+            hrv = 65.0,
+            sleep = HcSleepAggregate(sleepMinutes = 450, deepMinutes = 80, remMinutes = 100, lightMinutes = 270),
+            nowMs = nowMs,
+        )
+        assertEquals(allManual, untouched)
+        assertEquals(1_234, untouched.updatedAt)
+        assertFalse(untouched.dirty)
     }
 
     @Test

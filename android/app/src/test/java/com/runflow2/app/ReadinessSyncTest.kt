@@ -298,4 +298,32 @@ class ReadinessSyncTest {
         assertEquals(8, first.size)
         assertEquals(rows.last(), readinessBatch(rows, first.last().date, 8).first())
     }
+
+    @Test
+    fun `legacy server confidence strings map to canonical values`() {
+        assertEquals("full", reconcileReadiness(scope, null, decode().copy(confidence = "HIGH"))!!.confidence)
+        assertEquals("partial", reconcileReadiness(scope, null, decode().copy(confidence = "MEDIUM"))!!.confidence)
+        assertEquals("estimated", reconcileReadiness(scope, null, decode().copy(confidence = "LOW"))!!.confidence)
+    }
+
+    @Test
+    fun `subjectiveScale 5 scales web ratings to canonical 1 to 10 range`() {
+        val fiveScale = decode().copy(
+            subjectiveJson = Api.json.parseToJsonElement(
+                """{"subjectiveScale":5,"soreness":4,"stress":2}"""
+            ),
+        )
+        val merged = reconcileReadiness(scope, null, fiveScale)!!
+        assertEquals(8, merged.muscleSoreness)
+        assertEquals(3, merged.stressLevel)
+
+        val tenScale = decode().copy(
+            subjectiveJson = Api.json.parseToJsonElement(
+                """{"subjectiveScale":10,"muscleSoreness":8,"stressLevel":3,"soreness":4,"stress":2}"""
+            ),
+        )
+        val mergedTen = reconcileReadiness(scope, null, tenScale)!!
+        assertEquals(8, mergedTen.muscleSoreness)
+        assertEquals(3, mergedTen.stressLevel)
+    }
 }

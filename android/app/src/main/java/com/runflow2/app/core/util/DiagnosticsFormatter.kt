@@ -1,6 +1,8 @@
 package com.runflow2.app.core.util
 
+import java.security.MessageDigest
 import java.time.Instant
+import java.util.Locale
 
 data class DiagnosticsInfo(
     val version: String,
@@ -27,14 +29,19 @@ internal fun redactDiagnostics(value: String): String {
     return text
 }
 
+private fun hashAccountId(accountId: String?): String {
+    val trimmed = accountId?.trim()?.takeIf { it.isNotEmpty() } ?: return "unknown"
+    val digest = MessageDigest.getInstance("SHA-256").digest(trimmed.toByteArray(Charsets.UTF_8))
+    return "sha256:" + digest.take(6).joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xff) }
+}
+
 fun formatDiagnostics(info: DiagnosticsInfo, entries: List<LogEntry>): String {
     val stacks = linkedMapOf<String, Int>()
     val report = buildString {
         appendLine("RunFlow diagnostics")
         appendLine("Version: ${info.version}")
         appendLine("Server: ${info.serverOrigin}")
-        appendLine("Account ID: ${info.accountId ?: "unknown"}")
-        appendLine("Account name: ${info.accountName ?: "unknown"}")
+        appendLine("Account ID: ${hashAccountId(info.accountId)}")
         appendLine("Sync: ${info.syncStatus ?: "unknown"}")
         appendLine("Queue: ${info.pending} pending, ${info.failed} failed")
         appendLine("Events (${entries.size}, oldest first):")

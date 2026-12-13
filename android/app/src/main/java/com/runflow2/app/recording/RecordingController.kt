@@ -64,10 +64,12 @@ data class StepSplit(
 sealed interface VoiceEvent {
     data class Countdown(val n: Int) : VoiceEvent
     data class KmDone(val km: Int, val paceSecPerKm: Int) : VoiceEvent
+    data class LapDone(val lapNumber: Int, val paceSecPerKm: Int) : VoiceEvent
     data class StepStart(val label: String) : VoiceEvent
     data class StepDone(val label: String) : VoiceEvent
     data class PaceWarning(val status: PaceZoneStatus) : VoiceEvent
     data object AutoPaused : VoiceEvent
+    data object AutoResumed : VoiceEvent
     data object Started : VoiceEvent
 }
 
@@ -196,6 +198,7 @@ class RecordingController(
     private var lastPt: GeoPt? = null
     private var lastLapDistM = 0.0
     private var lastLapMovingSec = 0.0
+    private var lastAutoLapKm = 0
     private val speedWindow = ArrayDeque<Pair<Long, Double>>() // t, cumulative distance
     private var lastEle: Double? = null
     private var slowSinceMs: Long? = null
@@ -258,6 +261,13 @@ class RecordingController(
             activeStepIndex = if (steps.isEmpty()) -1 else 0,
             currentStepRemaining = steps.firstOrNull()?.let { stepRemaining(it, 0.0, 0.0) },
         )
+        lastPt = null
+        lastEle = null
+        lastLapDistM = 0.0
+        lastLapMovingSec = 0.0
+        lastAutoLapKm = 0
+        slowSinceMs = null
+        autoPaused = false
         stepStartDist = 0.0
         stepStartMoving = 0.0
         lastStepCue = 0
@@ -265,7 +275,6 @@ class RecordingController(
         speedWindow.clear()
         paceWarnSinceMs = null
         gpsFilter = LocationFilter.forMode(gpsSmoothingMode)
-        _voice.tryEmit(VoiceEvent.Started)
     }
 
     private fun runName(w: WorkoutEntity): String {
@@ -292,6 +301,7 @@ class RecordingController(
         if (n <= 0) {
             _state.value = s.copy(status = RecStatus.RUNNING, countdownRemaining = 0, startedAtMillis = System.currentTimeMillis())
             lastTick = System.currentTimeMillis()
+            _voice.tryEmit(VoiceEvent.Started)
             _voice.tryEmit(VoiceEvent.StepStart(activeLabel()))
         } else {
             _state.value = s.copy(countdownRemaining = n)
@@ -313,6 +323,9 @@ class RecordingController(
         val s = _state.value
         if (s.status != RecStatus.PAUSED) return
         gpsFilter.reset() // fresh anchor after the pause (manual or auto-pause)
+        lastPt = null
+        lastEle = null
+        slowSinceMs = null
         speedWindow.clear()
         paceWarnSinceMs = null
         autoPaused = false // a manual resume must not be undone by the latch
@@ -338,6 +351,7 @@ class RecordingController(
         if (previous == RecStatus.RUNNING) {
             gpsFilter.reset()
             lastPt = null
+            lastEle = null
             slowSinceMs = null
         }
         _state.value = _state.value.copy(status = previous)
@@ -477,14 +491,15 @@ class RecordingController(
 
             // auto-lap (always records Lap, suppresses KmDone voice near step transitions)
             val kmCompleted = (dist / 1000.0).toInt()
-            val kmAlready = (lastLapDistM / 1000.0).toInt()
-            if (kmCompleted > kmAlready) {
+            if (kmCompleted > lastAutoLapKm) {
                 val lapMoving = st.elapsedMovingSec - lastLapMovingSec
                 val lapDist = st.distanceM - lastLapDistM
                 val lapPace = if (lapDist > 100) (lapMoving / (lapDist / 1000.0)).toInt() else 0
-                lastLapDistM = kmCompleted * 1000.0
+                lastAutoLapKm = kmCompleted
+                lastLapDistM = st.distanceM
                 lastLapMovingSec = st.elapsedMovingSec
-                st = st.copy(laps = st.laps + Lap(kmCompleted, lapMoving.toInt(), lapPace))
+                val lapNumber = st.laps.size + 1
+                st = st.copy(laps = st.laps + Lap(lapNumber, lapMoving.toInt(), lapPace))
                 val active = st.steps.getOrNull(st.activeStepIndex)
                 val stepEndingSoon = active != null && when (active.durationType) {
                     StepDurationType.TIME -> (st.currentStepRemaining ?: Double.MAX_VALUE) <= 5.0
@@ -498,14 +513,19 @@ class RecordingController(
             }
             st
         } else {
-            pointsBuffer.add(pt)
-            if (previewBuffer.size >= 2000) previewBuffer.removeAt(0)
-            previewBuffer.add(pt.lat to pt.lng)
+            val resumeSpeed = maxOf(speed, fix.speedMetersPerSecond.toDouble())
+            if (autoPaused && accuracy < 25f && resumeSpeed > 0.9) {
+                resume()
+                _voice.tryEmit(VoiceEvent.AutoResumed)
+                _state.value = _state.value.copy(
+                    gpsAccuracyM = accuracy,
+                    gpsFixed = true,
+                )
+                return
+            }
             s.copy(
                 gpsAccuracyM = accuracy,
                 gpsFixed = true,
-                points = pointsBuffer.toList(),
-                routePreview = previewBuffer.toList(),
             )
         }
         _state.value = ns
@@ -639,7 +659,7 @@ class RecordingController(
             lastLapDistM = s.distanceM
             lastLapMovingSec = s.elapsedMovingSec
             _state.value = s.copy(laps = s.laps + Lap(lapIndex, lapMoving.toInt(), lapPace))
-            _voice.tryEmit(VoiceEvent.KmDone(lapIndex, lapPace))
+            _voice.tryEmit(VoiceEvent.LapDone(lapIndex, lapPace))
         }
     }
 
@@ -668,6 +688,7 @@ class RecordingController(
         lastEle = null
         lastLapDistM = 0.0
         lastLapMovingSec = 0.0
+        lastAutoLapKm = 0
         speedWindow.clear()
         slowSinceMs = null
         paceWarnSinceMs = null

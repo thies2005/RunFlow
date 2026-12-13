@@ -4,6 +4,7 @@ import com.runflow2.app.data.db.DailyEntryEntity
 import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.ServerReadinessDto
 import com.runflow2.app.domain.readiness.ComponentScoreJson
+import com.runflow2.app.domain.readiness.DataConfidence
 import com.runflow2.app.domain.readiness.ReadinessJson
 import com.runflow2.app.domain.readiness.ReadinessPayload
 import com.runflow2.app.domain.readiness.ReadinessState
@@ -70,9 +71,27 @@ private fun ServerReadinessDto?.input(field: Input): JsonPrimitive? {
     return when (field) {
         Input.NOTE -> raw.contentOrNull?.let(::JsonPrimitive)
         Input.HRV -> raw.doubleOrNull?.takeIf(Double::isFinite)?.let(::JsonPrimitive)
+        Input.EXHAUSTION, Input.SORENESS, Input.STRESS -> {
+            val numeric = raw.doubleOrNull?.takeIf(Double::isFinite) ?: return null
+            val scale = (group?.get("subjectiveScale") as? JsonPrimitive)?.doubleOrNull?.roundToInt()
+            val normalized = if (scale == 5) {
+                ((numeric - 1.0) * 2.25 + 1.0).roundToInt().coerceIn(1, 10)
+            } else {
+                numeric.roundToInt().coerceIn(1, 10)
+            }
+            JsonPrimitive(normalized)
+        }
         else -> raw.doubleOrNull?.takeIf(Double::isFinite)?.roundToInt()?.let(::JsonPrimitive)
     }
 }
+
+private fun decodeServerConfidence(wire: String?): DataConfidence =
+    when (wire?.trim()?.uppercase()) {
+        "HIGH" -> DataConfidence.FULL
+        "MEDIUM" -> DataConfidence.PARTIAL
+        "LOW" -> DataConfidence.ESTIMATED
+        else -> ReadinessJson.dataConfidenceFromWire(wire)
+    }
 
 private fun DailyEntryEntity.input(field: Input): JsonPrimitive? = when (field) {
     Input.RHR -> restingHr?.let(::JsonPrimitive)
@@ -143,7 +162,7 @@ private fun ServerReadinessDto.toDailyEntry(): DailyEntryEntity? {
         updatedAt = Api.parseInstant(updatedAt) ?: 0L,
         score = if (available) compositeScore else null,
         state = if (available) scoreState.wireName else null,
-        confidence = if (available) ReadinessJson.dataConfidenceFromWire(confidence).wireName else null,
+        confidence = if (available) decodeServerConfidence(confidence).wireName else null,
         componentScoresJson = if (available) componentScores?.toString() else null,
     ).withInputs { input(it) }
 }
@@ -281,7 +300,18 @@ internal fun readinessWriteBody(
                 generated?.get(key)?.let { merged[key] = it }
             }
         }
-        if (name == "subjectiveJson") generated?.get("enteredAt")?.let { merged["enteredAt"] = it }
+        if (name == "subjectiveJson") {
+            generated?.get("enteredAt")?.let { merged["enteredAt"] = it }
+            val wasScale5 = (original?.get("subjectiveScale") as? JsonPrimitive)?.doubleOrNull?.roundToInt() == 5
+            if (wasScale5 && changed.isNotEmpty()) {
+                merged["subjectiveScale"] = JsonPrimitive(10)
+                for (field in listOf(Input.EXHAUSTION, Input.SORENESS, Input.STRESS)) {
+                    val value = entry.input(field) ?: JsonNull
+                    merged[field.key] = value
+                    field.legacyKey?.let { merged[it] = value }
+                }
+            }
+        }
         for (field in changed) {
             val value = entry.input(field) ?: JsonNull
             merged[field.key] = value

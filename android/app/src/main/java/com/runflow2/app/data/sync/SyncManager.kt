@@ -1391,13 +1391,18 @@ class SyncManager(
                 requireCurrentCheckpoint(cursor)
                 if (snapshot && cursor == null) cursorDao.beginSnapshot(scope)
                 pulled += applyActivityRows(page.activities)
-                for (id in page.deletedIds) pruned += db.activityDao().deleteCleanByServerId(id)
+                var pagePruned = 0
+                for (id in page.deletedIds) pagePruned += db.activityDao().deleteCleanByServerId(id)
                 if (snapshot) {
                     page.activities.map { it.id }.chunked(500).forEach { cursorDao.markSeen(scope, it) }
                     if (!page.hasMore) {
-                        pruned += cursorDao.pruneUnseen(scope)
+                        pagePruned += cursorDao.pruneUnseen(scope)
                         cursorDao.clearUnseen(scope)
                     }
+                }
+                if (pagePruned > 0) {
+                    db.workoutDao().clearDanglingActivityReferences()
+                    pruned += pagePruned
                 }
                 cursorDao.put(ActivitySyncCursor(scope, page.cursor, snapshot && page.hasMore))
             }
@@ -1463,7 +1468,9 @@ class SyncManager(
 
     private suspend fun pruneMissingActivities(seen: Set<String>): Int {
         val dao = db.activityDao()
-        return dao.cleanServerIds().filterNot { it in seen }.sumOf { dao.deleteCleanByServerId(it) }
+        val removed = dao.cleanServerIds().filterNot { it in seen }.sumOf { dao.deleteCleanByServerId(it) }
+        if (removed > 0) db.workoutDao().clearDanglingActivityReferences()
+        return removed
     }
 
     /**

@@ -452,6 +452,22 @@ interface WorkoutDao {
         WHERE activityId = :oldId OR suggestedActivityId = :oldId OR dismissedActivityId = :oldId""")
     suspend fun repointActivity(oldId: String, newId: String)
 
+    @Query("""UPDATE workouts SET
+        activityId = CASE WHEN activityId = :activityId THEN NULL ELSE activityId END,
+        suggestedActivityId = CASE WHEN suggestedActivityId = :activityId THEN NULL ELSE suggestedActivityId END,
+        dismissedActivityId = CASE WHEN dismissedActivityId = :activityId THEN NULL ELSE dismissedActivityId END
+        WHERE activityId = :activityId OR suggestedActivityId = :activityId OR dismissedActivityId = :activityId""")
+    suspend fun clearActivityReferences(activityId: String)
+
+    @Query("""UPDATE workouts SET
+        activityId = CASE WHEN activityId IS NOT NULL AND activityId NOT IN (SELECT id FROM activities) AND activityId NOT IN (SELECT serverId FROM activities WHERE serverId IS NOT NULL) THEN NULL ELSE activityId END,
+        suggestedActivityId = CASE WHEN suggestedActivityId IS NOT NULL AND suggestedActivityId NOT IN (SELECT id FROM activities) AND suggestedActivityId NOT IN (SELECT serverId FROM activities WHERE serverId IS NOT NULL) THEN NULL ELSE suggestedActivityId END,
+        dismissedActivityId = CASE WHEN dismissedActivityId IS NOT NULL AND dismissedActivityId NOT IN (SELECT id FROM activities) AND dismissedActivityId NOT IN (SELECT serverId FROM activities WHERE serverId IS NOT NULL) THEN NULL ELSE dismissedActivityId END
+        WHERE (activityId IS NOT NULL AND activityId NOT IN (SELECT id FROM activities) AND activityId NOT IN (SELECT serverId FROM activities WHERE serverId IS NOT NULL))
+           OR (suggestedActivityId IS NOT NULL AND suggestedActivityId NOT IN (SELECT id FROM activities) AND suggestedActivityId NOT IN (SELECT serverId FROM activities WHERE serverId IS NOT NULL))
+           OR (dismissedActivityId IS NOT NULL AND dismissedActivityId NOT IN (SELECT id FROM activities) AND dismissedActivityId NOT IN (SELECT serverId FROM activities WHERE serverId IS NOT NULL))""")
+    suspend fun clearDanglingActivityReferences()
+
     @Query("SELECT * FROM workouts WHERE goalId = :goalId ORDER BY scheduledDate ASC, sortIndex ASC")
     fun observeForGoal(goalId: String): Flow<List<WorkoutEntity>>
 

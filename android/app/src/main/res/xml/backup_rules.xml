@@ -3,12 +3,13 @@
      android:fullBackupContent in the manifest.
 
      Policy (Decision U8 / P0-6):
-     1. AuthStore credentials (runflow_auth.preferences_pb) are excluded from cloud backup.
-     2. Unencrypted Room database is excluded from cloud backup to protect user privacy.
-     Preferences / non-sensitive app settings are retained. -->
+     1. AuthStore credentials (runflow_auth.preferences_pb) and app settings
+        (runflow_settings.preferences_pb) are excluded from cloud backup.
+     2. Unencrypted Room database is excluded from cloud backup to protect user privacy. -->
 <full-backup-content>
     <exclude domain="file" path="datastore/runflow_auth.preferences_pb" />
-        <exclude domain="file" path="datastore/runflow_intervals_creds.preferences_pb" />
+    <exclude domain="file" path="datastore/runflow_intervals_creds.preferences_pb" />
+    <exclude domain="file" path="datastore/runflow_settings.preferences_pb" />
     <exclude domain="file" path="profile-recovery" />
     <exclude domain="file" path="profile-recovery/" />
     <exclude domain="database" path="." />

@@ -308,7 +308,7 @@ class RunFlowRepository(
             if (current != null && current == profile && !current.dirty) profileDao.upsert(derived)
         }
         settings?.setBodyAutoRefreshDay(today.toEpochDay())
-        AppLog.i("Body", "auto-refresh: hrRest=$newHrRest hrMax=$newHrMax zones=$newZoneMaxes")
+        AppLog.i("Body", "auto-refresh: HR zones updated")
     }
 
     // ---------- activities ----------
@@ -487,6 +487,8 @@ class RunFlowRepository(
                     idempotencyKey = claimed?.idempotencyKey,
                 ))
             }
+            workoutDao.clearActivityReferences(id)
+            a.serverId?.let { workoutDao.clearActivityReferences(it) }
             activityDao.delete(id)
         }
         invalidateAnalyticsCache()
@@ -1852,7 +1854,7 @@ class RunFlowRepository(
                     computedAtMs = computedAt,
                 ),
             ) }
-            AppLog.i("Analytics", "server metrics cached: vdot=$vdot aerobic=${dto.aerobicVo2max} at=$computedAt")
+            AppLog.i("Analytics", "server metrics cached at=$computedAt")
         }
     }
 

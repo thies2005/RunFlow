@@ -69,7 +69,7 @@ class ProfileRecoveryIntegrationTest {
         repo = com.runflow2.app.data.repo.RunFlowRepository(db, db.activityDao(), db.goalDao(), db.workoutDao(), db.profileDao(), db.syncQueueDao(), db.planSnapshotDao(), db.dailyEntryDao(), auth, client, settings)
         manager = SyncManager(db, client, auth, settings, repo)
     }
-    @After fun tearDown() { db.close(); server.shutdown(); backupDir.deleteRecursively() }
+    @After fun tearDown() { client.retire(); db.close(); server.shutdown(); backupDir.deleteRecursively() }
 
     private suspend fun seed(): List<SyncQueueEntity> {
         db.profileDao().upsert(original)

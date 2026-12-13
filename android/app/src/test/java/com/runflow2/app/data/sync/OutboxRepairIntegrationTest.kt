@@ -332,7 +332,7 @@ class OutboxRepairIntegrationTest {
         val day = com.runflow2.app.core.util.Format.localDate(1800000000000L)
         repo.completeWorkoutWithActivity("local-workout", "local-activity")
         repo.shiftWorkoutDate("local-workout", 1)
-        assertEquals(2, db.syncQueueDao().pendingCount())
+        assertEquals(1, db.syncQueueDao().pendingCount())
 
         repo.completeWorkoutWithActivity("local-workout", null)
         val replacement = db.syncQueueDao().pendingFor(SyncManager.TYPE_WORKOUT_UPDATE, "local-workout").single()

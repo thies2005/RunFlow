@@ -3,7 +3,10 @@ package com.runflow2.app.recording
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import com.runflow2.app.data.db.WorkoutEntity
+import com.runflow2.app.domain.model.PaceZoneStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -128,16 +131,218 @@ class RecordingStepsTest {
     }
 
     @Test
-    fun `onLapPressed on regular step records manual lap`() = runTest {
+    fun `onLapPressed advances active distance and time steps without corrupting laps then falls back to manual lap`() = runTest {
         val controller = RecordingController(gpsSmoothingEnabled = false)
-        controller.start(null, countdownSec = 1, resolvedSteps = listOf(distStep("Run", 5000.0)))
+        val events = ArrayList<VoiceEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.voice.collect { events += it }
+        }
+        controller.start(
+            null,
+            countdownSec = 1,
+            resolvedSteps = listOf(distStep("Run", 5000.0), timeStep("Recovery", 90.0)),
+        )
         controller.beginCountdownTick()
         assertEquals(0, controller.state.value.activeStepIndex)
         assertEquals(0, controller.state.value.laps.size)
 
+        // Pressing Lap on an active DISTANCE step advances to step 1 without adding a Lap or KmDone
         controller.onLapPressed()
-        assertEquals(0, controller.state.value.activeStepIndex) // still active
+        assertEquals(1, controller.state.value.activeStepIndex)
+        assertEquals(1, controller.state.value.stepSplits.size)
+        assertEquals("Run", controller.state.value.stepSplits[0].label)
+        assertEquals(0, controller.state.value.laps.size)
+        assertTrue(events.filterIsInstance<VoiceEvent.KmDone>().isEmpty())
+
+        // Pressing Lap on an active TIME step finishes structured steps without adding a Lap
+        controller.onLapPressed()
+        assertEquals(-1, controller.state.value.activeStepIndex)
+        assertEquals(2, controller.state.value.stepSplits.size)
+        assertEquals(0, controller.state.value.laps.size)
+        assertTrue(events.filterIsInstance<VoiceEvent.KmDone>().isEmpty())
+
+        // Once all steps are finished (activeStepIndex == -1), onLapPressed records a manual lap
+        controller.onLapPressed()
+        assertEquals(-1, controller.state.value.activeStepIndex)
         assertEquals(1, controller.state.value.laps.size)
+        assertEquals(1, events.filterIsInstance<VoiceEvent.KmDone>().size)
+    }
+
+    @Test
+    fun `skipStep advances active step while running or paused without adding laps`() = runTest {
+        val controller = RecordingController(gpsSmoothingEnabled = false)
+        controller.start(
+            null,
+            countdownSec = 1,
+            resolvedSteps = listOf(distStep("Warm-up", 1000.0, "warmup"), timeStep("Rest", 60.0)),
+        )
+        controller.beginCountdownTick()
+        controller.pause()
+
+        controller.skipStep()
+        assertEquals(1, controller.state.value.activeStepIndex)
+        assertEquals(1, controller.state.value.stepSplits.size)
+        assertEquals(0, controller.state.value.laps.size)
+
+        controller.resume()
+        controller.skipStep()
+        assertEquals(-1, controller.state.value.activeStepIndex)
+        assertEquals(2, controller.state.value.stepSplits.size)
+        assertEquals(0, controller.state.value.laps.size)
+
+        // No-op when no active step remains
+        controller.skipStep()
+        assertEquals(-1, controller.state.value.activeStepIndex)
+        assertEquals(2, controller.state.value.stepSplits.size)
+    }
+
+    @Test
+    fun `non-pace step does not fall back to workout-level pace target`() = runTest {
+        val workout = WorkoutEntity(
+            id = "w1",
+            goalId = "g1",
+            scheduledDate = 0L,
+            workoutType = "INTERVALS",
+            phase = "BUILD",
+            description = "Intervals",
+            targetDistanceKm = 5.0,
+            targetPaceSecPerKm = 240,
+            targetDurationSec = null,
+            targetPaceMinSecPerKm = 230.0,
+            targetPaceMaxSecPerKm = 250.0,
+        )
+        val controller = RecordingController(gpsSmoothingEnabled = false)
+        val events = ArrayList<VoiceEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.voice.collect { events += it }
+        }
+        controller.start(
+            workout,
+            countdownSec = 1,
+            resolvedSteps = listOf(timeStep("Walk recovery", 120.0)),
+        )
+        controller.beginCountdownTick()
+
+        // Walk slowly for 30 s — well slower than workout target 230..250 s/km
+        for (i in 0..30) {
+            controller.onLocation(
+                lat = 0.0,
+                lng = i * 1.1 / 111_320.0,
+                ele = 0.0,
+                speed = 1.1,
+                accuracy = 5f,
+                t = 1_000L + i * 1_000L,
+            )
+        }
+        assertEquals(PaceZoneStatus.NO_TARGET, controller.state.value.paceZone)
+        assertTrue(events.filterIsInstance<VoiceEvent.PaceWarning>().isEmpty())
+    }
+
+    @Test
+    fun `transition grace period suppresses start and end pace warnings`() = runTest {
+        val controller = RecordingController(gpsSmoothingEnabled = false)
+        val distInterval = distStep("400 m I", 400.0)
+        val timeInterval = timeStep("60 s", 60.0)
+        val shortTimeInterval = timeStep("16 s", 16.0)
+
+        // Start grace: movingInStep < 15s for DISTANCE
+        assertTrue(
+            controller.isInTransitionGrace(
+                RecordingState(
+                    steps = listOf(distInterval),
+                    activeStepIndex = 0,
+                    elapsedMovingSec = 10.0,
+                    currentStepRemaining = 350.0,
+                ),
+            ),
+        )
+        // Mid-step: outside start and end grace
+        assertFalse(
+            controller.isInTransitionGrace(
+                RecordingState(
+                    steps = listOf(distInterval),
+                    activeStepIndex = 0,
+                    elapsedMovingSec = 20.0,
+                    currentStepRemaining = 100.0,
+                ),
+            ),
+        )
+        // End lead-out grace: DISTANCE >= 50m and remaining <= 15m
+        assertTrue(
+            controller.isInTransitionGrace(
+                RecordingState(
+                    steps = listOf(distInterval),
+                    activeStepIndex = 0,
+                    elapsedMovingSec = 60.0,
+                    currentStepRemaining = 12.0,
+                ),
+            ),
+        )
+        // TIME start grace capped at 50% of duration (8s for 16s step)
+        assertTrue(
+            controller.isInTransitionGrace(
+                RecordingState(
+                    steps = listOf(shortTimeInterval),
+                    activeStepIndex = 0,
+                    elapsedMovingSec = 7.0,
+                    currentStepRemaining = 9.0,
+                ),
+            ),
+        )
+        assertFalse(
+            controller.isInTransitionGrace(
+                RecordingState(
+                    steps = listOf(shortTimeInterval),
+                    activeStepIndex = 0,
+                    elapsedMovingSec = 12.0,
+                    currentStepRemaining = 4.0, // durationSec < 20 -> no end grace
+                ),
+            ),
+        )
+        // TIME >= 20s end lead-out grace when remaining <= 5s
+        assertTrue(
+            controller.isInTransitionGrace(
+                RecordingState(
+                    steps = listOf(timeInterval),
+                    activeStepIndex = 0,
+                    elapsedMovingSec = 56.0,
+                    currentStepRemaining = 4.0,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `KmDone voice is suppressed when 1 km coincides with step transition while Lap is still recorded`() = runTest {
+        val controller = RecordingController(gpsSmoothingEnabled = false)
+        val events = ArrayList<VoiceEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.voice.collect { events += it }
+        }
+        controller.start(
+            null,
+            countdownSec = 1,
+            resolvedSteps = listOf(distStep("Warm-up 1 km", 1000.0, "warmup"), distStep("Main", 1000.0)),
+        )
+        controller.beginCountdownTick()
+
+        // 46 hops of ~22.2 m each = ~1021 m, crossing 1000 m step & 1 km split on the same tick
+        for (i in 0..46) {
+            controller.onLocation(
+                lat = i * 0.0002,
+                lng = 0.0,
+                ele = 0.0,
+                speed = 3.0,
+                accuracy = 5f,
+                t = 1_000L + i * 1_000L,
+            )
+        }
+        val s = controller.state.value
+        assertEquals(1, s.activeStepIndex)
+        assertEquals(1, s.laps.size)
+        assertEquals(1, s.laps[0].km)
+        assertEquals(listOf("Warm-up 1 km"), events.filterIsInstance<VoiceEvent.StepDone>().map { it.label })
+        assertTrue("KmDone voice should be suppressed at step transition", events.filterIsInstance<VoiceEvent.KmDone>().isEmpty())
     }
 
     @Test

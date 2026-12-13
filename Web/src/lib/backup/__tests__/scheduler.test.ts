@@ -222,9 +222,19 @@ describe('RF-03 Backup Restore Security Validators', () => {
     mockSpawn.mockReturnValueOnce(makeChild('123; 0 0 EVENT TRIGGER evil_trig\n'));
     await expect(restoreBackup('evil.dump')).rejects.toThrow(/Rejected unsafe custom dump TOC entry/i);
 
-    // Valid TOC -> proceeds with --no-owner --no-privileges
+    // Valid TOC but malicious rendered SQL inside .dump -> rejected and temp SQL cleaned up
+    ;(fs.readFileSync as jest.Mock).mockReturnValueOnce("-- PostgreSQL\nDO $$ BEGIN PERFORM 1; END $$;\n");
     mockSpawn
       .mockReturnValueOnce(makeChild('1; 2615 2200 TABLE public users\n'))
+      .mockReturnValueOnce(makeChild(''));
+    await expect(restoreBackup('sneaky.dump')).rejects.toThrow(/DO block/i);
+    expect(fs.unlinkSync).toHaveBeenCalled();
+
+    // Valid TOC + safe rendered SQL -> proceeds with --no-owner --no-privileges
+    ;(fs.readFileSync as jest.Mock).mockReturnValueOnce('-- PostgreSQL database dump\nSELECT 1;\n');
+    mockSpawn
+      .mockReturnValueOnce(makeChild('1; 2615 2200 TABLE public users\n'))
+      .mockReturnValueOnce(makeChild(''))
       .mockReturnValueOnce(makeChild(''));
     await restoreBackup('good.dump');
     expect(mockSpawn).toHaveBeenLastCalledWith(

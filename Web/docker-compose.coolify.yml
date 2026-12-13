@@ -78,7 +78,7 @@ services:
       - coolify
       - runflow-internal
     volumes:
-      - backups:/app/backups
+      - backups:/app/backups:ro
     healthcheck:
       test:
         [

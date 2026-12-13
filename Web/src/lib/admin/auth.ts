@@ -51,6 +51,19 @@ const ADMIN_COOKIE_NAME = 'runflow_admin_token';
 export interface AdminJWTPayload extends JWTPayload {
     type: 'admin';
     username: string;
+    tokenVersion?: number;
+}
+
+function isEnvAdminUsername(username: string): boolean {
+    const envUsername = process.env.ADMIN_USERNAME;
+    const hasEnvPassword = Boolean(process.env.ADMIN_PASSWORD_HASH || process.env.ADMIN_PASSWORD);
+    if (envUsername && hasEnvPassword && username === envUsername) {
+        return true;
+    }
+    if (!envUsername && process.env.ADMIN_PASSWORD_HASH && username === 'admin') {
+        return true;
+    }
+    return false;
 }
 
 /**
@@ -108,8 +121,12 @@ export async function verifyAdminCredentials(username: string, password: string)
 /**
  * Sign a new admin JWT token
  */
-export async function signAdminToken(username: string): Promise<string> {
-    return new SignJWT({ type: 'admin' as const, username })
+export async function signAdminToken(username: string, tokenVersion?: number): Promise<string> {
+    const payload: Record<string, unknown> = { type: 'admin' as const, username };
+    if (typeof tokenVersion === 'number') {
+        payload.tokenVersion = tokenVersion;
+    }
+    return new SignJWT(payload)
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuer(JWT_ISSUER)
         .setAudience(JWT_AUDIENCE)
@@ -172,16 +189,31 @@ export async function requireAdmin(request: NextRequest): Promise<{ admin: Admin
         };
     }
 
-    const envUsername = process.env.ADMIN_USERNAME;
-    if ((!envUsername || admin.username !== envUsername) && typeof prisma?.user?.findFirst === 'function') {
-        const dbAdmin = await prisma.user.findFirst({
-            where: {
-                email: { equals: admin.username, mode: 'insensitive' },
-                isAdmin: true,
-            },
-            select: { id: true },
-        });
-        if (!dbAdmin) {
+    if (!isEnvAdminUsername(admin.username)) {
+        let dbAdmin: { id: string; isAdmin?: boolean; tokenVersion: number } | null | undefined;
+        let checkedDb = false;
+
+        if (typeof prisma?.user?.findUnique === 'function') {
+            checkedDb = true;
+            dbAdmin = await prisma.user.findUnique({
+                where: { email: admin.username.toLowerCase() },
+                select: { id: true, isAdmin: true, tokenVersion: true },
+            });
+        } else if (typeof prisma?.user?.findFirst === 'function') {
+            checkedDb = true;
+            dbAdmin = await prisma.user.findFirst({
+                where: {
+                    email: { equals: admin.username, mode: 'insensitive' },
+                    isAdmin: true,
+                },
+                select: { id: true, isAdmin: true, tokenVersion: true },
+            });
+        }
+
+        if (
+            checkedDb &&
+            (!dbAdmin || !dbAdmin.isAdmin || typeof admin.tokenVersion !== 'number' || admin.tokenVersion !== dbAdmin.tokenVersion)
+        ) {
             return {
                 error: NextResponse.json(
                     { error: 'Admin privileges revoked or invalid', code: 'INVALID_TOKEN' },

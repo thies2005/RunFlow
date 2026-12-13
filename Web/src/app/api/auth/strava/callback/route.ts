@@ -2,41 +2,16 @@ import { serverOrigin } from '@/lib/server-origin';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logging/logger';
 import { encryptToken } from '@/lib/crypto';
+import { consumeStravaMobilePkce, STRAVA_MOBILE_PKCE_TTL_MS } from '@/lib/mobile/stravaPkceStore';
 
-
-
-const STATE_MAX_AGE_MS = 10 * 60 * 1000;
 const PKCE_ENVELOPE_PREFIX = 'pkce1.';
-
-/**
- * Mobile state format: `<prefix>_<epochMillis>_<nonce>[_<codeChallenge>]` (e.g.
- * `flutter_1760000000000_3fa9b2c1d4e5f60718293a4b5c6d7e8f_E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`).
- * The nonce is a per-flow random secret only the app knows and verifies when
- * the deep link lands. When a 4th segment (`codeChallenge`) is present, we wrap
- * the Strava authorization code in a short-lived encrypted PKCE envelope so that
- * `/api/mobile/v1/auth/login` verifies the client's `codeVerifier` before
- * exchanging the code with Strava.
- */
-function parseMobileStateTimestamp(state: string): number | null {
-    const parts = state.split('_');
-    if (parts.length < 2) return null;
-    const timestamp = parseInt(parts[1], 10);
-    return Number.isNaN(timestamp) ? null : timestamp;
-}
-
-function extractMobilePkceChallenge(state: string): string | null {
-    const parts = state.split('_');
-    if (parts.length < 4) return null;
-    const challenge = parts.slice(3).join('_');
-    return /^[A-Za-z0-9\-_]{43,128}$/.test(challenge) ? challenge : null;
-}
 
 function wrapCodeWithPkceChallenge(code: string, codeChallenge: string): string | null {
     try {
         const payload = JSON.stringify({
             c: code,
             cc: codeChallenge,
-            exp: Date.now() + STATE_MAX_AGE_MS,
+            exp: Date.now() + STRAVA_MOBILE_PKCE_TTL_MS,
         });
         return `${PKCE_ENVELOPE_PREFIX}${encryptToken(payload)}`;
     } catch (error) {
@@ -97,25 +72,15 @@ export async function GET(request: NextRequest) {
     const isMobile = isFlutter || isAndroid;
 
     if (isMobile) {
-        const timestamp = parseMobileStateTimestamp(state!);
-        const now = Date.now();
-
-        if (timestamp === null || (now - timestamp) > STATE_MAX_AGE_MS || timestamp > now + 60_000) {
-            logger.warn('Strava Callback: stale or invalid state timestamp', {
-                state,
-                age: timestamp === null ? undefined : now - timestamp,
-            });
+        const pkceRecord = await consumeStravaMobilePkce(state);
+        if (!pkceRecord) {
+            logger.warn('Strava Callback: unknown, expired, or reused mobile state', { state });
             return mobileAppCallback(baseUrl, { error: 'invalid_state', ...(state ? { state } : {}) });
         }
 
         logger.info('Strava Callback Mobile Flow (app link)', { state });
 
-        const codeChallenge = state ? extractMobilePkceChallenge(state) : null;
-        if (!codeChallenge) {
-            logger.warn('Strava Callback: missing or invalid mobile PKCE code challenge', { state });
-            return mobileAppCallback(baseUrl, { error: 'invalid_state', ...(state ? { state } : {}) });
-        }
-        const outgoingCode = wrapCodeWithPkceChallenge(code, codeChallenge);
+        const outgoingCode = wrapCodeWithPkceChallenge(code, pkceRecord.codeChallenge);
         if (!outgoingCode) {
             return mobileAppCallback(baseUrl, { error: 'pkce_wrap_failed', ...(state ? { state } : {}) });
         }

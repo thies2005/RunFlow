@@ -13,6 +13,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
+
+const MAX_LOGOUT_BODY_BYTES = 64 * 1024;
 
 export async function POST(request: NextRequest) {
     try {
@@ -26,10 +29,17 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Parse optional JSON body { revokeAllIntegrations?: boolean } safely
+        // Parse optional JSON body { revokeAllIntegrations?: boolean } safely with bounded read
+        const rawBody = await readBodyWithLimit(request, MAX_LOGOUT_BODY_BYTES);
+        if (rawBody === null) {
+            return NextResponse.json(
+                { error: 'Request body too large' },
+                { status: 413 }
+            );
+        }
+
         let revokeAllIntegrations = false;
         try {
-            const rawBody = await request.text();
             if (rawBody.trim().length > 0) {
                 const parsed = JSON.parse(rawBody);
                 if (parsed && typeof parsed === 'object' && parsed.revokeAllIntegrations === true) {

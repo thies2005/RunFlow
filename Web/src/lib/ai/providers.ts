@@ -30,11 +30,43 @@ import {
  * go through encryptToken() (which throws when ENCRYPTION_KEY is missing or
  * invalid) - plaintext is never written. Re-saving a legacy key encrypts it.
  */
+function looksLikeEncryptedEnvelope(value: string): boolean {
+    const trimmed = value.trim();
+    // Colon-delimited ciphertext envelope (iv:tag:ct in hex or base64)
+    if (/^[0-9a-fA-F]{24,32}:[0-9a-fA-F]{32}:[0-9a-fA-F]+$/.test(trimmed)) {
+        return true;
+    }
+    if (/^[A-Za-z0-9+/=_-]{16,}:[A-Za-z0-9+/=_-]{16,}:[A-Za-z0-9+/=_-]+$/.test(trimmed)) {
+        return true;
+    }
+    // AES-256-GCM envelope produced by encryptToken(): base64(16-byte IV + 16-byte authTag + ciphertext)
+    if (
+        trimmed.length >= 44 &&
+        trimmed.length % 4 === 0 &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) &&
+        !/^[0-9a-fA-F]+$/.test(trimmed)
+    ) {
+        const decoded = Buffer.from(trimmed, 'base64');
+        if (decoded.length >= 32 && decoded.toString('base64') === trimmed) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export function tryDecryptAiKey(storedKey: string, keyType: string, contextId?: string): string | null {
     if (!storedKey) return null;
     try {
         return decryptToken(storedKey);
     } catch (error) {
+        if (looksLikeEncryptedEnvelope(storedKey)) {
+            logger.error('Failed to decrypt encrypted AI provider key; failing closed', {
+                keyType,
+                contextId,
+                error: error instanceof Error ? error.message : String(error),
+            });
+            return null;
+        }
         logger.error('Serving legacy plaintext AI provider key (migration path only) - re-save the key to encrypt it at rest', {
             keyType,
             contextId,

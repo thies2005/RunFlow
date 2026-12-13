@@ -14,6 +14,21 @@ jest.mock('@/lib/health/consent-gate', () => ({
     HEALTH_DATA_WITHDRAWN_MESSAGE: 'Health data consent has been withdrawn',
 }));
 
+jest.mock('@/lib/readiness/write', () => ({
+    lockHealthDataUser: jest.fn(async () => {}),
+}));
+
+jest.mock('@/lib/rateLimit', () => ({
+    checkRateLimitAsync: jest.fn(async () => ({
+        allowed: true,
+        remaining: 99,
+        reset: Date.now() + 60_000,
+    })),
+    getClientIdentifier: jest.fn(() => 'test-client'),
+    RATE_LIMITS: { general: { limit: 100, windowSeconds: 60 } },
+    rateLimitHeaders: jest.fn(() => ({})),
+}));
+
 jest.mock('@/lib/db', () => ({
     prisma: {
         savedMeal: {
@@ -28,6 +43,7 @@ jest.mock('@/lib/db', () => ({
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { checkRateLimitAsync } from '@/lib/rateLimit';
 
 const MEALS_URL = 'http://localhost:3000/api/health/nutrition/meals';
 
@@ -35,6 +51,11 @@ describe('/api/health/nutrition/meals', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         (auth as jest.Mock).mockResolvedValue(null);
+        (checkRateLimitAsync as jest.Mock).mockResolvedValue({
+            allowed: true,
+            remaining: 99,
+            reset: Date.now() + 60_000,
+        });
     });
 
     describe('GET', () => {
@@ -49,8 +70,6 @@ describe('/api/health/nutrition/meals', () => {
             (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
             (prisma.savedMeal.findMany as jest.Mock).mockResolvedValue([]);
 
-            // GET takes no input at all: a ?userId=victim-user-id query string
-            // targeting another user is ignored because the handler never reads it.
             const response = await GET();
 
             expect(response.status).toBe(200);
@@ -61,6 +80,27 @@ describe('/api/health/nutrition/meals', () => {
     });
 
     describe('POST', () => {
+        it('should return 429 when rate limited (SEC-DATA-05)', async () => {
+            (checkRateLimitAsync as jest.Mock).mockResolvedValueOnce({
+                allowed: false,
+                remaining: 0,
+                reset: Date.now() + 60_000,
+            });
+
+            const request = new NextRequest(MEALS_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: 'My Meal',
+                    items: [{ name: 'Rice', calories: 200 }],
+                }),
+            });
+
+            const response = await POST(request);
+            expect(response.status).toBe(429);
+            expect(prisma.savedMeal.create).not.toHaveBeenCalled();
+        });
+
         it('should return 401 without authentication', async () => {
             const request = new NextRequest(MEALS_URL, {
                 method: 'POST',
@@ -112,6 +152,61 @@ describe('/api/health/nutrition/meals', () => {
             const response = await POST(request);
 
             expect(response.status).toBe(400);
+            expect(prisma.savedMeal.create).not.toHaveBeenCalled();
+        });
+
+        it('should return 400 when items exceed max 50 cap (SEC-DATA-05)', async () => {
+            (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
+
+            const items = Array.from({ length: 51 }, (_, i) => ({
+                name: `Item ${i}`,
+                calories: 10,
+            }));
+
+            const request = new NextRequest(MEALS_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: 'Huge Meal', items }),
+            });
+
+            const response = await POST(request);
+            expect(response.status).toBe(400);
+            expect(prisma.savedMeal.create).not.toHaveBeenCalled();
+        });
+
+        it('should return 400 when numeric values are negative or out of bounds (SEC-DATA-05)', async () => {
+            (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
+
+            const request = new NextRequest(MEALS_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: 'Bad Numbers',
+                    items: [{ name: 'Rice', calories: -50 }],
+                }),
+            });
+
+            const response = await POST(request);
+            expect(response.status).toBe(400);
+            expect(prisma.savedMeal.create).not.toHaveBeenCalled();
+        });
+
+        it('should return 413 when body exceeds 64 KB (SEC-DATA-05)', async () => {
+            (auth as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
+
+            const hugePayload = JSON.stringify({
+                name: 'A'.repeat(70 * 1024),
+                items: [{ name: 'Rice', calories: 100 }],
+            });
+
+            const request = new NextRequest(MEALS_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: hugePayload,
+            });
+
+            const response = await POST(request);
+            expect(response.status).toBe(413);
             expect(prisma.savedMeal.create).not.toHaveBeenCalled();
         });
 

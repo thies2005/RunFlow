@@ -7,6 +7,7 @@ import { logger } from '@/lib/logging/logger';
 import { upsertDailyHealthLog } from '@/lib/health/dailyHealth';
 import { parseUtcDayKey, toUtcDayKey } from '@/lib/health/dates';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 /**
  * Request body for batch health data sync
@@ -140,10 +141,16 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        // Batch upsert all records using a transaction for efficiency
-        let syncedCount = 0;
+        // Batch upsert all records under the per-user health-data lock and re-check consent
+        const txResult = await prisma.$transaction(async (tx) => {
+            if (typeof tx.$executeRaw === 'function') {
+                await lockHealthDataUser(tx, session.user.id);
+            }
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                return { withdrawn: true as const, syncedCount: 0 };
+            }
 
-        await prisma.$transaction(async (tx) => {
+            let syncedCount = 0;
             for (const entry of recordsToSync) {
                 const { date, steps, weight } = entry;
 
@@ -165,11 +172,16 @@ export async function POST(request: NextRequest) {
 
                 syncedCount++;
             }
+            return { withdrawn: false as const, syncedCount };
         });
+
+        if (txResult.withdrawn) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 400 });
+        }
 
         const response: BatchSyncResponse = {
             success: true,
-            synced: syncedCount,
+            synced: txResult.syncedCount,
             stravaFallbackUsed
         };
 

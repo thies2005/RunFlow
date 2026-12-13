@@ -2,18 +2,63 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { Prisma } from '@/generated/prisma/client';
+import { PlanPhase, WorkoutType } from '@/generated/prisma/enums';
 import { dateLabel, serializeWorkoutDates } from '@/lib/api/workoutSerializer';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 const revisions = {
     expectedPlanRevision: z.number().int().min(0).max(2_147_483_647),
     expectedWorkoutRevision: z.number().int().min(0).max(2_147_483_647),
 };
+const dateOnlySchema = z.iso.date().refine(date => !date.startsWith('0000-'));
 const moveSchema = z.strictObject({
     ...revisions,
-    scheduledDate: z.iso.date().refine(date => !date.startsWith('0000-')),
+    scheduledDate: dateOnlySchema,
 });
 const undoSchema = z.strictObject({ ...revisions, undoSnapshotId: z.string().min(1).max(128) });
-const editSchema = z.union([moveSchema, undoSchema]);
+const updateSchema = z.strictObject({
+    ...revisions,
+    scheduledDate: dateOnlySchema.optional(),
+    workoutType: z.enum(WorkoutType).optional(),
+    description: z.string().optional(),
+    displayDesc: z.string().nullish(),
+    phase: z.enum(PlanPhase).optional(),
+    order: z.number().int().optional(),
+    notes: z.string().nullish(),
+    targetDistance: z.number().finite().nullish(),
+    targetDuration: z.number().int().nullish(),
+    targetPace: z.number().finite().nullish(),
+    targetPaceMinSecondsPerKm: z.number().finite().nullish(),
+    targetPaceMaxSecondsPerKm: z.number().finite().nullish(),
+    targetPaceZoneLabel: z.string().nullish(),
+    targetHrZone: z.number().int().nullish(),
+    targetHrMinBpm: z.number().int().nullish(),
+    targetHrMaxBpm: z.number().int().nullish(),
+    targetHrZoneLabel: z.string().nullish(),
+    targetPowerWatts: z.number().int().nullish(),
+    targetPowerMinWatts: z.number().int().nullish(),
+    targetPowerMaxWatts: z.number().int().nullish(),
+    targetPowerZone: z.number().int().nullish(),
+    targetFtpPercent: z.number().int().nullish(),
+    targetCadenceRpm: z.number().int().nullish(),
+    targetRpe: z.number().int().nullish(),
+    intensityZone: z.string().nullish(),
+    plannedTss: z.number().finite().nullish(),
+    sport: z.string().optional(),
+    isCompleted: z.boolean().optional(),
+    completedAt: z.iso.datetime().nullish(),
+    linkedActivityId: z.string().nullish(),
+    customName: z.string().nullish(),
+    color: z.string().nullish(),
+    structuredSteps: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).nullish(),
+    adaptationType: z.enum(['REDUCE', 'RESCHEDULE']).nullish(),
+    originalType: z.enum(WorkoutType).nullish(),
+}).refine(
+    data => Object.keys(data).some(k => k !== 'expectedPlanRevision' && k !== 'expectedWorkoutRevision'),
+    { message: 'At least one editable workout field is required' },
+);
+const editSchema = z.union([moveSchema, undoSchema, updateSchema]);
 const beforeDateSchema = z.array(z.object({ id: z.string(), scheduledDate: z.iso.datetime() })).length(1);
 const moveMetadataSchema = z.object({
     kind: z.literal('move'),
@@ -23,9 +68,14 @@ const moveMetadataSchema = z.object({
 });
 
 const targetedSnapshotScope = 'workout_move';
+const targetedEditSnapshotScope = 'workout_edit';
 
 export function revisionedMoveAvailable(goal: { requireWorkoutRevisions?: boolean }) {
-    return goal.requireWorkoutRevisions === true && process.env.RUNFLOW_REVISIONED_WORKOUT_MOVE === 'true';
+    return goal.requireWorkoutRevisions === true && process.env.RUNFLOW_REVISIONED_WORKOUT_MOVE !== 'false';
+}
+
+export function revisionedEditAvailable(goal: { requireWorkoutRevisions?: boolean }) {
+    return goal.requireWorkoutRevisions === true || process.env.RUNFLOW_REVISIONED_WORKOUT_MOVE === 'true';
 }
 
 export function goalScheduleFields(goal: {
@@ -82,7 +132,12 @@ export async function lockGoalForWorkoutWrite(
 }
 
 type Edit = z.infer<typeof editSchema>;
-type EditResult = { status: 200 | 404 | 409 | 422 | 428 | 503; body: Prisma.InputJsonObject };
+type UpdateEdit = z.infer<typeof updateSchema>;
+type EditResult = { status: 200 | 400 | 404 | 409 | 422 | 428 | 503; body: Prisma.InputJsonObject };
+
+function isPureMove(edit: Edit): edit is z.infer<typeof moveSchema> {
+    return !('undoSnapshotId' in edit) && Object.keys(edit).length === 3 && 'scheduledDate' in edit && edit.scheduledDate !== undefined;
+}
 
 export async function applyRevisionedWorkoutEdit(input: {
     actorId: string;
@@ -147,7 +202,7 @@ async function applyLockedEdit(
         }
         return { status: 200, body: { ...replay.result, replayed: true } };
     }
-    if (!revisionedMoveAvailable(goal)) {
+    if (!revisionedEditAvailable(goal)) {
         return { status: 428, body: { error: 'REVISIONED_MOVE_UNAVAILABLE' } };
     }
 
@@ -167,38 +222,184 @@ async function applyLockedEdit(
         return conflict;
     }
 
-    let newDate: Date;
-    if ('undoSnapshotId' in edit) {
-        const prior = await tx.planSnapshot.findFirst({
-            where: { id: edit.undoSnapshotId, goalId, actorId, scope: targetedSnapshotScope },
-            select: { editMetadata: true, snapshot: true },
+    if ('undoSnapshotId' in edit || isPureMove(edit)) {
+        let newDate: Date;
+        if ('undoSnapshotId' in edit) {
+            const prior = await tx.planSnapshot.findFirst({
+                where: { id: edit.undoSnapshotId, goalId, actorId, scope: targetedSnapshotScope },
+                select: { editMetadata: true, snapshot: true },
+            });
+            const metadata = moveMetadataSchema.safeParse(prior?.editMetadata);
+            const before = beforeDateSchema.safeParse(prior?.snapshot);
+            if (!metadata.success || !before.success || metadata.data.workoutId !== workoutId || before.data[0].id !== workoutId) {
+                return { status: 404, body: { error: 'WORKOUT_MOVE_NOT_FOUND' } };
+            }
+            if (metadata.data.resultWorkoutRevision !== workout.revision || metadata.data.resultScheduledDate !== currentDate) {
+                return conflict;
+            }
+            newDate = new Date(before.data[0].scheduledDate);
+        } else {
+            newDate = new Date(`${edit.scheduledDate}T00:00:00.000Z`);
+        }
+        const { id: snapshotId } = await tx.planSnapshot.create({
+            data: {
+                goalId,
+                actorId,
+                requestKey,
+                requestHash,
+                scope: targetedSnapshotScope,
+                operation: 'undoSnapshotId' in edit ? 'undo_move_workout' : 'move_workout',
+                snapshot: [{ id: workoutId, scheduledDate: workout.scheduledDate.toISOString() }],
+            },
+            select: { id: true },
         });
-        const metadata = moveMetadataSchema.safeParse(prior?.editMetadata);
-        const before = beforeDateSchema.safeParse(prior?.snapshot);
-        if (!metadata.success || !before.success || metadata.data.workoutId !== workoutId || before.data[0].id !== workoutId) {
-            return { status: 404, body: { error: 'WORKOUT_MOVE_NOT_FOUND' } };
-        }
-        if (metadata.data.resultWorkoutRevision !== workout.revision || metadata.data.resultScheduledDate !== currentDate) {
-            return conflict;
-        }
-        newDate = new Date(before.data[0].scheduledDate);
-    } else {
-        newDate = new Date(`${edit.scheduledDate}T00:00:00.000Z`);
+        await tx.$queryRaw`SELECT set_config('runflow.revisioned_workout_id', ${workoutId}, true)`;
+        const updated = await tx.workout.update({ where: { id: workoutId }, data: { scheduledDate: newDate } });
+        const { planRevision } = await tx.goal.findUniqueOrThrow({ where: { id: goalId }, select: { planRevision: true } });
+        const scheduledDate = dateLabel(updated.scheduledDateLocal ?? updated.scheduledDate);
+        const body = {
+            ...serializeWorkoutDates(updated),
+            scheduledDate,
+            scheduledDateLocal: scheduledDate,
+            planRevision,
+            snapshotId,
+            replayed: false,
+        } satisfies Prisma.InputJsonObject;
+        await tx.planSnapshot.update({
+            where: { id: snapshotId },
+            data: {
+                result: body,
+                editMetadata: {
+                    kind: 'undoSnapshotId' in edit ? 'undo_move' : 'move',
+                    workoutId,
+                    fields: ['scheduledDate'],
+                    basePlanRevision: edit.expectedPlanRevision,
+                    baseWorkoutRevision: edit.expectedWorkoutRevision,
+                    resultPlanRevision: planRevision,
+                    resultWorkoutRevision: updated.revision,
+                    resultScheduledDate: scheduledDate,
+                },
+            },
+        });
+        return { status: 200, body };
     }
+
+    // Revisioned workout field & structuredSteps edit
+    const patch = edit as UpdateEdit;
+    const normalizedLinkedActivityId =
+        patch.linkedActivityId === undefined
+            ? undefined
+            : patch.linkedActivityId === null || patch.linkedActivityId.trim() === ''
+                ? null
+                : patch.linkedActivityId;
+
+    if (normalizedLinkedActivityId && tx.activity) {
+        const activity = await tx.activity.findFirst({
+            where: { id: normalizedLinkedActivityId, userId: actorId },
+            select: { id: true },
+        });
+        if (!activity) {
+            return { status: 404, body: { error: 'ACTIVITY_NOT_FOUND' } };
+        }
+    }
+
+    if (patch.adaptationType !== undefined && patch.adaptationType !== null) {
+        await lockHealthDataUser(tx, actorId);
+        if (await healthDataConsentWithdrawn(actorId, tx)) {
+            return { status: 400, body: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
+        }
+    }
+
+    const updateData: Record<string, unknown> = {};
+    const scalarFields = [
+        'workoutType', 'description', 'displayDesc', 'phase', 'order', 'notes',
+        'targetDistance', 'targetDuration', 'targetPace',
+        'targetPaceMinSecondsPerKm', 'targetPaceMaxSecondsPerKm', 'targetPaceZoneLabel',
+        'targetHrZone', 'targetHrMinBpm', 'targetHrMaxBpm', 'targetHrZoneLabel',
+        'targetPowerWatts', 'targetPowerMinWatts', 'targetPowerMaxWatts', 'targetPowerZone',
+        'targetFtpPercent', 'targetCadenceRpm', 'targetRpe', 'intensityZone',
+        'plannedTss', 'sport', 'isCompleted', 'customName', 'color', 'adaptationType',
+    ] as const;
+
+    for (const field of scalarFields) {
+        if (patch[field] !== undefined) {
+            updateData[field] = patch[field];
+        }
+    }
+    if (patch.scheduledDate !== undefined) {
+        updateData.scheduledDate = new Date(`${patch.scheduledDate}T00:00:00.000Z`);
+    }
+    if (patch.completedAt !== undefined) {
+        updateData.completedAt = patch.completedAt ? new Date(patch.completedAt) : null;
+    }
+    if (normalizedLinkedActivityId !== undefined) {
+        updateData.linkedActivityId = normalizedLinkedActivityId;
+    }
+    if (patch.structuredSteps !== undefined) {
+        updateData.structuredSteps = patch.structuredSteps === null
+            ? Prisma.JsonNull
+            : (patch.structuredSteps as Prisma.InputJsonValue);
+    }
+    if (patch.isCompleted !== undefined) {
+        if (patch.completedAt === undefined) {
+            updateData.completedAt = patch.isCompleted ? (workout.completedAt ?? new Date()) : null;
+        }
+        if (!patch.isCompleted && patch.linkedActivityId === undefined) {
+            updateData.linkedActivityId = null;
+        }
+    }
+
+    const changedFields = Object.keys(updateData);
     const { id: snapshotId } = await tx.planSnapshot.create({
         data: {
             goalId,
             actorId,
             requestKey,
             requestHash,
-            scope: targetedSnapshotScope,
-            operation: 'undoSnapshotId' in edit ? 'undo_move_workout' : 'move_workout',
-            snapshot: [{ id: workoutId, scheduledDate: workout.scheduledDate.toISOString() }],
+            scope: targetedEditSnapshotScope,
+            operation: 'edit_workout',
+            snapshot: [{
+                id: workoutId,
+                scheduledDate: workout.scheduledDate.toISOString(),
+                workoutType: workout.workoutType,
+                description: workout.description,
+                isCompleted: workout.isCompleted,
+            }],
         },
         select: { id: true },
     });
     await tx.$queryRaw`SELECT set_config('runflow.revisioned_workout_id', ${workoutId}, true)`;
-    const updated = await tx.workout.update({ where: { id: workoutId }, data: { scheduledDate: newDate } });
+    const updated = await tx.workout.update({ where: { id: workoutId }, data: updateData });
+
+    if (patch.adaptationType !== undefined && tx.adaptedWorkout) {
+        const identity = { userId: actorId, originalWorkoutId: updated.id };
+        if (patch.adaptationType === null) {
+            await tx.adaptedWorkout.updateMany({ where: identity, data: { isAccepted: false } });
+        } else {
+            const applied = {
+                adaptedType: updated.workoutType,
+                adaptationType: patch.adaptationType,
+                adaptedTargetDistance: updated.targetDistance,
+                adaptedTargetDuration: updated.targetDuration,
+                adaptedTargetPace: updated.targetPace,
+                isAccepted: true,
+            };
+            await tx.adaptedWorkout.upsert({
+                where: { userId_originalWorkoutId: identity },
+                create: {
+                    ...identity,
+                    date: workout.scheduledDate,
+                    originalType: patch.originalType ?? workout.workoutType,
+                    originalTargetDistance: workout.targetDistance ?? 0,
+                    originalTargetDuration: workout.targetDuration ?? 0,
+                    originalTargetPace: workout.targetPace ?? 0,
+                    ...applied,
+                },
+                update: applied,
+            });
+        }
+    }
+
     const { planRevision } = await tx.goal.findUniqueOrThrow({ where: { id: goalId }, select: { planRevision: true } });
     const scheduledDate = dateLabel(updated.scheduledDateLocal ?? updated.scheduledDate);
     const body = {
@@ -214,11 +415,11 @@ async function applyLockedEdit(
         data: {
             result: body,
             editMetadata: {
-                kind: 'undoSnapshotId' in edit ? 'undo_move' : 'move',
+                kind: 'edit',
                 workoutId,
-                fields: ['scheduledDate'],
-                basePlanRevision: edit.expectedPlanRevision,
-                baseWorkoutRevision: edit.expectedWorkoutRevision,
+                fields: changedFields,
+                basePlanRevision: patch.expectedPlanRevision,
+                baseWorkoutRevision: patch.expectedWorkoutRevision,
                 resultPlanRevision: planRevision,
                 resultWorkoutRevision: updated.revision,
                 resultScheduledDate: scheduledDate,
@@ -227,4 +428,3 @@ async function applyLockedEdit(
     });
     return { status: 200, body };
 }
-

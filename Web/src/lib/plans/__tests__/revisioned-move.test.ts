@@ -20,6 +20,8 @@ const tx = {
     workout: { findUniqueOrThrow: jest.fn(), update: jest.fn() },
     goal: { findUniqueOrThrow: jest.fn() },
     planSnapshot: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    activity: { findFirst: jest.fn() },
+    adaptedWorkout: { updateMany: jest.fn(), upsert: jest.fn() },
 };
 const move = {
     actorId: 'athlete', workoutId: 'workout', requestKey: 'move-key',
@@ -124,4 +126,58 @@ describe('revisioned workout Move and Undo', () => {
             expect(prisma.$transaction).not.toHaveBeenCalled();
         },
     );
+
+    it('updates structuredSteps and workout fields on enrolled goals even when RUNFLOW_REVISIONED_WORKOUT_MOVE is unset', async () => {
+        delete process.env.RUNFLOW_REVISIONED_WORKOUT_MOVE;
+        const steps = { version: 2, source: 'editor', steps: [{ kind: 'step', type: 'warmup', duration: { kind: 'time', seconds: 600 } }] };
+        const edit = {
+            actorId: 'athlete',
+            workoutId: 'workout',
+            requestKey: 'edit-key',
+            body: {
+                expectedPlanRevision: 7,
+                expectedWorkoutRevision: 3,
+                description: 'Edited tempo session',
+                targetDistance: 10000,
+                structuredSteps: steps,
+            },
+        };
+        expect(await applyRevisionedWorkoutEdit(edit)).toMatchObject({
+            status: 200,
+            body: {
+                description: 'Edited tempo session',
+                targetDistance: 10000,
+                structuredSteps: steps,
+                revision: 4,
+                planRevision: 8,
+                snapshotId: 'move-snapshot',
+                replayed: false,
+            },
+        });
+        expect(tx.workout.update).toHaveBeenCalledWith({
+            where: { id: 'workout' },
+            data: expect.objectContaining({
+                description: 'Edited tempo session',
+                targetDistance: 10000,
+                structuredSteps: steps,
+            }),
+        });
+        expect(tx.planSnapshot.create).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({
+                scope: 'workout_edit',
+                actorId: 'athlete',
+                requestKey: 'edit-key',
+            }),
+        }));
+    });
+
+    it('rejects non-object/non-array structuredSteps with 422 before touching storage', async () => {
+        expect(await applyRevisionedWorkoutEdit({
+            actorId: 'athlete',
+            workoutId: 'workout',
+            requestKey: 'bad-steps-key',
+            body: { expectedPlanRevision: 7, expectedWorkoutRevision: 3, structuredSteps: 'not-valid-json-object' },
+        })).toMatchObject({ status: 422 });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
 });

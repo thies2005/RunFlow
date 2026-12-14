@@ -14,9 +14,12 @@ class RecordingSaveEligibilityTest {
     }
 
     @Test
-    fun `distance sports retain gps noise threshold`() {
+    fun `short or stationary distance sport recordings with time or distance can be saved`() {
         val run = RecordingState(status = RecStatus.PAUSED, sportType = "RUN", elapsedMovingSec = 6.0)
-        assertFalse(run.copy(distanceM = 10.0).isSaveable())
-        assertTrue(run.copy(distanceM = 10.1).isSaveable())
+        assertTrue(run.copy(distanceM = 0.0).isSaveable())
+        assertTrue(run.copy(distanceM = 5.0).isSaveable())
+        assertTrue(run.copy(elapsedMovingSec = 0.0, distanceM = 5.0).isSaveable())
+        assertFalse(run.copy(elapsedMovingSec = 0.0, distanceM = 0.0).isSaveable())
+        assertFalse(run.copy(status = RecStatus.IDLE, distanceM = 50.0).isSaveable())
     }
 }

@@ -107,6 +107,7 @@ model User {
   gear                      Gear[]
   calendarStatusTags        CalendarStatusTag[]
   syncConnections           SyncConnection[]
+  deletedStravaActivities   DeletedStravaActivity[]
 }
 
 model UserConsent {
@@ -1626,4 +1627,14 @@ model SyncConnection {
 
   @@unique([userId, provider])
   @@index([userId])
+}
+
+model DeletedStravaActivity {
+  userId    String
+  stravaId  BigInt
+  deletedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, stravaId])
+  @@index([userId, deletedAt])
 }

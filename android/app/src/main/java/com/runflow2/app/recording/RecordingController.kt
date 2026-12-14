@@ -21,9 +21,9 @@ import kotlin.math.sqrt
 
 enum class RecStatus { IDLE, COUNTDOWN, RUNNING, PAUSED, FINISHED }
 
-/** Strength sessions can be stationary; distance sports retain the GPS noise threshold. */
+/** Any recording with elapsed time or distance can be saved; zero-length sessions surface a reason to the user. */
 internal fun RecordingState.isSaveable(): Boolean =
-    status != RecStatus.IDLE && if (sportType == "WORKOUT") elapsedMovingSec > 0.0 else distanceM > 10.0
+    status != RecStatus.IDLE && (elapsedMovingSec > 0.0 || distanceM > 0.0)
 
 data class GeoPt(val lat: Double, val lng: Double, val ele: Double, val t: Long, val speed: Double)
 
@@ -182,6 +182,18 @@ class RecordingController(
     /** Id of the most recently saved recording, for post-run summary navigation. */
     var lastSavedActivityId: String? = null
 
+    /** User-visible reason when a save attempt was rejected or failed. */
+    private val _saveFeedback = MutableStateFlow<String?>(null)
+    val saveFeedback: StateFlow<String?> = _saveFeedback.asStateFlow()
+
+    fun reportSaveFeedback(message: String) {
+        _saveFeedback.value = message
+    }
+
+    fun clearSaveFeedback() {
+        _saveFeedback.value = null
+    }
+
     private val _state = MutableStateFlow(RecordingState())
     val state: StateFlow<RecordingState> = _state.asStateFlow()
 
@@ -242,6 +254,7 @@ class RecordingController(
         } ?: selectedSportType
         pointsBuffer.clear()
         previewBuffer.clear()
+        _saveFeedback.value = null
         stepTimestampsMs.clear()
         totalActiveSteps = 0L
         pauseAnchorPt = null

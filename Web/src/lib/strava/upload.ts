@@ -11,6 +11,8 @@ import { buildActivityGpx, mapActivityTypeToStravaSport } from './gpx';
 const STRAVA_API_BASE = 'https://www.strava.com/api/v3';
 const UPLOAD_POLL_ATTEMPTS = 6;
 const UPLOAD_POLL_DELAY_MS = 1000;
+const MIN_GPX_DISTANCE_METERS = 10;
+const EMPTY_GPX_ERROR_RE = /empty|no\s+(moving|track|gps|data)|too\s+short/i;
 
 export type StravaUploadErrorCode =
     | 'HEALTH_DATA_WITHDRAWN'
@@ -197,15 +199,66 @@ export async function uploadActivityToStrava(
         );
     }
 
-    const gpx = activity.stravaUpload && /^\d+$/.test(activity.stravaUpload) ? null : buildActivityGpx({
-        name: activity.name,
-        type: activity.type,
-        startDate: activity.startDate,
-        movingTime: activity.movingTime,
-        streams: activity.streams,
-    });
+    const hasSufficientGpxDistance = (activity.distance ?? 0) >= MIN_GPX_DISTANCE_METERS;
+    const gpx =
+        (activity.stravaUpload && /^\d+$/.test(activity.stravaUpload)) || !hasSufficientGpxDistance
+            ? null
+            : buildActivityGpx({
+                name: activity.name,
+                type: activity.type,
+                startDate: activity.startDate,
+                movingTime: activity.movingTime,
+                streams: activity.streams,
+            });
 
     const sportType = mapActivityTypeToStravaSport(activity.type);
+
+    // Atomically reserve the original row before sending a non-idempotent POST.
+    // Once Strava accepts a file, retries only check the existing upload.
+    let activeReservation = 'submitting:' + Date.now() + ':' + crypto.randomUUID();
+    let release = false;
+
+    async function createManualActivity(currentReservation: string): Promise<StravaUploadResult> {
+        const elapsedSec = Math.max(1, activity!.elapsedTime || activity!.movingTime);
+        const createRes = await fetch(`${STRAVA_API_BASE}/activities`, {
+            method: 'POST',
+            signal: AbortSignal.timeout(15_000),
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({
+                name: activity!.name.slice(0, 200),
+                sport_type: sportType,
+                start_date_local: formatStartDateLocal(activity!.startDate, activity!.timezone),
+                elapsed_time: String(elapsedSec),
+                distance: String(Math.max(0, activity!.distance || 0)),
+            }),
+        });
+        release = !createRes.ok;
+        checkRateLimit(createRes);
+
+        if (createRes.status === 401 || createRes.status === 403) {
+            throw new StravaUploadError(
+                'STRAVA_WRITE_SCOPE_REQUIRED',
+                'Strava rejected activity creation. Reconnect your Strava account to grant activity:write permission.',
+                403,
+            );
+        }
+
+        const created = (await createRes.json().catch(() => null)) as { id?: number; message?: string } | null;
+        if (!createRes.ok || !created?.id) {
+            throw new StravaUploadError(
+                'STRAVA_UPLOAD_FAILED',
+                created?.message || `Strava activity creation failed (HTTP ${createRes.status}).`,
+                502,
+            );
+        }
+
+        const stravaId = String(created.id);
+        await persistStravaId(activity!.id, userId, stravaId, currentReservation);
+        return { status: 'uploaded', stravaId, usedGpx: false };
+    }
 
     async function poll(uploadId: number): Promise<StravaUploadResult> {
         const pollDelayMs = options.pollDelayMs ?? UPLOAD_POLL_DELAY_MS;
@@ -239,6 +292,24 @@ export async function uploadActivityToStrava(
                     await persistStravaId(activityId, userId, dupId, String(uploadId));
                     return { status: 'uploaded', stravaId: dupId, uploadId, usedGpx: true };
                 }
+                if (EMPTY_GPX_ERROR_RE.test(statusData.error)) {
+                    const fallbackReservation = 'submitting:' + Date.now() + ':' + crypto.randomUUID();
+                    const fallbackClaim = await prisma.activity.updateMany({
+                        where: { id: activityId, userId, stravaUpload: String(uploadId) },
+                        data: { stravaUpload: fallbackReservation },
+                    });
+                    if (fallbackClaim.count !== 1) {
+                        throw new StravaUploadError('UPLOAD_IN_PROGRESS', 'Upload already started. Refresh this activity.', 409);
+                    }
+                    activeReservation = fallbackReservation;
+                    logger.info('Strava GPX upload rejected as empty/short; falling back to manual activity creation', {
+                        userId,
+                        activityId,
+                        uploadId,
+                        error: statusData.error,
+                    });
+                    return await createManualActivity(fallbackReservation);
+                }
                 await prisma.activity.updateMany({
                     where: { id: activityId, userId, stravaUpload: String(uploadId) },
                     data: { stravaUpload: null },
@@ -250,10 +321,6 @@ export async function uploadActivityToStrava(
         return { status: 'processing', stravaId: null, uploadId, usedGpx: true };
     }
 
-    // Atomically reserve the original row before sending a non-idempotent POST.
-    // Once Strava accepts a file, retries only check the existing upload.
-    const reservation = 'submitting:' + Date.now() + ':' + crypto.randomUUID();
-    let release = false;
     try {
         if (activity.stravaUpload && /^\d+$/.test(activity.stravaUpload)) {
             return await poll(Number(activity.stravaUpload));
@@ -263,7 +330,7 @@ export async function uploadActivityToStrava(
         }
         const claim = await prisma.activity.updateMany({
             where: { id: activityId, userId, stravaId: activity.stravaId, stravaUpload: activity.stravaUpload ?? null },
-            data: { stravaUpload: reservation },
+            data: { stravaUpload: activeReservation },
         });
         if (claim.count !== 1) {
             throw new StravaUploadError('UPLOAD_IN_PROGRESS', 'Upload already started. Refresh this activity.', 409);
@@ -306,7 +373,7 @@ export async function uploadActivityToStrava(
                 release = true;
                 const dupId = extractDuplicateStravaId(uploadData?.error);
                 if (dupId) {
-                    await persistStravaId(activity.id, userId, dupId, reservation);
+                    await persistStravaId(activity.id, userId, dupId, activeReservation);
                     return { status: 'uploaded', stravaId: dupId, uploadId: uploadData?.id, usedGpx: true };
                 }
                 throw new StravaUploadError(
@@ -318,57 +385,19 @@ export async function uploadActivityToStrava(
 
             if (uploadData.activity_id) {
                 const stravaId = String(uploadData.activity_id);
-                await persistStravaId(activity.id, userId, stravaId, reservation);
+                await persistStravaId(activity.id, userId, stravaId, activeReservation);
                 return { status: 'uploaded', stravaId, uploadId: uploadData.id, usedGpx: true };
             }
 
             await prisma.activity.update({
-                where: { id: activityId, userId, stravaUpload: reservation },
+                where: { id: activityId, userId, stravaUpload: activeReservation },
                 data: { stravaUpload: String(uploadData.id) },
             });
             return await poll(uploadData.id);
         }
 
-        // Non-GPS fallback (treadmill, strength, indoor trainer without GPS track): POST /api/v3/activities
-        const elapsedSec = Math.max(1, activity.elapsedTime || activity.movingTime);
-        const createRes = await fetch(`${STRAVA_API_BASE}/activities`, {
-            method: 'POST',
-            signal: AbortSignal.timeout(15_000),
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/x-www-form-urlencoded',
-            },
-            body: new URLSearchParams({
-                name: activity.name.slice(0, 200),
-                sport_type: sportType,
-                start_date_local: formatStartDateLocal(activity.startDate, activity.timezone),
-                elapsed_time: String(elapsedSec),
-                distance: String(Math.max(0, activity.distance || 0)),
-            }),
-        });
-        release = !createRes.ok;
-        checkRateLimit(createRes);
-
-        if (createRes.status === 401 || createRes.status === 403) {
-            throw new StravaUploadError(
-                'STRAVA_WRITE_SCOPE_REQUIRED',
-                'Strava rejected activity creation. Reconnect your Strava account to grant activity:write permission.',
-                403,
-            );
-        }
-
-        const created = (await createRes.json().catch(() => null)) as { id?: number; message?: string } | null;
-        if (!createRes.ok || !created?.id) {
-            throw new StravaUploadError(
-                'STRAVA_UPLOAD_FAILED',
-                created?.message || `Strava activity creation failed (HTTP ${createRes.status}).`,
-                502,
-            );
-        }
-
-        const stravaId = String(created.id);
-        await persistStravaId(activity.id, userId, stravaId, reservation);
-        return { status: 'uploaded', stravaId, usedGpx: false };
+        // Non-GPS or short/stationary GPS fallback: POST /api/v3/activities
+        return await createManualActivity(activeReservation);
     } catch (err) {
         if (err instanceof StravaUploadError) throw err;
         if (err instanceof StravaRateLimitError) {
@@ -384,7 +413,7 @@ export async function uploadActivityToStrava(
     } finally {
         if (release) {
             await prisma.activity.updateMany({
-                where: { id: activityId, userId, stravaUpload: reservation },
+                where: { id: activityId, userId, stravaUpload: activeReservation },
                 data: { stravaUpload: null },
             });
         }

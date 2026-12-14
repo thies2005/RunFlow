@@ -369,7 +369,7 @@ export async function DELETE(request: NextRequest) {
         const userId = session.user.id;
         const deleted = await prisma.$transaction(async (tx) => {
             const owned = await tx.activity.findMany({
-                where: { userId, id: { in: ids } }, select: { id: true, startDate: true },
+                where: { userId, id: { in: ids } }, select: { id: true, startDate: true, stravaId: true },
             });
             // Fail as a unit if any ID is missing or belongs to another user.
             if (owned.length !== ids.length) return null;
@@ -377,6 +377,15 @@ export async function DELETE(request: NextRequest) {
                 where: { linkedActivityId: { in: ids }, goal: { userId } },
                 data: { linkedActivityId: null },
             });
+            const stravaIdsToTombstone = owned
+                .map(a => a.stravaId)
+                .filter((stravaId): stravaId is bigint => stravaId !== null && stravaId > 0n);
+            if (stravaIdsToTombstone.length > 0) {
+                await tx.deletedStravaActivity.createMany({
+                    data: stravaIdsToTombstone.map(stravaId => ({ userId, stravaId })),
+                    skipDuplicates: true,
+                });
+            }
             const result = await tx.activity.deleteMany({ where: { userId, id: { in: ids } } });
             if (result.count !== ids.length) throw new Error('ACTIVITY_DELETE_CONFLICT');
             return owned;

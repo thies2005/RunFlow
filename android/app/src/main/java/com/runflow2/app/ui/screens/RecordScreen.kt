@@ -162,6 +162,8 @@ fun RecordScreen(
         }
     }
 
+    val saveFeedback by container.recording.saveFeedback.collectAsStateWithLifecycle()
+
     // after a save, open the summary
     LaunchedEffect(rec.status) {
         if (rec.status == RecStatus.IDLE) {
@@ -277,6 +279,19 @@ fun RecordScreen(
                 },
             )
         }
+    }
+
+    saveFeedback?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { container.recording.clearSaveFeedback() },
+            title = { Text("Workout not saved") },
+            text = { Text(reason) },
+            confirmButton = {
+                TextButton(onClick = { container.recording.clearSaveFeedback() }) {
+                    Text("OK")
+                }
+            },
+        )
     }
 }
 

@@ -11,6 +11,7 @@ jest.mock('@/auth', () => ({
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        deletedStravaActivity: { createMany: jest.fn() },
         activity: {
             findMany: jest.fn(),
             count: jest.fn(),
@@ -363,12 +364,16 @@ describe('DELETE /api/activities', () => {
     });
     it('unlinks and deletes the selected owned activities', async () => {
         const date = new Date();
-        (prisma.activity.findMany as jest.Mock).mockResolvedValue([{ id: 'a', startDate: date }]);
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([{ id: 'a', startDate: date, stravaId: 12345n }]);
         (prisma.activity.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
         const response = await DELETE(request(['a']));
         expect(response.status).toBe(200);
         expect(prisma.workout.updateMany).toHaveBeenCalledWith({
             where: { linkedActivityId: { in: ['a'] }, goal: { userId: 'user-1' } }, data: { linkedActivityId: null },
+        });
+        expect(prisma.deletedStravaActivity.createMany).toHaveBeenCalledWith({
+            data: [{ userId: 'user-1', stravaId: 12345n }],
+            skipDuplicates: true,
         });
         expect(prisma.activity.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', id: { in: ['a'] } } });
     });

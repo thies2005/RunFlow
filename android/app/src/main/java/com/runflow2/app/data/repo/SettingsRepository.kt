@@ -69,6 +69,7 @@ data class AppSettings(
     val uploadActivitiesEnabled: Boolean = false,
     val uploadExistingActivitiesEnabled: Boolean = false,
     val uploadActivitiesConsentSince: Long = 0L,
+    val stravaAutoUploadEnabled: Boolean = true,
     val uploadPlansEnabled: Boolean = false,
     val uploadExistingPlansEnabled: Boolean = false,
     val uploadPlansConsentSince: Long = 0L,
@@ -150,6 +151,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val UPLOAD_ACTIVITIES = booleanPreferencesKey(workspacePreference("upload_activities_enabled"))
         val UPLOAD_EXISTING_ACTIVITIES = booleanPreferencesKey(workspacePreference("upload_existing_activities_enabled"))
         val UPLOAD_ACTIVITIES_CONSENT_SINCE = longPreferencesKey(workspacePreference("upload_activities_consent_since"))
+        val STRAVA_AUTO_UPLOAD = booleanPreferencesKey(workspacePreference("strava_auto_upload_enabled"))
         val UPLOAD_EXISTING_HEALTH = booleanPreferencesKey(workspacePreference("upload_existing_health_enabled"))
         val HEALTH_METRICS_CONSENT_SINCE = longPreferencesKey(workspacePreference("health_metrics_consent_since"))
         val UPLOAD_PLANS = booleanPreferencesKey(workspacePreference("upload_plans_enabled"))
@@ -281,6 +283,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
             uploadActivitiesEnabled = p[Keys.UPLOAD_ACTIVITIES] ?: false,
             uploadExistingActivitiesEnabled = p[Keys.UPLOAD_EXISTING_ACTIVITIES] ?: false,
             uploadActivitiesConsentSince = p[Keys.UPLOAD_ACTIVITIES_CONSENT_SINCE] ?: 0L,
+            stravaAutoUploadEnabled = p[Keys.STRAVA_AUTO_UPLOAD] ?: true,
             uploadPlansEnabled = p[Keys.UPLOAD_PLANS] ?: false,
             uploadExistingPlansEnabled = p[Keys.UPLOAD_EXISTING_PLANS] ?: false,
             uploadPlansConsentSince = p[Keys.UPLOAD_PLANS_CONSENT_SINCE] ?: 0L,
@@ -403,6 +406,9 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     suspend fun setUploadExistingActivitiesEnabled(enabled: Boolean) = context.dataStore.edit {
         require(!enabled || it[Keys.UPLOAD_ACTIVITIES] == true)
         it[Keys.UPLOAD_EXISTING_ACTIVITIES] = enabled
+    }
+    suspend fun setStravaAutoUploadEnabled(enabled: Boolean) = context.dataStore.edit {
+        it[Keys.STRAVA_AUTO_UPLOAD] = enabled
     }
     suspend fun setUploadPlansEnabled(enabled: Boolean) = context.dataStore.edit {
         if (enabled && it[Keys.UPLOAD_PLANS] != true) it[Keys.UPLOAD_PLANS_CONSENT_SINCE] = System.currentTimeMillis()

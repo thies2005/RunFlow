@@ -249,4 +249,106 @@ describe('Strava GPX builder & upload service', () => {
         await expect(uploadActivityToStrava('u1', 'run')).rejects.toMatchObject({ code: 'UPLOAD_IN_PROGRESS' });
         expect(global.fetch).not.toHaveBeenCalled();
     });
+
+    it('uses manual POST /api/v3/activities for short/stationary GPS recordings (< 10m)', async () => {
+        (prisma.activity.findFirst as jest.Mock).mockResolvedValueOnce({
+            id: 'act-short-gps',
+            name: 'Short Test Run',
+            type: 'RUN',
+            source: 'RUNFLOW',
+            stravaId: null,
+            startDate: new Date('2026-12-14T08:00:00.000Z'),
+            distance: 4,
+            movingTime: 8,
+            elapsedTime: 8,
+            streams: {
+                latlng: [
+                    [46.7712, 23.6236],
+                    [46.77121, 23.62361],
+                ],
+                time: [0, 8],
+            },
+        });
+        (prisma.account.findFirst as jest.Mock).mockResolvedValueOnce({
+            id: 'acc-1',
+            scope: 'read,activity:read_all,activity:write,profile:read_all',
+        });
+        (refreshStravaToken as jest.Mock).mockResolvedValueOnce('strava-access-token');
+        (global.fetch as jest.Mock).mockResolvedValueOnce({
+            ok: true,
+            status: 201,
+            headers: new Headers(),
+            json: async () => ({ id: 777888999 }),
+        });
+
+        const result = await uploadActivityToStrava('u1', 'act-short-gps', { pollDelayMs: 0 });
+
+        expect(result).toEqual({
+            status: 'uploaded',
+            stravaId: '777888999',
+            usedGpx: false,
+        });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(global.fetch).toHaveBeenCalledWith(
+            'https://www.strava.com/api/v3/activities',
+            expect.objectContaining({ method: 'POST' }),
+        );
+    });
+
+    it('falls back to manual POST /api/v3/activities when Strava rejects GPX as empty', async () => {
+        (prisma.activity.findFirst as jest.Mock).mockResolvedValueOnce({
+            id: 'act-empty-gpx',
+            name: 'Indoor Drift Run',
+            type: 'RUN',
+            source: 'RUNFLOW',
+            stravaId: null,
+            startDate: new Date('2026-12-14T08:00:00.000Z'),
+            distance: 25,
+            movingTime: 15,
+            elapsedTime: 15,
+            streams: {
+                latlng: [
+                    [46.7712, 23.6236],
+                    [46.7714, 23.6238],
+                ],
+                time: [0, 15],
+            },
+        });
+        (prisma.account.findFirst as jest.Mock).mockResolvedValueOnce({
+            id: 'acc-1',
+            scope: 'read,activity:read_all,activity:write,profile:read_all',
+        });
+        (refreshStravaToken as jest.Mock).mockResolvedValueOnce('strava-access-token');
+        (global.fetch as jest.Mock)
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 201,
+                headers: new Headers(),
+                json: async () => ({ id: 9002, activity_id: null }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                headers: new Headers(),
+                json: async () => ({ id: 9002, activity_id: null, error: 'The file is empty' }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 201,
+                headers: new Headers(),
+                json: async () => ({ id: 888999000 }),
+            });
+
+        const result = await uploadActivityToStrava('u1', 'act-empty-gpx', { pollDelayMs: 0 });
+
+        expect(result).toEqual({
+            status: 'uploaded',
+            stravaId: '888999000',
+            usedGpx: false,
+        });
+        expect(global.fetch).toHaveBeenLastCalledWith(
+            'https://www.strava.com/api/v3/activities',
+            expect.objectContaining({ method: 'POST' }),
+        );
+    });
 });

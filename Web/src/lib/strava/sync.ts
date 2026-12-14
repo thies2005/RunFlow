@@ -22,7 +22,7 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { canReplaceStravaDuplicate, upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
+import { canReplaceStravaDuplicate, upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, fetchDeletedStravaIds, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
 import { findDuplicateActivity } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
@@ -201,7 +201,10 @@ export async function syncUserActivities(
             const signature = stravaIds.join(',');
             if (signature === previousPage) throw new Error('Strava pagination did not advance');
             previousPage = signature;
-            const existingMap = await fetchExistingActivities(stravaIds, userId);
+            const [existingMap, deletedIds] = await Promise.all([
+                fetchExistingActivities(stravaIds, userId),
+                fetchDeletedStravaIds(stravaIds, userId),
+            ]);
 
             const limit = pLimit(SYNC_CONCURRENCY);
 
@@ -210,7 +213,9 @@ export async function syncUserActivities(
                 try {
                     if (aborted) return { status: 'error' as const };
                     assertLease();
-                    const existing = existingMap.get(BigInt(activity.id).toString()) || null;
+                    const stravaKey = BigInt(activity.id).toString();
+                    if (deletedIds.has(stravaKey)) return { status: 'skipped' as const };
+                    const existing = existingMap.get(stravaKey) || null;
 
                     if (existing && existing.source !== 'STRAVA') return { status: 'skipped' as const };
                     const isNew = !existing;
@@ -304,6 +309,13 @@ export async function syncUserActivities(
                     activityData.streams = streams ?? undefined;
 
                     const savedId = await healthWrite(userId, assertLease, async tx => {
+                        if (tx.deletedStravaActivity) {
+                            const tombstoned = await tx.deletedStravaActivity.findUnique({
+                                where: { userId_stravaId: { userId, stravaId: BigInt(activity.id) } },
+                                select: { stravaId: true },
+                            });
+                            if (tombstoned) return null;
+                        }
                         const gearId = await resolveStravaGear(userId, activity, tx);
                         const safeType = validateActivityType(activityData.type);
                         const dup = isNew ? await findDuplicateActivity(tx, {

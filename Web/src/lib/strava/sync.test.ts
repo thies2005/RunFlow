@@ -18,6 +18,10 @@ jest.mock('@/lib/db', () => ({
             update: jest.fn(),
             findUnique: jest.fn(),
         },
+        deletedStravaActivity: {
+            findMany: jest.fn(async () => []),
+            findUnique: jest.fn(async () => null),
+        },
         activity: {
             findUnique: jest.fn(),
             create: jest.fn(),
@@ -168,6 +172,20 @@ describe('syncUserActivities Performance', () => {
         // findUnique should NOT be called for existence checks
         // It might be called for user lookup, but not for each activity
         expect(findUniqueCalls).toBeLessThan(mockActivitiesCount);
+    });
+
+    it('skips Strava activities previously deleted by the user', async () => {
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE' });
+        (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
+        (global.fetch as jest.Mock).mockResolvedValue({
+            ok: true,
+            json: async () => [{ id: 5555, name: 'Deleted Run', type: 'Run', start_date: '2026-12-14T10:00:00Z', distance: 5000, moving_time: 1500, elapsed_time: 1500, total_elevation_gain: 20, has_heartrate: false }],
+        });
+        (prisma.activity.findMany as jest.Mock).mockResolvedValueOnce([]);
+        (prisma.deletedStravaActivity.findMany as jest.Mock).mockResolvedValueOnce([{ stravaId: 5555n }]);
+
+        await expect(syncUserActivities('runner', 'SINCE_LAST_ACTIVITY', lease)).resolves.toMatchObject({ synced: 0, skipped: 1, errors: 0 });
+        expect(prisma.activity.create).not.toHaveBeenCalled();
     });
 
     it('does not refresh missing metrics on an exported original', async () => {

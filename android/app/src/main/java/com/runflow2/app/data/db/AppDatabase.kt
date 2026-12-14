@@ -613,6 +613,9 @@ interface SyncQueueDao {
     @Query("SELECT COUNT(*) FROM sync_queue WHERE dead = 1")
     suspend fun failedCount(): Int
 
+    @Query("SELECT * FROM sync_queue WHERE dead = 1 ORDER BY id DESC LIMIT :limit")
+    suspend fun failedItems(limit: Int = 10): List<SyncQueueEntity>
+
     @Query("SELECT COUNT(*) FROM sync_queue WHERE dead = 0")
     suspend fun pendingCount(): Int
 

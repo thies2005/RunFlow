@@ -137,6 +137,13 @@ export async function saveActivitiesToDatabase(
             select: { id: true, stravaId: true, source: true }
         });
         const existingMap = new Map(existingActivities.map(a => [a.stravaId?.toString() ?? '', a]));
+        const deletedRows = tx.deletedStravaActivity
+            ? await tx.deletedStravaActivity.findMany({
+                where: { userId, stravaId: { in: stravaIds } },
+                select: { stravaId: true },
+            })
+            : [];
+        const deletedSet = new Set(deletedRows.map(r => r.stravaId.toString()));
 
         // Batch fetch potential duplicates for new activities
         const newActivities = activities.filter(a => a.isNew);
@@ -154,6 +161,7 @@ export async function saveActivitiesToDatabase(
         }) : [];
 
         for (const { activityId, data, isNew } of activities) {
+            if (deletedSet.has(activityId.toString())) continue;
             const existing = existingMap.get(activityId.toString());
             if (existing && (isNew || existing.source !== 'STRAVA')) continue;
             if (isNew) {
@@ -243,6 +251,15 @@ export async function upsertWebhookActivity(
 ): Promise<{ created: boolean; id: string; startDate: Date; skipped?: boolean } | null> {
     const { userId, activityId, version, fitnessFrom } = job;
     const type = validateActivityType(data.type);
+    const tombstoned = tx.deletedStravaActivity
+        ? await tx.deletedStravaActivity.findUnique({
+            where: { userId_stravaId: { userId, stravaId: activityId } },
+            select: { stravaId: true },
+        })
+        : null;
+    if (tombstoned) {
+        return { created: false, id: '', startDate: fitnessFrom ?? data.startDate, skipped: true };
+    }
     const existing = await tx.activity.findUnique({
         where: { stravaId: activityId },
         select: { id: true, userId: true, startDate: true, source: true },
@@ -371,6 +388,15 @@ export async function fetchExistingActivities(stravaIds: bigint[], userId: strin
         if (a.stravaId !== null) existingMap.set(a.stravaId.toString(), a);
     }
     return existingMap;
+}
+
+export async function fetchDeletedStravaIds(stravaIds: bigint[], userId: string): Promise<Set<string>> {
+    if (stravaIds.length === 0 || !prisma.deletedStravaActivity) return new Set();
+    const deleted = await prisma.deletedStravaActivity.findMany({
+        where: { userId, stravaId: { in: stravaIds } },
+        select: { stravaId: true },
+    });
+    return new Set(deleted.map(d => d.stravaId.toString()));
 }
 
 export async function getLastActivityDate(userId: string): Promise<Date | null> {

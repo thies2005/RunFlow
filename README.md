@@ -24,13 +24,15 @@
 > [!NOTE]
 > **Help test RunFlow on Google Play**
 >
-> RunFlow for Android is currently in **Google Play Testing** on the way to a public Play Store release (Google requires 12 testers opted in for 14 days during Closed Testing before unlocking the public listing). To test it on Google Play:
+> Use the same Google account in your browser and the Play Store. If you joined the group for CloudBridge, start at step 2.
 >
-> 1. Join the [testing Google Group](https://groups.google.com/g/thies2005) (or comment on a [GitHub issue](https://github.com/thies2005/RunFlow/issues) to be added to the internal test list).
-> 2. Open the [Google Play opt-in page](https://play.google.com/apps/internaltest/4699566186721833992) and click **Become a tester**.
-> 3. Install RunFlow from Google Play, try out offline planning, GPS recording, and Health Connect sync, and [report bugs or feedback](https://github.com/thies2005/RunFlow/issues).
+> 1. [Join the shared testing group](https://groups.google.com/g/thies2005).
+> 2. [Open the RunFlow test page](https://play.google.com/apps/testing/com.runflow2.app) and select **Become a tester**.
+> 3. [Install RunFlow from Google Play](https://play.google.com/store/apps/details?id=com.runflow2.app).
 >
-> Use the same Google account for the group, the opt-in page, and the Play Store app on your Android device (if you use multiple Google accounts in your browser, open the opt-in link in an Incognito tab). Prefer direct APKs? Signed releases are always available on [GitHub Releases](https://github.com/thies2005/RunFlow/releases/latest) (and trackable via Obtainium — see [docs/releases/README.md](docs/releases/README.md)).
+> Please stay opted in for at least 14 days and [share feedback](https://github.com/thies2005/RunFlow/issues).
+>
+> Prefer direct APKs? Signed releases are always available on [GitHub Releases](https://github.com/thies2005/RunFlow/releases/latest) (and trackable via Obtainium — see [docs/releases/README.md](docs/releases/README.md)).
 
 RunFlow brings training plans, GPS workout recording, performance analytics, and recovery tracking together for runners, cyclists, swimmers, and triathletes. The native Kotlin/Compose Android app works **fully offline** (on-device plan engine, Health Connect import & workout export, local BYOK AI Coach, and local backups) and optionally syncs with your self-hosted Next.js web platform.
 

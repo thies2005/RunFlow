@@ -230,20 +230,29 @@ export async function DELETE(
 
         const existing = await prisma.activity.findFirst({
             where: { id, userId: user.id },
-            select: { id: true, startDate: true },
+            select: { id: true, startDate: true, stravaId: true },
         });
 
         if (!existing) {
             return errorResponses.notFound('Activity');
         }
 
-        await prisma.$transaction([
+        const txOps = [
             prisma.workout.updateMany({
                 where: { linkedActivityId: id, goal: { userId: user.id } },
                 data: { linkedActivityId: null },
             }),
+            ...(existing.stravaId !== null && existing.stravaId > 0n
+                ? [prisma.deletedStravaActivity.upsert({
+                    where: { userId_stravaId: { userId: user.id, stravaId: existing.stravaId } },
+                    create: { userId: user.id, stravaId: existing.stravaId },
+                    update: { deletedAt: new Date() },
+                })]
+                : []),
             prisma.activity.delete({ where: { id } }),
-        ]);
+        ];
+
+        await prisma.$transaction(txOps);
 
         await updateFitnessCache(user.id, [{ startDate: existing.startDate }]);
         await invalidateUserDashboardCache(user.id);

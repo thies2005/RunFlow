@@ -351,10 +351,10 @@ fun AiCoachScreen(
     ) { padding ->
         val messagesFlow = remember(offline, useLocalByok, target?.serverId, sessionId) {
             when {
-                offline -> container.aiCoach.observeArchivedMessages()
                 useLocalByok && sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
                 target != null -> container.aiCoach.observeMessagesForActivity(target.serverId)
                 sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
+                offline -> container.aiCoach.observeArchivedMessages()
                 else -> kotlinx.coroutines.flow.flowOf(emptyList())
             }
         }

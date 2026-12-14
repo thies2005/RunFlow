@@ -489,18 +489,24 @@ private fun PlanChangeProposalCard(
                 ) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         changes.forEach { c ->
-                            val before = c["before"] as? JsonObject ?: return@forEach
-                            val after = c["after"] as? JsonObject ?: return@forEach
-                            val bDate = before.str("scheduledDate").orEmpty()
-                            val aDate = after.str("scheduledDate").orEmpty()
-                            val bDur = before.dbl("targetDuration")
-                            val aDur = after.dbl("targetDuration")
-                            val parts = buildList {
-                                if (bDate != aDate && aDate.isNotBlank()) add("Move: $bDate → $aDate")
-                                if (bDur != aDur && aDur != null) add("Reduce: ${((bDur ?: 0.0) / 60.0).roundToInt()}m → ${(aDur / 60.0).roundToInt()}m")
+                            val explicitSummary = c.str("summary")?.takeIf { it.isNotBlank() }
+                            val line = if (explicitSummary != null) {
+                                explicitSummary
+                            } else {
+                                val before = c["before"] as? JsonObject ?: return@forEach
+                                val after = c["after"] as? JsonObject ?: return@forEach
+                                val bDate = before.str("scheduledDate").orEmpty()
+                                val aDate = after.str("scheduledDate").orEmpty()
+                                val bDur = before.dbl("targetDuration")
+                                val aDur = after.dbl("targetDuration")
+                                val parts = buildList {
+                                    if (bDate != aDate && aDate.isNotBlank()) add("Move: $bDate → $aDate")
+                                    if (bDur != aDur && aDur != null) add("Reduce: ${((bDur ?: 0.0) / 60.0).roundToInt()}m → ${(aDur / 60.0).roundToInt()}m")
+                                }
+                                if (parts.isNotEmpty()) parts.joinToString(" · ") else "Update on $aDate"
                             }
                             Text(
-                                if (parts.isNotEmpty()) parts.joinToString(" · ") else "Update on $aDate",
+                                line,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurface,

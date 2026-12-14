@@ -280,6 +280,7 @@ class AiCoachRepository(
                                 role = it.role,
                                 content = it.content,
                                 createdAt = Api.parseInstant(it.createdAt) ?: 0L,
+                                cardsJson = (it.metadata?.get("cards") as? JsonArray)?.takeIf { c -> c.isNotEmpty() }?.toString(),
                             )
                         }
                     )
@@ -311,6 +312,7 @@ class AiCoachRepository(
                                     content = m.content,
                                     createdAt = Api.parseInstant(m.createdAt) ?: 0L,
                                     activityId = activityId,
+                                    cardsJson = (m.metadata?.get("cards") as? JsonArray)?.takeIf { c -> c.isNotEmpty() }?.toString(),
                                 )
                             }
                         }
@@ -535,6 +537,9 @@ class AiCoachRepository(
         expectedPlanRevision: Int,
         proposalHash: String,
     ): PlanChangeActionResult = withContext(Dispatchers.IO) {
+        if (proposalHash.startsWith(LocalWorkoutProposalParser.LOCAL_HASH_PREFIX)) {
+            return@withContext applyLocalPlanChange(goalId, operations, proposalHash)
+        }
         try {
             val resp = client.api().applyPlanChange(
                 goalId = goalId,
@@ -575,6 +580,14 @@ class AiCoachRepository(
         goalId: String,
         receiptId: String,
     ): PlanChangeActionResult = withContext(Dispatchers.IO) {
+        if (receiptId.startsWith(LocalWorkoutProposalParser.LOCAL_UNDO_PREFIX)) {
+            val repo = repository ?: return@withContext PlanChangeActionResult.Error("Local plan repository unavailable.")
+            return@withContext if (repo.undoLastEdit(goalId)) {
+                PlanChangeActionResult.Undone
+            } else {
+                PlanChangeActionResult.Conflict("No local undo snapshot available for this plan.")
+            }
+        }
         try {
             val resp = client.api().undoPlanChange(
                 goalId = goalId,
@@ -833,6 +846,8 @@ class AiCoachRepository(
 
                 val finalText = reply.toString().trim()
                 if (finalText.isNotEmpty()) {
+                    val activeGoalId = runCatching { repository?.activeGoal?.first()?.takeIf { !it.isDemo }?.id }.getOrNull()
+                    val localCardsJson = LocalWorkoutProposalParser.extractCardsJson(finalText, activeGoalId)
                     db.chatDao().upsert(
                         ChatMessageEntity(
                             id = assistantId,
@@ -841,6 +856,7 @@ class AiCoachRepository(
                             content = finalText,
                             createdAt = now + 1,
                             activityId = activityId,
+                            cardsJson = localCardsJson,
                         ),
                     )
                 } else {
@@ -913,6 +929,86 @@ class AiCoachRepository(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun applyLocalPlanChange(
+        goalId: String,
+        operations: JsonArray,
+        proposalHash: String,
+    ): PlanChangeActionResult {
+        val repo = repository ?: return PlanChangeActionResult.Error("Local plan repository unavailable.")
+        if (operations.isEmpty() || operations.size > LocalWorkoutProposalParser.MAX_LOCAL_OPERATIONS) {
+            return PlanChangeActionResult.Error("Invalid number of workout operations.")
+        }
+        val expectedHash = LocalWorkoutProposalParser.computeLocalHash(goalId, operations)
+        if (proposalHash != expectedHash) {
+            return PlanChangeActionResult.Conflict("Proposal integrity check failed. Ask the coach to re-propose.")
+        }
+        val parsedOps = operations.mapNotNull { (it as? JsonObject)?.let(LocalWorkoutProposalParser::parseSingleOp) }
+        if (parsedOps.size != operations.size) {
+            return PlanChangeActionResult.Error("One or more proposed workout operations failed validation.")
+        }
+        val netAdds = parsedOps.count { it.action == "add" } - parsedOps.count { it.action == "delete" }
+        if (netAdds > 0) {
+            val existingCount = db.workoutDao().forGoal(goalId).size
+            if (existingCount + netAdds > LocalWorkoutProposalParser.MAX_WORKOUTS_PER_GOAL) {
+                return PlanChangeActionResult.Error("A training plan cannot exceed ${LocalWorkoutProposalParser.MAX_WORKOUTS_PER_GOAL} workouts.")
+            }
+        }
+        return try {
+            for (op in parsedOps) {
+                when (op.action) {
+                    "add" -> {
+                        val date = java.time.LocalDate.parse(op.scheduledDate!!)
+                        repo.createWorkoutInGoal(
+                            goalId = goalId,
+                            date = date,
+                            workoutType = op.workoutType ?: com.runflow2.app.domain.model.WorkoutType.EASY,
+                            name = op.name,
+                            distanceKm = op.distanceKm,
+                            paceSecPerKm = op.paceSecPerKm,
+                            phase = op.phase ?: com.runflow2.app.domain.model.PlanPhase.BASE,
+                        )
+                    }
+                    "move" -> {
+                        val date = java.time.LocalDate.parse(op.scheduledDate!!)
+                        repo.moveWorkout(op.workoutId!!, date)
+                    }
+                    "modify", "reduce" -> {
+                        val existing = db.workoutDao().byId(op.workoutId!!)
+                            ?: return PlanChangeActionResult.Conflict("Workout ${op.workoutId} is no longer in this plan.")
+                        if (existing.goalId != goalId) {
+                            return PlanChangeActionResult.Error("Workout does not belong to the active plan.")
+                        }
+                        if (op.scheduledDate != null) {
+                            repo.moveWorkout(existing.id, java.time.LocalDate.parse(op.scheduledDate))
+                        }
+                        val latest = db.workoutDao().byId(existing.id) ?: existing
+                        val updated = latest.copy(
+                            workoutType = op.workoutType?.name ?: latest.workoutType,
+                            phase = op.phase?.name ?: latest.phase,
+                            customName = op.name ?: latest.customName,
+                            description = op.name ?: latest.description,
+                            targetDistanceKm = op.distanceKm ?: latest.targetDistanceKm,
+                            targetDurationSec = op.targetDurationSec ?: latest.targetDurationSec,
+                            targetPaceSecPerKm = op.paceSecPerKm ?: latest.targetPaceSecPerKm,
+                        )
+                        db.workoutDao().upsert(updated)
+                    }
+                    "delete" -> {
+                        val existing = db.workoutDao().byId(op.workoutId!!)
+                        if (existing != null && existing.goalId == goalId) {
+                            repo.deleteWorkout(existing.id)
+                        }
+                    }
+                }
+            }
+            PlanChangeActionResult.Applied("${LocalWorkoutProposalParser.LOCAL_UNDO_PREFIX}$goalId")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            PlanChangeActionResult.Error(e.message?.take(160) ?: "Failed to apply local workout proposal.")
         }
     }
 }

@@ -780,6 +780,7 @@ data class ChatMessageDto(
     val content: String = "",
     val createdAt: String? = null,
     val activityId: String? = null,
+    val metadata: kotlinx.serialization.json.JsonObject? = null,
 )
 
 @Serializable

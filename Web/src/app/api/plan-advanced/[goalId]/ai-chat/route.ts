@@ -7,7 +7,7 @@
  */
 
 import { NextRequest } from 'next/server';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { type ChatMessage } from '@/lib/ai/providers';
@@ -130,15 +130,15 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
     let reservationToRefund: { userId: string; claimedAt: Date } | undefined;
 
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const user = await getAuthenticatedUser(req);
+        if (!user?.id) {
             return new Response(JSON.stringify({ error: 'Unauthorized' }), {
                 status: 401,
                 headers: { 'Content-Type': 'application/json' },
             });
         }
 
-        const userId = session.user.id;
+        const userId = user.id;
         if (await healthDataConsentWithdrawn(userId)) {
             return new Response(JSON.stringify({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }), {
                 status: 403,

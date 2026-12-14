@@ -385,11 +385,23 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                 container.repository.saveActivity(entity)
                 s.workoutId?.let { container.repository.completeWorkout(it, entity.id) }
                 controller.lastSavedActivityId = entity.id
+                controller.clearSaveFeedback()
                 // Opt-in Health Connect workout export (e.g. so Strava picks up recorded runs).
                 runCatching { container.healthConnect.exportIfEnabled(entity) }
                 // Upload opportunistically; if offline the outbox keeps it queued.
                 com.runflow2.app.data.sync.SyncWorker.syncNow(this, container.activationId)
+            } else {
+                com.runflow2.app.core.util.AppLog.w(
+                    "Recording",
+                    "Workout not saved: no recorded time or distance (sport=${s.sportType}, elapsed=${s.elapsedMovingSec}, dist=${s.distanceM})",
+                )
+                controller.reportSaveFeedback("Workout wasn't saved because no time or distance was recorded.")
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.runflow2.app.core.util.AppLog.e("Recording", "Failed to save recorded workout", e)
+            controller.reportSaveFeedback("Workout couldn't be saved: ${e.message ?: "unexpected error"}")
         } finally {
             controller.reset()
             stopSelf()
@@ -419,7 +431,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             else -> "Evening $sportNoun"
         }
         val km = s.distanceM / 1000.0
-        val moving = s.elapsedMovingSec.toInt()
+        val moving = s.elapsedMovingSec.toInt().coerceAtLeast(1)
         val isRun = sportType == "RUN"
         val trimp = com.runflow2.app.data.repo.RunFlowRepository.computeTrimp(
             movingTimeSec = moving,

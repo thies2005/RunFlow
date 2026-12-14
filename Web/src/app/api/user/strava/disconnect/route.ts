@@ -78,10 +78,15 @@ export async function POST(request: Request) {
                 }
             });
 
+            await tx.activity.updateMany({
+                where: { userId, source: { not: 'STRAVA' }, OR: [{ stravaId: { gt: 0n } }, { stravaUpload: { not: null } }] },
+                data: { stravaId: null, stravaUpload: null },
+            });
             if (deleteActivities) {
                 const deleteResult = await tx.activity.deleteMany({
                     where: {
                         userId,
+                        source: 'STRAVA',
                         stravaId: { gt: BigInt(0) }
                     }
                 });
@@ -103,8 +108,8 @@ export async function POST(request: Request) {
             } catch {
                 // Best-effort fitness cache rebuild
             }
-            await invalidateUserDashboardCache(userId);
         }
+        await invalidateUserDashboardCache(userId);
 
         return NextResponse.json({
             message: 'Strava disconnected successfully',

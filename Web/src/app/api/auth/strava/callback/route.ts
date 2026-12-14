@@ -6,11 +6,12 @@ import { consumeStravaMobilePkce, STRAVA_MOBILE_PKCE_TTL_MS } from '@/lib/mobile
 
 const PKCE_ENVELOPE_PREFIX = 'pkce1.';
 
-function wrapCodeWithPkceChallenge(code: string, codeChallenge: string): string | null {
+function wrapCodeWithPkceChallenge(code: string, codeChallenge: string, scope: string | null): string | null {
     try {
         const payload = JSON.stringify({
             c: code,
             cc: codeChallenge,
+            scope,
             exp: Date.now() + STRAVA_MOBILE_PKCE_TTL_MS,
         });
         return `${PKCE_ENVELOPE_PREFIX}${encryptToken(payload)}`;
@@ -80,7 +81,7 @@ export async function GET(request: NextRequest) {
 
         logger.info('Strava Callback Mobile Flow (app link)', { state });
 
-        const outgoingCode = wrapCodeWithPkceChallenge(code, pkceRecord.codeChallenge);
+        const outgoingCode = wrapCodeWithPkceChallenge(code, pkceRecord.codeChallenge, scope);
         if (!outgoingCode) {
             return mobileAppCallback(baseUrl, { error: 'pkce_wrap_failed', ...(state ? { state } : {}) });
         }
@@ -97,7 +98,7 @@ export async function GET(request: NextRequest) {
     if (state) {
         nextAuthCallbackUrl.searchParams.set('state', state);
     }
-    if (scope) {
+    if (scope !== null) {
         nextAuthCallbackUrl.searchParams.set('scope', scope);
     }
 

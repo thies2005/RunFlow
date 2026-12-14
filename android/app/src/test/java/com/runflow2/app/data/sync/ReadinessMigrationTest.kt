@@ -81,7 +81,7 @@ class ReadinessMigrationTest {
                 sqlite.version = 18
             }
             val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22).build()
+                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23).build()
             try {
                 val entry = db.dailyEntryDao().byDate("2026-10-08")!!
                 assertEquals(450, entry.sleepMinutes)
@@ -160,7 +160,7 @@ class ReadinessMigrationTest {
                 db.close()
             }
             val reopened = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22).build()
+                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23).build()
             try {
                 val goal = reopened.goalDao().byId("g")!!
                 val workout = reopened.workoutDao().byId("clean")!!
@@ -182,5 +182,12 @@ class ReadinessMigrationTest {
         } finally {
             context.deleteDatabase(name)
         }
+    }
+
+    @Test
+    fun `v22 migration distinguishes synced local recordings from imported activities`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val schema = checkNotNull(javaClass.getResourceAsStream("/com.runflow2.app.data.db.AppDatabase/22.json"))
+        verifyActivityMigration(context, schema.bufferedReader().use { it.readText() })
     }
 }

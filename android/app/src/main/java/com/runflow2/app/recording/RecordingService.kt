@@ -459,6 +459,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             routeJson = if (s.points.size > 1) route else null,
             lapsJson = if (s.laps.isNotEmpty()) laps else null,
             streamsJson = streamsJson,
+            recordedLocally = true,
         )
     }
 

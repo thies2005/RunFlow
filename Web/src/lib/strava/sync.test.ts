@@ -170,6 +170,18 @@ describe('syncUserActivities Performance', () => {
         expect(findUniqueCalls).toBeLessThan(mockActivitiesCount);
     });
 
+    it('does not refresh missing metrics on an exported original', async () => {
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE' });
+        (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
+        (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => [{ id: 1000 }] });
+        (prisma.activity.findMany as jest.Mock).mockResolvedValueOnce([{
+            id: 'original', stravaId: 1000n, source: 'RUNFLOW', type: 'RUN', calories: null,
+        }]);
+        await expect(syncUserActivities('runner', 'ALL', lease)).resolves.toMatchObject({ skipped: 1, errors: 0 });
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        expect(prisma.lap.deleteMany).not.toHaveBeenCalled();
+    });
+
     it('scans past 10,000 existing activities using a stable upper bound', async () => {
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE' });
         (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
@@ -252,7 +264,7 @@ describe('single-activity webhook import', () => {
         (prisma.stravaWebhookJob.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: userId, hrMax: 190, sex: 'MALE' });
         (prisma.activity.findUnique as jest.Mock).mockResolvedValue({
-            id: 'saved-activity', userId, startDate: originalDate,
+            id: 'saved-activity', userId, source: 'STRAVA', startDate: originalDate,
         });
         (prisma.activity.update as jest.Mock).mockResolvedValue({ id: 'saved-activity' });
         (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
@@ -290,6 +302,27 @@ describe('single-activity webhook import', () => {
         await expect(syncActivityById(job, lease)).rejects.toThrow('lap failure');
     });
 
+    it.each(['RUNFLOW', 'MANUAL', 'GPX_UPLOAD'])('preserves an exported %s activity and its laps', async source => {
+        (prisma.activity.findUnique as jest.Mock).mockResolvedValue({
+            id: 'original', userId, source, startDate: originalDate,
+        });
+        await expect(syncActivityById(job, lease)).resolves.toMatchObject({ id: 'original' });
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        expect(prisma.lap.deleteMany).not.toHaveBeenCalled();
+        expect(prisma.activity.create).not.toHaveBeenCalled();
+    });
+
+    it('preserves a matching recording when a webhook arrives before the upload response', async () => {
+        (prisma.activity.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.activity.findMany as jest.Mock).mockResolvedValueOnce([{
+            id: 'original', source: 'RUNFLOW', stravaId: null,
+            startDate: changedDate, movingTime: 1500, distance: 5000,
+        }]);
+        await expect(syncActivityById(job, lease)).resolves.toMatchObject({ id: 'original' });
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        expect(prisma.activity.create).not.toHaveBeenCalled();
+    });
+
     it('records the old date before moving the activity so a rebuild retry can clear the old load', async () => {
         await expect(syncActivityById(job, lease)).resolves.toEqual({
             id: 'saved-activity', startDate: originalDate,
@@ -307,7 +340,7 @@ describe('single-activity webhook import', () => {
 
     it('retains the checkpoint when a newer event replaces a failed job', async () => {
         (prisma.activity.findUnique as jest.Mock).mockResolvedValue({
-            id: 'saved-activity', userId, startDate: changedDate,
+            id: 'saved-activity', userId, source: 'STRAVA', startDate: changedDate,
         });
         await expect(syncActivityById({ ...job, version: 'version-2', fitnessFrom: originalDate }, lease))
             .resolves.toMatchObject({ startDate: originalDate });

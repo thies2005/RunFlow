@@ -51,18 +51,34 @@ class HealthConnectExportMapperTest {
         streamsJson = streamsJson,
         notes = "Felt smooth",
         isDemo = isDemo,
+        recordedLocally = true,
         hcRecordId = hcRecordId,
         intervalsActivityId = intervalsActivityId,
         updatedAt = 5L,
     )
 
     @Test
-    fun `isAutoExportable rejects demo, HC-imported, Intervals-imported, and zero-duration rows`() {
+    fun `isAutoExportable rejects demo, HC-imported, Intervals-imported, server-pulled, and zero-duration rows`() {
         assertTrue(HealthConnectExportMapper.isAutoExportable(sampleActivity()))
         assertFalse(HealthConnectExportMapper.isAutoExportable(sampleActivity(isDemo = true)))
         assertFalse(HealthConnectExportMapper.isAutoExportable(sampleActivity(hcRecordId = "hc-123")))
         assertFalse(HealthConnectExportMapper.isAutoExportable(sampleActivity(intervalsActivityId = "i-456")))
         assertFalse(HealthConnectExportMapper.isAutoExportable(sampleActivity(movingTimeSec = 0)))
+        assertFalse(
+            HealthConnectExportMapper.isAutoExportable(
+                sampleActivity().copy(serverId = "srv-pulled", recordedLocally = false)
+            )
+        )
+        assertTrue(
+            HealthConnectExportMapper.isAutoExportable(
+                sampleActivity().copy(serverId = "srv-synced", recordedLocally = true)
+            )
+        )
+        assertTrue(
+            HealthConnectExportMapper.isManuallyExportable(
+                sampleActivity().copy(serverId = "srv-synced", recordedLocally = true)
+            )
+        )
     }
 
     @Test

@@ -298,7 +298,7 @@ export async function exchangeStravaCodeForTokens(
             return { error: 'Missing PKCE codeVerifier' };
         }
         const { decryptToken } = await import('@/lib/crypto');
-        let parsed: { c?: string; cc?: string; exp?: number };
+        let parsed: { c?: string; cc?: string; scope?: string | null; exp?: number };
         try {
             parsed = JSON.parse(decryptToken(code.slice('pkce1.'.length)));
         } catch {
@@ -339,6 +339,9 @@ export async function exchangeStravaCodeForTokens(
 
         const stravaData = await stravaResponse.json();
         const { access_token, refresh_token, expires_at, athlete } = stravaData;
+
+        // Use the grant bound to the code, never the requested permissions.
+        const scope = parsed.scope ?? (typeof stravaData.scope === 'string' ? stravaData.scope : '');
 
         if (!athlete?.id) {
             return { error: 'Invalid Strava response' };
@@ -431,7 +434,7 @@ export async function exchangeStravaCodeForTokens(
                     refresh_token: encryptToken(refresh_token),
                     expires_at,
                     token_type: 'Bearer',
-                    scope: 'read,activity:read_all,profile:read_all'
+                    scope
                 }
             });
         } else {
@@ -471,7 +474,8 @@ export async function exchangeStravaCodeForTokens(
                 data: {
                     access_token: encryptToken(access_token),
                     refresh_token: encryptToken(refresh_token),
-                    expires_at
+                    expires_at,
+                    scope
                 }
             });
         }

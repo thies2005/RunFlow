@@ -976,7 +976,11 @@ class SyncManager(
                 val queue = db.syncQueueDao()
                 val key = idempotencyKey ?: java.util.UUID.randomUUID().toString()
                 if (queue.claimActivityCreate(queueId, System.currentTimeMillis(), key) == 0) return
-                val dto = api.createActivity(req, key).activity
+                // Outbox entries queued before v23 lack source metadata.
+                val request = if (req.source != null) req else req.copy(
+                    source = db.activityDao().byId(localId)?.toCreateRequest()?.source,
+                )
+                val dto = api.createActivity(request, key).activity
                 db.withTransaction {
                     val dao = db.activityDao()
                     val local = dao.byId(localId) ?: return@withTransaction
@@ -992,7 +996,7 @@ class SyncManager(
                     val latest = queue.pendingFor(TYPE_ACTIVITY_UPDATE, localId).maxByOrNull { it.id }
                     val base = if (duplicate != null && (latest?.let {
                         json.parseToJsonElement(it.payloadJson).jsonObject["activityId"] != null
-                    } ?: duplicate.dirty)) duplicate.copy(id = localId) else local
+                    } ?: duplicate.dirty)) duplicate.copy(id = localId, recordedLocally = local.recordedLocally) else local
                     val merged = dto.mergeInto(base, System.currentTimeMillis())
                     dao.upsert(if (latest == null && duplicate?.dirty != true) merged else
                         base.copy(serverId = dto.id, dirty = true))

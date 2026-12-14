@@ -768,6 +768,8 @@ class LocalBackupManager(
         a.streamsJson?.let { put("streamsJson", JsonPrimitive(it)) }
         a.notes?.let { put("notes", JsonPrimitive(it)) }
         a.serverId?.let { put("serverId", JsonPrimitive(it)) }
+        put("recordedLocally", JsonPrimitive(a.recordedLocally))
+        a.stravaId?.let { put("stravaId", JsonPrimitive(it)) }
         put("updatedAt", JsonPrimitive(a.updatedAt))
         put("dirty", JsonPrimitive(a.dirty))
         put("isDemo", JsonPrimitive(a.isDemo))
@@ -821,6 +823,12 @@ class LocalBackupManager(
         streamsJson = o["streamsJson"]?.jsonPrimitive?.contentOrNull,
         notes = o["notes"]?.jsonPrimitive?.contentOrNull,
         serverId = o["serverId"]?.jsonPrimitive?.contentOrNull,
+        stravaId = o["stravaId"]?.jsonPrimitive?.contentOrNull?.takeIf { (it.toLongOrNull() ?: 0L) > 0L },
+        recordedLocally = o["recordedLocally"]?.jsonPrimitive?.boolean ?: (
+            o["serverId"]?.jsonPrimitive?.contentOrNull != o["id"]?.jsonPrimitive?.contentOrNull &&
+                o["hcRecordId"] == null && o["intervalsActivityId"] == null &&
+                o["isDemo"]?.jsonPrimitive?.boolean != true
+            ),
         updatedAt = o["updatedAt"]?.jsonPrimitive?.long ?: 0L,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
         isDemo = o["isDemo"]?.jsonPrimitive?.boolean ?: false,

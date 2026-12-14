@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { decryptToken } from '@/lib/crypto';
 import { NextRequest } from 'next/server';
 import { GET } from './route';
 import { POST as startStrava } from '@/app/api/mobile/v1/auth/strava/start/route';
@@ -35,7 +36,7 @@ describe('self-hosted mobile Strava callback (SEC-AUTH-01)', () => {
         expect(state).toMatch(/^android_\d+_[0-9a-f]{48}$/);
         expect(state).not.toContain(challenge);
 
-        const response = await GET(new NextRequest(`https://training.example.org/api/auth/strava/callback?code=abc&state=${state}`));
+        const response = await GET(new NextRequest(`https://training.example.org/api/auth/strava/callback?code=abc&scope=read,activity:write&state=${state}`));
         const location = response.headers.get('location')!;
         const url = new URL(location);
         expect(url.origin).toBe('https://training.example.org');
@@ -43,6 +44,10 @@ describe('self-hosted mobile Strava callback (SEC-AUTH-01)', () => {
         expect(url.searchParams.get('state')).toBe(state);
         const wrappedCode = url.searchParams.get('code')!;
         expect(wrappedCode.startsWith('pkce1.')).toBe(true);
+
+        expect(JSON.parse(decryptToken(wrappedCode.slice('pkce1.'.length)))).toMatchObject({
+            c: 'abc', cc: challenge, scope: 'read,activity:write',
+        });
 
         const page = await trampoline(new NextRequest(location));
         expect(page.headers.get('referrer-policy')).toBe('no-referrer');

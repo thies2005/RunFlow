@@ -78,7 +78,7 @@ function jobVersion(job: StravaWebhookJob) {
 
 async function removeActivity(job: StravaWebhookJob, lease: SyncLease): Promise<Date | null> {
     return healthWrite(job.userId, lease, async tx => {
-        const where = { userId: job.userId, stravaId: job.activityId };
+        const where = { userId: job.userId, source: 'STRAVA', stravaId: job.activityId };
         const activity = await tx.activity.findFirst({ where, select: { startDate: true } });
         const date = job.fitnessFrom && activity
             ? new Date(Math.min(+job.fitnessFrom, +activity.startDate))
@@ -91,6 +91,10 @@ async function removeActivity(job: StravaWebhookJob, lease: SyncLease): Promise<
         if (marked.count === 0) return null;
         if (date) await markFitnessDirty(tx, job.userId, date);
         await tx.activity.deleteMany({ where });
+        await tx.activity.updateMany({
+            where: { userId: job.userId, stravaId: job.activityId, source: { not: 'STRAVA' } },
+            data: { stravaId: null, stravaUpload: null },
+        });
         return date;
     }, true);
 }
@@ -107,7 +111,7 @@ async function processJob(job: StravaWebhookJob, assertLease: SyncLease) {
             });
             if (!current.count) return null;
             return tx.activity.updateMany({
-                where: { userId: job.userId, stravaId: job.activityId }, data: { name: title },
+                where: { userId: job.userId, source: 'STRAVA', stravaId: job.activityId }, data: { name: title },
             });
         }, true);
         if (!updated) return null;

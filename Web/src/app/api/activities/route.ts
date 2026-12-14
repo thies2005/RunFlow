@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import crypto from 'crypto';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { ActivityType } from '@/generated/prisma/browser';
@@ -61,8 +60,11 @@ export async function GET(request: NextRequest) {
         const endDateParam = searchParams.get('endDate');
 
         const where: ActivityWhereClause = { userId: session.user.id };
-        if (source === 'strava') where.stravaId = { gt: BigInt(0) };
-        if (source === 'runflow') where.OR = [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }];
+        if (source === 'strava') {
+            where.source = 'STRAVA';
+            where.stravaId = { gt: BigInt(0) };
+        }
+        if (source === 'runflow') where.OR = [{ source: { not: 'STRAVA' } }, { stravaId: { lt: BigInt(0) } }, { stravaId: null }];
         if (source === 'file_upload') where.source = { in: ['FILE_UPLOAD', 'FIT_UPLOAD', 'GPX_UPLOAD', 'TCX_UPLOAD'] };
         if (source === 'intervals_icu') where.source = 'INTERVALS_ICU';
         if (source === 'manual') where.source = 'MANUAL';
@@ -262,12 +264,6 @@ export async function POST(request: NextRequest) {
             });
         }
 
-        // Generate manual activity ID using negative BigInt
-        // Negative IDs will never collide with real Strava IDs (which are positive)
-        // Combine timestamp with random component for uniqueness across concurrent requests
-        const randomSuffix = crypto.randomInt(0, 1000000);
-        const stravaId = BigInt(-1) * BigInt(`${Date.now()}${randomSuffix.toString().padStart(6, '0')}`);
-
         // Calories: manual entries carry none at input — compute them the same
         // way the Strava import and mobile upload paths do (Keytel HR formula
         // when an average HR was given, MET estimate otherwise), so manually
@@ -302,7 +298,7 @@ export async function POST(request: NextRequest) {
             return tx.activity.create({
                 data: {
                     userId: session.user.id,
-                    stravaId,
+                    stravaId: null,
                     source: 'MANUAL',
                     name: name.trim().substring(0, 200), // Sanitize
                     type: activityType as ActivityType,

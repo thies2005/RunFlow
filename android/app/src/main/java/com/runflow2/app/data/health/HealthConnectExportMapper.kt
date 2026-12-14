@@ -34,16 +34,16 @@ object HealthConnectExportMapper {
         !activity.isDemo &&
             activity.hcRecordId.isNullOrBlank() &&
             activity.intervalsActivityId.isNullOrBlank() &&
-            activity.serverId.isNullOrBlank() &&
+            activity.recordedLocally &&
             activity.movingTimeSec > 0 &&
             activity.startDate > 0L
 
-    /** Manual export allows retrying or exporting local activities, while still blocking demo/HC/server echo rows. */
+    /** Manual export allows retrying or exporting local activities (even after server sync), while still blocking demo/HC/server-pulled echo rows. */
     fun isManuallyExportable(activity: ActivityEntity): Boolean =
         !activity.isDemo &&
             activity.hcRecordId.isNullOrBlank() &&
             activity.intervalsActivityId.isNullOrBlank() &&
-            activity.serverId.isNullOrBlank() &&
+            activity.recordedLocally &&
             activity.movingTimeSec > 0 &&
             activity.startDate > 0L
 

@@ -85,8 +85,7 @@ import com.runflow2.app.ui.theme.LocalRunFlowColors
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
-import android.app.Activity
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
 
 /**
  * AI coach chat v2: streamed answers, live tool-status & thinking indicators,
@@ -113,7 +112,7 @@ fun AiCoachScreen(
     val availableModels by container.aiCoach.availableModels.collectAsStateWithLifecycle()
 
     val uiScope = rememberCoroutineScope()
-    val hostActivity = LocalContext.current as? Activity
+    val hostActivity = LocalActivity.current
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var input by rememberSaveable { mutableStateOf("") }

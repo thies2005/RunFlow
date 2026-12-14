@@ -116,14 +116,22 @@ export async function PUT(
 
         const { name, targetTime, isActive, currentVdot } = body;
 
-        const goal = await prisma.goal.update({
-            where: { id },
-            data: {
-                name: name !== undefined ? name : undefined,
-                targetTime: targetTime !== undefined ? targetTime : undefined,
-                isActive: isActive !== undefined ? isActive : undefined,
-                currentVdot: currentVdot !== undefined ? currentVdot : undefined,
+        const goal = await prisma.$transaction(async (tx) => {
+            if (isActive === true) {
+                await tx.goal.updateMany({
+                    where: { userId: user.id, id: { not: id }, isActive: true },
+                    data: { isActive: false },
+                });
             }
+            return tx.goal.update({
+                where: { id },
+                data: {
+                    name: name !== undefined ? name : undefined,
+                    targetTime: targetTime !== undefined ? targetTime : undefined,
+                    isActive: isActive !== undefined ? isActive : undefined,
+                    currentVdot: currentVdot !== undefined ? currentVdot : undefined,
+                }
+            });
         });
 
         await invalidateUserDashboardCache(user.id);

@@ -102,7 +102,7 @@ export async function adaptPlanFromRecentActivities(
 
     // Performance-based best-effort VDOT (no heart-rate input) — the same
     // planning metric used everywhere else.
-    const newVdot = bestEffortVdot(recentActivities, correctionFactor);
+    const newVdot = bestEffortVdot(recentActivities, correctionFactor, asOf);
 
     if (newVdot <= 0) {
         return { adapted: false, reason: 'Could not estimate VDOT from activities', workoutsUpdated: 0 };

@@ -17,6 +17,7 @@ import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS } from '@/lib/rateLimit';
 import { ApiError, handleApiError } from '@/lib/apiError';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 import { PlanPhase } from '@/generated/prisma/client';
 import type { Prisma } from '@/generated/prisma/client';
 import {
@@ -84,10 +85,13 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
 
         const goal = await prisma.goal.findFirst({
             where: { id: goalId, userId: user.id, deletedAt: null },
-            select: { id: true },
+            select: { id: true, requireWorkoutRevisions: true },
         });
         if (!goal) {
             throw ApiError.notFound('Plan');
+        }
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
         }
 
         const contentType = request.headers.get('content-type') || '';
@@ -146,12 +150,27 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
 
         const rows = toWorkoutRows(goalId, new Date(startDate.data), imported);
 
-        // Snapshot BEFORE mutation so the import is undoable, same as csv import.
-        await createSnapshot(goalId, 'Before MyWhoosh file import', 'mywhoosh_file_import');
-
-        await prisma.$transaction(async (tx) => {
-            await tx.workout.createMany({ data: rows });
-        });
+        try {
+            const txOk = await prisma.$transaction(async (tx) => {
+                const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
+                if (!lockedGoal) return false;
+                if (lockedGoal.requireWorkoutRevisions) {
+                    throw new WorkoutRevisionRequiredError();
+                }
+                // Snapshot BEFORE mutation so the import is undoable, same as csv import.
+                await createSnapshot(goalId, 'Before MyWhoosh file import', 'mywhoosh_file_import', tx);
+                await tx.workout.createMany({ data: rows });
+                return true;
+            });
+            if (!txOk) {
+                throw ApiError.notFound('Plan');
+            }
+        } catch (err) {
+            if (err instanceof WorkoutRevisionRequiredError) {
+                return NextResponse.json(revisionRequired, { status: 428 });
+            }
+            throw err;
+        }
 
         return NextResponse.json({
             created: rows.length,

@@ -188,6 +188,10 @@ export async function POST(request: NextRequest) {
         const randomSuffix = crypto.randomInt(0, 1000000);
         const stravaId = BigInt(-1) * BigInt(`${Date.now()}${randomSuffix.toString().padStart(6, '0')}`);
 
+        const resolvedAverageSpeed = data.averageSpeed ?? (
+            data.movingTime > 0 && data.distance > 0 ? data.distance / data.movingTime : null
+        );
+
         const createData = {
             userId: user.id,
             stravaId,
@@ -197,7 +201,7 @@ export async function POST(request: NextRequest) {
             distance: data.distance,
             movingTime: data.movingTime,
             elapsedTime: data.elapsedTime,
-            averageSpeed: data.averageSpeed ?? null,
+            averageSpeed: resolvedAverageSpeed,
             maxSpeed: data.maxSpeed ?? null,
             averageHr: data.averageHr ?? null,
             maxHr: data.maxHr ?? null,
@@ -280,7 +284,7 @@ export async function POST(request: NextRequest) {
                         name: data.name,
                         moving_time: data.movingTime,
                         distance: data.distance,
-                        average_speed: data.averageSpeed ?? 0,
+                        average_speed: resolvedAverageSpeed ?? 0,
                         type: stravaType,
                         sport_type: stravaType,
                         has_heartrate: data.hasHeartrate ?? false,

@@ -123,7 +123,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                                 date = newDate;
                             } else {
                                 date = new Date(w.scheduledDate);
-                                date.setDate(date.getDate() + dayOffset);
+                                date.setUTCDate(date.getUTCDate() + dayOffset);
                             }
                             return tx.workout.update({
                                 where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
@@ -164,7 +164,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                                 updateData.targetPace = w.targetPace / intensityFactor;
                             }
                             if (w.targetDuration != null) {
-                                updateData.targetDuration = Math.min(86400, Math.round(w.targetDuration * Math.sqrt(volumeFactor)));
+                                updateData.targetDuration = Math.min(86400, Math.round(w.targetDuration * volumeFactor));
                             }
                             return tx.workout.update({
                                 where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
@@ -183,7 +183,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                     const updated = await Promise.all(
                         workouts.map(w => {
                             const date = new Date(w.scheduledDate);
-                            date.setDate(date.getDate() + days);
+                            date.setUTCDate(date.getUTCDate() + days);
                             return tx.workout.update({
                                 where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
                                 data: { scheduledDate: date },
@@ -198,11 +198,16 @@ export async function PATCH(req: Request, ctx: RouteContext) {
                     if (typeof paceAdjustment !== 'number' || !Number.isFinite(paceAdjustment) || paceAdjustment < -600 || paceAdjustment > 600) {
                         throw new BulkValidationError('params.paceAdjustment must be a finite number between -600 and 600 for CHANGE_INTENSITY');
                     }
-                    const updated = await tx.workout.updateMany({
-                        where: { id: { in: workoutIds }, goalId, goal: { userId: user.id, deletedAt: null }, targetPace: { not: null } },
-                        data: { targetPace: { increment: paceAdjustment } },
-                    });
-                    return { updated: updated.count };
+                    const paceWorkouts = workouts.filter((w) => w.targetPace != null);
+                    const updated = await Promise.all(
+                        paceWorkouts.map((w) =>
+                            tx.workout.update({
+                                where: { id: w.id, goalId, goal: { userId: user.id, deletedAt: null } },
+                                data: { targetPace: Math.max(60, Math.round((w.targetPace as number) + paceAdjustment)) },
+                            })
+                        ),
+                    );
+                    return { updated: updated.length };
                 }
 
                 default:

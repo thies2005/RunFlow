@@ -53,8 +53,12 @@ export interface ActivityForVdot {
  *
  * @returns The best-effort VDOT, or 0 when no activity qualifies.
  */
-export function bestEffortVdot(activities: ActivityForVdot[], vdotCorrectionFactor: number = 1.0): number {
-    const cutoff = Date.now() - BEST_EFFORT_VDOT_LOOKBACK_DAYS * DAY_MS;
+export function bestEffortVdot(
+    activities: ActivityForVdot[],
+    vdotCorrectionFactor: number = 1.0,
+    asOfDate: Date = new Date(),
+): number {
+    const cutoff = asOfDate.getTime() - BEST_EFFORT_VDOT_LOOKBACK_DAYS * DAY_MS;
 
     const bestRawVdot = activities
         .filter(a =>

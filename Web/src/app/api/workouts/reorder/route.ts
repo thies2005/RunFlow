@@ -73,7 +73,7 @@ export async function PATCH(request: NextRequest) {
                 where: { id: workoutId },
                 data: {
                     scheduledDate: parsedDate,
-                    scheduledDateLocal: parsedDate.toISOString().slice(0, 10),
+                    scheduledDateLocal: new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate())),
                 },
             });
             return { status: 200 as const, workout: updatedWorkout };

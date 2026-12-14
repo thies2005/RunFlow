@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 import { WorkoutType, PlanPhase } from '@/generated/prisma/client';
 import { parseCsv, isAllowedCsvFormat, MAX_CSV_PARSE_ERRORS, type CsvFormat, type ParsedCsvWorkout } from '@/lib/plans/csv-parser';
 import { storePreview, consumePreview } from '@/lib/plans/csv-preview-cache';
@@ -151,7 +152,9 @@ export async function POST(req: Request, ctx: RouteContext) {
 
             const previewData = consumed.data;
 
-            await createSnapshot(goalId, 'Before CSV import', 'csv_import');
+            if (goal.requireWorkoutRevisions) {
+                return NextResponse.json(revisionRequired, { status: 428 });
+            }
 
             const userRecord = prisma.user
                 ? await prisma.user.findUnique({
@@ -163,7 +166,13 @@ export async function POST(req: Request, ctx: RouteContext) {
             const vdot = goal.currentVdot || 45;
 
             let createdCount = 0;
-            await prisma.$transaction(async (tx) => {
+            const txOk = await prisma.$transaction(async (tx) => {
+                const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: session.user.id });
+                if (!lockedGoal) return false;
+                if (lockedGoal.requireWorkoutRevisions) {
+                    throw new WorkoutRevisionRequiredError();
+                }
+                await createSnapshot(goalId, 'Before CSV import', 'csv_import', tx);
                 for (const w of previewData.workouts) {
                     const scheduledDate = new Date(w.date);
                     if (isNaN(scheduledDate.getTime())) continue;
@@ -212,13 +221,21 @@ export async function POST(req: Request, ctx: RouteContext) {
                     });
                     createdCount++;
                 }
+                return true;
             });
+
+            if (!txOk) {
+                return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+            }
 
             return NextResponse.json({ success: true, created: createdCount });
         }
 
         return NextResponse.json({ error: 'Expected multipart/form-data with file field, or JSON { previewId, confirm: true }' }, { status: 400 });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('CSV import error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

@@ -22,9 +22,9 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
+import { canReplaceStravaDuplicate, upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
-import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
+import { findDuplicateActivity } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
@@ -212,6 +212,7 @@ export async function syncUserActivities(
                     assertLease();
                     const existing = existingMap.get(BigInt(activity.id).toString()) || null;
 
+                    if (existing && existing.source !== 'STRAVA') return { status: 'skipped' as const };
                     const isNew = !existing;
                     let needsUpdate = existing && existing.hasHeartrate && (existing.hrZone1Time === null || existing.hrZone6Time === null);
 
@@ -309,12 +310,7 @@ export async function syncUserActivities(
                             userId, type: safeType, startDate: activityData.startDate,
                             movingTime: activityData.movingTime, distance: activityData.distance,
                         }) : existing;
-                        if (dup && ((isNew && dup.source === 'STRAVA') || !shouldEnrichExisting(dup.source, 'STRAVA'))) {
-                            if (!isNew && gearId) {
-                                await tx.activity.update({ where: { id: dup.id }, data: { gearId } });
-                            }
-                            return null;
-                        }
+                        if (isNew && dup && !canReplaceStravaDuplicate(dup)) return null;
                         const data = {
                             ...activityData, type: safeType, stravaId: BigInt(activity.id), source: 'STRAVA' as const,
                             externalId: String(activity.id), ...(gearId ? { gearId } : {}),
@@ -578,6 +574,7 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: Syn
     if (!result) return null;
     if (result.created) await createNewActivityNotification(userId, activityData.name);
     const { id, startDate } = result;
+    if (result.skipped) return { id, startDate };
     try {
         await autoPairActivitiesToWorkouts(userId, [{
             id,

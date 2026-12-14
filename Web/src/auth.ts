@@ -53,7 +53,7 @@ const adapter: Adapter = {
     },
 };
 
-const authConfig = {
+const authConfigForRequest = (request?: Request) => ({
     adapter,
     providers: [
         StravaProvider({
@@ -62,8 +62,8 @@ const authConfig = {
             allowDangerousEmailAccountLinking: false,
             authorization: {
                 params: {
-                    scope: 'read,activity:read_all,profile:read_all',
-                    approval_prompt: 'auto',
+                    scope: 'read,activity:read_all,activity:write,profile:read_all',
+                    approval_prompt: 'force',
                 },
             },
         }),
@@ -162,6 +162,10 @@ const authConfig = {
 
             try {
                 if (account?.provider === 'strava' && account.providerAccountId) {
+                    // Strava reports granted scopes on the redirect. Update the adapter
+                    // account too, and explicitly clear stale grants on reconnect.
+                    const grantedScope = request && new URL(request.url).searchParams.get('scope');
+                    Object.assign(account, { scope: grantedScope ?? account.scope ?? '' });
                     let isExistingUser = false;
                     try {
                         const existingAccount = await prisma.account.findUnique({
@@ -357,9 +361,9 @@ const authConfig = {
 
     },
     debug: process.env.NODE_ENV === 'development',
-} satisfies NextAuthConfig;
+} satisfies NextAuthConfig);
 
 // Exported for tests; the runtime surface below is unchanged.
-export const authConfigObject = authConfig;
+export const authConfigObject = authConfigForRequest();
 
-export const { handlers, auth, signIn, signOut } = NextAuth(authConfig);
+export const { handlers, auth, signIn, signOut } = NextAuth(authConfigForRequest);

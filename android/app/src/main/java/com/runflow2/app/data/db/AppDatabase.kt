@@ -65,6 +65,11 @@ data class ActivityEntity(
     // ---- Health Connect export (v22): record id returned when RunFlow pushes
     // a phone-recorded/manual workout to Health Connect (e.g. for Strava sync). ----
     val hcExportedRecordId: String? = null,
+    // ---- Local origin & Strava sync (v23): keeps phone-recorded activities
+    // eligible for Health Connect export even after serverId is assigned, and
+    // tracks Strava upload/sync status locally. ----
+    @ColumnInfo(defaultValue = "0") val recordedLocally: Boolean = false,
+    val stravaId: String? = null,
     // ---- Intervals.icu (v21): external activity id for direct standalone dedupe ----
     val intervalsActivityId: String? = null,
     // ---- v13: cycling power metrics ----
@@ -365,7 +370,7 @@ interface ActivityDao {
     @Query(
         "SELECT * FROM activities WHERE hcExportedRecordId IS NULL " +
             "AND hcRecordId IS NULL AND intervalsActivityId IS NULL " +
-            "AND serverId IS NULL AND isDemo = 0 AND movingTimeSec > 0 " +
+            "AND recordedLocally = 1 AND isDemo = 0 AND movingTimeSec > 0 " +
             "AND startDate >= :sinceMs " +
             "ORDER BY startDate DESC LIMIT :limit"
     )
@@ -394,6 +399,9 @@ interface ActivityDao {
 
     @Query("UPDATE activities SET hcExportedRecordId = :recordId WHERE id = :id")
     suspend fun setHcExportedRecordId(id: String, recordId: String?)
+
+    @Query("UPDATE activities SET stravaId = :stravaId WHERE id = :id")
+    suspend fun setStravaId(id: String, stravaId: String?)
 
     @Query("UPDATE activities SET calories = :calories WHERE id = :id")
     suspend fun updateCalories(id: String, calories: Int)
@@ -798,7 +806,7 @@ interface ActivitySyncCursorDao {
         SyncQueueEntity::class, ChatMessageEntity::class, PlanSnapshotEntity::class,
         DailyEntryEntity::class, ActivitySyncCursor::class, ActivitySyncUnseen::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1141,6 +1149,19 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_21_22: Migration = object : Migration(21, 22) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE activities ADD COLUMN hcExportedRecordId TEXT")
+            }
+        }
+
+        val MIGRATION_22_23: Migration = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE activities ADD COLUMN recordedLocally INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE activities ADD COLUMN stravaId TEXT")
+                db.execSQL(
+                    // Server pulls use id == serverId. Sync keeps each recording’s original local ID.
+                    "UPDATE activities SET recordedLocally = 1 " +
+                        "WHERE (serverId IS NULL OR id != serverId) AND hcRecordId IS NULL " +
+                        "AND intervalsActivityId IS NULL AND isDemo = 0"
+                )
             }
         }
 

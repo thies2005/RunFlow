@@ -12,6 +12,7 @@
  * The ESM-only next-auth packages are mocked; the module under test is the
  * real Web/src/auth.ts config (exported as authConfigObject).
  */
+import NextAuth from 'next-auth';
 import { randomBytes } from 'crypto';
 import { decryptToken } from '@/lib/crypto';
 
@@ -88,6 +89,7 @@ type Callbacks = {
     }) => Promise<{ user: Record<string, unknown> }>;
 };
 
+const configForRequest = jest.mocked(NextAuth).mock.calls[0][0] as unknown as (request: Request) => { callbacks: Callbacks };
 const callbacks = (authConfigObject as unknown as { callbacks: Callbacks }).callbacks;
 const credentialsProvider = (authConfigObject as unknown as { providers: CredentialsProviderLike[] })
     .providers.find((p) => p.id === 'credentials') as CredentialsProviderLike;
@@ -372,6 +374,22 @@ describe('auth.ts security regressions', () => {
             expires_at: 1893456000,
             token_type: 'Bearer',
             scope: 'read',
+        });
+
+        it.each([
+            ['?scope=read,activity:write', undefined, 'read,activity:write'],
+            ['?scope=read', 'read,activity:write', 'read'],
+            ['?scope=', 'read,activity:write', ''],
+            ['', undefined, ''],
+            ['', 'read', 'read'],
+        ])('persists granted scope on reconnect with callback %s and token scope %s', async (query, tokenScope, expected) => {
+            process.env.ENCRYPTION_KEY = randomBytes(32).toString('base64');
+            mockAccountFindUnique.mockResolvedValue({ id: 'account-1', userId: 'user-1' });
+            const account = { ...stravaAccount(), scope: tokenScope };
+            const request = new Request('https://example.org/api/auth/callback/strava' + query);
+            expect(await configForRequest(request).callbacks.signIn({ account })).toBe(true);
+            expect(account.scope).toBe(expected);
+            expect(mockAccountUpdate.mock.calls[0][0].data.scope).toBe(expected);
         });
 
         it('REGRESSION: missing ENCRYPTION_KEY aborts sign-in and persists nothing', async () => {

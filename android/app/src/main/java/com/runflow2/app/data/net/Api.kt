@@ -196,6 +196,7 @@ data class ActivityStreamsDto(
 
 @Serializable
 data class CreateActivityRequest(
+    val source: String? = null,
     val name: String,
     val type: String,
     val startDate: String, // UTC ISO
@@ -221,6 +222,14 @@ data class UpdateActivityRequest(
     val notes: String? = null,
     val type: String? = null,
     val trainingType: String? = null,
+)
+
+@Serializable
+data class StravaUploadResponse(
+    val status: String = "uploaded",
+    val stravaId: String? = null,
+    val uploadId: Long? = null,
+    val usedGpx: Boolean = false,
 )
 
 @Serializable
@@ -1088,6 +1097,10 @@ interface RunFlowApi {
     /** Full record including `streams` — the list endpoint deliberately omits them. */
     @GET("/api/mobile/v1/activities/{id}")
     suspend fun activityDetail(@Path("id") id: String): ActivityWrapper
+
+    /** Server-backed Strava upload (GPX when streams exist, manual Strava activity otherwise). */
+    @POST("/api/mobile/v1/activities/{id}/strava-upload")
+    suspend fun uploadActivityToStrava(@Path("id") id: String): retrofit2.Response<StravaUploadResponse>
 
     // profile
     @GET("/api/mobile/v1/user/profile")

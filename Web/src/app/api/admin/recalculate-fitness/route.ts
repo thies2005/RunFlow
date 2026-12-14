@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
 
 /**
  * Helper to clean up past duplicate activities.
- * Deletes any Health Connect/manual activity (stravaId < 0) that has a 
+ * Only considers legacy Health Connect rows without mobile recording receipts and a
  * corresponding Strava activity (stravaId > 0) within a 5-minute window.
  */
 async function cleanupDuplicateActivities(userId: string): Promise<number> {
@@ -155,7 +155,8 @@ async function cleanupDuplicateActivities(userId: string): Promise<number> {
             where: {
                 userId,
                 stravaId: { lt: BigInt(0) },
-                source: { in: ['MANUAL', 'HEALTH_CONNECT'] }
+                source: 'HEALTH_CONNECT',
+                mobileReceipts: { none: { createdHere: true } },
             },
             select: {
                 id: true,
@@ -176,6 +177,7 @@ async function cleanupDuplicateActivities(userId: string): Promise<number> {
         const potentialDuplicates = await prisma.activity.findMany({
             where: {
                 userId,
+                source: 'STRAVA',
                 stravaId: { gt: BigInt(0) },
                 startDate: {
                     gte: new Date(minTime - fiveMinutes),
@@ -205,12 +207,16 @@ async function cleanupDuplicateActivities(userId: string): Promise<number> {
         }
 
         if (idsToDelete.length > 0) {
-            await prisma.activity.deleteMany({
+            const deleted = await prisma.activity.deleteMany({
                 where: {
+                    userId,
+                    source: 'HEALTH_CONNECT',
+                    stravaId: { lt: 0n },
+                    mobileReceipts: { none: { createdHere: true } },
                     id: { in: idsToDelete }
                 }
             });
-            deletedCount = idsToDelete.length;
+            deletedCount = deleted.count;
         }
 
         return deletedCount;

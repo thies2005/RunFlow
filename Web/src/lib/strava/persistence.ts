@@ -16,7 +16,7 @@ import type { ActivityData } from './transform';
 import { logger } from '@/lib/logging/logger';
 import { ActivityType } from '@/generated/prisma/browser';
 import { Prisma, type StravaWebhookJob } from '@/generated/prisma/client';
-import { findDuplicateActivity, shouldEnrichExisting } from '@/lib/activities/dedupe';
+import { findDuplicateActivity } from '@/lib/activities/dedupe';
 
 export function validateActivityType(type: string): ActivityType {
     const valid: ActivityType[] = ['RUN', 'RIDE', 'VIRTUAL_RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
@@ -116,6 +116,12 @@ export async function persistActivityLaps(
     });
 }
 
+// A fingerprint can match an outbound upload before its positive ID is saved.
+// Never promote a local original to a Strava-owned row on that basis.
+export function canReplaceStravaDuplicate(row: { source: string; stravaId: bigint | null }) {
+    return row.source === 'HEALTH_CONNECT' && (row.stravaId === null || row.stravaId < 0n);
+}
+
 export async function saveActivitiesToDatabase(
     userId: string,
     activities: Array<{ activityId: number; data: ActivityData; isNew: boolean }>
@@ -128,7 +134,7 @@ export async function saveActivitiesToDatabase(
         const stravaIds = activities.map(a => safeBigInt(a.activityId));
         const existingActivities = await tx.activity.findMany({
             where: { userId, stravaId: { in: stravaIds } },
-            select: { id: true, stravaId: true }
+            select: { id: true, stravaId: true, source: true }
         });
         const existingMap = new Map(existingActivities.map(a => [a.stravaId?.toString() ?? '', a]));
 
@@ -138,16 +144,18 @@ export async function saveActivitiesToDatabase(
         const duplicateCandidates = newActivities.length > 0 ? await tx.activity.findMany({
             where: {
                 userId,
-                OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null, source: { in: ['MANUAL', 'HEALTH_CONNECT', 'GPX_UPLOAD', 'TCX_UPLOAD'] } }],
+                OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null, source: { in: ['MANUAL', 'RUNFLOW', 'HEALTH_CONNECT', 'GPX_UPLOAD', 'TCX_UPLOAD', 'FIT_UPLOAD'] } }],
                 startDate: {
                     gte: new Date(Math.min(...newActivities.map(a => a.data.startDate.getTime())) - fiveMinutes),
                     lte: new Date(Math.max(...newActivities.map(a => a.data.startDate.getTime())) + fiveMinutes),
                 }
             },
-            select: { id: true, type: true, startDate: true }
+            select: { id: true, type: true, startDate: true, source: true, stravaId: true }
         }) : [];
 
         for (const { activityId, data, isNew } of activities) {
+            const existing = existingMap.get(activityId.toString());
+            if (existing && (isNew || existing.source !== 'STRAVA')) continue;
             if (isNew) {
                 const duplicate = duplicateCandidates.find(d => {
                     const activityTimestamp = data.startDate.getTime();
@@ -156,6 +164,7 @@ export async function saveActivitiesToDatabase(
                 });
 
                 if (duplicate) {
+                    if (!canReplaceStravaDuplicate(duplicate)) continue;
                     await tx.activity.update({
                         where: { id: duplicate.id },
                         data: {
@@ -182,8 +191,6 @@ export async function saveActivitiesToDatabase(
                     created++;
                 }
             } else {
-                const existing = existingMap.get(activityId.toString());
-
                 if (existing) {
                     await tx.activity.update({
                         where: { id: existing.id },
@@ -209,7 +216,7 @@ export async function updateExistingActivity(
 ): Promise<void> {
     await healthWrite(userId, undefined, async tx => {
         const existing = await tx.activity.findFirst({
-            where: { userId, stravaId: safeBigInt(activityId) },
+            where: { userId, source: 'STRAVA', stravaId: safeBigInt(activityId) },
             select: { id: true }
         });
 
@@ -238,7 +245,7 @@ export async function upsertWebhookActivity(
     const type = validateActivityType(data.type);
     const existing = await tx.activity.findUnique({
         where: { stravaId: activityId },
-        select: { id: true, userId: true, startDate: true, source: true, gearId: true },
+        select: { id: true, userId: true, startDate: true, source: true },
     });
     if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
 
@@ -252,10 +259,9 @@ export async function upsertWebhookActivity(
             movingTime: data.movingTime,
             distance: data.distance,
         });
-    const skipHigherPriority = dup != null && (dup.source === 'STRAVA' || !shouldEnrichExisting(dup.source, 'STRAVA'));
-    const previous = existing ?? (dup && !skipHigherPriority ? dup : null);
+    const previous = existing ?? dup;
 
-    const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? dup?.startDate ?? data.startDate),
+    const startDate = new Date(Math.min(activityTimestamp, +(previous?.startDate ?? data.startDate),
         +(fitnessFrom ?? data.startDate)));
     // Keep the original day even if the worker crashes after the activity moves.
     const marked = await tx.stravaWebhookJob.updateMany({
@@ -264,19 +270,8 @@ export async function upsertWebhookActivity(
     if (marked.count === 0) return null;
     await markFitnessDirty(tx, userId, startDate);
 
-    if (skipHigherPriority && dup) {
-        return { created: false, id: dup.id, startDate, skipped: true };
-    }
-
     if (previous) {
-        const keepHigherPrioritySource = !shouldEnrichExisting(previous.source, 'STRAVA');
-        if (keepHigherPrioritySource) {
-            if (gearId && (!existing || !existing.gearId)) {
-                await tx.activity.update({
-                    where: { id: previous.id },
-                    data: { gearId, updatedAt: new Date() },
-                });
-            }
+        if ((existing && existing.source !== 'STRAVA') || (dup && !canReplaceStravaDuplicate(dup))) {
             return { created: false, id: previous.id, startDate, skipped: true };
         }
         await tx.activity.update({

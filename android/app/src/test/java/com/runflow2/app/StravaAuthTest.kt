@@ -45,7 +45,7 @@ class StravaAuthTest {
         // eventual deep link back to the nonce and PKCE verifier
         assertEquals("android_1700000000000_${flow.nonce}", q["state"])
         // profile:read_all makes Strava return athlete.email so the account gets a real email
-        assertEquals("read%2Cactivity%3Aread_all%2Cprofile%3Aread_all", q["scope"])
+        assertEquals("read%2Cactivity%3Aread_all%2Cactivity%3Awrite%2Cprofile%3Aread_all", q["scope"])
     }
 
     @Test

@@ -141,8 +141,8 @@ describe('GET /api/activities', () => {
     });
 
     it.each([
-        ['strava', { stravaId: { gt: BigInt(0) } }],
-        ['runflow', { OR: [{ stravaId: { lt: BigInt(0) } }, { stravaId: null }] }],
+        ['strava', { source: 'STRAVA', stravaId: { gt: BigInt(0) } }],
+        ['runflow', { OR: [{ source: { not: 'STRAVA' } }, { stravaId: { lt: BigInt(0) } }, { stravaId: null }] }],
     ])(
         'filters %s before pagination and count', async (source, expectedFilter) => {
             await GET(new NextRequest(`http://localhost/api/activities?source=${source}&limit=10&offset=20`));
@@ -221,6 +221,9 @@ describe('POST /api/activities', () => {
         const data = await response.json();
 
         expect(response.status).toBe(200);
+        expect(prisma.activity.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ source: 'MANUAL', stravaId: null }),
+        });
         expect(data).toHaveProperty('id');
     });
 

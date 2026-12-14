@@ -15,9 +15,11 @@ export type ActivitySource =
     | 'GPX_UPLOAD'
     | 'TCX_UPLOAD'
     | 'HEALTH_CONNECT'
+    | 'RUNFLOW'
     | 'MANUAL';
 
 const SOURCE_PRIORITY: Record<string, number> = {
+    RUNFLOW: 5,
     FIT_UPLOAD: 5,
     INTERVALS_ICU: 4,
     STRAVA: 3,
@@ -106,7 +108,7 @@ export async function findDuplicateActivity(
             userId: fp.userId,
             type: typeFilter,
             ...(options.excludeMobileCreates && {
-                NOT: { source: 'HEALTH_CONNECT', mobileReceipts: { some: { createdHere: true } } },
+                NOT: { mobileReceipts: { some: { createdHere: true } } },
             }),
             startDate: {
                 gte: new Date(startMs - FIVE_MINUTES_MS),

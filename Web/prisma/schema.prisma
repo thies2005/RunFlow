@@ -352,6 +352,7 @@ model Activity {
   id                 String        @id @default(cuid())
   userId             String
   stravaId           BigInt?       @unique
+  stravaUpload       String?       // submitting:<timestamp> or a pending Strava upload ID
   source             String        @default("STRAVA")
   externalId         String?
   type               ActivityType

@@ -21,6 +21,11 @@ fun localTypeFromServer(serverType: String?): String = when (serverType?.upperca
 }
 
 fun ActivityEntity.toCreateRequest(): CreateActivityRequest = CreateActivityRequest(
+    source = when {
+        !hcRecordId.isNullOrBlank() -> "HEALTH_CONNECT"
+        !intervalsActivityId.isNullOrBlank() -> "INTERVALS_ICU"
+        else -> "RUNFLOW"
+    },
     name = name,
     type = serverTypeFromLocal(type),
     startDate = Api.formatUtcDate(startDate),
@@ -80,6 +85,7 @@ fun ActivityDto.mergeInto(existing: ActivityEntity?, now: Long): ActivityEntity 
     )
     return local.copy(
         serverId = this.id,
+        stravaId = this.stravaId?.takeIf { (it.toLongOrNull() ?: 0L) > 0L },
         updatedAt = now,
         dirty = false,
         name = this.name ?: local.name,

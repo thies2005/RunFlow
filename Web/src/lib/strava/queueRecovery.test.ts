@@ -39,6 +39,22 @@ it('does not apply a superseded title', async () => {
     expect(syncActivityById).not.toHaveBeenCalled();
 });
 
+it('restricts remote deletes and title changes to Strava imports', async () => {
+    const where = { userId: 'runner', source: 'STRAVA', stravaId: 1n };
+    (prisma.stravaWebhookJob.findMany as jest.Mock).mockResolvedValueOnce([{ ...job, kind: 'delete' }]);
+    await drainStravaWebhooks('runner');
+    expect(prisma.activity.deleteMany).toHaveBeenCalledWith({ where });
+    expect(prisma.activity.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'runner', stravaId: 1n, source: { not: 'STRAVA' } },
+        data: { stravaId: null, stravaUpload: null },
+    });
+
+    (prisma.stravaWebhookJob.findMany as jest.Mock).mockResolvedValueOnce([{ ...job, kind: 'title', title: 'Run' }]);
+    (prisma.activity.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
+    await drainStravaWebhooks('runner');
+    expect(prisma.activity.updateMany).toHaveBeenCalledWith({ where, data: { name: 'Run' } });
+});
+
 it('defers remaining jobs without spending their retry budget', async () => {
     (prisma.stravaWebhookJob.findMany as jest.Mock).mockResolvedValue([job, { ...job, activityId: 2n }]);
     const error = new StravaRateLimitError('120');

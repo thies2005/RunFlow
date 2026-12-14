@@ -1,7 +1,6 @@
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import crypto from 'crypto';
 export const dynamic = 'force-dynamic';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
@@ -92,7 +91,10 @@ const streamsSchema = z.object({
     watts: z.array(z.number()).optional(),
 }).optional();
 
+// Older clients sent both recordings and imports without provenance.
+const mobileSources = ['RUNFLOW', 'HEALTH_CONNECT', 'INTERVALS_ICU'] as const;
 const createActivitySchema = z.object({
+    source: z.enum(mobileSources).default('HEALTH_CONNECT'),
     name: z.string().min(1).max(200),
     type: z.enum(['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER']),
     // Bounded like the web activitySchema: an unbounded backdated date would
@@ -185,16 +187,14 @@ export async function POST(request: NextRequest) {
             return errorResponses.badRequest('Invalid recording key');
         }
 
-        const randomSuffix = crypto.randomInt(0, 1000000);
-        const stravaId = BigInt(-1) * BigInt(`${Date.now()}${randomSuffix.toString().padStart(6, '0')}`);
-
         const resolvedAverageSpeed = data.averageSpeed ?? (
             data.movingTime > 0 && data.distance > 0 ? data.distance / data.movingTime : null
         );
 
         const createData = {
             userId: user.id,
-            stravaId,
+            stravaId: null,
+            source: data.source,
             name: data.name.trim().substring(0, 200),
             type: activityType,
             startDate,
@@ -239,7 +239,7 @@ export async function POST(request: NextRequest) {
             // short interval and immediately starts another one.
             const match = await findDuplicateActivity(tx, createData, { excludeMobileCreates: !!key, requireUnique: true });
             const duplicate = match && await tx.activity.findFirst({ where: { id: match.id, userId: user.id } });
-            const activity = duplicate ?? await tx.activity.create({ data: { ...createData, source: 'HEALTH_CONNECT' } });
+            const activity = duplicate ?? await tx.activity.create({ data: createData });
             if (key) await tx.mobileActivityReceipt.create({
                 data: { userId: user.id, key, activityId: activity.id, createdHere: !duplicate },
             });
@@ -415,7 +415,8 @@ export async function DELETE(request: NextRequest) {
             await tx.mobileActivityReceipt.update({ where, data: { activityId: null } });
             const activity = receipt.activity;
             if (!receipt.createdHere || !activity || activity.userId !== user.id ||
-                activity.source !== 'HEALTH_CONNECT' || activity.externalId !== null) return null;
+                !mobileSources.some(source => source === activity.source) || activity.externalId !== null ||
+                (activity.stravaId !== null && activity.stravaId > 0n)) return null;
             if (await tx.mobileActivityReceipt.findFirst({ where: { activityId: activity.id } })) return null;
             await tx.activity.delete({ where: { id: activity.id } });
             return activity.startDate;

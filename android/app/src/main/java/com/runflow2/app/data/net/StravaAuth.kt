@@ -43,7 +43,7 @@ object StravaAuth {
 
     /** profile:read_all makes Strava return athlete.email, so the account
      *  gets a real email on the server instead of a null placeholder. */
-    const val SCOPE = "read,activity:read_all,profile:read_all"
+    const val SCOPE = "read,activity:read_all,activity:write,profile:read_all"
 
     /**
      * State prefix the server's mobile branch routes on (`android_<epochMillis>_<nonce>`

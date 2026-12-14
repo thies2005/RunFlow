@@ -1,6 +1,7 @@
 'use client';
 
-import { X, Calendar, TrendingUp, Activity as ActivityIcon, Heart, Zap, BarChart2, Tag, Edit2, Check, MessageSquare, Loader2, RefreshCw } from 'lucide-react';
+import { X, Calendar, TrendingUp, Activity as ActivityIcon, Heart, Zap, BarChart2, Tag, Edit2, Check, MessageSquare, Loader2, RefreshCw, Upload } from 'lucide-react';
+import { canUploadSource, isStravaLinked } from '@/lib/strava/uploadEligibility';
 import { format } from 'date-fns';
 import Link from 'next/link';
 import { useState, useEffect, useCallback } from 'react';
@@ -78,6 +79,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     const [isEditingName, setIsEditingName] = useState(false);
     const [name, setName] = useState('');
     const [isSavingName, setIsSavingName] = useState(false);
+    const [isUploadingStrava, setIsUploadingStrava] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
     const [detailedActivity, setDetailedActivity] = useState<Activity | null>(null);
     const [cyclingSettings, setCyclingSettings] = useState<{ weightKg: number | null; ftpWatts: number | null } | null>(null);
@@ -511,6 +513,38 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                                 </Link>
                             );
                         })()}
+
+                        {detailedActivity?.id === activity.id && !isStravaLinked(detailedActivity.stravaId) && canUploadSource(detailedActivity.source) && (
+                            <button
+                                type="button"
+                                disabled={isUploadingStrava}
+                                onClick={async () => {
+                                    setIsUploadingStrava(true);
+                                    try {
+                                        const res = await fetch(`/api/activities/${activity.id}/strava-upload`, { method: 'POST' });
+                                        const data = await res.json().catch(() => ({}));
+                                        if (!res.ok) {
+                                            toast.error(data.error || 'Failed to upload activity to Strava');
+                                            return;
+                                        }
+                                        if (data.stravaId) {
+                                            setDetailedActivity(prev => (prev?.id === activity.id ? { ...prev, stravaId: String(data.stravaId) } : prev));
+                                            toast.success('Uploaded to Strava');
+                                        } else {
+                                            toast.success('Uploaded — Strava is processing this activity');
+                                        }
+                                    } catch {
+                                        toast.error('Network error while uploading to Strava');
+                                    } finally {
+                                        setIsUploadingStrava(false);
+                                    }
+                                }}
+                                className="btn-secondary text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                            >
+                                {isUploadingStrava ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                                {isUploadingStrava ? 'Uploading…' : 'Upload to Strava'}
+                            </button>
+                        )}
 
                         <div className="relative group">
                             <div className="flex items-center gap-2 px-3 py-2 bg-background-tertiary hover:bg-background-secondary rounded-md border border-line transition-colors cursor-pointer">

@@ -367,8 +367,15 @@ class RunFlowRepository(
     }
 
     suspend fun saveActivity(a: ActivityEntity) {
-        db.withTransaction { storeActivity(a) }
-        afterActivitySave(a)
+        val normalized = if (
+            !a.recordedLocally &&
+            !a.isDemo &&
+            a.serverId.isNullOrBlank() &&
+            a.hcRecordId.isNullOrBlank() &&
+            a.intervalsActivityId.isNullOrBlank()
+        ) a.copy(recordedLocally = true) else a
+        db.withTransaction { storeActivity(normalized) }
+        afterActivitySave(normalized)
     }
 
     /** Recheck the provider snapshot under the same lock as a user edit or upload acknowledgment. */
@@ -461,7 +468,7 @@ class RunFlowRepository(
         activity: ActivityEntity,
         workoutId: String? = null,
     ): ActivityEntity {
-        var entityToSave = activity
+        var entityToSave = activity.copy(recordedLocally = true)
         if (entityToSave.averageHr == null && entityToSave.movingTimeSec > 0 && entityToSave.distanceMeters > 0) {
             val profile = profileOnce()
             val thresholdPace = profile.thresholdPaceSecPerKm
@@ -495,6 +502,10 @@ class RunFlowRepository(
 
     suspend fun markActivityHcExported(activityId: String, hcRecordId: String) {
         activityDao.setHcExportedRecordId(activityId, hcRecordId)
+    }
+
+    suspend fun markActivityStravaUploaded(activityId: String, stravaId: String) {
+        activityDao.setStravaId(activityId, stravaId)
     }
 
     suspend fun deleteActivity(id: String) {

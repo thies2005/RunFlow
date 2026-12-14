@@ -268,7 +268,8 @@ describe('Cycle 1 unified auth & mobile wire contracts', () => {
         expect(body.user.emailVerified).toBe(true);
     });
 
-    it('accepts multi-sport trainingType, watts stream, and notes -> description on mobile activity POST', async () => {
+    it.each(['RUNFLOW', 'HEALTH_CONNECT', 'INTERVALS_ICU', undefined])(
+        'preserves source %s, multi-sport training type, watts and notes on mobile activity POST', async source => {
         const jwt = await makeAccessToken('user-1');
         const nowIso = new Date().toISOString();
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue(null);
@@ -292,6 +293,7 @@ describe('Cycle 1 unified auth & mobile wire contracts', () => {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
+                    source,
                     name: 'Sunday Brick',
                     type: 'RIDE',
                     startDate: nowIso,
@@ -308,6 +310,7 @@ describe('Cycle 1 unified auth & mobile wire contracts', () => {
         expect(prisma.activity.create).toHaveBeenCalledWith(
             expect.objectContaining({
                 data: expect.objectContaining({
+                    source: source ?? 'HEALTH_CONNECT', stravaId: null,
                     trainingType: 'BRICK',
                     description: 'Felt strong on transition',
                     streams: { time: [0, 1, 2], watts: [210, 225, 240] },

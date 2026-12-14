@@ -112,6 +112,12 @@ fun ActivityDetailScreen(
     val u = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
     var activity by remember(activityId) { mutableStateOf<ActivityEntity?>(null) }
+    val hasGpxRoute by androidx.compose.runtime.produceState(false, activity) {
+        val current = activity
+        value = current != null && !current.isDemo && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.runflow2.app.core.export.ActivityGpxExporter.hasExportableRoute(current)
+        }
+    }
     var loaded by remember(activityId) { mutableStateOf(false) }
     LaunchedEffect(activityId) {
         activity = container.repository.activity(activityId)
@@ -624,7 +630,33 @@ fun ActivityDetailScreen(
                 }
             }
 
-            // Optional Health Connect workout export (enables Strava sync without a RunFlow server)
+            // Offline GPX 1.1 file export & share (works with or without a RunFlow server)
+            if (!a.isDemo && hasGpxRoute) {
+                item {
+                    ActivityGpxExportCard(activity = a, workspaceStorageKey = container.workspace.storageKey)
+                }
+            }
+
+            // Server-backed Strava upload (requires RunFlow server + Strava activity:write scope)
+            if (!a.isDemo &&
+                a.hcRecordId.isNullOrBlank() &&
+                a.intervalsActivityId.isNullOrBlank() &&
+                (a.recordedLocally || !a.stravaId.isNullOrBlank())
+            ) {
+                item {
+                    StravaUploadCard(
+                        activity = a,
+                        serverReady = serverReady,
+                        upload = { container.network.api().uploadActivityToStrava(it) },
+                        onStravaUploaded = { newStravaId ->
+                            container.repository.markActivityStravaUploaded(a.id, newStravaId)
+                            activity = activity?.let { if (it.id == a.id) it.copy(stravaId = newStravaId) else it }
+                        },
+                    )
+                }
+            }
+
+            // Optional Health Connect workout export (works offline and after server sync)
             if (com.runflow2.app.data.health.HealthConnectExportMapper.isManuallyExportable(a) &&
                 container.healthConnect.availability() is com.runflow2.app.data.health.HealthConnectManager.Availability.Available
             ) {
@@ -1355,6 +1387,179 @@ private fun HealthConnectExportCard(
                         else -> "Export to Health Connect"
                     },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityGpxExportCard(activity: ActivityEntity, workspaceStorageKey: String?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var errorText by remember(activity.id) { mutableStateOf<String?>(null) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionTitle("GPX file export")
+            Text(
+                "Export this recorded route as a GPX 1.1 file (with elevation, timestamps, and cadence/HR) to share or upload manually to Strava.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            errorText?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    if (exporting) return@OutlinedButton
+                    exporting = true
+                    errorText = null
+                    scope.launch {
+                        val intent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                com.runflow2.app.core.export.ActivityGpxExporter.createShareIntent(context, activity, workspaceStorageKey)
+                            }.getOrNull()
+                        }
+                        exporting = false
+                        if (intent != null) {
+                            runCatching { context.startActivity(intent) }
+                                .onFailure { errorText = "No app available to share GPX files." }
+                        } else {
+                            errorText = "Could not build GPX file for this activity."
+                        }
+                    }
+                },
+                enabled = !exporting,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (exporting) "Preparing GPX…" else "Export / Share GPX")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StravaUploadCard(
+    activity: ActivityEntity,
+    serverReady: Boolean,
+    upload: suspend (String) -> retrofit2.Response<com.runflow2.app.data.net.StravaUploadResponse>,
+    onStravaUploaded: suspend (String) -> Unit,
+) {
+    if (!serverReady && activity.stravaId.isNullOrBlank()) return
+
+    val scope = rememberCoroutineScope()
+    var uploading by remember { mutableStateOf(false) }
+    var statusText by remember(activity.id, activity.stravaId) {
+        mutableStateOf(
+            if (!activity.stravaId.isNullOrBlank()) "Synced to Strava (ID ${activity.stravaId})." else null,
+        )
+    }
+    var errorText by remember(activity.id) { mutableStateOf<String?>(null) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionTitle("Strava upload")
+            val alreadyUploaded = !activity.stravaId.isNullOrBlank()
+            Text(
+                when {
+                    alreadyUploaded -> "This activity is already linked on Strava."
+                    activity.serverId.isNullOrBlank() -> "Sync this activity to your RunFlow server first, then upload it to Strava."
+                    else -> "Push this workout to Strava via your RunFlow server (GPX route when available)."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            statusText?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            errorText?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (!alreadyUploaded) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        val srvId = activity.serverId
+                        if (uploading || srvId.isNullOrBlank()) return@OutlinedButton
+                        uploading = true
+                        errorText = null
+                        statusText = null
+                        scope.launch {
+                            try {
+                                val resp = upload(srvId)
+                                if (resp.isSuccessful) {
+                                    val body = resp.body()
+                                    val newStravaId = body?.stravaId
+                                    if (!newStravaId.isNullOrBlank()) {
+                                        onStravaUploaded(newStravaId)
+                                    } else if (body?.status == "processing") {
+                                        statusText = "Strava is processing this activity. Tap again to check its status."
+                                    } else {
+                                        errorText = "RunFlow did not confirm the upload."
+                                    }
+                                } else {
+                                    val rawErr = resp.errorBody()?.string().orEmpty()
+                                    errorText = when {
+                                        rawErr.contains("HEALTH_DATA_WITHDRAWN") ->
+                                            "Enable health data sharing in account settings before uploading."
+                                        rawErr.contains("STRAVA_NOT_CONNECTED") ->
+                                            "Connect Strava in Settings before uploading."
+                                        resp.code() == 403 || rawErr.contains("STRAVA_WRITE_SCOPE_REQUIRED") ->
+                                            "Reconnect Strava in Settings to grant upload permission (activity:write)."
+                                        resp.code() == 429 ->
+                                            "Strava rate limit reached. Try again later."
+                                        rawErr.contains("UPLOAD_IN_PROGRESS") ->
+                                            "Upload in progress. Check again shortly."
+                                        resp.code() == 409 ->
+                                            "This activity is already on Strava."
+                                        else ->
+                                            "Strava upload failed (HTTP ${resp.code()})."
+                                    }
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                errorText = "Could not reach RunFlow server to upload to Strava."
+                            } finally {
+                                uploading = false
+                            }
+                        }
+                    },
+                    enabled = !uploading && !activity.serverId.isNullOrBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (uploading) "Uploading to Strava…" else "Upload to Strava")
+                }
             }
         }
     }

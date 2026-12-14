@@ -9,7 +9,7 @@ import {
     type MobileStravaPlatform,
 } from '@/lib/mobile/stravaPkceStore';
 
-const STRAVA_MOBILE_SCOPE = 'read,activity:read_all,profile:read_all';
+const STRAVA_MOBILE_SCOPE = 'read,activity:read_all,activity:write,profile:read_all';
 const START_BODY_LIMIT_BYTES = 8 * 1024;
 
 export async function POST(request: NextRequest) {

@@ -767,10 +767,13 @@ class SyncManager(
     private suspend fun queueExistingActivities() {
         val candidates = db.activityDao().pendingHistoryUploads(MAX_OUTBOX_PER_SYNC)
         for (activity in candidates) {
-            if (settings.settingsOnce().let { !it.connectionEnabled || !it.uploadActivitiesEnabled || !it.uploadExistingActivitiesEnabled }) return
+            val currentSettings = settings.settingsOnce()
+            if (!currentSettings.connectionEnabled || !currentSettings.uploadActivitiesEnabled || !currentSettings.uploadExistingActivitiesEnabled) return
+            if (!activity.hcRecordId.isNullOrBlank() && !currentSettings.healthMetricsSyncEnabled) continue
             db.withTransaction {
                 val current = db.activityDao().byId(activity.id)
                 if (current != null && current.serverId == null && !current.isDemo &&
+                    (current.hcRecordId.isNullOrBlank() || currentSettings.healthMetricsSyncEnabled) &&
                     db.syncQueueDao().pendingFor(TYPE_ACTIVITY_CREATE, current.id).isEmpty()) {
                     db.activityDao().upsert(current.copy(dirty = true))
                     db.syncQueueDao().insert(current.createMutation())
@@ -1466,7 +1469,8 @@ class SyncManager(
             if (dto.id in pendingDeletes) continue
             val existing = dao.byServerId(dto.id) ?: Api.parseInstant(dto.startDate)?.let { start ->
                 dao.betweenStart(start - ACTIVITY_WINDOW_MS, start + ACTIVITY_WINDOW_MS).singleOrNull {
-                    it.serverId == null && !it.dirty && (it.hcRecordId != null || it.intervalsActivityId != null) &&
+                    it.serverId == null && !it.dirty && !it.isDemo &&
+                        (it.hcRecordId != null || it.intervalsActivityId != null || it.hcExportedRecordId != null) &&
                         it.matchesRecording(localTypeFromServer(dto.type), start, dto.distance, dto.movingTime) &&
                         db.syncQueueDao().pendingFor(TYPE_ACTIVITY_CREATE, it.id).isEmpty()
                 }

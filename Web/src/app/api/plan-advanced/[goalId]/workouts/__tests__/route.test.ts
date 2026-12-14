@@ -23,6 +23,7 @@ jest.mock('@/lib/db', () => ({
             findFirst: jest.fn(),
         },
         workout: {
+            count: jest.fn(),
             findMany: jest.fn(),
             findFirst: jest.fn(),
             create: jest.fn(),
@@ -143,6 +144,7 @@ describe('POST /api/plan-advanced/[goalId]/workouts', () => {
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (prisma.goal.findFirst as jest.Mock).mockImplementation(async ({ where }) => ({ id: where.id }));
         const rows = new Map();
+        (prisma.workout.count as jest.Mock).mockImplementation(async () => rows.size);
         (prisma.workout.findFirst as jest.Mock).mockImplementation(async ({ where }) => {
             const row = rows.get(where.id);
             return row?.goalId === where.goalId ? row : null;

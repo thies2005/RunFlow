@@ -64,7 +64,10 @@ data class LocalAiCredentials(
     val apiKey: String,
     val model: String,
     val baseUrl: String,
-)
+) {
+    override fun toString(): String =
+        "LocalAiCredentials(provider=$provider, apiKey=***, model=$model, baseUrl=$baseUrl)"
+}
 
 /**
  * On-device encrypted storage for standalone BYOK AI Coach credentials, scoped by
@@ -84,13 +87,32 @@ class LocalAiCredentialStore(
     private val kBaseUrl = stringPreferencesKey("${prefix}base_url")
 
     val stateFlow: Flow<LocalAiConfigState> = context.localAiCredDataStore.data
-        .map { prefs -> decodeState(prefs) }
+        .map { prefs -> decodeStateWithValidation(prefs) }
         .flowOn(Dispatchers.IO)
+
+    private fun decodeStateWithValidation(prefs: androidx.datastore.preferences.core.Preferences): LocalAiConfigState {
+        val base = decodeState(prefs)
+        val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return base
+        if (!cipher.isEncrypted(encKey)) {
+            return base.copy(configured = false, lastError = "Stored API key failed integrity check. Please re-enter it.")
+        }
+        return when (cipher.decryptResult(encKey)) {
+            is TokenCipher.DecryptResult.Success -> base
+            is TokenCipher.DecryptResult.PermanentlyInvalid ->
+                base.copy(configured = false, lastError = "Stored API key is invalid or was reset. Please re-enter it.")
+            is TokenCipher.DecryptResult.TransientError ->
+                base.copy(configured = false, lastError = "API key temporarily unavailable (keystore locked)")
+        }
+    }
 
     suspend fun state(): LocalAiConfigState = withContext(Dispatchers.IO) {
         val prefs = context.localAiCredDataStore.data.first()
         val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() }
         if (encKey != null) {
+            if (!cipher.isEncrypted(encKey)) {
+                clear()
+                return@withContext LocalAiConfigState(configured = false)
+            }
             when (val res = cipher.decryptResult(encKey)) {
                 is TokenCipher.DecryptResult.Success -> {
                     if (res.plaintext.isBlank()) {
@@ -141,6 +163,10 @@ class LocalAiCredentialStore(
     suspend fun credentials(): LocalAiCredentials? = withContext(Dispatchers.IO) {
         val prefs = context.localAiCredDataStore.data.first()
         val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return@withContext null
+        if (!cipher.isEncrypted(encKey)) {
+            clear()
+            return@withContext null
+        }
         val key = when (val res = cipher.decryptResult(encKey)) {
             is TokenCipher.DecryptResult.Success -> res.plaintext.takeIf { it.isNotBlank() } ?: run {
                 clear()
@@ -176,7 +202,7 @@ class LocalAiCredentialStore(
             if (provider == LocalAiProvider.OPENAI_COMPATIBLE && baseUrl.isNotBlank()) baseUrl
             else provider.defaultBaseUrl,
         )
-        val effectiveModel = model.trim().ifBlank { provider.defaultModel }
+        val effectiveModel = LocalAiClient.validateModel(model.trim().ifBlank { provider.defaultModel })
         val encrypted = cipher.encrypt(trimmedKey)
         context.localAiCredDataStore.edit { p ->
             p[kProvider] = provider.id

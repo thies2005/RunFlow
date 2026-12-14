@@ -43,6 +43,7 @@ data class AuthState(
     val email: String? = null,
     val name: String? = null,
     val origin: String? = null,
+    val sessionExpired: Boolean = false,
 )
 
 /**
@@ -435,8 +436,16 @@ class AuthStore(
             resp.accessToken
         } catch (e: CancellationException) {
             throw e
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401 || e.code() == 403) {
+                _state.value = _state.value.copy(sessionExpired = true)
+                AppLog.w("Auth", "token refresh rejected (${e.code()}) — re-authentication required")
+            } else {
+                AppLog.w("Auth", "token refresh HTTP error (${e.code()})", e)
+            }
+            null
         } catch (e: Exception) {
-            AppLog.w("Auth", "token refresh failed — session likely expired", e)
+            AppLog.w("Auth", "token refresh failed transiently", e)
             null
         }
     }

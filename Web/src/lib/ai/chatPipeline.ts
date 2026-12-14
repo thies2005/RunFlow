@@ -212,12 +212,21 @@ Reply ONLY with "HISTORY_QUERY" or "NORMAL".`;
     }
 }
 
+const MEAL_LOG_INTENT_RE = /\b(log|track|add|record|ate|eaten|eat|had|breakfast|lunch|dinner|snack|meal|calories|kcal|protein|carbs|macros|food)\b/i;
+const WATER_LOG_INTENT_RE = /\b(log|track|add|record|drank|drink|water|hydrat\w*|fluid|liters?|litres?|ml|oz|glasses?|bottles?)\b/i;
+
+function hasExplicitNutritionLogIntent(userMessage: string, kind: 'meal' | 'water'): boolean {
+    if (typeof userMessage !== 'string' || userMessage.trim().length === 0) return false;
+    return kind === 'meal' ? MEAL_LOG_INTENT_RE.test(userMessage) : WATER_LOG_INTENT_RE.test(userMessage);
+}
+
 async function persistWidgetLogs(
     userId: string,
     sessionId: string,
     fullResponse: string,
     clientLocalDate?: string,
-    accessNutritionLogs = false
+    accessNutritionLogs = false,
+    userMessage = ''
 ): Promise<void> {
     if (!accessNutritionLogs) {
         return;
@@ -226,7 +235,7 @@ async function persistWidgetLogs(
         return;
     }
 
-    if (fullResponse.includes('<!-- MEAL_LOGGED_WIDGET:')) {
+    if (fullResponse.includes('<!-- MEAL_LOGGED_WIDGET:') && hasExplicitNutritionLogIntent(userMessage, 'meal')) {
         const parsedRaw = extractWidgetJson(fullResponse, '<!-- MEAL_LOGGED_WIDGET:');
         if (parsedRaw != null) {
             try {
@@ -316,7 +325,7 @@ async function persistWidgetLogs(
         }
     }
 
-    if (fullResponse.includes('<!-- WATER_LOGGED_WIDGET:')) {
+    if (fullResponse.includes('<!-- WATER_LOGGED_WIDGET:') && hasExplicitNutritionLogIntent(userMessage, 'water')) {
         const parsedRaw = extractWidgetJson(fullResponse, '<!-- WATER_LOGGED_WIDGET:');
         if (parsedRaw != null) {
             try {
@@ -744,7 +753,8 @@ export async function executeAiChatPipeline({
                                 sessionId!,
                                 fullResponse,
                                 clientLocalDate,
-                                Boolean(settingsAccess?.accessNutritionLogs)
+                                Boolean(settingsAccess?.accessNutritionLogs),
+                                message
                             );
 
                             await prisma.chatMessage.create({
@@ -868,6 +878,7 @@ export async function executeAiChatPipeline({
                     let usedTools = false;
                     let directRound0Text: string | null = null;
                     let toolsUnsupportedFallback = false;
+                    const allowedToolNames = new Set(allowedTools.map((t) => t.name));
 
                     for (let round = 0; round < maxToolRounds; round++) {
                         if (request.signal.aborted) break;
@@ -914,6 +925,36 @@ export async function executeAiChatPipeline({
                                         toolStatus: { id: tc.id, name: tc.name, label, status: 'running' },
                                     });
                                     try {
+                                        if (!allowedToolNames.has(tc.name)) {
+                                            enqueueEvent({
+                                                toolStatus: { id: tc.id, name: tc.name, label, status: 'error' },
+                                            });
+                                            return {
+                                                toolCallId: tc.id,
+                                                name: tc.name,
+                                                content: JSON.stringify({ error: 'Tool is not permitted for this session.' }),
+                                            };
+                                        }
+                                        if (tc.name === 'log_meal' && !hasExplicitNutritionLogIntent(message, 'meal')) {
+                                            enqueueEvent({
+                                                toolStatus: { id: tc.id, name: tc.name, label, status: 'error' },
+                                            });
+                                            return {
+                                                toolCallId: tc.id,
+                                                name: tc.name,
+                                                content: JSON.stringify({ error: 'Meal logging requires an explicit user request in the current message.' }),
+                                            };
+                                        }
+                                        if (tc.name === 'log_water' && !hasExplicitNutritionLogIntent(message, 'water')) {
+                                            enqueueEvent({
+                                                toolStatus: { id: tc.id, name: tc.name, label, status: 'error' },
+                                            });
+                                            return {
+                                                toolCallId: tc.id,
+                                                name: tc.name,
+                                                content: JSON.stringify({ error: 'Water logging requires an explicit user request in the current message.' }),
+                                            };
+                                        }
                                         const out = await executeCoachTool(tc.name, tc.arguments, {
                                             userId,
                                             settings: userSettings as UserAiSettings,
@@ -1053,7 +1094,8 @@ export async function executeAiChatPipeline({
                                 sessionId!,
                                 fullResponse,
                                 clientLocalDate,
-                                Boolean(settingsAccess?.accessNutritionLogs)
+                                Boolean(settingsAccess?.accessNutritionLogs),
+                                message
                             );
                         }
 

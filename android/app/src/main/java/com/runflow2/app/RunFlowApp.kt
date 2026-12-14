@@ -302,6 +302,7 @@ class RunFlowApp : Application() {
         replace(expected) {
             val auth = newAuthStore()
             auth.clear()
+            expected.localAiStore.clear()
             expected.settings.clearAllRejectedLocalGoalIds()
             connectionSettings.configureConnection(expected.origin, enabled = false)
             activate(WorkspaceKey.Guest, expected.origin, auth)

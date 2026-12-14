@@ -14,6 +14,9 @@ import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { aiWorkoutActionSchema, MAX_AI_WORKOUT_ACTIONS } from '@/lib/plans/ai-workout-action';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import { buildStructuredStepsForWorkout, resolveWorkoutSport } from '@/lib/plans/structured';
+import { deriveMissingField } from '@/lib/plans/validate-workout';
+
+const MAX_WORKOUTS_PER_GOAL = 400;
 import { z } from 'zod';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
@@ -308,6 +311,14 @@ export async function POST(req: Request, ctx: RouteContext) {
                 }
             }
 
+            const netAdds = actions.filter((a) => a.action === 'add').length - actions.filter((a) => a.action === 'delete').length;
+            if (netAdds > 0) {
+                const currentCount = await tx.workout.count({ where: { goalId } });
+                if (currentCount + netAdds > MAX_WORKOUTS_PER_GOAL) {
+                    throw new BulkValidationError(`A training plan cannot exceed ${MAX_WORKOUTS_PER_GOAL} workouts.`);
+                }
+            }
+
             const snapshot = await createSnapshot(goalId, `Before AI batch apply (${actions.length} changes)`, 'ai_batch_apply', tx);
             const vdot = goal.currentVdot || 45;
             const ftpWatts = goal.ftpAtCreation || undefined;
@@ -371,8 +382,18 @@ export async function POST(req: Request, ctx: RouteContext) {
                             ? resolveWorkoutSport(nextType, existing.sport)
                             : existing.sport;
                         const nextDesc = item.description ? item.description.trim() : existing.description;
-                        const nextDistance = item.targetDistance !== undefined ? item.targetDistance : existing.targetDistance;
-                        const nextDuration = item.targetDuration !== undefined ? item.targetDuration : existing.targetDuration;
+                        const rawDistance = item.targetDistance !== undefined ? item.targetDistance : existing.targetDistance;
+                        const rawDuration = item.targetDuration !== undefined ? item.targetDuration : existing.targetDuration;
+                        const derivedMod = deriveMissingField({
+                            targetDistance: rawDistance ?? null,
+                            targetDuration: rawDuration ?? null,
+                            targetPace: existing.targetPace ?? null,
+                            workoutType: nextType,
+                        });
+                        const nextDistance = derivedMod.targetDistance !== undefined ? derivedMod.targetDistance : rawDistance;
+                        const nextDuration = derivedMod.targetDuration !== undefined ? derivedMod.targetDuration : rawDuration;
+                        if (derivedMod.targetDistance !== undefined) updateData.targetDistance = derivedMod.targetDistance;
+                        if (derivedMod.targetDuration !== undefined) updateData.targetDuration = derivedMod.targetDuration;
                         const nextFtp = item.targetFtpPercent !== undefined ? item.targetFtpPercent : existing.targetFtpPercent;
 
                         const nextSteps = buildStructuredStepsForWorkout(
@@ -428,13 +449,22 @@ export async function POST(req: Request, ctx: RouteContext) {
                 const desc = (item.description && item.description.trim()) || wt.replace(/_/g, ' ');
                 const resolvedSport = resolveWorkoutSport(wt, null);
 
+                const derivedAdd = deriveMissingField({
+                    targetDistance: item.targetDistance ?? null,
+                    targetDuration: item.targetDuration ?? null,
+                    targetPace: null,
+                    workoutType: wt,
+                });
+                const resolvedDistance = derivedAdd.targetDistance !== undefined ? derivedAdd.targetDistance : (item.targetDistance ?? null);
+                const resolvedDuration = derivedAdd.targetDuration !== undefined ? derivedAdd.targetDuration : (item.targetDuration ?? null);
+
                 const finalStructuredSteps = buildStructuredStepsForWorkout(
                     {
                         type: wt,
                         description: desc,
-                        totalDistance: item.targetDistance ?? 0,
+                        totalDistance: resolvedDistance ?? 0,
                         // The builder takes optional numbers, not nulls.
-                        targetDuration: item.targetDuration ?? undefined,
+                        targetDuration: resolvedDuration ?? undefined,
                         targetPace: undefined,
                         targetHrZone: undefined,
                         targetFtpPercent: item.targetFtpPercent,
@@ -461,8 +491,8 @@ export async function POST(req: Request, ctx: RouteContext) {
                         sport: resolvedSport,
                         phase: resolvedPhase || PlanPhase.BASE,
                         notes: item.notes || null,
-                        targetDistance: item.targetDistance ?? null,
-                        targetDuration: item.targetDuration ?? null,
+                        targetDistance: resolvedDistance,
+                        targetDuration: resolvedDuration,
                         targetFtpPercent: item.targetFtpPercent ?? null,
                         plannedTss: finalPlannedTss,
                         customName: item.customName || null,

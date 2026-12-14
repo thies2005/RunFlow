@@ -62,6 +62,9 @@ data class ActivityEntity(
     // the dedupe key so re-imports never duplicate a run. ----
     val hcRecordId: String? = null,
     val hcSourceSnapshotJson: String? = null,
+    // ---- Health Connect export (v22): record id returned when RunFlow pushes
+    // a phone-recorded/manual workout to Health Connect (e.g. for Strava sync). ----
+    val hcExportedRecordId: String? = null,
     // ---- Intervals.icu (v21): external activity id for direct standalone dedupe ----
     val intervalsActivityId: String? = null,
     // ---- v13: cycling power metrics ----
@@ -356,6 +359,9 @@ interface ActivityDao {
     @Query("SELECT * FROM activities ORDER BY startDate DESC")
     suspend fun all(): List<ActivityEntity>
 
+    @Query("SELECT * FROM activities WHERE hcRecordId IS NULL AND isDemo = 0 ORDER BY startDate DESC LIMIT :limit")
+    suspend fun recentNonHc(limit: Int): List<ActivityEntity>
+
     @Query("SELECT * FROM activities WHERE serverId IS NULL AND isDemo = 0 AND NOT EXISTS (SELECT 1 FROM sync_queue WHERE entityType = 'activity_create' AND localId = activities.id) ORDER BY startDate ASC LIMIT :limit")
     suspend fun pendingHistoryUploads(limit: Int): List<ActivityEntity>
 
@@ -376,6 +382,9 @@ interface ActivityDao {
 
     @Query("UPDATE activities SET streamsJson = :streams WHERE id = :id")
     suspend fun updateStreams(id: String, streams: String?)
+
+    @Query("UPDATE activities SET hcExportedRecordId = :recordId WHERE id = :id")
+    suspend fun setHcExportedRecordId(id: String, recordId: String?)
 
     @Query("UPDATE activities SET calories = :calories WHERE id = :id")
     suspend fun updateCalories(id: String, calories: Int)
@@ -780,7 +789,7 @@ interface ActivitySyncCursorDao {
         SyncQueueEntity::class, ChatMessageEntity::class, PlanSnapshotEntity::class,
         DailyEntryEntity::class, ActivitySyncCursor::class, ActivitySyncUnseen::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1117,6 +1126,12 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE activities ADD COLUMN intervalsActivityId TEXT")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_activities_intervalsActivityId ON activities(intervalsActivityId)")
+            }
+        }
+
+        val MIGRATION_21_22: Migration = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE activities ADD COLUMN hcExportedRecordId TEXT")
             }
         }
 

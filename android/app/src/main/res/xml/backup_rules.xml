@@ -9,6 +9,7 @@
 <full-backup-content>
     <exclude domain="file" path="datastore/runflow_auth.preferences_pb" />
     <exclude domain="file" path="datastore/runflow_intervals_creds.preferences_pb" />
+    <exclude domain="file" path="datastore/runflow_local_ai_creds.preferences_pb" />
     <exclude domain="file" path="datastore/runflow_settings.preferences_pb" />
     <exclude domain="file" path="profile-recovery" />
     <exclude domain="file" path="profile-recovery/" />

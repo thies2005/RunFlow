@@ -819,6 +819,8 @@ fun SettingsScreen(
                     androidx.health.connect.client.records.SleepSessionRecord::class)
                 val backgroundPermission = androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
                 val historyPermission = androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+                val writeExercisePermission = androidx.health.connect.client.permission.HealthPermission.getWritePermission(
+                    androidx.health.connect.client.records.ExerciseSessionRecord::class)
 
                 LaunchedEffect(availability) {
                     hc.clientOrNull()?.let { client ->
@@ -837,12 +839,14 @@ fun SettingsScreen(
                         if (all.any { it in hc.permissions }) container.settings.observeHealthConnectGrant()
                         when (pendingCategory) {
                             "runs" -> if (exercisePermission in all) container.settings.setHealthConnectImportEnabled(true)
+                            "export" -> if (writeExercisePermission in all) container.settings.setHcExportWorkoutsEnabled(true)
                             "rhr" -> if (rhrPermission in all) container.settings.setHcRestingHrEnabled(true)
                             "hrv" -> if (hrvPermission in all) container.settings.setHcHrvEnabled(true)
                             "sleep" -> if (sleepPermission in all) container.settings.setHcSleepEnabled(true)
                         }
                         val required = when (pendingCategory) {
                             "runs" -> exercisePermission
+                            "export" -> writeExercisePermission
                             "rhr" -> rhrPermission
                             "hrv" -> hrvPermission
                             "sleep" -> sleepPermission
@@ -938,6 +942,20 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     SwitchRow(
+                        title = "Export recorded workouts",
+                        subtitle = "Write phone-recorded workouts (GPS route, distance, elevation & calories) to Health Connect; downstream sync (e.g. Strava) depends on the receiving app",
+                        checked = settings.hcExportWorkoutsEnabled,
+                        enabled = !hcUnavailable,
+                        onChecked = { on ->
+                            if (!on) scope.launch { container.settings.setHcExportWorkoutsEnabled(false) }
+                            else { pendingCategory = "export"; permissionLauncher.launch(hc.exportPermissions) }
+                        },
+                    )
+                    if (settings.hcExportWorkoutsEnabled && writeExercisePermission !in grantedPermissions && !hcUnavailable) {
+                        Text("Workout write access is missing — turn the toggle off and on to grant it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    SwitchRow(
                         title = "Resting heart rate",
                         subtitle = "Daily resting HR from wearable data",
                         checked = settings.hcRestingHrEnabled,
@@ -1013,6 +1031,20 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        context,
+                                        com.runflow2.app.ui.HealthConnectRationaleActivity::class.java,
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        Text("Privacy Policy & Health Data Use")
+                    }
                 }
 
                 if (auth.loggedIn) {
@@ -1031,6 +1063,158 @@ fun SettingsScreen(
                         SwitchRow(title = "Upload existing health history", subtitle = "Include earlier health days and historical baselines",
                             checked = settings.uploadExistingHealthEnabled,
                             onChecked = { if (settings.healthMetricsSyncEnabled) scope.launch { container.settings.setUploadExistingHealthEnabled(it) } })
+                    }
+                }
+            }
+
+            SettingSection("AI Coach (Local API key)") {
+                val localAiState by container.localAiStore.stateFlow.collectAsStateWithLifecycle(
+                    initialValue = com.runflow2.app.data.ai.LocalAiConfigState(),
+                )
+                var selectedProvider by remember(localAiState.provider) { mutableStateOf(localAiState.provider) }
+                var modelInput by remember(localAiState.model) { mutableStateOf(localAiState.model) }
+                var baseUrlInput by remember(localAiState.baseUrl) { mutableStateOf(localAiState.baseUrl) }
+                var apiKeyInput by remember { mutableStateOf("") }
+                var busy by remember { mutableStateOf(false) }
+                var statusMsg by remember { mutableStateOf<String?>(null) }
+                var errorMsg by remember { mutableStateOf<String?>(null) }
+
+                Text(
+                    if (localAiState.configured) {
+                        "Configured: ${localAiState.provider.displayName} (${localAiState.model}). Used automatically when no RunFlow server is connected. Key is encrypted in Android Keystore and excluded from backups."
+                    } else {
+                        "Use AI Coach without a RunFlow server by adding your own OpenAI, Google Gemini, Anthropic Claude, or OpenAI-compatible API key. Keys are encrypted on-device in Android Keystore."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    com.runflow2.app.data.ai.LocalAiProvider.entries.forEach { p ->
+                        val shortLabel = when (p) {
+                            com.runflow2.app.data.ai.LocalAiProvider.OPENAI -> "OpenAI"
+                            com.runflow2.app.data.ai.LocalAiProvider.GEMINI -> "Gemini"
+                            com.runflow2.app.data.ai.LocalAiProvider.ANTHROPIC -> "Claude"
+                            com.runflow2.app.data.ai.LocalAiProvider.OPENAI_COMPATIBLE -> "Custom"
+                        }
+                        androidx.compose.material3.FilterChip(
+                            selected = selectedProvider == p,
+                            onClick = {
+                                selectedProvider = p
+                                modelInput = p.defaultModel
+                                baseUrlInput = p.defaultBaseUrl
+                                errorMsg = null
+                            },
+                            label = { Text(shortLabel, maxLines = 1) },
+                        )
+                    }
+                }
+
+                if (selectedProvider == com.runflow2.app.data.ai.LocalAiProvider.OPENAI_COMPATIBLE) {
+                    OutlinedTextField(
+                        value = baseUrlInput,
+                        onValueChange = { baseUrlInput = it; errorMsg = null },
+                        label = { Text("HTTPS Base URL") },
+                        placeholder = { Text("https://openrouter.ai/api/v1") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                OutlinedTextField(
+                    value = modelInput,
+                    onValueChange = { modelInput = it; errorMsg = null },
+                    label = { Text("Model") },
+                    placeholder = { Text(selectedProvider.defaultModel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it; errorMsg = null },
+                    label = { Text(if (localAiState.configured) "Replace API key" else "API key") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                statusMsg?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                (errorMsg ?: localAiState.lastError)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (busy) return@Button
+                            val key = apiKeyInput.trim()
+                            if (key.isEmpty()) {
+                                errorMsg = "Enter an API key first."
+                                return@Button
+                            }
+                            busy = true
+                            statusMsg = null
+                            errorMsg = null
+                            scope.launch {
+                                val normalizedBase = runCatching {
+                                    com.runflow2.app.data.ai.LocalAiClient.normalizeBaseUrl(
+                                        if (selectedProvider == com.runflow2.app.data.ai.LocalAiProvider.OPENAI_COMPATIBLE) baseUrlInput
+                                        else selectedProvider.defaultBaseUrl,
+                                    )
+                                }.getOrElse { e ->
+                                    errorMsg = e.message ?: "Invalid base URL."
+                                    busy = false
+                                    return@launch
+                                }
+                                val creds = com.runflow2.app.data.ai.LocalAiCredentials(
+                                    provider = selectedProvider,
+                                    apiKey = key,
+                                    model = modelInput.trim().ifBlank { selectedProvider.defaultModel },
+                                    baseUrl = normalizedBase,
+                                )
+                                com.runflow2.app.data.ai.LocalAiClient.testConnection(creds)
+                                    .onSuccess {
+                                        container.localAiStore.saveConfig(
+                                            provider = creds.provider,
+                                            apiKey = creds.apiKey,
+                                            model = creds.model,
+                                            baseUrl = creds.baseUrl,
+                                        )
+                                        apiKeyInput = ""
+                                        statusMsg = "Connected & saved (${creds.provider.displayName} · ${creds.model})."
+                                    }
+                                    .onFailure { e ->
+                                        errorMsg = e.message ?: "Connection test failed."
+                                    }
+                                busy = false
+                            }
+                        },
+                        enabled = !busy && apiKeyInput.isNotBlank(),
+                    ) {
+                        Text(if (busy) "Testing…" else "Test & Save")
+                    }
+
+                    if (localAiState.configured) {
+                        OutlinedButton(
+                            onClick = {
+                                if (busy) return@OutlinedButton
+                                scope.launch {
+                                    container.localAiStore.clear()
+                                    apiKeyInput = ""
+                                    statusMsg = "Local AI key removed."
+                                    errorMsg = null
+                                }
+                            },
+                            enabled = !busy,
+                        ) {
+                            Text("Remove")
+                        }
                     }
                 }
             }

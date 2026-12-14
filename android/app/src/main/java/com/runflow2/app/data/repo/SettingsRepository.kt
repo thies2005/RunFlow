@@ -84,11 +84,13 @@ data class AppSettings(
     val profileHydrationKey: String = "",
     val profileHydratedAt: Long = 0L,
     val aiSessionId: String = "",
+    val localAiSessionId: String = "",
     // ---- login nudge ----
     val loginPromptDismissed: Boolean = false,
     val loginPromptRemindAt: Long = 0L,
     // ---- Health Connect ----
     val healthConnectImportEnabled: Boolean = false,
+    val hcExportWorkoutsEnabled: Boolean = false,
     val healthConnectLastImportAt: Long = 0L,
     val hcFirstGrantObservedAt: Long = 0L,
     val healthConnectLastImportSummary: String = "",
@@ -164,9 +166,11 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val PROFILE_HYDRATION_KEY = stringPreferencesKey(workspacePreference("profile_hydration_key"))
         val PROFILE_HYDRATED_AT = longPreferencesKey(workspacePreference("profile_hydrated_at"))
         val AI_SESSION_ID = stringPreferencesKey(workspacePreference("ai_session_id"))
+        val LOCAL_AI_SESSION_ID = stringPreferencesKey(workspacePreference("local_ai_session_id"))
         val LOGIN_PROMPT_DISMISSED = booleanPreferencesKey(workspacePreference("login_prompt_dismissed"))
         val LOGIN_PROMPT_REMIND_AT = longPreferencesKey(workspacePreference("login_prompt_remind_at"))
         val HC_IMPORT_ENABLED = booleanPreferencesKey(workspacePreference("health_connect_import_enabled"))
+        val HC_EXPORT_WORKOUTS_ENABLED = booleanPreferencesKey(workspacePreference("health_connect_export_workouts_enabled"))
         val HC_LAST_IMPORT_AT = longPreferencesKey(workspacePreference("health_connect_last_import_at"))
         val HC_FIRST_GRANT_OBSERVED_AT = longPreferencesKey(workspacePreference("hc_first_grant_observed_at"))
         val HC_LAST_IMPORT_SUMMARY = stringPreferencesKey(workspacePreference("health_connect_last_import_summary"))
@@ -291,9 +295,11 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
             profileHydrationKey = p[Keys.PROFILE_HYDRATION_KEY] ?: "",
             profileHydratedAt = p[Keys.PROFILE_HYDRATED_AT] ?: 0L,
             aiSessionId = p[Keys.AI_SESSION_ID] ?: "",
+            localAiSessionId = p[Keys.LOCAL_AI_SESSION_ID] ?: "",
             loginPromptDismissed = p[Keys.LOGIN_PROMPT_DISMISSED] ?: false,
             loginPromptRemindAt = p[Keys.LOGIN_PROMPT_REMIND_AT] ?: 0L,
             healthConnectImportEnabled = p[Keys.HC_IMPORT_ENABLED] ?: false,
+            hcExportWorkoutsEnabled = p[Keys.HC_EXPORT_WORKOUTS_ENABLED] ?: false,
             healthConnectLastImportAt = p[Keys.HC_LAST_IMPORT_AT] ?: 0L,
             hcFirstGrantObservedAt = p[Keys.HC_FIRST_GRANT_OBSERVED_AT] ?: 0L,
             healthConnectLastImportSummary = p[Keys.HC_LAST_IMPORT_SUMMARY] ?: "",
@@ -472,6 +478,9 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     suspend fun setAiSessionId(id: String) =
         context.dataStore.edit { it[Keys.AI_SESSION_ID] = id }
 
+    suspend fun setLocalAiSessionId(id: String) =
+        context.dataStore.edit { it[Keys.LOCAL_AI_SESSION_ID] = id }
+
     /** "Dismiss" on the login nudge: never show it again. */
     suspend fun setLoginPromptDismissed() = context.dataStore.edit {
         it[Keys.LOGIN_PROMPT_DISMISSED] = true
@@ -487,6 +496,11 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
     /** Import toggle: when true, runs are pulled from Health Connect on sync. */
     suspend fun setHealthConnectImportEnabled(enabled: Boolean) = context.dataStore.edit {
         it[Keys.HC_IMPORT_ENABLED] = enabled
+    }
+
+    /** Export toggle: when true, newly recorded workouts are written to Health Connect (e.g. for Strava). */
+    suspend fun setHcExportWorkoutsEnabled(enabled: Boolean) = context.dataStore.edit {
+        it[Keys.HC_EXPORT_WORKOUTS_ENABLED] = enabled
     }
 
     suspend fun setHealthConnectLastImport(at: Long, summary: String) = context.dataStore.edit {

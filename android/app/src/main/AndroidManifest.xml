@@ -25,6 +25,14 @@
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
+    <!-- Health Connect: optional opt-in export of phone-recorded workouts
+         (with GPS route, distance, elevation, calories) so Strava and other
+         Health Connect apps can pick them up without a RunFlow server -->
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE_ROUTE" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_ELEVATION_GAINED" />
 
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
@@ -76,8 +84,14 @@
                     android:host="runflow.schuelken.uk"
                     android:pathPrefix="/auth/app-callback" />
             </intent-filter>
+        </activity>
 
-            <!-- Health Connect permission rationale entry point (API 33 and below) -->
+        <!-- Dedicated Health Connect privacy & permissions rationale screen
+             (required by Google Play Health Connect policy on API <= 33 and 34+) -->
+        <activity
+            android:name=".ui.HealthConnectRationaleActivity"
+            android:exported="true"
+            android:theme="@style/Theme.RunFlow">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
@@ -89,7 +103,7 @@
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
-            android:targetActivity=".MainActivity">
+            android:targetActivity=".ui.HealthConnectRationaleActivity">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />

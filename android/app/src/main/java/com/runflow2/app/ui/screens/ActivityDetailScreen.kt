@@ -163,6 +163,9 @@ fun ActivityDetailScreen(
     var scrubFraction by remember(activityId) { mutableStateOf<Float?>(null) }
 
     val allActivities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
+    val localAiConfigured by container.localAiStore.stateFlow.collectAsStateWithLifecycle(
+        initialValue = com.runflow2.app.data.ai.LocalAiConfigState(),
+    )
     LaunchedEffect(allActivities, activityId) {
         allActivities.firstOrNull { it.id == activityId }?.let { activity = it }
     }
@@ -387,7 +390,7 @@ fun ActivityDetailScreen(
                 }
             }
 
-            // AI overview (web's "AI Coach Feedback")
+            // AI overview (web's "AI Coach Feedback") or local BYOK activity discussion
             if (a.serverId != null) {
                 item { AiOverviewCard(aiState, onGenerate = ::generateAi, onReload = {
                     scope.launch {
@@ -399,6 +402,27 @@ fun ActivityDetailScreen(
                         }
                     }
                 }, onDiscuss = { onDiscuss(a.id) }, discussLabel = "Discuss this ${Format.activityNoun(a.type)}") }
+            } else if (localAiConfigured.configured && a.hcRecordId.isNullOrBlank()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionTitle("AI Coach (Local)")
+                            Text(
+                                "Discuss pacing, load, and next steps using your local ${localAiConfigured.provider.displayName} key.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { onDiscuss(a.id) }) {
+                                Text("Discuss this ${Format.activityNoun(a.type)}")
+                            }
+                        }
+                    }
+                }
             }
 
             // analysis charts (HR / pace / GAP / elevation / power)
@@ -595,6 +619,18 @@ fun ActivityDetailScreen(
                             ZoneDistribution(zonesSeconds = a.zoneSeconds)
                         }
                     }
+                }
+            }
+
+            // Optional Health Connect workout export (enables Strava sync without a RunFlow server)
+            if (com.runflow2.app.data.health.HealthConnectExportMapper.isManuallyExportable(a) &&
+                container.healthConnect.availability() is com.runflow2.app.data.health.HealthConnectManager.Availability.Available
+            ) {
+                item {
+                    HealthConnectExportCard(
+                        activity = a,
+                        container = container,
+                    )
                 }
             }
 
@@ -1209,4 +1245,106 @@ private fun calculatePrBadges(
         }
     }
     return badges
+}
+
+@Composable
+private fun HealthConnectExportCard(
+    activity: ActivityEntity,
+    container: AppContainer,
+) {
+    val scope = rememberCoroutineScope()
+    val hc = container.healthConnect
+    var exporting by remember { mutableStateOf(false) }
+    var statusText by remember(activity.id, activity.hcExportedRecordId) {
+        mutableStateOf<String?>(null)
+    }
+    var errorText by remember(activity.id) { mutableStateOf<String?>(null) }
+
+    fun runExport() {
+        if (exporting) return
+        exporting = true
+        errorText = null
+        scope.launch {
+            when (val res = hc.exportActivity(activity)) {
+                is com.runflow2.app.data.health.HealthConnectManager.ExportResult.Exported -> {
+                    statusText = if (res.includedRoute) {
+                        "Exported to Health Connect with GPS route."
+                    } else {
+                        "Exported to Health Connect."
+                    }
+                }
+                com.runflow2.app.data.health.HealthConnectManager.ExportResult.NoPermission -> {
+                    errorText = "Workout write permission is required."
+                }
+                com.runflow2.app.data.health.HealthConnectManager.ExportResult.Unavailable -> {
+                    errorText = "Health Connect is not available on this device."
+                }
+                com.runflow2.app.data.health.HealthConnectManager.ExportResult.Skipped -> {
+                    errorText = "This activity cannot be exported."
+                }
+                is com.runflow2.app.data.health.HealthConnectManager.ExportResult.Failed -> {
+                    errorText = res.message
+                }
+            }
+            exporting = false
+        }
+    }
+
+    val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
+    ) { granted ->
+        val writeEx = androidx.health.connect.client.permission.HealthPermission.getWritePermission(
+            androidx.health.connect.client.records.ExerciseSessionRecord::class,
+        )
+        if (writeEx in granted) runExport()
+        else errorText = "Health Connect write access was not granted."
+    }
+
+    val alreadyExported = !activity.hcExportedRecordId.isNullOrBlank()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Health Connect export")
+            Text(
+                if (alreadyExported) {
+                    "Exported to Health Connect. Downstream apps (such as Strava, if Health Connect sync is enabled there) can read this workout."
+                } else {
+                    "Write this workout (with GPS route, distance, elevation & calories) to Health Connect. Downstream sync depends on the receiving app."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            statusText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            errorText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val client = hc.clientOrNull()
+                        if (client == null) {
+                            errorText = "Health Connect is not available on this device."
+                        } else if (hc.hasExportPermissions(client)) {
+                            runExport()
+                        } else {
+                            permLauncher.launch(hc.exportPermissions)
+                        }
+                    }
+                },
+                enabled = !exporting,
+            ) {
+                Text(
+                    when {
+                        exporting -> "Exporting…"
+                        alreadyExported -> "Re-export to Health Connect"
+                        else -> "Export to Health Connect"
+                    },
+                )
+            }
+        }
+    }
 }

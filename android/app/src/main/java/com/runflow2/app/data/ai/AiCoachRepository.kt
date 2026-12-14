@@ -20,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -134,6 +135,8 @@ class AiCoachRepository(
     private val client: NetworkClient,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val localAiStore: LocalAiCredentialStore? = null,
+    private val repository: com.runflow2.app.data.repo.RunFlowRepository? = null,
 ) {
 
     private val _streaming = MutableStateFlow(false)
@@ -646,6 +649,156 @@ class AiCoachRepository(
             throw e
         } finally {
             if (activeCall === call) activeCall = null
+        }
+    }
+
+    private fun localScopePrefix(state: LocalAiConfigState): String {
+        val baseHash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("${state.provider.id}|${state.baseUrl}".toByteArray())
+            .take(6)
+            .joinToString("") { "%02x".format(it) }
+        return "local-${state.provider.id}-$baseHash-"
+    }
+
+    /** Returns or creates a provider-scoped local-only session ID (isolated from server sessions and other providers). */
+    suspend fun ensureLocalSession(activityId: String? = null): String {
+        val state = localAiStore?.state() ?: LocalAiConfigState()
+        val prefix = localScopePrefix(state)
+        if (activityId != null) {
+            return "${prefix}act-$activityId"
+        }
+        settings.settingsOnce().localAiSessionId.takeIf { it.startsWith(prefix) }?.let { return it }
+        val fresh = "$prefix${UUID.randomUUID()}"
+        settings.setLocalAiSessionId(fresh)
+        return fresh
+    }
+
+    suspend fun startNewLocalSession(): String {
+        clearError()
+        val state = localAiStore?.state() ?: LocalAiConfigState()
+        val fresh = "${localScopePrefix(state)}${UUID.randomUUID()}"
+        settings.setLocalAiSessionId(fresh)
+        return fresh
+    }
+
+    /**
+     * Streams a reply directly from the user's configured local BYOK AI provider (OpenAI, Gemini,
+     * Anthropic, or OpenAI-compatible) with privacy-minimized on-device context from Room.
+     */
+    fun sendLocal(
+        sessionId: String,
+        text: String,
+        activityId: String? = null,
+    ) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || _streaming.value) return
+        val store = localAiStore ?: run {
+            _error.value = "Local AI provider is not available."
+            return
+        }
+
+        val streamId = streamSequence.incrementAndGet()
+        activeStreamId = streamId
+        activeStream?.cancel()
+        _streaming.value = true
+        _error.value = null
+        _lastFailedPrompt.value = null
+        _toolStatuses.value = emptyList()
+        _thinkingText.value = null
+
+        val now = System.currentTimeMillis()
+        val userId = "local-u-${UUID.randomUUID()}"
+        val assistantId = "local-a-${UUID.randomUUID()}"
+
+        activeStream = scope.launch {
+            var assistantStarted = false
+            try {
+                val creds = store.credentials()
+                if (creds == null) {
+                    _error.value = "Add a local AI API key in Settings to chat without a server."
+                    _lastFailedPrompt.value = trimmed
+                    return@launch
+                }
+
+                // Always scope history strictly to this provider/endpoint sessionId so switching
+                // providers or server vs. local never transmits prior conversations across boundaries.
+                val historyPairs: List<Pair<String, String>> = db.chatDao()
+                    .observeForSession(sessionId)
+                    .first()
+                    .takeLast(16)
+                    .map { it.role to it.content } + ("user" to trimmed)
+
+                db.chatDao().upsert(
+                    ChatMessageEntity(
+                        id = userId,
+                        sessionId = sessionId,
+                        role = "user",
+                        content = trimmed,
+                        createdAt = now,
+                        activityId = activityId,
+                    ),
+                )
+
+                val systemPrompt = repository?.let {
+                    LocalCoachContextBuilder.buildSystemPrompt(it, focusActivityId = activityId)
+                } ?: "You are RunFlow AI Coach. Give concise, practical running and multi-sport coaching advice."
+
+                val reply = StringBuilder()
+                var lastFlushAt = 0L
+                LocalAiClient.streamChat(
+                    creds = creds,
+                    systemPrompt = systemPrompt,
+                    history = historyPairs,
+                ) { token ->
+                    reply.append(token)
+                    assistantStarted = true
+                    val t = System.currentTimeMillis()
+                    if (t - lastFlushAt >= 80L) {
+                        lastFlushAt = t
+                        db.chatDao().upsert(
+                            ChatMessageEntity(
+                                id = assistantId,
+                                sessionId = sessionId,
+                                role = "assistant",
+                                content = reply.toString(),
+                                createdAt = now + 1,
+                                activityId = activityId,
+                            ),
+                        )
+                    }
+                }
+
+                val finalText = reply.toString().trim()
+                if (finalText.isNotEmpty()) {
+                    db.chatDao().upsert(
+                        ChatMessageEntity(
+                            id = assistantId,
+                            sessionId = sessionId,
+                            role = "assistant",
+                            content = finalText,
+                            createdAt = now + 1,
+                            activityId = activityId,
+                        ),
+                    )
+                } else {
+                    _error.value = "No response received from ${creds.provider.displayName}."
+                    _lastFailedPrompt.value = trimmed
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                _error.value = e.message?.take(200) ?: "Could not reach AI provider."
+                _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
+            } catch (_: Throwable) {
+                _error.value = "Local AI request failed."
+                _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
+            } finally {
+                withContext(NonCancellable) {
+                    if (activeStreamId == streamId) {
+                        _streaming.value = false
+                    }
+                }
+            }
         }
     }
 }

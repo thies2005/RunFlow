@@ -385,6 +385,8 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
                 container.repository.saveActivity(entity)
                 s.workoutId?.let { container.repository.completeWorkout(it, entity.id) }
                 controller.lastSavedActivityId = entity.id
+                // Opt-in Health Connect workout export (e.g. so Strava picks up recorded runs).
+                runCatching { container.healthConnect.exportIfEnabled(entity) }
                 // Upload opportunistically; if offline the outbox keeps it queued.
                 com.runflow2.app.data.sync.SyncWorker.syncNow(this, container.activationId)
             }

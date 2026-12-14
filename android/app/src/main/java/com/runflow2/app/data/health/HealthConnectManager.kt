@@ -30,7 +30,7 @@ import java.time.ZoneId
 import kotlin.reflect.KClass
 import kotlin.math.roundToLong
 
-/** Read-only Health Connect integration: pulls runs and daily recovery metrics into the local DB. */
+/** Health Connect integration: reads runs & daily recovery metrics, and optionally exports recorded workouts. */
 class HealthConnectManager(
     private val appContext: Context,
     private val repository: RunFlowRepository,
@@ -61,6 +61,28 @@ class HealthConnectManager(
 
     /** The read permissions the import needs — also the request set in Settings. */
     val permissions = activityPermissions + healthPermissions
+
+    /** Optional write permissions for pushing phone-recorded workouts (e.g. so Strava picks them up). */
+    val exportPermissions = setOf(
+        HealthPermission.getWritePermission(ExerciseSessionRecord::class),
+        HealthPermission.PERMISSION_WRITE_EXERCISE_ROUTE,
+        HealthPermission.getWritePermission(DistanceRecord::class),
+        HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class),
+        HealthPermission.getWritePermission(ElevationGainedRecord::class),
+    )
+
+    suspend fun hasExportPermissions(client: HealthConnectClient): Boolean {
+        val granted = client.permissionController.getGrantedPermissions()
+        return HealthPermission.getWritePermission(ExerciseSessionRecord::class) in granted
+    }
+
+    sealed interface ExportResult {
+        data class Exported(val recordId: String, val includedRoute: Boolean) : ExportResult
+        data object Skipped : ExportResult
+        data object NoPermission : ExportResult
+        data object Unavailable : ExportResult
+        data class Failed(val message: String) : ExportResult
+    }
 
     sealed interface Availability {
         data object Available : Availability
@@ -246,6 +268,7 @@ class HealthConnectManager(
         )
 
         val sessions = readAll(client, ExerciseSessionRecord::class, range)
+            .filter { it.metadata.dataOrigin.packageName != appContext.packageName }
             .filter { mapExerciseType(it.exerciseType) != null }
             .sortedBy { it.startTime }
         if (sessions.isEmpty()) return Triple(0, 0, "no new runs")
@@ -457,6 +480,55 @@ class HealthConnectManager(
         val client = clientOrNull() ?: return false
         return supportsBackgroundRead(client) && HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in client.permissionController.getGrantedPermissions()
     }
+
+    /** Auto-export hook called after saving a newly recorded workout when the setting is enabled. */
+    suspend fun exportIfEnabled(activity: com.runflow2.app.data.db.ActivityEntity): ExportResult {
+        if (!settings.settingsOnce().hcExportWorkoutsEnabled) return ExportResult.Skipped
+        if (!HealthConnectExportMapper.isAutoExportable(activity)) return ExportResult.Skipped
+        return exportActivity(activity)
+    }
+
+    /**
+     * Exports a single local workout (and optional GPS route, distance, elevation, calories) to
+     * Health Connect so Strava and other Health Connect apps can sync it.
+     */
+    suspend fun exportActivity(activity: com.runflow2.app.data.db.ActivityEntity): ExportResult =
+        withContext(Dispatchers.IO) {
+            importMutex.withLock {
+                if (!HealthConnectExportMapper.isManuallyExportable(activity)) {
+                    return@withLock ExportResult.Skipped
+                }
+                val client = clientOrNull() ?: return@withLock ExportResult.Unavailable
+                try {
+                    val granted = client.permissionController.getGrantedPermissions()
+                    if (HealthPermission.getWritePermission(ExerciseSessionRecord::class) !in granted) {
+                        return@withLock ExportResult.NoPermission
+                    }
+                    val built = HealthConnectExportMapper.buildRecords(
+                        activity = activity,
+                        includeRoute = HealthPermission.PERMISSION_WRITE_EXERCISE_ROUTE in granted,
+                        includeDistance = HealthPermission.getWritePermission(DistanceRecord::class) in granted,
+                        includeElevation = HealthPermission.getWritePermission(ElevationGainedRecord::class) in granted,
+                        includeCalories = HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class) in granted,
+                    )
+                    val response = client.insertRecords(built.all)
+                    val sessionId = response.recordIdsList.firstOrNull()
+                        ?: HealthConnectExportMapper.clientRecordIdFor(activity.id, "session")
+                    repository.markActivityHcExported(activity.id, sessionId)
+                    AppLog.i(
+                        TAG,
+                        "exported activity=${activity.id} recordId=$sessionId route=${built.includedRoute} records=${built.all.size}",
+                    )
+                    ExportResult.Exported(recordId = sessionId, includedRoute = built.includedRoute)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    val msg = t.message?.take(120) ?: t.javaClass.simpleName
+                    AppLog.e(TAG, "export failed for ${activity.id}: $msg", t)
+                    ExportResult.Failed(msg)
+                }
+            }
+        }
 
     private fun overlapFraction(recordStart: Instant, recordEnd: Instant, start: Instant, end: Instant): Double {
         val duration = recordEnd.toEpochMilli() - recordStart.toEpochMilli()

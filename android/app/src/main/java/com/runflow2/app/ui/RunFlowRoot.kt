@@ -481,6 +481,7 @@ fun RunFlowRoot(container: AppContainer) {
                         container = container,
                         onBack = { navController.popBackStack() },
                         onLogin = { navController.navigate(Routes.LOGIN) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     )
                 }
 
@@ -490,6 +491,7 @@ fun RunFlowRoot(container: AppContainer) {
                         container = container,
                         onBack = { navController.popBackStack() },
                         onLogin = { navController.navigate(Routes.LOGIN) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         activityId = id,
                     )
                 }

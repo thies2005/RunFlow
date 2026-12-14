@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RunFlow Privacy Policy</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+      line-height: 1.6;
+    }
+    h1, h2 { line-height: 1.25; }
+    h1 { margin-bottom: 4px; }
+    .meta { opacity: 0.7; font-size: 0.92rem; margin-bottom: 24px; }
+    ul { padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <h1>RunFlow Privacy Policy</h1>
+  <p class="meta">Effective date: December 14, 2026 &middot; Package: <code>com.runflow2.app</code></p>
+
+  <p>
+    RunFlow is an open-source, offline-first training application licensed under GPL-3.0-or-later.
+    By default, RunFlow operates completely on your device with <strong>no account, no cloud server,
+    no advertising SDKs, and no third-party analytics or tracking</strong>.
+  </p>
+
+  <h2>1. Data Stored Locally on Your Device</h2>
+  <ul>
+    <li>Athlete profile settings (name, training paces, VDOT, FTP, heart-rate zones, unit preferences).</li>
+    <li>Training plans, structured workouts, recorded or imported activities, GPS routes, splits, and analytics.</li>
+    <li>Daily readiness and wellness entries (resting heart rate, HRV, sleep duration/stages).</li>
+    <li>Cached AI Coach conversations (if you enable a local API key or self-hosted server).</li>
+  </ul>
+  <p>
+    All local data stays in the app's private Android storage. Sensitive credentials (such as an optional
+    Intervals.icu API key or local AI provider API key) are encrypted at rest using Android Keystore
+    (AES-256-GCM) and excluded from local backups.
+  </p>
+
+  <h2>2. Health Connect Data Use</h2>
+  <p>
+    Health Connect integration is strictly opt-in and controlled per category in <em>Settings &rarr; Health Connect</em>.
+    RunFlow's use of information received from Health Connect adheres to the
+    <a href="https://support.google.com/googleplay/android-developer/answer/9888170">Google Play Health Connect Permissions Policy</a>,
+    including the Limited Use requirements.
+  </p>
+  <ul>
+    <li><strong>Read permissions (optional):</strong> Exercise sessions, distance, steps, heart rate, active/total calories, elevation gained, resting heart rate, heart-rate variability (RMSSD), and sleep sessions. Used solely on-device to calculate training load (TRIMP/CTL/ATL/TSB), VDOT, and daily readiness scores.</li>
+    <li><strong>Background &amp; historical read permissions (optional):</strong> Used to keep your local training log and readiness up to date in the background without opening the app manually, and to import prior workout/wellness history when first enabled.</li>
+    <li><strong>Write permissions (optional):</strong> Exercise sessions, exercise GPS routes, distance, elevation gained, and total calories burned. Used only when you enable workout export or tap <em>Export to Health Connect</em> so your phone-recorded workouts can sync to Strava or other Health Connect apps.</li>
+  </ul>
+  <p>
+    Health Connect data is never sold, used for advertising, or sent to any server unless you explicitly
+    configure and enable health upload to your own self-hosted RunFlow server.
+  </p>
+
+  <h2>3. Location &amp; Foreground Services</h2>
+  <p>
+    When you start a workout recording, RunFlow uses device location (<code>ACCESS_FINE_LOCATION</code>)
+    and a foreground service (<code>FOREGROUND_SERVICE_LOCATION</code> / <code>FOREGROUND_SERVICE_SPECIAL_USE</code>)
+    with a persistent notification to track pace, distance, elevation, GPS route, and guided workout intervals
+    while the screen is off. Location is never collected outside an active user-started recording.
+  </p>
+
+  <h2>4. Optional User-Configured External Connections</h2>
+  <p>RunFlow makes zero network requests by default. External transfers happen only if you explicitly configure one of the following:</p>
+  <ul>
+    <li><strong>Intervals.icu Direct Bridge:</strong> Sends planned workouts to your Intervals.icu account and pulls completed activities/wellness directly from <code>intervals.icu</code> using your API key.</li>
+    <li><strong>Local BYOK AI Coach:</strong> Sends your chat prompt and a minimized summary of your non-Health-Connect training metrics (excluding your name and Health Connect-imported records) directly to the AI provider you configure (OpenAI, Google Gemini, Anthropic Claude, or a custom HTTPS endpoint) using your own API key.</li>
+    <li><strong>Self-Hosted RunFlow Server:</strong> Connects only to the HTTPS origin you enter in <em>Settings &rarr; Server connection</em>, with separate opt-in toggles for activities, plans/profile, and health metrics.</li>
+  </ul>
+
+  <h2>5. Data Deletion &amp; Control</h2>
+  <ul>
+    <li>Revoke Health Connect permissions at any time in Android's Health Connect settings or inside RunFlow's Settings screen.</li>
+    <li>Delete individual activities, plans, or clear all local data via Android App Info or by uninstalling RunFlow.</li>
+    <li>Remove saved Intervals.icu or local AI API keys at any time in Settings.</li>
+  </ul>
+
+  <h2>6. Contact</h2>
+  <p>
+    Source code and issue tracker:
+    <a href="https://github.com/thies2005/RunFlow">https://github.com/thies2005/RunFlow</a>.
+  </p>
+</body>
+</html>

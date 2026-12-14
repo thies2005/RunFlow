@@ -772,6 +772,7 @@ class LocalBackupManager(
         put("dirty", JsonPrimitive(a.dirty))
         put("isDemo", JsonPrimitive(a.isDemo))
         a.hcRecordId?.let { put("hcRecordId", JsonPrimitive(it)) }
+        a.hcExportedRecordId?.let { put("hcExportedRecordId", JsonPrimitive(it)) }
         a.hcSourceSnapshotJson?.let { put("hcSourceSnapshotJson", JsonPrimitive(it)) }
         a.intervalsActivityId?.let { put("intervalsActivityId", JsonPrimitive(it)) }
         a.averageWatts?.let { put("averageWatts", JsonPrimitive(it)) }
@@ -824,6 +825,8 @@ class LocalBackupManager(
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
         isDemo = o["isDemo"]?.jsonPrimitive?.boolean ?: false,
         hcRecordId = o["hcRecordId"]?.jsonPrimitive?.contentOrNull,
+        // Never restore device-specific Health Connect export IDs onto another device/install.
+        hcExportedRecordId = null,
         hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.contentOrNull,
         intervalsActivityId = o["intervalsActivityId"]?.jsonPrimitive?.contentOrNull,
         averageWatts = o["averageWatts"]?.jsonPrimitive?.doubleOrNull,

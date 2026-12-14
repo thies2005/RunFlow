@@ -98,11 +98,17 @@ fun AiCoachScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onLogin: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     activityId: String? = null,
 ) {
     val auth by container.authStore.state.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = com.runflow2.app.data.repo.AppSettings())
+    val localAiState by container.localAiStore.stateFlow.collectAsStateWithLifecycle(
+        initialValue = com.runflow2.app.data.ai.LocalAiConfigState(),
+    )
     val connected = settings.connectionEnabled && settings.serverUrl.isNotBlank()
+    val serverReady = auth.loggedIn && connected
+    val useLocalByok = !serverReady && localAiState.configured
     val streaming by container.aiCoach.streaming.collectAsStateWithLifecycle()
     val error by container.aiCoach.error.collectAsStateWithLifecycle()
     val lastFailedPrompt by container.aiCoach.lastFailedPrompt.collectAsStateWithLifecycle()
@@ -125,7 +131,7 @@ fun AiCoachScreen(
     var chatActivity by remember { mutableStateOf<ChatTarget?>(null) }
     var activityResolved by remember(activityId) { mutableStateOf(activityId == null) }
     var activityNoun by remember { mutableStateOf("activity") }
-    LaunchedEffect(activityId) {
+    LaunchedEffect(activityId, useLocalByok) {
         if (activityId == null) {
             chatActivity = null
             activityResolved = true
@@ -134,22 +140,25 @@ fun AiCoachScreen(
         activityResolved = false
         val a = container.repository.activity(activityId)
         activityNoun = com.runflow2.app.core.util.Format.activityNoun(a?.type)
-        chatActivity = a
-            ?.takeIf { it.serverId != null }
-            ?.let { ChatTarget(it.serverId!!, it.name, activityNoun) }
+        chatActivity = when {
+            a == null -> null
+            useLocalByok -> ChatTarget(a.id, a.name, activityNoun)
+            a.serverId != null -> ChatTarget(a.serverId, a.name, activityNoun)
+            else -> null
+        }
         activityResolved = true
     }
 
     val listState = rememberLazyListState()
 
     // Resolve / create the chat session, refresh history, sessions list, and AI settings.
-    LaunchedEffect(auth.loggedIn, connected, activityId, activityResolved, chatActivity?.serverId) {
+    LaunchedEffect(serverReady, useLocalByok, activityId, activityResolved, chatActivity?.serverId) {
         if (!activityResolved) return@LaunchedEffect
         if (activityId != null && chatActivity == null) {
             sessionId = null
             return@LaunchedEffect
         }
-        if (auth.loggedIn && connected) {
+        if (serverReady) {
             loadError = null
             val target = chatActivity
             try {
@@ -172,6 +181,9 @@ fun AiCoachScreen(
             } catch (e: HttpException) {
                 loadError = "Could not open chat (${e.code()})."
             }
+        } else if (useLocalByok) {
+            loadError = null
+            sessionId = container.aiCoach.ensureLocalSession(activityId = chatActivity?.serverId)
         }
     }
 
@@ -184,8 +196,27 @@ fun AiCoachScreen(
         }
     }
 
-    val offline = !auth.loggedIn || !connected
+    val offline = !serverReady && !useLocalByok
     val target = chatActivity
+
+    fun dispatchPrompt(id: String, prompt: String) {
+        if (useLocalByok) {
+            container.aiCoach.sendLocal(
+                sessionId = id,
+                text = prompt,
+                activityId = target?.serverId,
+            )
+        } else {
+            container.aiCoach.send(
+                sessionId = id,
+                text = prompt,
+                activityId = target?.serverId,
+                mode = chatMode,
+                modelOverride = selectedModelId,
+                onSessionReconciled = { sessionId = it },
+            )
+        }
+    }
 
     if (showSessionsSheet && target == null) {
         SessionSwitcherSheet(
@@ -261,13 +292,13 @@ fun AiCoachScreen(
                     }
                 },
                 actions = {
-                    if (target == null) {
+                    if (target == null && !useLocalByok) {
                         IconButton(
                             onClick = {
                                 uiScope.launch { container.aiCoach.refreshSessions() }
                                 showSessionsSheet = true
                             },
-                            enabled = !offline && !streaming && (activityId == null || target != null),
+                            enabled = !offline && !streaming && activityId == null,
                         ) {
                             Icon(Icons.Outlined.History, contentDescription = "Chat history")
                         }
@@ -276,9 +307,14 @@ fun AiCoachScreen(
                         onClick = {
                             if (!streaming && !offline) {
                                 uiScope.launch {
-                                    runCatching { container.aiCoach.newChat(forActivity = target != null) }
-                                        .onSuccess { sessionId = it; loadError = null }
-                                        .onFailure { loadError = "Could not start new chat." }
+                                    if (useLocalByok) {
+                                        sessionId = container.aiCoach.startNewLocalSession()
+                                        loadError = null
+                                    } else {
+                                        runCatching { container.aiCoach.newChat(forActivity = target != null) }
+                                            .onSuccess { sessionId = it; loadError = null }
+                                            .onFailure { loadError = "Could not start new chat." }
+                                    }
                                 }
                             }
                         },
@@ -290,9 +326,10 @@ fun AiCoachScreen(
             )
         },
     ) { padding ->
-        val messagesFlow = remember(offline, target?.serverId, sessionId) {
+        val messagesFlow = remember(offline, useLocalByok, target?.serverId, sessionId) {
             when {
                 offline -> container.aiCoach.observeArchivedMessages()
+                useLocalByok && sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
                 target != null -> container.aiCoach.observeMessagesForActivity(target.serverId)
                 sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
                 else -> kotlinx.coroutines.flow.flowOf(emptyList())
@@ -312,7 +349,10 @@ fun AiCoachScreen(
         ) {
             Box(Modifier.weight(1f)) {
                 when {
-                    !auth.loggedIn -> SignInPlaceholder(onLogin = onLogin)
+                    !serverReady && !useLocalByok -> SignInPlaceholder(
+                        onConfigureLocalKey = onOpenSettings,
+                        onLogin = onLogin,
+                    )
                     !offline && sessionId == null && loadError == null -> CircularProgressIndicator(
                         Modifier.align(Alignment.Center),
                     )
@@ -344,14 +384,7 @@ fun AiCoachScreen(
                                 failedPrompt = lastFailedPrompt,
                                 onRetry = { prompt ->
                                     val id = sessionId ?: return@ErrorRetryBanner
-                                    container.aiCoach.send(
-                                        sessionId = id,
-                                        text = prompt,
-                                        activityId = target?.serverId,
-                                        mode = chatMode,
-                                        modelOverride = selectedModelId,
-                                        onSessionReconciled = { sessionId = it },
-                                    )
+                                    dispatchPrompt(id, prompt)
                                 },
                                 onDismiss = { container.aiCoach.clearError() },
                             )
@@ -393,14 +426,7 @@ fun AiCoachScreen(
                                     failedPrompt = lastFailedPrompt,
                                     onRetry = { prompt ->
                                         val id = sessionId ?: return@ErrorRetryBanner
-                                        container.aiCoach.send(
-                                            sessionId = id,
-                                            text = prompt,
-                                            activityId = target?.serverId,
-                                            mode = chatMode,
-                                            modelOverride = selectedModelId,
-                                            onSessionReconciled = { sessionId = it },
-                                        )
+                                        dispatchPrompt(id, prompt)
                                     },
                                     onDismiss = { container.aiCoach.clearError() },
                                 )
@@ -410,17 +436,19 @@ fun AiCoachScreen(
                 }
             }
 
-            if (auth.loggedIn) {
-                ModeAndModelBar(
-                    mode = chatMode,
-                    onModeChange = { chatMode = it },
-                    availableModels = availableModels,
-                    selectedModelId = selectedModelId,
-                    onSelectModel = { selectedModelId = it },
-                    showModelMenu = showModelMenu,
-                    onShowModelMenu = { showModelMenu = it },
-                    enabled = !offline && !streaming && (activityId == null || target != null),
-                )
+            if (serverReady || useLocalByok) {
+                if (serverReady) {
+                    ModeAndModelBar(
+                        mode = chatMode,
+                        onModeChange = { chatMode = it },
+                        availableModels = availableModels,
+                        selectedModelId = selectedModelId,
+                        onSelectModel = { selectedModelId = it },
+                        showModelMenu = showModelMenu,
+                        onShowModelMenu = { showModelMenu = it },
+                        enabled = !offline && !streaming && (activityId == null || target != null),
+                    )
+                }
 
                 Surface(
                     shape = RoundedCornerShape(28.dp),
@@ -472,14 +500,7 @@ fun AiCoachScreen(
                                     val prompt = input.trim()
                                     if (prompt.isEmpty()) return@FilledIconButton
                                     input = ""
-                                    container.aiCoach.send(
-                                        sessionId = id,
-                                        text = prompt,
-                                        activityId = target?.serverId,
-                                        mode = chatMode,
-                                        modelOverride = selectedModelId,
-                                        onSessionReconciled = { sessionId = it },
-                                    )
+                                    dispatchPrompt(id, prompt)
                                 },
                                 enabled = !offline && input.isNotBlank() && sessionId != null,
                             ) {
@@ -872,21 +893,29 @@ private fun EmptyConversation(modifier: Modifier = Modifier, offlineNote: Boolea
 }
 
 @Composable
-private fun SignInPlaceholder(onLogin: () -> Unit) {
+private fun SignInPlaceholder(
+    onConfigureLocalKey: () -> Unit,
+    onLogin: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxSize()
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        Text("The AI coach needs your account", style = MaterialTheme.typography.titleMedium)
+        Text("Set up AI Coach", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Sign in to chat with a coach that sees your training history, fitness and race goals.",
+            "Add your own OpenAI, Google Gemini, Anthropic Claude, or compatible API key to chat on-device without a server — or connect an optional self-hosted RunFlow server.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        androidx.compose.material3.Button(onClick = onLogin) { Text("Sign in") }
+        androidx.compose.material3.Button(onClick = onConfigureLocalKey) {
+            Text("Add local API key")
+        }
+        TextButton(onClick = onLogin) {
+            Text("Connect self-hosted server")
+        }
     }
 }
 

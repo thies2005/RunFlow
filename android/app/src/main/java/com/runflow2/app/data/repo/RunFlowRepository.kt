@@ -317,6 +317,9 @@ class RunFlowRepository(
 
     suspend fun activity(id: String): ActivityEntity? = activityDao.byId(id)
 
+    suspend fun recentNonHcActivitiesOnce(limit: Int = 10): List<ActivityEntity> =
+        activityDao.recentNonHc(limit.coerceAtLeast(1))
+
     /** Health Connect import lookups (dedupe by record id / start-time window). */
     suspend fun activityByHcRecordId(hcRecordId: String): ActivityEntity? =
         activityDao.byHcRecordId(hcRecordId)
@@ -483,6 +486,10 @@ class RunFlowRepository(
             completeWorkoutWithActivity(workoutId, entityToSave.id)
         }
         return entityToSave
+    }
+
+    suspend fun markActivityHcExported(activityId: String, hcRecordId: String) {
+        activityDao.setHcExportedRecordId(activityId, hcRecordId)
     }
 
     suspend fun deleteActivity(id: String) {

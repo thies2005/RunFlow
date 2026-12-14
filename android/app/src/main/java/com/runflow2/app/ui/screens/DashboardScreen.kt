@@ -175,7 +175,10 @@ fun DashboardScreen(
         }
     }
     val now = remember { System.currentTimeMillis() }
-    val showLoginPrompt = auth.initialized && !loginPromptHidden && LoginPrompt.shouldShow(
+    val showLoginPrompt = auth.initialized &&
+        settings.connectionEnabled &&
+        settings.serverUrl.isNotBlank() &&
+        !loginPromptHidden && LoginPrompt.shouldShow(
         loggedIn = auth.loggedIn,
         dismissed = settings.loginPromptDismissed,
         remindAt = settings.loginPromptRemindAt,

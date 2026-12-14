@@ -36,6 +36,7 @@ jest.mock('@/lib/db', () => ({
         goal: { findFirst: jest.fn() },
         planSnapshot: { findUnique: jest.fn(), update: jest.fn() },
         workout: {
+            count: jest.fn(),
             create: jest.fn(),
             findFirst: jest.fn(),
             findMany: jest.fn(),
@@ -99,6 +100,7 @@ beforeEach(() => {
         targetDuration: 1500,
         targetPace: 300,
     }]);
+    (prisma.workout.count as jest.Mock).mockResolvedValue(1);
     (prisma.workout.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.workout.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.workout.update as jest.Mock).mockResolvedValue({ id: 'w-1' });

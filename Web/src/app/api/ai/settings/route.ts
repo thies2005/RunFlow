@@ -17,7 +17,7 @@ import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders
 
 export const dynamic = 'force-dynamic';
 
-const PRINTABLE_ASCII_RE = /^[\x21-\x7E\s,;]+$/;
+const PRINTABLE_ASCII_RE = /^[\x21-\x7E]+$/;
 
 const aiSettingsUpdateSchema = z.object({
     aiEnabled: z.boolean().optional(),
@@ -174,7 +174,8 @@ export async function PUT(request: NextRequest) {
         // Only update API key if provided (encrypt it)
         if (body.customApiKey !== undefined) {
             if (body.customApiKey) {
-                updateData.customApiKey = encryptToken(body.customApiKey);
+                const trimmedKey = body.customApiKey.trim();
+                updateData.customApiKey = encryptToken(trimmedKey);
                 updateData.customBaseUrl = body.customBaseUrl;
                 updateData.customModel = body.customModel;
             } else {

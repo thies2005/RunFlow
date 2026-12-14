@@ -59,4 +59,21 @@ class LocalWorkoutProposalParserTest {
         val md = "```workout\n[$entries]\n```"
         assertEquals(LocalWorkoutProposalParser.MAX_LOCAL_OPERATIONS, LocalWorkoutProposalParser.parseOperations(md).size)
     }
+
+    @Test
+    fun parsesModifyWithPaceOnlyAndDecimalDurationMin() {
+        val md = """
+            ```workout
+            [
+              {"action":"modify","workoutId":"wk-1","paceSecPerKm":270},
+              {"action":"reduce","workoutId":"wk-2","durationMin":45.5}
+            ]
+            ```
+        """.trimIndent()
+
+        val ops = LocalWorkoutProposalParser.parseOperations(md)
+        assertEquals(2, ops.size)
+        assertEquals(270, ops[0].paceSecPerKm)
+        assertEquals(2730, ops[1].targetDurationSec)
+    }
 }

@@ -156,6 +156,7 @@ object LocalWorkoutProposalParser {
         val targetDurationSec = obj.int("targetDurationSec")?.takeIf { it in 60..86_400 }
             ?: obj.int("targetDuration")?.takeIf { it in 60..86_400 }
             ?: obj.int("durationMin")?.takeIf { it in 1..1440 }?.let { it * 60 }
+            ?: obj.dbl("durationMin")?.takeIf { it.isFinite() && it in 1.0..1440.0 }?.let { (it * 60.0).toInt() }
         val paceSecPerKm = obj.int("paceSecPerKm")?.takeIf { it in 60..3600 }
 
         return when (action) {
@@ -187,13 +188,24 @@ object LocalWorkoutProposalParser {
             }
             "reduce", "modify" -> {
                 if (workoutId == null) return null
-                if (scheduledDate == null && distanceKm == null && targetDurationSec == null && name == null && workoutType == null) {
+                if (
+                    scheduledDate == null &&
+                    distanceKm == null &&
+                    targetDurationSec == null &&
+                    name == null &&
+                    workoutType == null &&
+                    paceSecPerKm == null &&
+                    phase == null
+                ) {
                     return null
                 }
                 val parts = buildList {
                     scheduledDate?.let { add("date $it") }
+                    workoutType?.let { add(it.label) }
+                    phase?.let { add(it.name) }
                     distanceKm?.let { add("${"%.1f".format(it)} km") }
                     targetDurationSec?.let { add("${it / 60} min") }
+                    paceSecPerKm?.let { add("${it / 60}:${"%02d".format(it % 60)}/km") }
                     name?.let { add(it) }
                 }
                 ParsedLocalOp(

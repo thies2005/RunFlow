@@ -339,7 +339,6 @@ object HealthConnectMapping {
                 componentScoresJson = null,
             )
         }
-        if (existing.manuallyEdited) return existing
         var changed = false
         var restingHr = existing.restingHr
         var sourceRhr = existing.sourceRhr
@@ -351,17 +350,24 @@ object HealthConnectMapping {
         var lightMinutes = existing.lightMinutes
         var sourceSleep = existing.sourceSleep
 
-        if (newRhr != null && existing.sourceRhr != "manual" && newRhr != existing.restingHr) {
+        val rhrLocked = existing.sourceRhr == "manual" ||
+            (existing.manuallyEdited && existing.restingHr != null && existing.sourceRhr != "hc")
+        val hrvLocked = existing.sourceHrv == "manual" ||
+            (existing.manuallyEdited && existing.hrvMs != null && existing.sourceHrv != "hc")
+        val sleepLocked = existing.sourceSleep == "manual" ||
+            (existing.manuallyEdited && existing.sleepMinutes != null && existing.sourceSleep != "hc")
+
+        if (newRhr != null && !rhrLocked && newRhr != existing.restingHr) {
             restingHr = newRhr
             sourceRhr = "hc"
             changed = true
         }
-        if (hrv != null && existing.sourceHrv != "manual" && hrv != existing.hrvMs) {
+        if (hrv != null && !hrvLocked && hrv != existing.hrvMs) {
             hrvMs = hrv
             sourceHrv = "hc"
             changed = true
         }
-        if (sleep != null && existing.sourceSleep != "manual" && sleep != existing.sleepAggregate()) {
+        if (sleep != null && !sleepLocked && sleep != existing.sleepAggregate()) {
             sleepMinutes = sleep.sleepMinutes
             deepMinutes = sleep.deepMinutes
             remMinutes = sleep.remMinutes

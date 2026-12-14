@@ -771,6 +771,7 @@ class AiCoachRepository(
             var assistantStarted = false
             var effectiveSessionId = sessionId
             var insertedUserRow = false
+            val reply = StringBuilder()
             try {
                 val creds = store.credentials()
                 if (creds == null) {
@@ -819,7 +820,6 @@ class AiCoachRepository(
                     LocalCoachContextBuilder.buildSystemPrompt(it, focusActivityId = activityId)
                 } ?: "You are RunFlow AI Coach. Give concise, practical running and multi-sport coaching advice."
 
-                val reply = StringBuilder()
                 var lastFlushAt = 0L
                 LocalAiClient.streamChat(
                     creds = creds,
@@ -956,7 +956,21 @@ class AiCoachRepository(
                 return PlanChangeActionResult.Error("A training plan cannot exceed ${LocalWorkoutProposalParser.MAX_WORKOUTS_PER_GOAL} workouts.")
             }
         }
+        // Pre-validate all target workouts belong to this plan before mutating anything.
+        for (op in parsedOps) {
+            if (op.action != "add") {
+                val workoutId = op.workoutId
+                    ?: return PlanChangeActionResult.Error("Missing workoutId for ${op.action} operation.")
+                val existing = db.workoutDao().byId(workoutId)
+                    ?: return PlanChangeActionResult.Conflict("Workout $workoutId is no longer in this plan.")
+                if (existing.goalId != goalId) {
+                    return PlanChangeActionResult.Error("Workout does not belong to the active plan.")
+                }
+            }
+        }
         return try {
+            // Single batch snapshot so undoLastEdit reverts the entire proposal atomically.
+            repo.snapshotGoalForBatch(goalId)
             for (op in parsedOps) {
                 when (op.action) {
                     "add" -> {
@@ -969,37 +983,45 @@ class AiCoachRepository(
                             distanceKm = op.distanceKm,
                             paceSecPerKm = op.paceSecPerKm,
                             phase = op.phase ?: com.runflow2.app.domain.model.PlanPhase.BASE,
+                            targetDurationSec = op.targetDurationSec,
+                            takeSnapshot = false,
                         )
                     }
                     "move" -> {
+                        val existing = db.workoutDao().byId(op.workoutId!!)
+                            ?: return PlanChangeActionResult.Conflict("Workout ${op.workoutId} is no longer in this plan.")
                         val date = java.time.LocalDate.parse(op.scheduledDate!!)
-                        repo.moveWorkout(op.workoutId!!, date)
+                        val moved = existing.copy(
+                            scheduledDate = com.runflow2.app.core.util.Format.epochMillis(date),
+                        )
+                        repo.saveWorkout(moved, changeSchedule = true, takeSnapshot = false)
                     }
                     "modify", "reduce" -> {
                         val existing = db.workoutDao().byId(op.workoutId!!)
                             ?: return PlanChangeActionResult.Conflict("Workout ${op.workoutId} is no longer in this plan.")
-                        if (existing.goalId != goalId) {
-                            return PlanChangeActionResult.Error("Workout does not belong to the active plan.")
-                        }
-                        if (op.scheduledDate != null) {
-                            repo.moveWorkout(existing.id, java.time.LocalDate.parse(op.scheduledDate))
-                        }
-                        val latest = db.workoutDao().byId(existing.id) ?: existing
-                        val updated = latest.copy(
-                            workoutType = op.workoutType?.name ?: latest.workoutType,
-                            phase = op.phase?.name ?: latest.phase,
-                            customName = op.name ?: latest.customName,
-                            description = op.name ?: latest.description,
-                            targetDistanceKm = op.distanceKm ?: latest.targetDistanceKm,
-                            targetDurationSec = op.targetDurationSec ?: latest.targetDurationSec,
-                            targetPaceSecPerKm = op.paceSecPerKm ?: latest.targetPaceSecPerKm,
+                        val nextDateMillis = op.scheduledDate?.let {
+                            com.runflow2.app.core.util.Format.epochMillis(java.time.LocalDate.parse(it))
+                        } ?: existing.scheduledDate
+                        val updated = existing.copy(
+                            scheduledDate = nextDateMillis,
+                            workoutType = op.workoutType?.name ?: existing.workoutType,
+                            phase = op.phase?.name ?: existing.phase,
+                            customName = op.name ?: existing.customName,
+                            description = op.name ?: existing.description,
+                            targetDistanceKm = op.distanceKm ?: existing.targetDistanceKm,
+                            targetDurationSec = op.targetDurationSec ?: existing.targetDurationSec,
+                            targetPaceSecPerKm = op.paceSecPerKm ?: existing.targetPaceSecPerKm,
                         )
-                        db.workoutDao().upsert(updated)
+                        repo.saveWorkout(
+                            updated,
+                            changeSchedule = op.scheduledDate != null,
+                            takeSnapshot = false,
+                        )
                     }
                     "delete" -> {
                         val existing = db.workoutDao().byId(op.workoutId!!)
                         if (existing != null && existing.goalId == goalId) {
-                            repo.deleteWorkout(existing.id)
+                            repo.deleteWorkout(existing.id, takeSnapshot = false)
                         }
                     }
                 }

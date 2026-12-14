@@ -213,7 +213,7 @@ Reply ONLY with "HISTORY_QUERY" or "NORMAL".`;
 }
 
 const MEAL_LOG_INTENT_RE = /\b(log|track|add|record|ate|eaten|eat|had|breakfast|lunch|dinner|snack|meal|calories|kcal|protein|carbs|macros|food)\b/i;
-const WATER_LOG_INTENT_RE = /\b(log|track|add|record|drank|drink|water|hydrat|fluid|liters?|litres?|ml|oz|glasses?|bottles?)\b/i;
+const WATER_LOG_INTENT_RE = /\b(log|track|add|record|drank|drink|water|hydrat\w*|fluid|liters?|litres?|ml|oz|glasses?|bottles?)\b/i;
 
 function hasExplicitNutritionLogIntent(userMessage: string, kind: 'meal' | 'water'): boolean {
     if (typeof userMessage !== 'string' || userMessage.trim().length === 0) return false;
@@ -753,7 +753,8 @@ export async function executeAiChatPipeline({
                                 sessionId!,
                                 fullResponse,
                                 clientLocalDate,
-                                Boolean(settingsAccess?.accessNutritionLogs)
+                                Boolean(settingsAccess?.accessNutritionLogs),
+                                message
                             );
 
                             await prisma.chatMessage.create({

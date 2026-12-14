@@ -903,9 +903,17 @@ class RunFlowRepository(
         )
     }
 
-    suspend fun saveWorkout(w: WorkoutEntity) {
-        snapshotGoal(w.goalId)
-        persistWorkoutEdit(w)
+    internal suspend fun snapshotGoalForBatch(goalId: String) {
+        snapshotGoal(goalId)
+    }
+
+    suspend fun saveWorkout(
+        w: WorkoutEntity,
+        changeSchedule: Boolean = false,
+        takeSnapshot: Boolean = true,
+    ) {
+        if (takeSnapshot) snapshotGoal(w.goalId)
+        persistWorkoutEdit(w, changeSchedule = changeSchedule)
     }
 
     /**
@@ -1114,8 +1122,10 @@ class RunFlowRepository(
         paceSecPerKm: Int? = null,
         phase: PlanPhase,
         structuredStepsJson: String? = null,
+        targetDurationSec: Int? = null,
+        takeSnapshot: Boolean = true,
     ): String {
-        snapshotGoal(goalId)
+        if (takeSnapshot) snapshotGoal(goalId)
         val goal = goalDao.byId(goalId)
         val id = UUID.randomUUID().toString()
         val entity = WorkoutEntity(
@@ -1129,7 +1139,7 @@ class RunFlowRepository(
             description = name?.takeIf { it.isNotBlank() } ?: workoutType.label,
             targetDistanceKm = distanceKm,
             targetPaceSecPerKm = paceSecPerKm,
-            targetDurationSec = null,
+            targetDurationSec = targetDurationSec,
             customName = name?.takeIf { it.isNotBlank() },
             structuredStepsJson = structuredStepsJson,
         )
@@ -1162,12 +1172,12 @@ class RunFlowRepository(
      * local row (the next pull confirms). Cancel unsent creates and retain
      * attempted creates so sync can delete a workout whose response was lost.
      */
-    suspend fun deleteWorkout(id: String) {
+    suspend fun deleteWorkout(id: String, takeSnapshot: Boolean = true) {
         var removedGoalId: String? = null
         val removed = db.withTransaction {
             val w = workoutDao.byId(id) ?: return@withTransaction false
             if (workoutMoves.hasActiveEdit(id)) return@withTransaction false
-            snapshotGoal(w.goalId)
+            if (takeSnapshot) snapshotGoal(w.goalId)
             val goal = goalDao.byId(w.goalId)
             if (goal != null && !goal.isLocalOnly && authStore.state.value.loggedIn) queueWorkoutRemoval(w)
             workoutDao.delete(id)

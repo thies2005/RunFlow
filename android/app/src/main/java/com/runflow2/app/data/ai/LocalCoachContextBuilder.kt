@@ -37,7 +37,7 @@ object LocalCoachContextBuilder {
         sb.appendLine("You are running in local on-device BYOK mode. Health Connect records are excluded for privacy.")
         sb.appendLine("When the athlete explicitly asks to add, move, modify, reduce, or delete workouts on their active plan, include a fenced ```workout JSON array block (max 14 operations) using exact workout IDs from the schedule below. The app will show a confirmation card before applying any change:")
         sb.appendLine("```workout")
-        sb.appendLine("[{"action":"add","scheduledDate":"YYYY-MM-DD","workoutType":"EASY|LONG_RUN|TEMPO|INTERVALS|RECOVERY|RIDE|SWIM|STRENGTH","name":"Short title","distanceKm":10.0,"durationMin":55}]")
+        sb.appendLine("""[{"action":"add","scheduledDate":"YYYY-MM-DD","workoutType":"EASY|LONG_RUN|TEMPO|INTERVALS|RECOVERY|RIDE|SWIM|STRENGTH","name":"Short title","distanceKm":10.0,"durationMin":55}]""")
         sb.appendLine("```")
         sb.appendLine("Valid actions: add (requires scheduledDate), move (requires workoutId, scheduledDate), modify/reduce (requires workoutId + fields to change), delete (requires workoutId).")
         sb.appendLine()

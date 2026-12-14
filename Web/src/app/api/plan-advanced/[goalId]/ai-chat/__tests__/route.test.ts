@@ -4,13 +4,13 @@
 
 import { NextRequest } from 'next/server';
 import { POST } from '../route';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { checkPlanBuilderEligibility } from '@/lib/ai/routing';
 import { checkRateLimitAsync } from '@/lib/rateLimit';
 import { reserveUsageSlot } from '@/lib/ai';
 
-jest.mock('@/auth', () => ({ auth: jest.fn() }));
+jest.mock('@/lib/mobile/auth', () => ({ getAuthenticatedUser: jest.fn() }));
 jest.mock('@/lib/db', () => ({
     prisma: {
         goal: { findFirst: jest.fn() },
@@ -40,7 +40,7 @@ jest.mock('@/lib/logging/logger', () => ({
 describe('POST /api/plan-advanced/[goalId]/ai-chat size bounds (RF-31, NV-04)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        (auth as jest.Mock).mockResolvedValue({ user: { id: 'u1' } });
+        (getAuthenticatedUser as jest.Mock).mockResolvedValue({ id: 'u1', authMethod: 'session' });
         (checkPlanBuilderEligibility as jest.Mock).mockResolvedValue({ canUsePlanBuilder: true });
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
     });

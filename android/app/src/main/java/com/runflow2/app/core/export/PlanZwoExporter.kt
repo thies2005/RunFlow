@@ -112,11 +112,31 @@ object PlanZwoExporter {
         is Duration.LapPress -> 300
     }
 
+    private fun powerFractionFromLabel(zoneLabel: String): Double? {
+        val label = zoneLabel.trim().uppercase(Locale.US)
+        if (label.isEmpty()) return null
+        Regex("(\\d+(?:\\.\\d+)?)\\s*%").find(label)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { pct ->
+            if (pct.isFinite() && pct > 0.0) return pct / 100.0
+        }
+        return when {
+            label.startsWith("Z1") || label.contains("RECOVERY") -> 0.50
+            label.startsWith("Z2") || label.contains("ENDURANCE") -> 0.65
+            label.startsWith("Z3") || label.contains("TEMPO") -> 0.82
+            label.startsWith("Z4") || label.contains("THRESHOLD") || label.contains("SWEET SPOT") || label == "SS" -> 0.97
+            label.startsWith("Z5") || label.contains("VO2") -> 1.12
+            label.startsWith("Z6") || label.contains("ANAEROBIC") -> 1.35
+            label.startsWith("Z7") || label.contains("NEUROMUSCULAR") || label.contains("SPRINT") -> 1.75
+            else -> null
+        }
+    }
+
     private fun powerFraction(target: Target?, ftpWatts: Int): Double = when (target) {
         is Target.Power -> when {
             target.ftpPercent != null && target.ftpPercent > 0.0 -> target.ftpPercent / 100.0
             target.minWatts != null && target.maxWatts != null -> ((target.minWatts + target.maxWatts) / 2.0) / ftpWatts
             target.minWatts != null -> target.minWatts / ftpWatts
+            target.maxWatts != null -> target.maxWatts / ftpWatts
+            !target.zoneLabel.isNullOrBlank() -> powerFractionFromLabel(target.zoneLabel) ?: 0.65
             else -> 0.65
         }
         is Target.Rpe -> (target.value.coerceIn(1.0, 10.0) * 0.10)

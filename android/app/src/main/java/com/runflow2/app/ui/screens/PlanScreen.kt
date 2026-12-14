@@ -437,6 +437,11 @@ fun PlanScreen(
                             is WorkoutMoveState.Failed -> ListItem(
                                 headlineContent = { Text("Workout move could not sync") },
                                 supportingContent = { Text(state.message) },
+                                trailingContent = {
+                                    TextButton(onClick = { scope.launch { container.repository.dismissFailedWorkoutMove(state.workoutId) } }) {
+                                        Text("Dismiss")
+                                    }
+                                },
                             )
                         }
                     }

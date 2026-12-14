@@ -201,7 +201,7 @@ class LocalBackupManager(
     fun prepareImport(content: String): PreparedBackup {
         val root = json.parseToJsonElement(content).jsonObject
 
-        val format = root["format"]?.jsonPrimitive?.content
+        val format = root["format"]?.jsonPrimitive?.contentOrNull
         if (format != "runflow-backup") {
             throw IllegalArgumentException("Unsupported backup format: $format")
         }
@@ -222,7 +222,7 @@ class LocalBackupManager(
         // they are left out instead of failing the whole restore. Files that
         // do not state a scope predate targeted snapshots and are kept whole.
         val snapshotElements = root["planSnapshots"]?.jsonArray.orEmpty().filter { element ->
-            val scope = runCatching { element.jsonObject["scope"]?.jsonPrimitive?.content }.getOrNull()
+            val scope = runCatching { element.jsonObject["scope"]?.jsonPrimitive?.contentOrNull }.getOrNull()
             scope == null || scope == PlanSnapshotEntity.WHOLE_PLAN
         }
 
@@ -251,8 +251,8 @@ class LocalBackupManager(
                 role = o.getValue("role").jsonPrimitive.content,
                 content = o.getValue("content").jsonPrimitive.content,
                 createdAt = o.getValue("createdAt").jsonPrimitive.long,
-                activityId = o["activityId"]?.jsonPrimitive?.contentOrNull,
-                cardsJson = o["cardsJson"]?.jsonPrimitive?.contentOrNull)
+                activityId = o["activityId"]?.jsonPrimitive?.contentOrNullOrNull,
+                cardsJson = o["cardsJson"]?.jsonPrimitive?.contentOrNullOrNull)
         }
         fun unique(values: List<String>) = values.all { it.isNotBlank() } && values.distinct().size == values.size
         require(profiles.size <= 1 && profiles.all { it.id == 1 }) { "Invalid profile" }
@@ -299,8 +299,8 @@ class LocalBackupManager(
         val crossTraining = analytics?.getValue("includeCrossTraining")?.jsonPrimitive?.boolean
         val myWhoosh = analytics?.getValue("matchToMyWhoosh")?.jsonPrimitive?.boolean
         val correction = analytics?.getValue("effectiveVo2maxCorrection")?.jsonPrimitive?.double
-        val loadMetric = analytics?.getValue("primaryLoadMetric")?.jsonPrimitive?.content
-        val effortMode = analytics?.getValue("effortCardMode")?.jsonPrimitive?.content
+        val loadMetric = analytics?.getValue("primaryLoadMetric")?.jsonPrimitive?.contentOrNull
+        val effortMode = analytics?.getValue("effortCardMode")?.jsonPrimitive?.contentOrNull
         require(ftp == null || ftp >= 0) { "Invalid FTP" }
         require(correction == null || (correction.isFinite() && correction > 0)) { "Invalid calibration" }
 
@@ -561,9 +561,9 @@ class LocalBackupManager(
 
     private fun mapJsonToProfile(o: JsonObject): ProfileEntity = ProfileEntity(
         id = o["id"]?.jsonPrimitive?.int ?: 1,
-        name = o["name"]?.jsonPrimitive?.content ?: "RunFlow Athlete",
-        email = o["email"]?.jsonPrimitive?.content ?: "",
-        sex = o["sex"]?.jsonPrimitive?.content ?: "MALE",
+        name = o["name"]?.jsonPrimitive?.contentOrNull ?: "RunFlow Athlete",
+        email = o["email"]?.jsonPrimitive?.contentOrNull ?: "",
+        sex = o["sex"]?.jsonPrimitive?.contentOrNull ?: "MALE",
         birthYear = o["birthYear"]?.jsonPrimitive?.int ?: 1995,
         weightKg = o["weightKg"]?.jsonPrimitive?.double ?: 72.0,
         heightCm = o["heightCm"]?.jsonPrimitive?.double ?: 178.0,
@@ -621,9 +621,9 @@ class LocalBackupManager(
     }
 
     private fun mapJsonToGoal(o: JsonObject): GoalEntity = GoalEntity(
-        id = o["id"]?.jsonPrimitive?.content ?: "",
-        name = o["name"]?.jsonPrimitive?.content ?: "",
-        raceType = sanitizeRaceType(o["raceType"]?.jsonPrimitive?.content),
+        id = o["id"]?.jsonPrimitive?.contentOrNull ?: "",
+        name = o["name"]?.jsonPrimitive?.contentOrNull ?: "",
+        raceType = sanitizeRaceType(o["raceType"]?.jsonPrimitive?.contentOrNull),
         raceDate = o["raceDate"]?.jsonPrimitive?.long ?: 0L,
         targetTimeSec = o["targetTimeSec"]?.jsonPrimitive?.intOrNull,
         weeklyKmGoal = o["weeklyKmGoal"]?.jsonPrimitive?.double ?: 0.0,
@@ -632,7 +632,7 @@ class LocalBackupManager(
         strengthPerWeek = o["strengthPerWeek"]?.jsonPrimitive?.int ?: 0,
         longRunDay = o["longRunDay"]?.jsonPrimitive?.int ?: 7,
         workoutDay = o["workoutDay"]?.jsonPrimitive?.int ?: 2,
-        restDays = o["restDays"]?.jsonPrimitive?.content ?: "",
+        restDays = o["restDays"]?.jsonPrimitive?.contentOrNull ?: "",
         taperWeeks = o["taperWeeks"]?.jsonPrimitive?.int ?: 0,
         vdotAtCreation = o["vdotAtCreation"]?.jsonPrimitive?.doubleOrNull,
         isActive = o["isActive"]?.jsonPrimitive?.boolean ?: false,
@@ -643,16 +643,16 @@ class LocalBackupManager(
         planStartDate = o["planStartDate"]?.jsonPrimitive?.longOrNull,
         isLocalOnly = o["isLocalOnly"]?.jsonPrimitive?.boolean ?: true,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
-        creationMode = o["creationMode"]?.jsonPrimitive?.content,
-        guidanceLevel = o["guidanceLevel"]?.jsonPrimitive?.content,
+        creationMode = o["creationMode"]?.jsonPrimitive?.contentOrNull,
+        guidanceLevel = o["guidanceLevel"]?.jsonPrimitive?.contentOrNull,
         ftpAtCreation = o["ftpAtCreation"]?.jsonPrimitive?.intOrNull,
         swimCssAtCreation = o["swimCssAtCreation"]?.jsonPrimitive?.intOrNull,
-        phaseBlocksJson = o["phaseBlocksJson"]?.jsonPrimitive?.contentOrNull,
+        phaseBlocksJson = o["phaseBlocksJson"]?.jsonPrimitive?.contentOrNullOrNull,
         planRevision = o["planRevision"]?.jsonPrimitive?.intOrNull,
-        raceDateLocal = o["raceDateLocal"]?.jsonPrimitive?.contentOrNull,
-        raceDateSource = o["raceDateSource"]?.jsonPrimitive?.contentOrNull,
-        planStartDateLocal = o["planStartDateLocal"]?.jsonPrimitive?.contentOrNull,
-        planStartDateSource = o["planStartDateSource"]?.jsonPrimitive?.contentOrNull,
+        raceDateLocal = o["raceDateLocal"]?.jsonPrimitive?.contentOrNullOrNull,
+        raceDateSource = o["raceDateSource"]?.jsonPrimitive?.contentOrNullOrNull,
+        planStartDateLocal = o["planStartDateLocal"]?.jsonPrimitive?.contentOrNullOrNull,
+        planStartDateSource = o["planStartDateSource"]?.jsonPrimitive?.contentOrNullOrNull,
         requireWorkoutRevisions = o["requireWorkoutRevisions"]?.jsonPrimitive?.booleanOrNull ?: false,
         revisionedMoveAvailable = o["revisionedMoveAvailable"]?.jsonPrimitive?.booleanOrNull ?: false,
     )
@@ -700,30 +700,30 @@ class LocalBackupManager(
     }
 
     private fun mapJsonToWorkout(o: JsonObject): WorkoutEntity = WorkoutEntity(
-        id = o["id"]?.jsonPrimitive?.content ?: "",
-        goalId = o["goalId"]?.jsonPrimitive?.content ?: "",
+        id = o["id"]?.jsonPrimitive?.contentOrNull ?: "",
+        goalId = o["goalId"]?.jsonPrimitive?.contentOrNull ?: "",
         scheduledDate = o["scheduledDate"]?.jsonPrimitive?.long ?: 0L,
-        workoutType = o["workoutType"]?.jsonPrimitive?.content ?: "EASY",
-        phase = o["phase"]?.jsonPrimitive?.content ?: "BASE",
-        description = o["description"]?.jsonPrimitive?.content ?: "",
+        workoutType = o["workoutType"]?.jsonPrimitive?.contentOrNull ?: "EASY",
+        phase = o["phase"]?.jsonPrimitive?.contentOrNull ?: "BASE",
+        description = o["description"]?.jsonPrimitive?.contentOrNull ?: "",
         targetDistanceKm = o["targetDistanceKm"]?.jsonPrimitive?.doubleOrNull,
         targetPaceSecPerKm = o["targetPaceSecPerKm"]?.jsonPrimitive?.intOrNull,
         targetDurationSec = o["targetDurationSec"]?.jsonPrimitive?.intOrNull,
         isCompleted = o["isCompleted"]?.jsonPrimitive?.boolean ?: false,
         completedAt = o["completedAt"]?.jsonPrimitive?.longOrNull,
-        activityId = o["activityId"]?.jsonPrimitive?.content,
+        activityId = o["activityId"]?.jsonPrimitive?.contentOrNull,
         sortIndex = o["sortIndex"]?.jsonPrimitive?.int ?: 0,
         isDemo = o["isDemo"]?.jsonPrimitive?.boolean ?: false,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
-        structuredStepsJson = o["structuredStepsJson"]?.jsonPrimitive?.content,
-        customName = o["customName"]?.jsonPrimitive?.content,
+        structuredStepsJson = o["structuredStepsJson"]?.jsonPrimitive?.contentOrNull,
+        customName = o["customName"]?.jsonPrimitive?.contentOrNull,
         targetHrZone = o["targetHrZone"]?.jsonPrimitive?.intOrNull,
         targetHrMinBpm = o["targetHrMinBpm"]?.jsonPrimitive?.intOrNull,
         targetHrMaxBpm = o["targetHrMaxBpm"]?.jsonPrimitive?.intOrNull,
         targetPaceMinSecPerKm = o["targetPaceMinSecPerKm"]?.jsonPrimitive?.doubleOrNull,
         targetPaceMaxSecPerKm = o["targetPaceMaxSecPerKm"]?.jsonPrimitive?.doubleOrNull,
-        webWorkoutType = o["webWorkoutType"]?.jsonPrimitive?.content,
-        webPhase = o["webPhase"]?.jsonPrimitive?.content,
+        webWorkoutType = o["webWorkoutType"]?.jsonPrimitive?.contentOrNull,
+        webPhase = o["webPhase"]?.jsonPrimitive?.contentOrNull,
         targetPowerWatts = o["targetPowerWatts"]?.jsonPrimitive?.intOrNull,
         targetPowerMinWatts = o["targetPowerMinWatts"]?.jsonPrimitive?.intOrNull,
         targetPowerMaxWatts = o["targetPowerMaxWatts"]?.jsonPrimitive?.intOrNull,
@@ -732,13 +732,13 @@ class LocalBackupManager(
         targetCadenceRpm = o["targetCadenceRpm"]?.jsonPrimitive?.intOrNull,
         targetRpe = o["targetRpe"]?.jsonPrimitive?.intOrNull,
         plannedTss = o["plannedTss"]?.jsonPrimitive?.doubleOrNull,
-        sport = o["sport"]?.jsonPrimitive?.content ?: "RUN",
-        suggestedActivityId = o["suggestedActivityId"]?.jsonPrimitive?.contentOrNull,
-        dismissedActivityId = o["dismissedActivityId"]?.jsonPrimitive?.contentOrNull,
-        adaptationType = o["adaptationType"]?.jsonPrimitive?.contentOrNull,
+        sport = o["sport"]?.jsonPrimitive?.contentOrNull ?: "RUN",
+        suggestedActivityId = o["suggestedActivityId"]?.jsonPrimitive?.contentOrNullOrNull,
+        dismissedActivityId = o["dismissedActivityId"]?.jsonPrimitive?.contentOrNullOrNull,
+        adaptationType = o["adaptationType"]?.jsonPrimitive?.contentOrNullOrNull,
         revision = o["revision"]?.jsonPrimitive?.intOrNull,
-        scheduledDateLocal = o["scheduledDateLocal"]?.jsonPrimitive?.contentOrNull,
-        scheduledDateSource = o["scheduledDateSource"]?.jsonPrimitive?.contentOrNull,
+        scheduledDateLocal = o["scheduledDateLocal"]?.jsonPrimitive?.contentOrNullOrNull,
+        scheduledDateSource = o["scheduledDateSource"]?.jsonPrimitive?.contentOrNullOrNull,
     )
 
     private fun mapActivityToJson(a: ActivityEntity): JsonObject = buildJsonObject {
@@ -794,9 +794,9 @@ class LocalBackupManager(
     }
 
     private fun mapJsonToActivity(o: JsonObject): ActivityEntity = ActivityEntity(
-        id = o["id"]?.jsonPrimitive?.content ?: "",
-        name = o["name"]?.jsonPrimitive?.content ?: "",
-        type = o["type"]?.jsonPrimitive?.content ?: "RUN",
+        id = o["id"]?.jsonPrimitive?.contentOrNull ?: "",
+        name = o["name"]?.jsonPrimitive?.contentOrNull ?: "",
+        type = o["type"]?.jsonPrimitive?.contentOrNull ?: "RUN",
         startDate = o["startDate"]?.jsonPrimitive?.long ?: 0L,
         distanceMeters = o["distanceMeters"]?.jsonPrimitive?.double ?: 0.0,
         movingTimeSec = o["movingTimeSec"]?.jsonPrimitive?.int ?: 0,
@@ -806,7 +806,7 @@ class LocalBackupManager(
         totalElevation = o["totalElevation"]?.jsonPrimitive?.double ?: 0.0,
         calories = o["calories"]?.jsonPrimitive?.intOrNull,
         trimp = o["trimp"]?.jsonPrimitive?.double ?: 0.0,
-        trainingType = o["trainingType"]?.jsonPrimitive?.content,
+        trainingType = o["trainingType"]?.jsonPrimitive?.contentOrNull,
         hrZone1Sec = o["hrZone1Sec"]?.jsonPrimitive?.int ?: 0,
         hrZone2Sec = o["hrZone2Sec"]?.jsonPrimitive?.int ?: 0,
         hrZone3Sec = o["hrZone3Sec"]?.jsonPrimitive?.int ?: 0,
@@ -815,17 +815,17 @@ class LocalBackupManager(
         hrZone6Sec = o["hrZone6Sec"]?.jsonPrimitive?.int ?: 0,
         hrZone7Sec = o["hrZone7Sec"]?.jsonPrimitive?.int ?: 0,
         estimatedVdot = o["estimatedVdot"]?.jsonPrimitive?.doubleOrNull,
-        routeJson = o["routeJson"]?.jsonPrimitive?.content,
-        lapsJson = o["lapsJson"]?.jsonPrimitive?.content,
-        streamsJson = o["streamsJson"]?.jsonPrimitive?.content,
-        notes = o["notes"]?.jsonPrimitive?.content,
-        serverId = o["serverId"]?.jsonPrimitive?.content,
+        routeJson = o["routeJson"]?.jsonPrimitive?.contentOrNull,
+        lapsJson = o["lapsJson"]?.jsonPrimitive?.contentOrNull,
+        streamsJson = o["streamsJson"]?.jsonPrimitive?.contentOrNull,
+        notes = o["notes"]?.jsonPrimitive?.contentOrNull,
+        serverId = o["serverId"]?.jsonPrimitive?.contentOrNull,
         updatedAt = o["updatedAt"]?.jsonPrimitive?.long ?: 0L,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
         isDemo = o["isDemo"]?.jsonPrimitive?.boolean ?: false,
-        hcRecordId = o["hcRecordId"]?.jsonPrimitive?.contentOrNull,
-        hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.contentOrNull,
-        intervalsActivityId = o["intervalsActivityId"]?.jsonPrimitive?.contentOrNull,
+        hcRecordId = o["hcRecordId"]?.jsonPrimitive?.contentOrNullOrNull,
+        hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.contentOrNullOrNull,
+        intervalsActivityId = o["intervalsActivityId"]?.jsonPrimitive?.contentOrNullOrNull,
         averageWatts = o["averageWatts"]?.jsonPrimitive?.doubleOrNull,
         weightedAverageWatts = o["weightedAverageWatts"]?.jsonPrimitive?.doubleOrNull,
         maxWatts = o["maxWatts"]?.jsonPrimitive?.doubleOrNull,
@@ -870,7 +870,7 @@ class LocalBackupManager(
     }
 
     private fun mapJsonToDailyEntry(o: JsonObject): DailyEntryEntity = DailyEntryEntity(
-        date = o["date"]?.jsonPrimitive?.content ?: "",
+        date = o["date"]?.jsonPrimitive?.contentOrNull ?: "",
         restingHr = o["restingHr"]?.jsonPrimitive?.intOrNull,
         hrvMs = o["hrvMs"]?.jsonPrimitive?.doubleOrNull,
         sleepMinutes = o["sleepMinutes"]?.jsonPrimitive?.intOrNull,
@@ -880,17 +880,17 @@ class LocalBackupManager(
         exhaustionLevel = o["exhaustionLevel"]?.jsonPrimitive?.intOrNull,
         muscleSoreness = o["muscleSoreness"]?.jsonPrimitive?.intOrNull,
         stressLevel = o["stressLevel"]?.jsonPrimitive?.intOrNull,
-        note = o["note"]?.jsonPrimitive?.content,
-        sourceRhr = o["sourceRhr"]?.jsonPrimitive?.content,
-        sourceHrv = o["sourceHrv"]?.jsonPrimitive?.content,
-        sourceSleep = o["sourceSleep"]?.jsonPrimitive?.content,
+        note = o["note"]?.jsonPrimitive?.contentOrNull,
+        sourceRhr = o["sourceRhr"]?.jsonPrimitive?.contentOrNull,
+        sourceHrv = o["sourceHrv"]?.jsonPrimitive?.contentOrNull,
+        sourceSleep = o["sourceSleep"]?.jsonPrimitive?.contentOrNull,
         manuallyEdited = o["manuallyEdited"]?.jsonPrimitive?.boolean ?: false,
         updatedAt = o["updatedAt"]?.jsonPrimitive?.long ?: 0L,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
         score = o["score"]?.jsonPrimitive?.doubleOrNull,
-        state = o["state"]?.jsonPrimitive?.content,
-        confidence = o["confidence"]?.jsonPrimitive?.content,
-        componentScoresJson = o["componentScoresJson"]?.jsonPrimitive?.content,
+        state = o["state"]?.jsonPrimitive?.contentOrNull,
+        confidence = o["confidence"]?.jsonPrimitive?.contentOrNull,
+        componentScoresJson = o["componentScoresJson"]?.jsonPrimitive?.contentOrNull,
     )
 
     private fun mapPlanSnapshotToJson(s: PlanSnapshotEntity): JsonObject = buildJsonObject {
@@ -902,8 +902,8 @@ class LocalBackupManager(
 
     private fun mapJsonToPlanSnapshot(o: JsonObject): PlanSnapshotEntity = PlanSnapshotEntity(
         id = o["id"]?.jsonPrimitive?.long ?: 0L,
-        goalId = o["goalId"]?.jsonPrimitive?.content ?: "",
+        goalId = o["goalId"]?.jsonPrimitive?.contentOrNull ?: "",
         createdAtEpochMs = o["createdAtEpochMs"]?.jsonPrimitive?.long ?: 0L,
-        workoutsJson = o["workoutsJson"]?.jsonPrimitive?.content ?: "[]",
+        workoutsJson = o["workoutsJson"]?.jsonPrimitive?.contentOrNull ?: "[]",
     )
 }

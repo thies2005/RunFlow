@@ -52,6 +52,7 @@ data class GpsSample(
 class LocationFilter(
     private val sigmaA: Double = SIGMA_A_MPS2,
     private val outEmaAlpha: Double = OUT_EMA_ALPHA,
+    private val speedCeilingMps: Double = SPEED_CEILING_MPS,
 ) {
 
     companion object {
@@ -97,10 +98,20 @@ class LocationFilter(
         private const val WARMUP_ACCURACY_M = 10.0f
         private const val WARMUP_SAMPLES = 5
 
-        fun forMode(mode: GpsSmoothingMode): LocationFilter = when (mode) {
-            GpsSmoothingMode.LOW -> LocationFilter(sigmaA = SIGMA_A_LOW_MPS2, outEmaAlpha = OUT_EMA_ALPHA_LOW)
-            GpsSmoothingMode.HIGH -> LocationFilter(sigmaA = SIGMA_A_MPS2, outEmaAlpha = OUT_EMA_ALPHA)
-            GpsSmoothingMode.OFF -> LocationFilter()
+        private const val RIDE_SPEED_CEILING_MPS = 33.0
+
+        fun speedCeilingForSport(sportType: String): Double = when (sportType.uppercase()) {
+            "RIDE", "CYCLING", "BIKE", "VIRTUAL_RIDE", "GRAVEL_RIDE", "MOUNTAIN_BIKE" -> RIDE_SPEED_CEILING_MPS
+            else -> SPEED_CEILING_MPS
+        }
+
+        fun forMode(mode: GpsSmoothingMode, sportType: String = "RUN"): LocationFilter {
+            val ceiling = speedCeilingForSport(sportType)
+            return when (mode) {
+                GpsSmoothingMode.LOW -> LocationFilter(sigmaA = SIGMA_A_LOW_MPS2, outEmaAlpha = OUT_EMA_ALPHA_LOW, speedCeilingMps = ceiling)
+                GpsSmoothingMode.HIGH -> LocationFilter(sigmaA = SIGMA_A_MPS2, outEmaAlpha = OUT_EMA_ALPHA, speedCeilingMps = ceiling)
+                GpsSmoothingMode.OFF -> LocationFilter(speedCeilingMps = ceiling)
+            }
         }
     }
 
@@ -157,7 +168,7 @@ class LocationFilter(
         // can never look like a speed spike.
         val d = hypot(x - lastAcceptedX, y - lastAcceptedY)
         val jumpLimitM = max(SPIKE_MIN_JUMP_M, SPIKE_ACCURACY_FACTOR * acc)
-        val speedAnomaly = d / dt > SPEED_CEILING_MPS && d > SPIKE_ACCURACY_FACTOR * acc
+        val speedAnomaly = d / dt > speedCeilingMps && d > SPIKE_ACCURACY_FACTOR * acc
         if (d > jumpLimitM || speedAnomaly) {
             val recovering = acc < RECOVERY_ACCURACY_FACTOR * lastAccuracy &&
                 residualWithinPrediction(x, y, dt, acc.toDouble())

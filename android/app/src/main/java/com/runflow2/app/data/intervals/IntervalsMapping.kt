@@ -602,6 +602,7 @@ object IntervalsMapping {
                         }
                         t.minWatts != null -> return "${formatNum(t.minWatts)}w"
                         t.maxWatts != null -> return "${formatNum(t.maxWatts)}w"
+                        !t.zoneLabel.isNullOrBlank() -> resolvePowerZoneLabelToIntervals(t.zoneLabel)?.let { return it }
                     }
                 }
                 return when (step.kind.lowercase()) {

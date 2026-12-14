@@ -172,9 +172,10 @@ object BestEffortsEngine {
             return findMeanMaximalPower(wattsStream, durationsSec)
         }
 
-        // Resample onto 1-second grid up to total duration
-        val totalDuration = timeStream.last() - timeStream.first()
-        if (totalDuration <= 0) return emptyList()
+        // Resample onto 1-second grid up to total duration (capped at 24h to prevent OOM on corrupt timestamps)
+        val rawDuration = timeStream.last() - timeStream.first()
+        if (rawDuration <= 0) return emptyList()
+        val totalDuration = minOf(rawDuration, 86_400)
 
         val grid = DoubleArray(totalDuration + 1)
         var streamIdx = 0
@@ -185,7 +186,13 @@ object BestEffortsEngine {
             while (streamIdx < timeStream.size - 1 && timeStream[streamIdx + 1] <= t) {
                 streamIdx++
             }
-            grid[sec] = wattsStream[streamIdx].coerceAtLeast(0.0)
+            val nextGap = if (streamIdx < timeStream.size - 1) timeStream[streamIdx + 1] - timeStream[streamIdx] else 0
+            grid[sec] = if (nextGap > 5 && t > timeStream[streamIdx]) {
+                0.0
+            } else {
+                val w = wattsStream[streamIdx]
+                if (w.isNaN() || !w.isFinite() || w < 0.0) 0.0 else w
+            }
         }
 
         return findMeanMaximalPower(grid.toList(), durationsSec)

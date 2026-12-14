@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
 
         const goal = await prisma.goal.findFirst({
             where: { id: goalId, userId: user.id, deletedAt: null },
-            select: { id: true },
+            select: { id: true, requireWorkoutRevisions: true },
         });
 
         if (!goal) {
@@ -75,7 +75,6 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         const tgtEnd = new Date(tgtStart.getTime() + 7 * 24 * 60 * 60 * 1000 - 1);
 
         // Snapshot before copy
-        await createSnapshot(goalId, 'Auto-snapshot before copy week', 'copy_week');
 
         // Fetch source workouts (capped to <= 28 per operation)
         const sourceWorkouts = await prisma.workout.findMany({
@@ -110,6 +109,8 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
             if (lockedGoal.requireWorkoutRevisions) {
                 throw new WorkoutRevisionRequiredError();
             }
+
+            await createSnapshot(goalId, 'Auto-snapshot before copy week', 'copy_week', tx);
 
             if (overwrite) {
                 await tx.workout.deleteMany({

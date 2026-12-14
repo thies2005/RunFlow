@@ -185,6 +185,12 @@ internal class WorkoutMoves(
     suspend fun hasOptimisticDate(workoutId: String): Boolean =
         queue.pendingFor(MOVE, workoutId).isNotEmpty() || queue.pendingFor(REVIEW, workoutId).isNotEmpty()
 
+    suspend fun dismissFailed(workoutId: String) {
+        db.withTransaction {
+            queue.allForType(FAILED).filter { it.localId == workoutId }.forEach { queue.markCompleted(it.id) }
+        }
+    }
+
     suspend fun move(workoutId: String, date: LocalDate): WorkoutMoveResult {
         val goalId = workouts.byId(workoutId)?.goalId ?: return changed
         return requestMove(goalId, workoutId, date, confirmLegacyDate = false)
@@ -514,10 +520,10 @@ internal class WorkoutMoves(
                 ))
             }
         }
-        queue.pendingFor(FAILED, item.localId).forEach { queue.markCompleted(it.id) }
+        queue.allForType(FAILED).filter { it.localId == item.localId }.forEach { queue.markCompleted(it.id) }
         queue.insert(item.copy(
             id = 0, entityType = FAILED, payloadJson = Api.json.encodeToString(Intent(goalId, date, message = message)),
-            retryCount = 0, lastAttemptAt = null, idempotencyKey = null,
+            retryCount = 0, lastAttemptAt = null, idempotencyKey = null, dead = true,
         ))
         queue.markCompleted(item.id)
         queue.pendingFor(WAITING_UNDO, item.localId).filter { it.snapshotId == item.snapshotId }
@@ -531,7 +537,7 @@ internal class WorkoutMoves(
         base: WorkoutMoveRevisions,
         undoServerId: String?,
     ): WorkoutMoveResult.Saved {
-        queue.pendingFor(FAILED, workout.id).forEach { queue.markCompleted(it.id) }
+        queue.allForType(FAILED).filter { it.localId == workout.id }.forEach { queue.markCompleted(it.id) }
         val key = UUID.randomUUID().toString()
         val snapshot = insertSnapshot(workout, base, base, date, account.userId, key)
         val body = buildJsonObject {

@@ -824,9 +824,14 @@ fun SettingsScreen(
 
                 LaunchedEffect(availability) {
                     hc.clientOrNull()?.let { client ->
-                        grantedPermissions = client.permissionController.getGrantedPermissions()
-                        optionalPermissions = hc.optionalPermissions(client)
-                        if (grantedPermissions.any { it in hc.permissions }) container.settings.observeHealthConnectGrant()
+                        val granted = hc.grantedPermissionsOrNull(client)
+                        if (granted != null) {
+                            grantedPermissions = granted
+                            if (granted.any { it in hc.permissions }) container.settings.observeHealthConnectGrant()
+                        } else {
+                            importError = "Could not check Health Connect permissions."
+                        }
+                        optionalPermissions = hc.optionalPermissionsOrEmpty(client)
                     }
                 }
 
@@ -834,7 +839,7 @@ fun SettingsScreen(
                     androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
                 ) { granted ->
                     scope.launch {
-                        val all = hc.clientOrNull()?.permissionController?.getGrantedPermissions() ?: granted
+                        val all = hc.clientOrNull()?.let { hc.grantedPermissionsOrNull(it) } ?: granted
                         grantedPermissions = all
                         if (all.any { it in hc.permissions }) container.settings.observeHealthConnectGrant()
                         when (pendingCategory) {
@@ -856,6 +861,15 @@ fun SettingsScreen(
                         }
                         importError = if (required != null && required !in all) "Access was not granted for this category." else null
                         pendingCategory = ""
+                    }
+                }
+
+                fun launchHcPermissions(category: String, perms: Set<String>) {
+                    pendingCategory = category
+                    importError = null
+                    runCatching { permissionLauncher.launch(perms) }.onFailure {
+                        pendingCategory = ""
+                        importError = "Could not open Health Connect permissions."
                     }
                 }
 
@@ -934,7 +948,7 @@ fun SettingsScreen(
                         enabled = !hcUnavailable,
                         onChecked = { on ->
                             if (!on) scope.launch { container.settings.setHealthConnectImportEnabled(false) }
-                            else { pendingCategory = "runs"; permissionLauncher.launch(hc.activityPermissions) }
+                            else launchHcPermissions("runs", hc.activityPermissions)
                         },
                     )
                     if (settings.healthConnectImportEnabled && exercisePermission !in grantedPermissions && !hcUnavailable) {
@@ -948,7 +962,7 @@ fun SettingsScreen(
                         enabled = !hcUnavailable,
                         onChecked = { on ->
                             if (!on) scope.launch { container.settings.setHcExportWorkoutsEnabled(false) }
-                            else { pendingCategory = "export"; permissionLauncher.launch(hc.exportPermissions) }
+                            else launchHcPermissions("export", hc.exportPermissions)
                         },
                     )
                     if (settings.hcExportWorkoutsEnabled && writeExercisePermission !in grantedPermissions && !hcUnavailable) {
@@ -962,7 +976,7 @@ fun SettingsScreen(
                         enabled = !hcUnavailable,
                         onChecked = { on ->
                             if (!on) scope.launch { container.settings.setHcRestingHrEnabled(false) }
-                            else { pendingCategory = "rhr"; permissionLauncher.launch(setOf(rhrPermission)) }
+                            else launchHcPermissions("rhr", setOf(rhrPermission))
                         },
                     )
                     SwitchRow(
@@ -972,7 +986,7 @@ fun SettingsScreen(
                         enabled = !hcUnavailable,
                         onChecked = { on ->
                             if (!on) scope.launch { container.settings.setHcHrvEnabled(false) }
-                            else { pendingCategory = "hrv"; permissionLauncher.launch(setOf(hrvPermission)) }
+                            else launchHcPermissions("hrv", setOf(hrvPermission))
                         },
                     )
                     SwitchRow(
@@ -982,13 +996,13 @@ fun SettingsScreen(
                         enabled = !hcUnavailable,
                         onChecked = { on ->
                             if (!on) scope.launch { container.settings.setHcSleepEnabled(false) }
-                            else { pendingCategory = "sleep"; permissionLauncher.launch(setOf(sleepPermission)) }
+                            else launchHcPermissions("sleep", setOf(sleepPermission))
                         },
                     )
                     if (backgroundPermission in optionalPermissions) {
                         Text(if (backgroundPermission in grantedPermissions) "Background access granted" else "Background access is off; manual import is available.", style = MaterialTheme.typography.bodySmall)
                         if (backgroundPermission !in grantedPermissions) OutlinedButton(onClick = {
-                            pendingCategory = "background"; permissionLauncher.launch(setOf(backgroundPermission))
+                            launchHcPermissions("background", setOf(backgroundPermission))
                         }) { Text("Allow background import") }
                     } else if (!hcUnavailable) {
                         Text("Background import is unavailable on this device; use Import now.", style = MaterialTheme.typography.bodySmall)
@@ -996,7 +1010,7 @@ fun SettingsScreen(
                     if (historyPermission in optionalPermissions) {
                         Text(if (historyPermission in grantedPermissions) "Full history access granted" else "Older history requires additional access.", style = MaterialTheme.typography.bodySmall)
                         if (historyPermission !in grantedPermissions) OutlinedButton(onClick = {
-                            pendingCategory = "history"; permissionLauncher.launch(setOf(historyPermission))
+                            launchHcPermissions("history", setOf(historyPermission))
                         }) { Text("Allow older history") }
                     }
                     OutlinedButton(
@@ -1162,37 +1176,41 @@ fun SettingsScreen(
                             statusMsg = null
                             errorMsg = null
                             scope.launch {
-                                val normalizedBase = runCatching {
-                                    com.runflow2.app.data.ai.LocalAiClient.normalizeBaseUrl(
+                                try {
+                                    val validKey = com.runflow2.app.data.ai.LocalAiClient.validateApiKey(key)
+                                    val normalizedBase = com.runflow2.app.data.ai.LocalAiClient.normalizeBaseUrl(
                                         if (selectedProvider == com.runflow2.app.data.ai.LocalAiProvider.OPENAI_COMPATIBLE) baseUrlInput
                                         else selectedProvider.defaultBaseUrl,
                                     )
-                                }.getOrElse { e ->
-                                    errorMsg = e.message ?: "Invalid base URL."
+                                    val creds = com.runflow2.app.data.ai.LocalAiCredentials(
+                                        provider = selectedProvider,
+                                        apiKey = validKey,
+                                        model = modelInput.trim().ifBlank { selectedProvider.defaultModel },
+                                        baseUrl = normalizedBase,
+                                    )
+                                    com.runflow2.app.data.ai.LocalAiClient.testConnection(creds)
+                                        .onSuccess {
+                                            container.localAiStore.saveConfig(
+                                                provider = creds.provider,
+                                                apiKey = creds.apiKey,
+                                                model = creds.model,
+                                                baseUrl = creds.baseUrl,
+                                            )
+                                            apiKeyInput = ""
+                                            statusMsg = "Connected & saved (${creds.provider.displayName} · ${creds.model})."
+                                        }
+                                        .onFailure { e ->
+                                            errorMsg = com.runflow2.app.data.ai.LocalAiClient.sanitizeErrorMessage(e)
+                                        }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: IllegalArgumentException) {
+                                    errorMsg = com.runflow2.app.data.ai.LocalAiClient.sanitizeErrorMessage(e)
+                                } catch (_: Throwable) {
+                                    errorMsg = "Could not save API key securely on this device."
+                                } finally {
                                     busy = false
-                                    return@launch
                                 }
-                                val creds = com.runflow2.app.data.ai.LocalAiCredentials(
-                                    provider = selectedProvider,
-                                    apiKey = key,
-                                    model = modelInput.trim().ifBlank { selectedProvider.defaultModel },
-                                    baseUrl = normalizedBase,
-                                )
-                                com.runflow2.app.data.ai.LocalAiClient.testConnection(creds)
-                                    .onSuccess {
-                                        container.localAiStore.saveConfig(
-                                            provider = creds.provider,
-                                            apiKey = creds.apiKey,
-                                            model = creds.model,
-                                            baseUrl = creds.baseUrl,
-                                        )
-                                        apiKeyInput = ""
-                                        statusMsg = "Connected & saved (${creds.provider.displayName} · ${creds.model})."
-                                    }
-                                    .onFailure { e ->
-                                        errorMsg = e.message ?: "Connection test failed."
-                                    }
-                                busy = false
                             }
                         },
                         enabled = !busy && apiKeyInput.isNotBlank(),
@@ -1205,10 +1223,16 @@ fun SettingsScreen(
                             onClick = {
                                 if (busy) return@OutlinedButton
                                 scope.launch {
-                                    container.localAiStore.clear()
-                                    apiKeyInput = ""
-                                    statusMsg = "Local AI key removed."
-                                    errorMsg = null
+                                    try {
+                                        container.localAiStore.clear()
+                                        apiKeyInput = ""
+                                        statusMsg = "Local AI key removed."
+                                        errorMsg = null
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Throwable) {
+                                        errorMsg = "Could not remove local AI key."
+                                    }
                                 }
                             },
                             enabled = !busy,

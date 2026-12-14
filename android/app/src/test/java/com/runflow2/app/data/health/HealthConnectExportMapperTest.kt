@@ -5,6 +5,9 @@ import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import com.runflow2.app.data.db.ActivityEntity
+import com.runflow2.app.data.net.Api
+import com.runflow2.app.recording.GeoPt
+import com.runflow2.app.recording.StreamCapture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -156,5 +159,74 @@ class HealthConnectExportMapperTest {
         )
         assertTrue(built.includedRoute)
         assertTrue(built.session.endTime.isAfter(built.session.startTime.plusSeconds(1200)))
+    }
+
+    @Test
+    fun `buildExerciseRoute prefers streamsJson latlng over larger routeJson and preserves timestamps and altitudes`() {
+        val t0 = 1_765_000_000_000L
+        val points = (0 until 2500).map { idx ->
+            // Insert a 600s pause gap halfway through
+            val elapsedSec = if (idx < 1250) idx.toLong() else idx.toLong() + 600L
+            GeoPt(
+                lat = 50.90 + idx * 0.00001,
+                lng = 6.95 + idx * 0.00001,
+                ele = 50.0 + (idx % 100) * 0.5,
+                t = t0 + elapsedSec * 1000L,
+                speed = 3.2,
+            )
+        }
+        val streams = StreamCapture.build(points)!!
+        assertTrue(streams.latlng!!.size < points.size)
+        val streamsJson = Api.json.encodeToString(com.runflow2.app.data.net.ActivityStreamsDto.serializer(), streams)
+        val routeJson = points.joinToString(prefix = "[", postfix = "]") { "[${it.lat},${it.lng}]" }
+
+        val start = Instant.ofEpochMilli(t0)
+        val elapsedSec = HealthConnectExportMapper.computeElapsedSeconds(2500, streamsJson)
+        val end = start.plusSeconds(elapsedSec)
+        val route = HealthConnectExportMapper.buildExerciseRoute(
+            routeJson = routeJson,
+            streamsJson = streamsJson,
+            start = start,
+            end = end,
+        )
+
+        assertNotNull(route)
+        assertEquals(streams.latlng!!.size, route!!.route.size)
+        val expectedTimes = streams.time!!
+        val expectedAlts = streams.altitude!!
+        val expectedLatLng = streams.latlng!!
+        for (i in route.route.indices) {
+            assertEquals(expectedLatLng[i][0], route.route[i].latitude, 1e-7)
+            assertEquals(expectedLatLng[i][1], route.route[i].longitude, 1e-7)
+            assertEquals(start.plusMillis((expectedTimes[i] * 1000.0).toLong()), route.route[i].time)
+            assertEquals(expectedAlts[i], route.route[i].altitude!!.inMeters, 1e-3)
+        }
+    }
+
+    @Test
+    fun `buildRecords uses monotonically increasing clientRecordVersion for re-exports`() {
+        val a = sampleActivity().copy(updatedAt = 1_000L)
+        val first = HealthConnectExportMapper.buildRecords(
+            activity = a,
+            includeRoute = false,
+            includeDistance = true,
+            includeElevation = false,
+            includeCalories = false,
+            zoneId = ZoneOffset.UTC,
+            exportTimestampMs = 1_765_000_000_000L,
+        )
+        val second = HealthConnectExportMapper.buildRecords(
+            activity = a,
+            includeRoute = true,
+            includeDistance = true,
+            includeElevation = false,
+            includeCalories = false,
+            zoneId = ZoneOffset.UTC,
+            exportTimestampMs = 1_765_000_060_000L,
+        )
+        assertEquals(1_765_000_000_000L, first.session.metadata.clientRecordVersion)
+        assertEquals(1_765_000_060_000L, second.session.metadata.clientRecordVersion)
+        assertTrue(second.session.metadata.clientRecordVersion > first.session.metadata.clientRecordVersion)
+        assertEquals(1_765_000_060_000L, second.extras.first().metadata.clientRecordVersion)
     }
 }

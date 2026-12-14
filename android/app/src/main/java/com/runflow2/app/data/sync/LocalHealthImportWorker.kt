@@ -18,11 +18,17 @@ class LocalHealthImportWorker(context: Context, params: WorkerParameters) : Coro
         val health = container.healthConnect
         return try {
             container.runWorkspaceTask {
-                if (!health.canReadInBackground()) return@runWorkspaceTask Result.success()
-                when (health.importIfEnabled()) {
-                    is HealthConnectManager.ImportResult.Failed -> Result.retry()
-                    else -> Result.success()
+                val importOutcome = if (health.canReadInBackground()) {
+                    when (health.importIfEnabled()) {
+                        is HealthConnectManager.ImportResult.Failed -> Result.retry()
+                        else -> Result.success()
+                    }
+                } else {
+                    Result.success()
                 }
+                runCatching { health.retryPendingAutoExports() }
+                    .onFailure { if (it is CancellationException) throw it }
+                importOutcome
             }
         } catch (e: CancellationException) {
             throw e

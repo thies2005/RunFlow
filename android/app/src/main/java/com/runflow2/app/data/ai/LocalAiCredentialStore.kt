@@ -5,9 +5,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.runflow2.app.data.net.TokenCipher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.localAiCredDataStore by preferencesDataStore(name = "runflow_local_ai_creds")
 
@@ -80,11 +83,11 @@ class LocalAiCredentialStore(
     private val kModel = stringPreferencesKey("${prefix}model")
     private val kBaseUrl = stringPreferencesKey("${prefix}base_url")
 
-    val stateFlow: Flow<LocalAiConfigState> = context.localAiCredDataStore.data.map { prefs ->
-        decodeState(prefs)
-    }
+    val stateFlow: Flow<LocalAiConfigState> = context.localAiCredDataStore.data
+        .map { prefs -> decodeState(prefs) }
+        .flowOn(Dispatchers.IO)
 
-    suspend fun state(): LocalAiConfigState {
+    suspend fun state(): LocalAiConfigState = withContext(Dispatchers.IO) {
         val prefs = context.localAiCredDataStore.data.first()
         val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() }
         if (encKey != null) {
@@ -92,16 +95,16 @@ class LocalAiCredentialStore(
                 is TokenCipher.DecryptResult.Success -> {
                     if (res.plaintext.isBlank()) {
                         clear()
-                        return LocalAiConfigState(configured = false)
+                        return@withContext LocalAiConfigState(configured = false)
                     }
                 }
                 is TokenCipher.DecryptResult.PermanentlyInvalid -> {
                     clear()
-                    return LocalAiConfigState(configured = false)
+                    return@withContext LocalAiConfigState(configured = false)
                 }
                 is TokenCipher.DecryptResult.TransientError -> {
                     val provider = LocalAiProvider.fromId(prefs[kProvider])
-                    return LocalAiConfigState(
+                    return@withContext LocalAiConfigState(
                         configured = false,
                         provider = provider,
                         model = prefs[kModel]?.takeIf { it.isNotBlank() } ?: provider.defaultModel,
@@ -111,7 +114,7 @@ class LocalAiCredentialStore(
                 }
             }
         }
-        return decodeState(prefs)
+        decodeState(prefs)
     }
 
     private fun decodeState(prefs: androidx.datastore.preferences.core.Preferences): LocalAiConfigState {
@@ -135,24 +138,24 @@ class LocalAiCredentialStore(
         )
     }
 
-    suspend fun credentials(): LocalAiCredentials? {
+    suspend fun credentials(): LocalAiCredentials? = withContext(Dispatchers.IO) {
         val prefs = context.localAiCredDataStore.data.first()
-        val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return null
+        val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return@withContext null
         val key = when (val res = cipher.decryptResult(encKey)) {
             is TokenCipher.DecryptResult.Success -> res.plaintext.takeIf { it.isNotBlank() } ?: run {
                 clear()
-                return null
+                return@withContext null
             }
             is TokenCipher.DecryptResult.PermanentlyInvalid -> {
                 clear()
-                return null
+                return@withContext null
             }
-            is TokenCipher.DecryptResult.TransientError -> return null
+            is TokenCipher.DecryptResult.TransientError -> return@withContext null
         }
         val provider = LocalAiProvider.fromId(prefs[kProvider])
         val model = prefs[kModel]?.takeIf { it.isNotBlank() } ?: provider.defaultModel
         val baseUrl = prefs[kBaseUrl]?.takeIf { it.isNotBlank() } ?: provider.defaultBaseUrl
-        return LocalAiCredentials(
+        LocalAiCredentials(
             provider = provider,
             apiKey = key,
             model = model,
@@ -165,9 +168,10 @@ class LocalAiCredentialStore(
         apiKey: String,
         model: String,
         baseUrl: String = "",
-    ) {
+    ) = withContext(Dispatchers.IO) {
         val trimmedKey = apiKey.trim()
         require(trimmedKey.isNotEmpty()) { "API key is required." }
+        LocalAiClient.validateApiKey(trimmedKey)
         val normalizedBase = LocalAiClient.normalizeBaseUrl(
             if (provider == LocalAiProvider.OPENAI_COMPATIBLE && baseUrl.isNotBlank()) baseUrl
             else provider.defaultBaseUrl,
@@ -180,14 +184,16 @@ class LocalAiCredentialStore(
             p[kModel] = effectiveModel
             p[kBaseUrl] = normalizedBase
         }
+        Unit
     }
 
-    suspend fun clear() {
+    suspend fun clear() = withContext(Dispatchers.IO) {
         context.localAiCredDataStore.edit { p ->
             p.remove(kProvider)
             p.remove(kApiKey)
             p.remove(kModel)
             p.remove(kBaseUrl)
         }
+        Unit
     }
 }

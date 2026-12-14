@@ -108,7 +108,7 @@ fun AiCoachScreen(
     )
     val connected = settings.connectionEnabled && settings.serverUrl.isNotBlank()
     val serverReady = auth.loggedIn && connected
-    val useLocalByok = !serverReady && localAiState.configured
+    val aiAvailable = serverReady || localAiState.configured
     val streaming by container.aiCoach.streaming.collectAsStateWithLifecycle()
     val error by container.aiCoach.error.collectAsStateWithLifecycle()
     val lastFailedPrompt by container.aiCoach.lastFailedPrompt.collectAsStateWithLifecycle()
@@ -131,36 +131,62 @@ fun AiCoachScreen(
     var chatActivity by remember { mutableStateOf<ChatTarget?>(null) }
     var activityResolved by remember(activityId) { mutableStateOf(activityId == null) }
     var activityNoun by remember { mutableStateOf("activity") }
-    LaunchedEffect(activityId, useLocalByok) {
+    var activityUnavailableReason by remember(activityId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(activityId, serverReady, localAiState.configured) {
         if (activityId == null) {
             chatActivity = null
+            activityUnavailableReason = null
             activityResolved = true
             return@LaunchedEffect
         }
         activityResolved = false
+        sessionId = null
         val a = container.repository.activity(activityId)
         activityNoun = com.runflow2.app.core.util.Format.activityNoun(a?.type)
         chatActivity = when {
             a == null -> null
-            useLocalByok -> ChatTarget(a.id, a.name, activityNoun)
-            a.serverId != null -> ChatTarget(a.serverId, a.name, activityNoun)
+            serverReady && a.serverId != null -> ChatTarget(a.serverId, a.name, activityNoun, isLocal = false)
+            localAiState.configured && a.hcRecordId.isNullOrBlank() && !a.isDemo ->
+                ChatTarget(a.id, a.name, activityNoun, isLocal = true)
             else -> null
+        }
+        activityUnavailableReason = when {
+            chatActivity != null -> null
+            a == null -> "This $activityNoun is no longer available."
+            !a.hcRecordId.isNullOrBlank() && localAiState.configured ->
+                "Health Connect-imported activities aren't sent to third-party local AI providers."
+            else -> "Once the activity reaches your account you can discuss it here."
         }
         activityResolved = true
     }
 
+    val target = chatActivity
+    val useLocalByok = if (activityId != null) target?.isLocal == true else (!serverReady && localAiState.configured)
+    val useServer = if (activityId != null) (target != null && !target.isLocal && serverReady) else serverReady
+    val offline = !useServer && !useLocalByok
+
     val listState = rememberLazyListState()
 
     // Resolve / create the chat session, refresh history, sessions list, and AI settings.
-    LaunchedEffect(serverReady, useLocalByok, activityId, activityResolved, chatActivity?.serverId) {
+    // Keyed on provider/endpoint/sign-in mode so switching boundaries immediately clears stale sessionId.
+    LaunchedEffect(
+        useServer,
+        useLocalByok,
+        auth.loggedIn,
+        settings.serverUrl,
+        localAiState.configured,
+        localAiState.provider,
+        localAiState.baseUrl,
+        activityId,
+        activityResolved,
+        target?.serverId,
+        target?.isLocal,
+    ) {
+        sessionId = null
+        loadError = null
         if (!activityResolved) return@LaunchedEffect
-        if (activityId != null && chatActivity == null) {
-            sessionId = null
-            return@LaunchedEffect
-        }
-        if (serverReady) {
-            loadError = null
-            val target = chatActivity
+        if (activityId != null && target == null) return@LaunchedEffect
+        if (useServer) {
             try {
                 val id = if (target != null) {
                     container.aiCoach.loadHistoryForActivity(target.serverId)
@@ -182,8 +208,7 @@ fun AiCoachScreen(
                 loadError = "Could not open chat (${e.code()})."
             }
         } else if (useLocalByok) {
-            loadError = null
-            sessionId = container.aiCoach.ensureLocalSession(activityId = chatActivity?.serverId)
+            sessionId = container.aiCoach.ensureLocalSession(activityId = target?.serverId)
         }
     }
 
@@ -196,15 +221,13 @@ fun AiCoachScreen(
         }
     }
 
-    val offline = !serverReady && !useLocalByok
-    val target = chatActivity
-
     fun dispatchPrompt(id: String, prompt: String) {
         if (useLocalByok) {
             container.aiCoach.sendLocal(
                 sessionId = id,
                 text = prompt,
                 activityId = target?.serverId,
+                onSessionReconciled = { sessionId = it },
             )
         } else {
             container.aiCoach.send(
@@ -308,7 +331,7 @@ fun AiCoachScreen(
                             if (!streaming && !offline) {
                                 uiScope.launch {
                                     if (useLocalByok) {
-                                        sessionId = container.aiCoach.startNewLocalSession()
+                                        sessionId = container.aiCoach.startNewLocalSession(activityId = target?.serverId)
                                         loadError = null
                                     } else {
                                         runCatching { container.aiCoach.newChat(forActivity = target != null) }
@@ -349,26 +372,31 @@ fun AiCoachScreen(
         ) {
             Box(Modifier.weight(1f)) {
                 when {
-                    !serverReady && !useLocalByok -> SignInPlaceholder(
+                    !aiAvailable -> SignInPlaceholder(
                         onConfigureLocalKey = onOpenSettings,
                         onLogin = onLogin,
                     )
-                    !offline && sessionId == null && loadError == null -> CircularProgressIndicator(
-                        Modifier.align(Alignment.Center),
-                    )
-                    !offline && activityId != null && activityResolved && target == null -> Column(
+                    activityId != null && activityResolved && target == null -> Column(
                         Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("This $activityNoun hasn't synced yet", style = MaterialTheme.typography.titleMedium)
+                        val title = when {
+                            activityUnavailableReason?.contains("Health Connect") == true -> "Health Connect activity"
+                            activityUnavailableReason?.contains("no longer available") == true -> "Activity unavailable"
+                            else -> "This $activityNoun hasn't synced yet"
+                        }
+                        Text(title, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Once the activity reaches your account you can discuss it here.",
+                            activityUnavailableReason ?: "Once the activity reaches your account you can discuss it here.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    (activityId != null && !activityResolved) || (!offline && sessionId == null && loadError == null) -> CircularProgressIndicator(
+                        Modifier.align(Alignment.Center),
+                    )
                     messages.isEmpty() -> Column(
                         Modifier
                             .align(Alignment.Center)
@@ -436,8 +464,8 @@ fun AiCoachScreen(
                 }
             }
 
-            if (serverReady || useLocalByok) {
-                if (serverReady) {
+            if (useServer || useLocalByok) {
+                if (useServer) {
                     ModeAndModelBar(
                         mode = chatMode,
                         onModeChange = { chatMode = it },
@@ -920,7 +948,7 @@ private fun SignInPlaceholder(
 }
 
 /** Activity-thread target resolved from the local row (see [AiCoachScreen]). */
-private data class ChatTarget(val serverId: String, val name: String, val noun: String)
+private data class ChatTarget(val serverId: String, val name: String, val noun: String, val isLocal: Boolean)
 
 /** Best-effort offline fallback: reuse the last session id from settings. */
 private suspend fun tryOfflineSession(container: AppContainer): String? =

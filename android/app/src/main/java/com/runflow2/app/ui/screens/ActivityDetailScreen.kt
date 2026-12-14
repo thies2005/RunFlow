@@ -104,9 +104,11 @@ fun ActivityDetailScreen(
     onDiscuss: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle(
         initialValue = com.runflow2.app.data.repo.AppSettings(),
     )
+    val serverReady = auth.loggedIn && settings.connectionEnabled && settings.serverUrl.isNotBlank()
     val u = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
     var activity by remember(activityId) { mutableStateOf<ActivityEntity?>(null) }
@@ -391,7 +393,7 @@ fun ActivityDetailScreen(
             }
 
             // AI overview (web's "AI Coach Feedback") or local BYOK activity discussion
-            if (a.serverId != null) {
+            if (a.serverId != null && (serverReady || !localAiConfigured.configured)) {
                 item { AiOverviewCard(aiState, onGenerate = ::generateAi, onReload = {
                     scope.launch {
                         aiState = when (val r = container.repository.loadActivityFeedback(a.serverId)) {
@@ -402,7 +404,7 @@ fun ActivityDetailScreen(
                         }
                     }
                 }, onDiscuss = { onDiscuss(a.id) }, discussLabel = "Discuss this ${Format.activityNoun(a.type)}") }
-            } else if (localAiConfigured.configured && a.hcRecordId.isNullOrBlank()) {
+            } else if (localAiConfigured.configured && a.hcRecordId.isNullOrBlank() && !a.isDemo) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -1293,11 +1295,15 @@ private fun HealthConnectExportCard(
     val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
     ) { granted ->
-        val writeEx = androidx.health.connect.client.permission.HealthPermission.getWritePermission(
-            androidx.health.connect.client.records.ExerciseSessionRecord::class,
-        )
-        if (writeEx in granted) runExport()
-        else errorText = "Health Connect write access was not granted."
+        scope.launch {
+            val client = hc.clientOrNull()
+            val allGranted = (client?.let { hc.grantedPermissionsOrNull(it) } ?: emptySet()) + granted
+            val writeEx = androidx.health.connect.client.permission.HealthPermission.getWritePermission(
+                androidx.health.connect.client.records.ExerciseSessionRecord::class,
+            )
+            if (writeEx in allGranted) runExport()
+            else errorText = "Health Connect write access was not granted."
+        }
     }
 
     val alreadyExported = !activity.hcExportedRecordId.isNullOrBlank()
@@ -1328,10 +1334,15 @@ private fun HealthConnectExportCard(
                         val client = hc.clientOrNull()
                         if (client == null) {
                             errorText = "Health Connect is not available on this device."
-                        } else if (hc.hasExportPermissions(client)) {
-                            runExport()
                         } else {
-                            permLauncher.launch(hc.exportPermissions)
+                            val missing = hc.missingExportPermissionsOrNull(client)
+                            when {
+                                missing == null -> errorText = "Could not check Health Connect permissions. Try again."
+                                missing.isEmpty() -> runExport()
+                                else -> runCatching { permLauncher.launch(missing) }.onFailure {
+                                    errorText = "Could not open Health Connect permissions."
+                                }
+                            }
                         }
                     }
                 },

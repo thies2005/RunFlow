@@ -1,35 +1,74 @@
-<h1 align="center">RunFlow</h1>
-
-<p align="center"><strong>Train with a plan. Understand your progress.</strong><br>A self-hosted training platform for Android and the web.</p>
-
 <p align="center">
-  <a href="#get-started">Get started</a> ·
-  <a href="android/README.md">Android app</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="https://github.com/thies2005/RunFlow/releases">Releases</a>
+  <img src="Web/public/icons/app-icon-192.png" width="96" height="96" alt="RunFlow app icon">
 </p>
 
-RunFlow brings training plans, workout execution, performance analytics, and recovery tracking together for runners, cyclists, swimmers, and triathletes. The native Kotlin/Compose Android app and Next.js web platform share one backend. Android also supports on-device planning when no server is configured.
+<h1 align="center">RunFlow</h1>
+
+<p align="center"><strong>Train with a plan. Understand your progress.</strong><br>An offline-first Android training app with an optional self-hosted Next.js web platform.</p>
+
+<p align="center">
+  <a href="https://github.com/thies2005/RunFlow/releases/latest"><strong>Download stable</strong></a> ·
+  <a href="https://github.com/thies2005/RunFlow/releases/tag/development">Latest beta</a> ·
+  <a href="#get-started">Self-host web</a> ·
+  <a href="android/README.md">Android app</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="https://github.com/thies2005/RunFlow/issues">Report an issue</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License: GPLv3"></a>
+  <a href="https://github.com/thies2005/RunFlow/releases/latest"><img src="https://img.shields.io/github/v/release/thies2005/RunFlow" alt="Latest stable release"></a>
+  <a href="https://github.com/thies2005/RunFlow/actions/workflows/android.yml"><img src="https://github.com/thies2005/RunFlow/actions/workflows/android.yml/badge.svg" alt="Android CI"></a>
+</p>
+
+> [!NOTE]
+> **Help test RunFlow on Google Play**
+>
+> RunFlow for Android is currently in **Google Play Testing** on the way to a public Play Store release (Google requires 12 testers opted in for 14 days during Closed Testing before unlocking the public listing). To test it on Google Play:
+>
+> 1. Join the [testing Google Group](https://groups.google.com/g/thies2005) (or comment on a [GitHub issue](https://github.com/thies2005/RunFlow/issues) to be added to the internal test list).
+> 2. Open the [Google Play opt-in page](https://play.google.com/apps/internaltest/4699566186721833992) and click **Become a tester**.
+> 3. Install RunFlow from Google Play, try out offline planning, GPS recording, and Health Connect sync, and [report bugs or feedback](https://github.com/thies2005/RunFlow/issues).
+>
+> Use the same Google account for the group, the opt-in page, and the Play Store app on your Android device (if you use multiple Google accounts in your browser, open the opt-in link in an Incognito tab). Prefer direct APKs? Signed releases are always available on [GitHub Releases](https://github.com/thies2005/RunFlow/releases/latest) (and trackable via Obtainium — see [docs/releases/README.md](docs/releases/README.md)).
+
+RunFlow brings training plans, GPS workout recording, performance analytics, and recovery tracking together for runners, cyclists, swimmers, and triathletes. The native Kotlin/Compose Android app works **fully offline** (on-device plan engine, Health Connect import & workout export, local BYOK AI Coach, and local backups) and optionally syncs with your self-hosted Next.js web platform.
+
+**Android 10+ · Open source (GPLv3) · Material 3 · Offline-first · Self-hosted web optional**
 
 ## What you can do
 
 | | Features |
 |---|---|
-| **Plan your training** | Build and adapt plans, organize a training calendar, and edit structured workouts. |
-| **Record and review** | Follow guided workouts and review running and cycling performance. |
-| **Track recovery** | Log health and wellness data, with Health Connect integration on Android. |
-| **Connect your tools** | Use optional Strava sync, AI providers, and private or public MCP tools. |
+| **Plan your training** | Build and adapt plans for 17 race types on-device or on the web, organize a training calendar, and edit structured workouts. |
+| **Record and export** | Follow guided GPS workouts with voice cues, auto-pause, `.fit`/`.zwo` export, and opt-in **Health Connect workout export** (syncs to Strava without a server). |
+| **Analyze fitness** | Track VDOT, race predictions, CTL/ATL/TSB (PMC), TRIMP, cycling eFTP/MMP power curves, and synchronized telemetry streams. |
+| **Track recovery** | Sync sleep, HRV, and resting HR via Health Connect (or log manually) with a daily readiness engine and adapted-workout guidance. |
+| **Coach & automate** | Use the **on-device BYOK AI Coach** (OpenAI, Anthropic, Gemini, or custom OpenAI-compatible endpoints), optional Strava / Intervals.icu sync, and private or public MCP tools. |
 
 ## A look inside
 
-Existing Android emulator captures from local QA; screens show test data and may differ from the latest build.
-
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/screenshots/android-dashboard.png" width="220" alt="RunFlow Android dashboard with training and recovery cards"><br><strong>Your day</strong></td>
-    <td align="center" width="50%"><img src="docs/screenshots/android-plan.png" width="220" alt="RunFlow Android training plan showing scheduled workouts"><br><strong>Your plan</strong></td>
+    <td align="center" width="33%"><img src="docs/screenshots/android-dashboard.png" width="220" alt="RunFlow Android dashboard with weekly volume, fitness score, form status, and marathon goal progress"><br><strong>Your day</strong></td>
+    <td align="center" width="33%"><img src="docs/screenshots/android-plan.png" width="220" alt="RunFlow Android training plan showing marathon countdown, adherence, and weekly workouts"><br><strong>Your plan</strong></td>
+    <td align="center" width="33%"><img src="docs/screenshots/android-analytics.png" width="220" alt="RunFlow Android analytics showing run and bike volume with CTL/ATL/TSB PMC chart"><br><strong>Fitness &amp; PMC</strong></td>
   </tr>
 </table>
+
+<details>
+<summary>More screenshots: GPS recording, athlete profile &amp; web health dashboard</summary>
+
+<p align="center">
+  <img src="docs/screenshots/android-record.png" width="220" alt="RunFlow Android GPS workout recorder with sport selector, auto-pause, and voice coach">
+  <img src="docs/screenshots/android-athlete.png" width="220" alt="RunFlow Android athlete profile showing VDOT, heart rate thresholds, cycling FTP, and personal records">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/web-health.png" width="760" alt="RunFlow web health and readiness dashboard showing daily readiness score, HRV, sleep, steps, water, and nutrition">
+</p>
+
+</details>
 
 ## Planning, analytics and coaching
 
@@ -67,7 +106,7 @@ Full details: [docs/MCP_API.md](docs/MCP_API.md).
 | Caching / rate limiting | Redis 7 (optional — degrades gracefully without it) |
 | Styling | Tailwind CSS 4 |
 | Monitoring | Sentry |
-| Android app | Kotlin 2.2, Jetpack Compose, Room v21 (offline-first), WorkManager, Health Connect |
+| Android app | Kotlin 2.2, Jetpack Compose, Room v22 (offline-first), WorkManager, Health Connect (import & export) |
 
 The **plan engine is the web engine only** (server-side when signed in, on-device port otherwise). The classic on-device Daniels engine was removed in v2.3.0.
 
@@ -137,6 +176,7 @@ Pre-push checklist for Android changes: compile check, unit tests, and lint all 
 | [android/README.md](android/README.md) | Android app: features, architecture, build & signing |
 | [docs/android-offline.md](docs/android-offline.md) | Offline-first Android design and optional self-hosted sync |
 | [docs/releases/README.md](docs/releases/README.md) | Android release channels, signing verification, and Obtainium setup |
+| [Privacy Policy](https://thies2005.github.io/RunFlow/privacy-policy.html) | Android, Health Connect, and BYOK AI privacy policy ([source](docs/privacy-policy.html)) |
 | [COOLIFY_DEPLOY.md](COOLIFY_DEPLOY.md) | Production deployment on Coolify |
 | [CODING_STANDARDS.md](CODING_STANDARDS.md) | Code conventions for web and Android |
 | [AGENTS.md](AGENTS.md) | Notes for coding agents working in this repo |

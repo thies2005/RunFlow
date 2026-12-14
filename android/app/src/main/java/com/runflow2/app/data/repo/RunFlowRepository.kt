@@ -320,6 +320,9 @@ class RunFlowRepository(
     suspend fun recentNonHcActivitiesOnce(limit: Int = 10): List<ActivityEntity> =
         activityDao.recentNonHc(limit.coerceAtLeast(1))
 
+    suspend fun pendingHcAutoExports(sinceMs: Long, limit: Int = 10): List<ActivityEntity> =
+        activityDao.pendingHcAutoExports(sinceMs, limit.coerceAtLeast(1))
+
     /** Health Connect import lookups (dedupe by record id / start-time window). */
     suspend fun activityByHcRecordId(hcRecordId: String): ActivityEntity? =
         activityDao.byHcRecordId(hcRecordId)

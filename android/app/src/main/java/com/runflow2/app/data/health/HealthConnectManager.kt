@@ -71,10 +71,11 @@ class HealthConnectManager(
         HealthPermission.getWritePermission(ElevationGainedRecord::class),
     )
 
-    suspend fun hasExportPermissions(client: HealthConnectClient): Boolean {
-        val granted = client.permissionController.getGrantedPermissions()
-        return HealthPermission.getWritePermission(ExerciseSessionRecord::class) in granted
-    }
+    suspend fun hasExportPermissions(client: HealthConnectClient): Boolean =
+        grantedPermissionsOrNull(client)?.contains(HealthPermission.getWritePermission(ExerciseSessionRecord::class)) == true
+
+    suspend fun missingExportPermissionsOrNull(client: HealthConnectClient): Set<String>? =
+        grantedPermissionsOrNull(client)?.let { granted -> exportPermissions - granted }
 
     sealed interface ExportResult {
         data class Exported(val recordId: String, val includedRoute: Boolean) : ExportResult
@@ -106,19 +107,47 @@ class HealthConnectManager(
         else -> null
     }
 
-    fun availability(): Availability =
-        if (HealthConnectClient.getSdkStatus(appContext) == HealthConnectClient.SDK_AVAILABLE) {
+    fun availability(): Availability {
+        val status = runCatching { HealthConnectClient.getSdkStatus(appContext) }
+            .onFailure { AppLog.w(TAG, "availability check failed (${it.javaClass.simpleName})") }
+            .getOrNull()
+        return if (status == HealthConnectClient.SDK_AVAILABLE) {
             Availability.Available
         } else {
             Availability.Unavailable
         }
+    }
 
     fun clientOrNull(): HealthConnectClient? =
-        if (availability() == Availability.Available) HealthConnectClient.getOrCreate(appContext) else null
+        if (availability() == Availability.Available) {
+            runCatching { HealthConnectClient.getOrCreate(appContext) }
+                .onFailure { AppLog.w(TAG, "client unavailable (${it.javaClass.simpleName})") }
+                .getOrNull()
+        } else null
+
+    suspend fun grantedPermissionsOrNull(client: HealthConnectClient): Set<String>? =
+        try {
+            client.permissionController.getGrantedPermissions()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            AppLog.w(TAG, "permission query failed (${t.javaClass.simpleName})")
+            null
+        }
+
+    suspend fun optionalPermissionsOrEmpty(client: HealthConnectClient): Set<String> =
+        try {
+            optionalPermissions(client)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            AppLog.w(TAG, "feature query failed (${t.javaClass.simpleName})")
+            emptySet()
+        }
 
     /** True when the FULL set is granted — the Settings screen's granted indicator. */
     suspend fun hasAllPermissions(client: HealthConnectClient): Boolean =
-        client.permissionController.getGrantedPermissions().containsAll(permissions)
+        grantedPermissionsOrNull(client)?.containsAll(permissions) == true
 
     sealed interface ImportResult {
         data class Imported(val imported: Int, val duplicates: Int) : ImportResult
@@ -241,13 +270,13 @@ class HealthConnectManager(
                 // body metrics (resting HR, believable max HR, auto zone
                 // boundaries) — best-effort, never fails the import.
                 runCatching { repository.refreshBodyFromData() }
-                    .onFailure { AppLog.w(TAG, "body auto-refresh failed (${it.message})") }
+                    .onFailure { AppLog.w(TAG, "body auto-refresh failed (${it.javaClass.simpleName})") }
                 ImportResult.Imported(imported, duplicates)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLog.w(TAG, "Health Connect import failed (${e.message})", e)
-                ImportResult.Failed(e.message ?: "error")
+                AppLog.w(TAG, "Health Connect import failed (${e.javaClass.simpleName})")
+                ImportResult.Failed("Health Connect error (${e.javaClass.simpleName})")
             }
         }
     }
@@ -478,7 +507,9 @@ class HealthConnectManager(
 
     suspend fun canReadInBackground(): Boolean {
         val client = clientOrNull() ?: return false
-        return supportsBackgroundRead(client) && HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in client.permissionController.getGrantedPermissions()
+        val granted = grantedPermissionsOrNull(client) ?: return false
+        return runCatching { supportsBackgroundRead(client) }.getOrDefault(false) &&
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted
     }
 
     /** Auto-export hook called after saving a newly recorded workout when the setting is enabled. */
@@ -489,10 +520,46 @@ class HealthConnectManager(
     }
 
     /**
+     * Retries recent auto-exportable workouts that were recorded while Health Connect was
+     * unavailable or lacked permissions. Bounded to the last [maxAgeDays] days and [limit] rows.
+     */
+    suspend fun retryPendingAutoExports(
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeDays: Long = 7L,
+        limit: Int = 10,
+    ): Int = withContext(Dispatchers.IO) {
+        if (!settings.settingsOnce().hcExportWorkoutsEnabled) return@withContext 0
+        val client = clientOrNull() ?: return@withContext 0
+        val granted = grantedPermissionsOrNull(client) ?: return@withContext 0
+        if (HealthPermission.getWritePermission(ExerciseSessionRecord::class) !in granted) {
+            return@withContext 0
+        }
+        val sinceMs = nowMs - maxAgeDays * 24L * 3600L * 1000L
+        val pending = repository.pendingHcAutoExports(sinceMs = sinceMs, limit = limit)
+            .filter { HealthConnectExportMapper.isAutoExportable(it) }
+        if (pending.isEmpty()) return@withContext 0
+        var exportedCount = 0
+        for (activity in pending) {
+            when (exportActivity(activity, nowMs = nowMs)) {
+                is ExportResult.Exported -> exportedCount++
+                ExportResult.NoPermission, ExportResult.Unavailable -> break
+                ExportResult.Skipped, is ExportResult.Failed -> Unit
+            }
+        }
+        if (exportedCount > 0) {
+            AppLog.i(TAG, "retried pending auto-exports: exported=$exportedCount/${pending.size}")
+        }
+        exportedCount
+    }
+
+    /**
      * Exports a single local workout (and optional GPS route, distance, elevation, calories) to
      * Health Connect so Strava and other Health Connect apps can sync it.
      */
-    suspend fun exportActivity(activity: com.runflow2.app.data.db.ActivityEntity): ExportResult =
+    suspend fun exportActivity(
+        activity: com.runflow2.app.data.db.ActivityEntity,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ExportResult =
         withContext(Dispatchers.IO) {
             importMutex.withLock {
                 if (!HealthConnectExportMapper.isManuallyExportable(activity)) {
@@ -510,6 +577,7 @@ class HealthConnectManager(
                         includeDistance = HealthPermission.getWritePermission(DistanceRecord::class) in granted,
                         includeElevation = HealthPermission.getWritePermission(ElevationGainedRecord::class) in granted,
                         includeCalories = HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class) in granted,
+                        exportTimestampMs = nowMs,
                     )
                     val response = client.insertRecords(built.all)
                     val sessionId = response.recordIdsList.firstOrNull()
@@ -517,15 +585,14 @@ class HealthConnectManager(
                     repository.markActivityHcExported(activity.id, sessionId)
                     AppLog.i(
                         TAG,
-                        "exported activity=${activity.id} recordId=$sessionId route=${built.includedRoute} records=${built.all.size}",
+                        "exported workout route=${built.includedRoute} records=${built.all.size}",
                     )
                     ExportResult.Exported(recordId = sessionId, includedRoute = built.includedRoute)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
-                    val msg = t.message?.take(120) ?: t.javaClass.simpleName
-                    AppLog.e(TAG, "export failed for ${activity.id}: $msg", t)
-                    ExportResult.Failed(msg)
+                    AppLog.e(TAG, "export failed (${t.javaClass.simpleName})")
+                    ExportResult.Failed("Could not export workout to Health Connect (${t.javaClass.simpleName}).")
                 }
             }
         }

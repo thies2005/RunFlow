@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -35,6 +36,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -42,6 +46,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_ERROR_BODY_BYTES = 16_384L
+private const val MAX_STREAM_RESPONSE_BYTES = 2L * 1024 * 1024
 internal const val MAX_ASSISTANT_REPLY_CHARS = 512 * 1024
 private val LEADING_ERROR_PREFIX = Regex("^(?:[A-Za-z]*Error:\\s*)+", RegexOption.IGNORE_CASE)
 
@@ -621,6 +626,14 @@ class AiCoachRepository(
 
         val call = client.streamingOkHttp.newCall(request)
         activeCall = call
+        val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
+        if (!currentCoroutineContext().isActive) {
+            cancelHandle.dispose()
+            call.cancel()
+            throw CancellationException("Stream cancelled")
+        }
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
@@ -633,9 +646,22 @@ class AiCoachRepository(
                         )
                     )
                 }
-                val source = response.body?.source() ?: throw IOException("empty body")
+                val rawSource = response.body?.source() ?: throw IOException("empty body")
+                var totalBytes = 0L
+                val source = object : ForwardingSource(rawSource) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        val read = super.read(sink, byteCount)
+                        if (read > 0L) {
+                            totalBytes += read
+                            if (totalBytes > MAX_STREAM_RESPONSE_BYTES) {
+                                throw IOException("AI coach stream exceeded response size limit.")
+                            }
+                        }
+                        return read
+                    }
+                }.buffer()
                 val parser = SseParser()
-                while (!source.exhausted() && !parser.isDone) {
+                while (currentCoroutineContext().isActive && !parser.isDone) {
                     val line = source.readUtf8Line() ?: break
                     parser.feedEvents(line + "\n").forEach { onEvent(it) }
                 }
@@ -648,24 +674,31 @@ class AiCoachRepository(
             }
             throw e
         } finally {
+            cancelHandle.dispose()
             if (activeCall === call) activeCall = null
         }
     }
 
-    private fun localScopePrefix(state: LocalAiConfigState): String {
+    internal fun localScopePrefix(provider: LocalAiProvider, baseUrl: String): String {
         val baseHash = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("${state.provider.id}|${state.baseUrl}".toByteArray())
+            .digest("${provider.id}|$baseUrl".toByteArray())
             .take(6)
             .joinToString("") { "%02x".format(it) }
-        return "local-${state.provider.id}-$baseHash-"
+        return "local-${provider.id}-$baseHash-"
     }
+
+    private fun localScopePrefix(state: LocalAiConfigState): String =
+        localScopePrefix(state.provider, state.baseUrl)
 
     /** Returns or creates a provider-scoped local-only session ID (isolated from server sessions and other providers). */
     suspend fun ensureLocalSession(activityId: String? = null): String {
         val state = localAiStore?.state() ?: LocalAiConfigState()
         val prefix = localScopePrefix(state)
         if (activityId != null) {
-            return "${prefix}act-$activityId"
+            return db.chatDao().observeForActivity(activityId).first()
+                .lastOrNull { it.sessionId.startsWith(prefix) }
+                ?.sessionId
+                ?: "${prefix}act-$activityId"
         }
         settings.settingsOnce().localAiSessionId.takeIf { it.startsWith(prefix) }?.let { return it }
         val fresh = "$prefix${UUID.randomUUID()}"
@@ -673,10 +706,14 @@ class AiCoachRepository(
         return fresh
     }
 
-    suspend fun startNewLocalSession(): String {
+    suspend fun startNewLocalSession(activityId: String? = null): String {
         clearError()
         val state = localAiStore?.state() ?: LocalAiConfigState()
-        val fresh = "${localScopePrefix(state)}${UUID.randomUUID()}"
+        val prefix = localScopePrefix(state)
+        if (activityId != null) {
+            return "${prefix}act-$activityId-${UUID.randomUUID()}"
+        }
+        val fresh = "$prefix${UUID.randomUUID()}"
         settings.setLocalAiSessionId(fresh)
         return fresh
     }
@@ -689,6 +726,7 @@ class AiCoachRepository(
         sessionId: String,
         text: String,
         activityId: String? = null,
+        onSessionReconciled: ((String) -> Unit)? = null,
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _streaming.value) return
@@ -712,6 +750,8 @@ class AiCoachRepository(
 
         activeStream = scope.launch {
             var assistantStarted = false
+            var effectiveSessionId = sessionId
+            var insertedUserRow = false
             try {
                 val creds = store.credentials()
                 if (creds == null) {
@@ -720,10 +760,26 @@ class AiCoachRepository(
                     return@launch
                 }
 
-                // Always scope history strictly to this provider/endpoint sessionId so switching
-                // providers or server vs. local never transmits prior conversations across boundaries.
+                // Always validate sessionId matches the active (provider, endpoint) prefix
+                // immediately before reading history from Room so conversations never cross boundaries.
+                val expectedPrefix = localScopePrefix(creds.provider, creds.baseUrl)
+                effectiveSessionId = if (sessionId.startsWith(expectedPrefix)) {
+                    sessionId
+                } else {
+                    val fresh = if (activityId != null) {
+                        db.chatDao().observeForActivity(activityId).first()
+                            .lastOrNull { it.sessionId.startsWith(expectedPrefix) }
+                            ?.sessionId
+                            ?: "${expectedPrefix}act-$activityId"
+                    } else {
+                        "$expectedPrefix${UUID.randomUUID()}".also { settings.setLocalAiSessionId(it) }
+                    }
+                    onSessionReconciled?.invoke(fresh)
+                    fresh
+                }
+
                 val historyPairs: List<Pair<String, String>> = db.chatDao()
-                    .observeForSession(sessionId)
+                    .observeForSession(effectiveSessionId)
                     .first()
                     .takeLast(16)
                     .map { it.role to it.content } + ("user" to trimmed)
@@ -731,13 +787,14 @@ class AiCoachRepository(
                 db.chatDao().upsert(
                     ChatMessageEntity(
                         id = userId,
-                        sessionId = sessionId,
+                        sessionId = effectiveSessionId,
                         role = "user",
                         content = trimmed,
                         createdAt = now,
                         activityId = activityId,
                     ),
                 )
+                insertedUserRow = true
 
                 val systemPrompt = repository?.let {
                     LocalCoachContextBuilder.buildSystemPrompt(it, focusActivityId = activityId)
@@ -751,14 +808,14 @@ class AiCoachRepository(
                     history = historyPairs,
                 ) { token ->
                     reply.append(token)
-                    assistantStarted = true
+                    if (reply.isNotBlank()) assistantStarted = true
                     val t = System.currentTimeMillis()
-                    if (t - lastFlushAt >= 80L) {
+                    if (t - lastFlushAt >= 80L && reply.isNotBlank()) {
                         lastFlushAt = t
                         db.chatDao().upsert(
                             ChatMessageEntity(
                                 id = assistantId,
-                                sessionId = sessionId,
+                                sessionId = effectiveSessionId,
                                 role = "assistant",
                                 content = reply.toString(),
                                 createdAt = now + 1,
@@ -773,7 +830,7 @@ class AiCoachRepository(
                     db.chatDao().upsert(
                         ChatMessageEntity(
                             id = assistantId,
-                            sessionId = sessionId,
+                            sessionId = effectiveSessionId,
                             role = "assistant",
                             content = finalText,
                             createdAt = now + 1,
@@ -781,15 +838,38 @@ class AiCoachRepository(
                         ),
                     )
                 } else {
+                    withContext(NonCancellable) {
+                        if (insertedUserRow) db.chatDao().delete(userId)
+                        db.chatDao().delete(assistantId)
+                    }
+                    assistantStarted = false
                     _error.value = "No response received from ${creds.provider.displayName}."
                     _lastFailedPrompt.value = trimmed
                 }
             } catch (e: CancellationException) {
+                if (!assistantStarted && insertedUserRow) {
+                    withContext(NonCancellable) {
+                        db.chatDao().delete(userId)
+                        db.chatDao().delete(assistantId)
+                    }
+                }
                 throw e
             } catch (e: IOException) {
+                if (!assistantStarted && insertedUserRow) {
+                    withContext(NonCancellable) {
+                        db.chatDao().delete(userId)
+                        db.chatDao().delete(assistantId)
+                    }
+                }
                 _error.value = e.message?.take(200) ?: "Could not reach AI provider."
                 _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
             } catch (_: Throwable) {
+                if (!assistantStarted && insertedUserRow) {
+                    withContext(NonCancellable) {
+                        db.chatDao().delete(userId)
+                        db.chatDao().delete(assistantId)
+                    }
+                }
                 _error.value = "Local AI request failed."
                 _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
             } finally {

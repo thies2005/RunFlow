@@ -17,6 +17,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -312,6 +314,109 @@ class AiCoachRepositoryTest {
         val res = coach.applyPlanChange("goal-1", kotlinx.serialization.json.JsonArray(emptyList()), 1, "hash-1")
         assertTrue(res is PlanChangeActionResult.Error)
         assertTrue((res as PlanChangeActionResult.Error).message.contains("Plan Upload"))
+    }
+
+    @Test
+    fun `sendLocal rejects mismatched provider sessionId and never leaks cross-provider history`() = runBlocking {
+        val store = LocalAiCredentialStore(ctx, "ws_h2_${System.nanoTime()}")
+        val baseUrl = server.url("/v1").toString().trimEnd('/')
+        store.saveConfig(
+            provider = LocalAiProvider.OPENAI_COMPATIBLE,
+            apiKey = "sk-local-test",
+            model = "gpt-4o-mini",
+            baseUrl = baseUrl,
+        )
+        val localCoach = AiCoachRepository(db, client, settings, localAiStore = store)
+        val foreignSessionId = "local-anthropic-deadbeef-general"
+        db.chatDao().upsert(
+            com.runflow2.app.data.db.ChatMessageEntity(
+                id = "foreign-1",
+                sessionId = foreignSessionId,
+                role = "user",
+                content = "ANTHROPIC_SECRET_HISTORY",
+                createdAt = 1000L,
+            ),
+        )
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"Fresh answer\"}}]}\n\ndata: [DONE]\n\n"),
+        )
+
+        var reconciledSession: String? = null
+        localCoach.sendLocal(
+            sessionId = foreignSessionId,
+            text = "How should I taper?",
+            onSessionReconciled = { reconciledSession = it },
+        )
+        localCoach.streaming.first { !it }
+
+        val reqBody = server.takeRequest().body.readUtf8()
+        assertFalse(reqBody.contains("ANTHROPIC_SECRET_HISTORY"))
+        assertTrue(reqBody.contains("How should I taper?"))
+
+        val expectedPrefix = localCoach.localScopePrefix(LocalAiProvider.OPENAI_COMPATIBLE, baseUrl)
+        assertTrue(reconciledSession != null && reconciledSession!!.startsWith(expectedPrefix))
+        assertNotEquals(foreignSessionId, reconciledSession)
+        val newMsgs = db.chatDao().observeForSession(reconciledSession!!).first()
+        assertEquals(2, newMsgs.size)
+        assertEquals("Fresh answer", newMsgs[1].content)
+        localCoach.cancelStreaming()
+    }
+
+    @Test
+    fun `sendLocal does not duplicate user prompt on retry and keeps activity sessions independent`() = runBlocking {
+        val store = LocalAiCredentialStore(ctx, "ws_m6_${System.nanoTime()}")
+        val baseUrl = server.url("/v1").toString().trimEnd('/')
+        store.saveConfig(
+            provider = LocalAiProvider.OPENAI_COMPATIBLE,
+            apiKey = "sk-local-test",
+            model = "gpt-4o-mini",
+            baseUrl = baseUrl,
+        )
+        val localCoach = AiCoachRepository(db, client, settings, localAiStore = store)
+
+        val generalSession = localCoach.ensureLocalSession(activityId = null)
+        assertEquals(generalSession, settings.settingsOnce().localAiSessionId)
+
+        val actSession = localCoach.ensureLocalSession(activityId = "act-42")
+        val actNewSession = localCoach.startNewLocalSession(activityId = "act-42")
+        assertNotEquals(generalSession, actSession)
+        assertNotEquals(actSession, actNewSession)
+        // General session preference must remain untouched when creating/resetting activity sessions.
+        assertEquals(generalSession, settings.settingsOnce().localAiSessionId)
+
+        // 1) First send fails (500)
+        server.enqueue(MockResponse().setResponseCode(500).setBody("server err"))
+        localCoach.sendLocal(sessionId = generalSession, text = "Retry me once")
+        localCoach.streaming.first { !it }
+
+        assertEquals("Retry me once", localCoach.lastFailedPrompt.value)
+        assertTrue(db.chatDao().observeForSession(generalSession).first().isEmpty())
+
+        // 2) Retry succeeds — only ONE user turn should exist in Room and in the outgoing payload
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"Recovered\"}}]}\n\ndata: [DONE]\n\n"),
+        )
+        localCoach.sendLocal(sessionId = generalSession, text = "Retry me once")
+        localCoach.streaming.first { !it }
+        server.takeRequest() // discard failed 500 request
+        val retryReq = server.takeRequest().body.readUtf8()
+        val occurrences = Regex("Retry me once").findAll(retryReq).count()
+        assertEquals(1, occurrences)
+
+        val msgs = db.chatDao().observeForSession(generalSession).first()
+        assertEquals(2, msgs.size)
+        assertEquals("user", msgs[0].role)
+        assertEquals("Retry me once", msgs[0].content)
+        assertEquals("assistant", msgs[1].role)
+        assertEquals("Recovered", msgs[1].content)
+        localCoach.cancelStreaming()
     }
 
     private suspend fun awaitStreamingFinished() {

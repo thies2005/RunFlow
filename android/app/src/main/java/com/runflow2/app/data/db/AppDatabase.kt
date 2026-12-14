@@ -362,6 +362,15 @@ interface ActivityDao {
     @Query("SELECT * FROM activities WHERE hcRecordId IS NULL AND isDemo = 0 ORDER BY startDate DESC LIMIT :limit")
     suspend fun recentNonHc(limit: Int): List<ActivityEntity>
 
+    @Query(
+        "SELECT * FROM activities WHERE hcExportedRecordId IS NULL " +
+            "AND hcRecordId IS NULL AND intervalsActivityId IS NULL " +
+            "AND serverId IS NULL AND isDemo = 0 AND movingTimeSec > 0 " +
+            "AND startDate >= :sinceMs " +
+            "ORDER BY startDate DESC LIMIT :limit"
+    )
+    suspend fun pendingHcAutoExports(sinceMs: Long, limit: Int): List<ActivityEntity>
+
     @Query("SELECT * FROM activities WHERE serverId IS NULL AND isDemo = 0 AND NOT EXISTS (SELECT 1 FROM sync_queue WHERE entityType = 'activity_create' AND localId = activities.id) ORDER BY startDate ASC LIMIT :limit")
     suspend fun pendingHistoryUploads(limit: Int): List<ActivityEntity>
 

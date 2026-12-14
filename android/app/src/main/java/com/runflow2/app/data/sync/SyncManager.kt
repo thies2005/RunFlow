@@ -254,7 +254,11 @@ class SyncManager(
         healthConnect?.let { hc ->
             runCatching { hc.importIfEnabled() }.onFailure {
                 if (it is CancellationException) throw it
-                AppLog.w(TAG, "Health Connect import error (${it.message})")
+                AppLog.w(TAG, "Health Connect import error (${it.javaClass.simpleName})")
+            }
+            runCatching { hc.retryPendingAutoExports() }.onFailure {
+                if (it is CancellationException) throw it
+                AppLog.w(TAG, "Health Connect auto-export retry error (${it.javaClass.simpleName})")
             }
         }
         if (!settings.settingsOnce().connectionEnabled) return SyncResult(skipped = true)

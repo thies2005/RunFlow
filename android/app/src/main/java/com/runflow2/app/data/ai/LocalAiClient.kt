@@ -20,10 +20,17 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /**
  * Direct on-device LLM client for standalone BYOK AI Coach mode (OpenAI, Google Gemini,
@@ -32,7 +39,10 @@ import java.util.concurrent.TimeUnit
 object LocalAiClient {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private const val ANTHROPIC_VERSION = "2023-06-01"
-    private const val MAX_SSE_LINE_BYTES = 64 * 1024L
+    private const val MAX_SSE_LINE_CHARS = 64 * 1024
+    internal const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+
+    internal class SafeLocalAiException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
     private val defaultHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -41,9 +51,18 @@ object LocalAiClient {
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
             .addInterceptor(CleartextGuardInterceptor)
             .addNetworkInterceptor(CleartextGuardInterceptor)
             .build()
+    }
+
+    /** Validates printable ASCII (0x21..0x7E) before placing an API key into OkHttp headers. */
+    fun validateApiKey(rawKey: String): String {
+        if (rawKey.isEmpty() || rawKey.any { it.code !in 0x21..0x7E }) {
+            throw IllegalArgumentException("Invalid API key format")
+        }
+        return rawKey
     }
 
     /**
@@ -78,10 +97,30 @@ object LocalAiClient {
         else -> "AI provider request failed ($code)."
     }
 
+    internal fun sanitizeError(t: Throwable): SafeLocalAiException = when (t) {
+        is SafeLocalAiException -> t
+        is SocketTimeoutException -> SafeLocalAiException("Request to AI provider timed out.", t)
+        is UnknownHostException, is ConnectException ->
+            SafeLocalAiException("Could not reach AI provider. Check your network connection and endpoint.", t)
+        is SSLException -> SafeLocalAiException("Secure TLS connection to AI provider failed.", t)
+        is IllegalArgumentException -> SafeLocalAiException(
+            when {
+                t.message == "Invalid API key format" -> "Invalid API key format"
+                t.message?.startsWith("Base URL") == true || t.message == "Invalid base URL." -> t.message!!
+                else -> "Invalid AI provider configuration."
+            },
+            t,
+        )
+        is IOException -> SafeLocalAiException("Network or stream error communicating with AI provider.", t)
+        else -> SafeLocalAiException("AI provider request failed.", t)
+    }
+
+    fun sanitizeErrorMessage(t: Throwable): String = sanitizeError(t).message ?: "AI provider request failed."
+
     suspend fun testConnection(
         creds: LocalAiCredentials,
         httpClient: OkHttpClient = defaultHttpClient,
-    ): Result<String> = runCatching {
+    ): Result<String> = try {
         val sb = StringBuilder()
         streamChat(
             creds = creds,
@@ -94,9 +133,14 @@ object LocalAiClient {
         }
         val reply = sb.toString().trim()
         if (reply.isEmpty()) {
-            throw IOException("Provider returned an empty response. Check the endpoint and model.")
+            Result.failure(SafeLocalAiException("Provider returned an empty response. Check the endpoint and model."))
+        } else {
+            Result.success(reply)
         }
-        reply
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(sanitizeError(t))
     }
 
     suspend fun streamChat(
@@ -107,24 +151,47 @@ object LocalAiClient {
         httpClient: OkHttpClient = defaultHttpClient,
         onToken: suspend (String) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        val request = buildRequest(creds, systemPrompt, history, maxTokens)
+        val request = try {
+            buildRequest(creds, systemPrompt, history, maxTokens)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            throw sanitizeError(t)
+        }
         val call = httpClient.newCall(request)
         val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
-            if (cause is CancellationException) call.cancel()
+            if (cause != null) call.cancel()
+        }
+        if (!currentCoroutineContext().isActive) {
+            cancelHandle.dispose()
+            call.cancel()
+            throw CancellationException("Stream cancelled")
         }
         try {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw IOException(safeHttpErrorMessage(resp.code, creds.model))
+                    throw SafeLocalAiException(safeHttpErrorMessage(resp.code, creds.model))
                 }
-                val source = resp.body?.source() ?: throw IOException("Empty response from AI provider.")
-                var totalChars = 0
-                while (currentCoroutineContext().isActive && !source.exhausted()) {
-                    val line = runCatching { source.readUtf8LineStrict(MAX_SSE_LINE_BYTES) }
-                        .getOrElse { e ->
-                            if (!currentCoroutineContext().isActive) throw CancellationException("Stream cancelled", e)
-                            break
+                val rawSource = resp.body?.source() ?: throw SafeLocalAiException("Empty response from AI provider.")
+                var totalBytes = 0L
+                val countingSource = object : ForwardingSource(rawSource) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        val read = super.read(sink, byteCount)
+                        if (read > 0L) {
+                            totalBytes += read
+                            if (totalBytes > MAX_RESPONSE_BYTES) {
+                                throw SafeLocalAiException("AI provider response exceeded size limit.")
+                            }
                         }
+                        return read
+                    }
+                }.buffer()
+                var totalChars = 0
+                while (currentCoroutineContext().isActive) {
+                    val line = countingSource.readUtf8Line() ?: break
+                    if (line.length > MAX_SSE_LINE_CHARS) {
+                        throw SafeLocalAiException("AI provider response line exceeded size limit.")
+                    }
                     if (!line.startsWith("data:")) continue
                     val payload = line.removePrefix("data:").trim()
                     if (payload.isEmpty()) continue
@@ -146,9 +213,11 @@ object LocalAiClient {
                     }
                 }
             }
-        } catch (e: IOException) {
-            if (!currentCoroutineContext().isActive) throw CancellationException("Stream cancelled", e)
+        } catch (e: CancellationException) {
             throw e
+        } catch (t: Throwable) {
+            if (!currentCoroutineContext().isActive) throw CancellationException("Stream cancelled", t)
+            throw sanitizeError(t)
         } finally {
             cancelHandle.dispose()
         }
@@ -161,6 +230,7 @@ object LocalAiClient {
         maxTokens: Int,
         allowDebugLoopback: Boolean = BuildConfig.DEBUG,
     ): Request {
+        val validatedKey = validateApiKey(creds.apiKey)
         val base = normalizeBaseUrl(creds.baseUrl, allowDebugLoopback = allowDebugLoopback)
         return when (creds.provider) {
             LocalAiProvider.OPENAI,
@@ -187,7 +257,7 @@ object LocalAiClient {
                 }.toString()
                 Request.Builder()
                     .url("$base/chat/completions")
-                    .header("Authorization", "Bearer ${creds.apiKey}")
+                    .header("Authorization", "Bearer $validatedKey")
                     .header("Accept", "text/event-stream")
                     .post(payload.toRequestBody(JSON_MEDIA))
                     .build()
@@ -218,7 +288,7 @@ object LocalAiClient {
                 }.toString()
                 Request.Builder()
                     .url("$base/models/$encodedModel:streamGenerateContent?alt=sse")
-                    .header("x-goog-api-key", creds.apiKey)
+                    .header("x-goog-api-key", validatedKey)
                     .header("Accept", "text/event-stream")
                     .post(payload.toRequestBody(JSON_MEDIA))
                     .build()
@@ -240,7 +310,7 @@ object LocalAiClient {
                 }.toString()
                 Request.Builder()
                     .url("$base/messages")
-                    .header("x-api-key", creds.apiKey)
+                    .header("x-api-key", validatedKey)
                     .header("anthropic-version", ANTHROPIC_VERSION)
                     .header("Accept", "text/event-stream")
                     .post(payload.toRequestBody(JSON_MEDIA))

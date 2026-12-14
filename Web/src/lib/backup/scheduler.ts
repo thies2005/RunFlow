@@ -657,6 +657,14 @@ export async function restoreBackup(backupPath: string): Promise<void> {
         const limiter = createByteLimiter('Rendered dump SQL')
         const outStream = fs.createWriteStream(tempSqlPath, { mode: 0o600 })
         let settled = false
+        let pipelineDone = false
+        let procExitedZero = false
+        const tryResolve = () => {
+          if (!settled && pipelineDone && procExitedZero) {
+            settled = true
+            resolve()
+          }
+        }
         const fail = (err: Error) => {
           if (settled) return
           settled = true
@@ -664,15 +672,15 @@ export async function restoreBackup(backupPath: string): Promise<void> {
           reject(err)
         }
         pipeline(proc.stdout, limiter, outStream).then(() => {
-          if (settled) return
-          // Wait for process exit status
+          pipelineDone = true
+          tryResolve()
         }).catch(fail)
         proc.on('error', fail)
         proc.on('close', (code) => {
           if (settled) return
           if (code === 0) {
-            settled = true
-            resolve()
+            procExitedZero = true
+            tryResolve()
           } else {
             settled = true
             reject(new Error(`pg_restore failed (${code}): ${Buffer.concat(stderrChunks).toString('utf8').slice(0, 500)}`))

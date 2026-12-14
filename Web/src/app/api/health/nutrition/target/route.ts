@@ -170,7 +170,7 @@ export async function POST(request: Request) {
             if (await healthDataConsentWithdrawn(effectiveUserId, tx)) {
                 throw new HealthDataWithdrawnError();
             }
-        const target = return tx.userNutritionTarget.upsert({
+        return tx.userNutritionTarget.upsert({
             where: { userId: effectiveUserId },
             update: {
                 dailyCalories,

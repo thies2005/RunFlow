@@ -34,25 +34,25 @@ Existing Android emulator captures from local QA; screens show test data and may
 ## Planning, analytics and coaching
 
 **Planning & coaching**
-- AI-generated training plans for **17 race types** — 5K to 24-hour and backyard ultras, plus sprint→Ironman triathlons.
-- **Structured Workouts v2**: nested step/repeat blocks with per-step pace / HR / power / RPE targets, planned TSS, and `.zwo` export for Zwift/MyWhoosh (with MyWhoosh catalog matching).
-- Day-to-day **`/calendar`** view for executing plans, and **`/plan-advanced` studio** for hands-on editing: drag-and-drop weeks, phase blocks, week copy/paste, live PMC projection.
-- Plan adaptation after races and threshold recalibration.
+- AI-generated training plans for **17 race types** — 5K to 24-hour and backyard ultras, plus sprint→Ironman triathlons — with a multi-race season timeline and conflict engine.
+- **Structured Workouts v2**: nested step/repeat blocks with per-step pace / HR / power / RPE targets, planned TSS, `.zwo` export for Zwift/MyWhoosh (with MyWhoosh catalog matching), FIT export on Android, and **Intervals.icu** workout sync (including Huawei watch sync).
+- Day-to-day **`/calendar`** view for executing plans, and **`/plan-advanced` studio** for hands-on editing: drag-and-drop weeks, phase blocks, week copy/paste, interactive plan-change preview/apply/undo, and live PMC projection.
+- Plan adaptation after races, workout execution compliance badges, and threshold recalibration.
 
 **Analytics**
-- Running: VDOT & race predictions, **two-metric VO2max calibration** (best-effort VDOT from activities vs. Swain HR-based estimate), TRIMP load, CTL/ATL/TSB (PMC), grade-adjusted pace, 7-zone HR model.
+- Running: VDOT & race predictions, **two-metric VO2max calibration** (best-effort VDOT from activities vs. Swain HR-based estimate), TRIMP load, CTL/ATL/TSB (PMC), grade-adjusted pace, 7-zone HR model, and synchronized stacked telemetry streams.
 - Cycling: power-stream sync from Strava, **eFTP**, MMP power curves, NP/IF/VI, bike TSS, efficiency factor & decoupling, split run/ride/combined PMC.
 
 **Health & recovery**
-- Health data (resting HR, HRV, sleep, body composition, nutrition, supplements, fasting) with a **daily readiness engine** and adapted-workout recommendations.
+- Health data (resting HR, HRV, sleep, body composition, nutrition, supplements, fasting) with a **daily readiness engine** (including partial readiness scoring and split-sleep coalescing on Android) and adapted-workout recommendations.
 - Health Connect integration on Android; manual logging everywhere else.
 
 **AI & automation**
-- Multi-provider AI coach chat and activity feedback with **bring-your-own-key**, token metering, and daily quotas.
-- Strava OAuth + webhook sync (including watts streams), push notifications, reminder e-mails.
+- Multi-provider AI coach chat and activity feedback with tier routing, fallback chains, **bring-your-own-key**, token metering, and daily quotas.
+- Strava OAuth + webhook sync (including watts streams), Intervals.icu sync, push notifications, reminder e-mails.
 
 **MCP — use RunFlow from Claude, Gemini or any MCP client**
-- **Private MCP at `/mcp`** (Paid-Premium users): 16 coaching tools (read fitness/analytics, create & mutate plans and structured workouts) behind OAuth 2.1 with PKCE and dynamic client registration.
+- **Private MCP at `/mcp`** (Paid-Premium users): 36 coaching tools (read fitness/analytics/season compliance, create & mutate plans and structured workouts, preview/apply/undo plan changes) behind OAuth 2.1 with PKCE and dynamic client registration.
 - **Public MCP at `/mcp/public`**: stateless plan generation, VDOT pace calculation and plan export URLs — no account needed, rate-limited to 10 requests/hour.
 
 Full details: [docs/MCP_API.md](docs/MCP_API.md).
@@ -62,12 +62,12 @@ Full details: [docs/MCP_API.md](docs/MCP_API.md).
 | Layer | Technology |
 |---|---|
 | Web app + API | Next.js 15 (App Router) + React 19, server components + service-layer architecture |
-| Database | PostgreSQL 16 + Prisma 7 (60 models) |
+| Database | PostgreSQL 16 + Prisma 7 (72 models) |
 | Auth | NextAuth v5 (credentials + Strava OAuth); JWT for the mobile API; OAuth 2.1/PKCE for MCP |
 | Caching / rate limiting | Redis 7 (optional — degrades gracefully without it) |
 | Styling | Tailwind CSS 4 |
 | Monitoring | Sentry |
-| Android app | Kotlin 2.2, Jetpack Compose, Room v13 (offline-first), WorkManager, Health Connect |
+| Android app | Kotlin 2.2, Jetpack Compose, Room v21 (offline-first), WorkManager, Health Connect |
 
 The **plan engine is the web engine only** (server-side when signed in, on-device port otherwise). The classic on-device Daniels engine was removed in v2.3.0.
 
@@ -105,26 +105,26 @@ The optional Cloudflare tunnel can be started with `docker compose --profile tun
 ### Web (from `Web/`)
 
 ```bash
-npm install
+npm ci --legacy-peer-deps
 npx prisma generate && npx prisma db push   # local Postgres via DATABASE_URL
 npm run dev                                  # next dev --turbo on :3000
 npm test                                     # Jest unit tests
 npm run test:integration                     # API integration tests
-npm run test:e2e                             # Playwright (Chromium)
+npx tsc --noEmit                             # TypeScript typecheck
 npm run lint
+npm run build
 ```
 
 ### Android (from `android/`)
 
-Requires JDK 17; SDK path is set in `android/gradle.properties`.
+Requires JDK 17; SDK path comes from local `android/local.properties` or SDK environment variables (`ANDROID_HOME` / `ANDROID_SDK_ROOT`).
 
 ```bash
-./gradlew assembleRelease        # release APK (signing via gitignored key.properties)
-./gradlew :app:compileDebugKotlin  # compile check
-./gradlew testDebugUnitTest      # unit tests
+./gradlew assembleRelease                                                  # release APK (signing via gitignored key.properties)
+./gradlew :app:compileDebugKotlin testDebugUnitTest lintDebug              # compile, unit tests, and lint
 ```
 
-Pre-push checklist for Android changes: compile check + unit tests, both green.
+Pre-push checklist for Android changes: compile check, unit tests, and lint all green.
 
 ## Documentation
 
@@ -135,6 +135,8 @@ Pre-push checklist for Android changes: compile check + unit tests, both green.
 | [docs/MCP_API.md](docs/MCP_API.md) | MCP servers: tools, OAuth 2.1 flow, client setup for Claude/Gemini |
 | [Web/MOBILE_API.md](Web/MOBILE_API.md) | Native Android app ↔ server protocol (JWT, sync, App Links) |
 | [android/README.md](android/README.md) | Android app: features, architecture, build & signing |
+| [docs/android-offline.md](docs/android-offline.md) | Offline-first Android design and optional self-hosted sync |
+| [docs/releases/README.md](docs/releases/README.md) | Android release channels, signing verification, and Obtainium setup |
 | [COOLIFY_DEPLOY.md](COOLIFY_DEPLOY.md) | Production deployment on Coolify |
 | [CODING_STANDARDS.md](CODING_STANDARDS.md) | Code conventions for web and Android |
 | [AGENTS.md](AGENTS.md) | Notes for coding agents working in this repo |

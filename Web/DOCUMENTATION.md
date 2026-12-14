@@ -1,7 +1,7 @@
 # RunFlow Documentation
 
 > Reference for the RunFlow web platform — architecture, data models, training engines, API, and operations.
-> Last updated: 2026-10-20 (web `1.2.9`). For the native Android app see [`android/README.md`](../android/README.md); for MCP see [`docs/MCP_API.md`](../docs/MCP_API.md).
+> Last updated: 2026-12-14 (RunFlow `1.1.0` / web `1.2.9`). For the native Android app see [`android/README.md`](../android/README.md); for MCP see [`docs/MCP_API.md`](../docs/MCP_API.md).
 
 ---
 
@@ -49,7 +49,7 @@ Frontend/Backend:
 
 Database & ORM:
   - PostgreSQL 16
-  - Prisma 7 (62 models; generated client committed under src/generated/)
+  - Prisma 7 (72 models; client generated via `prisma generate` into gitignored `src/generated/prisma/`)
 
 Authentication:
   - Auth.js / NextAuth v5 (credentials + Strava OAuth)
@@ -75,7 +75,7 @@ RunFlow/
 │   │   ├── app/            App Router: pages + API routes (src/app/api/)
 │   │   ├── components/     React components (dashboard/, analytics/, plan/, health/, ...)
 │   │   ├── lib/            Engines & services (metrics, plans, strava, mcp, ai, health, ...)
-│   │   ├── generated/      Committed Prisma client
+│   │   ├── generated/      Generated Prisma client (gitignored; built via prisma generate)
 │   │   ├── hooks/ data/ types/
 │   │   ├── auth.ts         NextAuth v5 configuration
 │   │   └── middleware.ts

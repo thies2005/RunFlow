@@ -7,12 +7,14 @@
 </p>
 
 The RunFlow mobile app: native Android (Kotlin + Jetpack Compose), focused on **training,
-planning (run / ultra / triathlon), cycling and running analytics, health & readiness, account
-sync and an AI coach**. Server sync is offline-first: everything works without a connection and
-reconciles with `https://runflow.schuelken.uk` whenever one is available.
+planning (run / ultra / triathlon), cycling and running analytics, health & readiness, Intervals.icu
+sync, optional self-hosted account sync and an AI coach**. The app starts **offline by default**
+with no configured server and all upload permissions disabled (see
+[`docs/android-offline.md`](../docs/android-offline.md)). When connected to your own RunFlow server,
+sync is offline-first and reconciles automatically whenever a connection is available.
 
 - **Package / applicationId:** `com.runflow2.app`
-- **Current release:** versionName `2.8.0` (versionCode 21)
+- **Current release:** versionName `1.1.0` (1.x release series; see [`docs/releases/README.md`](../docs/releases/README.md) for the monotonic `versionCode` epoch and release channels)
 - **minSdk 29 · target/compile SDK 36 · JDK 17 · Kotlin 2.2.20 · AGP 8.11.1**
 - Wire protocol & server endpoints: [`Web/MOBILE_API.md`](../Web/MOBILE_API.md)
 
@@ -25,9 +27,10 @@ see [DEVELOPMENT.md](DEVELOPMENT.md). Start with `./dev doctor`, then `./dev che
 cd android
 ./gradlew assembleDebug          # debug APK  → app/build/outputs/apk/debug/
 ./gradlew assembleRelease        # R8-minified + signed (needs android/key.properties) → app/build/outputs/apk/release/
-./gradlew testDebugUnitTest      # unit tests (38 test files: math, streams/GAP, stream capture, plan engine parity,
-                                 # structured-workout v2 parser parity, readiness scoring, cycling analytics,
-                                 # sync/plan mappers, SSE parser, Strava OAuth, API contract, Health Connect mapping, …)
+./gradlew testDebugUnitTest      # unit tests (72 test files: math, streams/GAP, stream capture, GPS smoothing,
+                                 # recording pause/lap/step-skip, plan engine parity, structured-workout v2 parity,
+                                 # readiness & split-sleep coalescing, cycling analytics, Intervals.icu mapping,
+                                 # sync/outbox/backup resilience, SSE parser, Strava OAuth, Health Connect, …)
 ```
 
 No API keys or backend required — the app is **fully local-first** (Room + DataStore) and starts with an empty profile and activity history. Add a recent race result to calibrate
@@ -38,12 +41,13 @@ training paces before creating your first running plan.
 **Training**
 - GPS recording via platform `LocationManager` (no Google Play Services dependency — works on
   emulators and de-Googled devices), foreground service with live notification
-- Live pace (30 s smoothed window), distance, elevation gain, auto-lap per km, auto-pause
-- Pace-zone indicator (±10 % of target) + TTS voice coach (km splits, pace warnings, step cues)
+- Live pace (responsive smoothing window), configurable GPS smoothing modes (`LocationFilter.forMode`),
+  distance, elevation gain, auto-lap per km, hardened auto-pause / auto-resume, and recording `BackHandler` guard
+- Pace-zone indicator (±10 % of target) + prioritized TTS voice coach (km splits, pace warnings, step cues with priority preemption)
 - **Guided workout player v2**: executes structured v2 workouts step by step with per-step
-  range enforcement (pace/HR/power), progress + next-step preview, and a manual-lap button for
-  `lap_press` steps; workouts are authored in the built-in **StructuredEditor** (v2 schema,
-  web parity)
+  range enforcement (pace/HR/power), interval transition grace, Garmin-style step skip, progress +
+  next-step preview, and a manual-lap button for `lap_press` steps; workouts are authored in the
+  built-in **StructuredEditor** (v2 schema, web parity) and export to `.zwo` and `.fit`
 - Post-run summary with route canvas, splits, and automatic TRIMP / VDOT estimation
 - **Run detail analysis charts (v2.2.7, web parity)**: Strava-style interactive streams chart —
   heart rate, pace, **GAP** (grade-adjusted pace, dashed) and elevation with cadence toggle,
@@ -95,8 +99,12 @@ training paces before creating your first running plan.
 - Health data sources setup screen: chooses which providers feed daily metrics (resting HR,
   HRV, sleep) via Health Connect
 - **Continuous readiness scoring on-device** (`domain/readiness/`): the daily readiness score is
-  computed locally from the health metrics (same model as the web's stored records), with the
-  result synced to the server; recovery/sleep charts on the dashboard round it out
+  computed locally from the health metrics (same model as the web's stored records), including
+  **partial readiness scoring** with explicit UI indicators and **split sleep coalescing**; the
+  result syncs to the server when enabled, and recovery/sleep charts on the dashboard round it out
+- **Intervals.icu integration (`data/intervals/`)**: direct workout sync with single-target
+  `PACE`/`HR`/`POWER` mode, Analytics-derived training paces, cue sanitization, and Huawei watch
+  sync support (auto-provisioning Run pace zones and workout order)
 - Two-metric VO₂max parity: the athlete profile surfaces the same two calibrated VO₂max/VDOT
   metrics as the website under unified labels
 
@@ -148,12 +156,16 @@ training paces before creating your first running plan.
   for the trampoline's tap button (unverified/not-installed fallback) and both forms are
   parsed. The code is exchanged via `POST /auth/login`; errors surface as readable
   messages
-- Server URL defaults to `https://runflow.schuelken.uk` and is changeable **only** in
-  Settings → Advanced (e.g. for staging); switching servers re-syncs immediately
+- No server is configured by default; enter your self-hosted HTTPS origin in Settings → Server
+  connection and opt in to each upload category separately (activities, plans/profile, health).
+  Switching servers re-syncs immediately; disconnecting resets upload choices while keeping local data
 - **Offline-first outbox sync**: local writes land in Room + `sync_queue` in one transaction;
   a SyncManager drains the outbox (push) then applies server deltas (server wins), reconciles
-  local↔server ids, and prunes rows deleted on the server. Dead-letters after 8 retries or on
+  local↔server ids, coalesces workout updates, surfaces outbox sync blockers in the Plan screen
+  and Settings, and prunes rows deleted on the server. Dead-letters after 8 retries or on
   permanent 4xx — nothing is silently dropped
+- **Local backups**: validated JSON backups covering Room schema v19–v21 with atomic restore and
+  credential exclusion
 - WorkManager periodic sync every 30 min (network-constrained) + immediate sync after saving a
   run and at app start; server-side Strava import triggered via `POST /sync` — every 6 h on
   the periodic path, **forced past the throttle on explicit user actions since v2.2.7**
@@ -189,17 +201,19 @@ training paces before creating your first running plan.
 
 ```
 core/            math (VdotMath, TrainingLoad, TrainingPaces, StreamMath, MarathonShape — pure, tested),
-                 export (CSV/PDF), gps, text, util (AppLog logcat + ring buffer)
+                 export (CSV/PDF/FIT/ZWO), gps, text, util (AppLog logcat + ring buffer)
 domain/model     enums + pace-zone evaluator
 domain/plan      WebPlanEngine (on-device web-engine port, ultra/triathlon/no-race variants,
                  pure + golden-fixture tested), structured/ (StructuredWorkoutV2 model +
                  parser, web-parity tested), wizard flow, race defaults
 domain/readiness ReadinessScoring / ReadinessComposer / ReadinessJson — on-device daily
-                 readiness scoring (pure, tested)
+                 readiness scoring with partial readiness & split sleep coalescing (pure, tested)
 domain/analytics AnalyticsEngine + CyclingAnalytics (pure Kotlin, tested)
-data/db          Room v13 (migrations v1→v13): activities, goals, workouts, profile,
+data/db          Room v21 (migrations v1→v21): activities, goals, workouts, profile,
                  sync_queue (outbox), chat_messages, plan_snapshots, daily_entries
 data/health      HealthConnectManager + mapping (reads runs & health metrics, pure + tested)
+data/intervals   IntervalsBridge, IntervalsDirectApi, IntervalsMapping, IntervalsCredentialStore
+                 (direct Intervals.icu & Huawei watch workout sync)
 data/net         Retrofit API (mobile JWT contract /api/mobile/v1 + web plan contract),
                  AuthStore (tokens + OAuth hand-off), NetworkClient (bearer + single-flight
                  401 refresh), StravaAuth (Custom Tabs authorize URL / deep-link parser,

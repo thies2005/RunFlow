@@ -92,13 +92,13 @@ Configure Gemini Custom Tool / MCP connector:
 
 In any MCP-capable client:
 - **Server URL**: `https://runflow.schuelken.uk/mcp/public`
-- **Tools Available**: `generate_running_plan`, `export_plan_url`
+- **Tools Available**: `generate_running_plan`, `calculate_vdot_paces`, `export_plan_url`
 
 ---
 
-## 3. Tool Suite Reference (Personal MCP `/mcp` — v3.0, 31 Tools)
+## 3. Tool Suite Reference (Personal MCP `/mcp` — v3.1, 36 Tools)
 
-### Read / Inspection Tools (10 Tools — Auto-Approved, Zero User Prompts)
+### Read / Inspection Tools (12 Tools — Auto-Approved, Zero User Prompts)
 
 | Tool | Purpose | Annotations |
 | :--- | :--- | :--- |
@@ -112,8 +112,10 @@ In any MCP-capable client:
 | `list_plan_snapshots` | Lists available undo snapshots for a training plan with timestamp, operation, and workout counts. | `readOnlyHint: true` |
 | `get_recent_activities` | Returns `{ count, activities }` in a date window with strict Strava API compliance scrubbing and normalized cycling IF/TSS. | `readOnlyHint: true` |
 | `get_readiness_and_health` | Returns latest `DailyReadinessRecord` (reconciled with multi-sport `DailyFitness` CTL/ATL/TSB load), compact `readinessHistory`, `healthLogs`, and `baseline`. | `readOnlyHint: true` |
+| `get_season_overview` | Returns the multi-race season timeline, active/upcoming race goals, and schedule conflict analysis across plans. | `readOnlyHint: true` |
+| `get_plan_compliance` | Returns workout execution compliance metrics comparing planned vs. completed workouts for the active or specified plan. | `readOnlyHint: true` |
 
-### Atomic Batch & Lifecycle Write Tools (21 Tools — Single-Turn, Snapshot-Protected)
+### Atomic Batch & Lifecycle Write Tools (24 Tools — Single-Turn, Snapshot-Protected)
 
 Every plan mutation runs inside a database transaction, calls `createSnapshot(goalId, description, operation)` before mutating, and evaluates modality-aware safety rules via `evaluatePlanSafety(goalId)`. Connected AI agents MUST prefer the `*_batch`, `shift_plan_dates`, and `create_custom_training_plan` tools when mutating 2+ workouts to avoid N+1 user confirmation prompts.
 
@@ -140,6 +142,9 @@ Every plan mutation runs inside a database transaction, calls `createSnapshot(go
 | `recalibrate_thresholds` | Updates VDOT, FTP, Swim CSS, or HR zones and recalculates future paces while preserving explicit/locked `plannedTss` (`preserveCustomWorkoutTss: true`). | `readOnlyHint: false` |
 | `save_weekly_coaching_summary` | Creates, updates, or deletes a weekly coaching summary snapshot (`up to 1,000 chars`). | `readOnlyHint: false` |
 | `log_daily_health` | Upserts `DailyHealthLog` (`weightKg`, `steps`, `waterIntakeMl`, `activeCalories`) and `DailyReadinessRecord.subjectiveJson` (`soreness`, `fatigue`, `sleepQuality`, `stress`, `mood`). | `readOnlyHint: false` |
+| `preview_plan_change` | Previews proposed plan mutations (workout edits, reschedules, additions, or deletions) with projected load and safety advisories before applying. | `readOnlyHint: true` |
+| `apply_plan_change` | Atomically applies a previewed or structured plan change set inside a snapshot-protected transaction with revision guards. | `readOnlyHint: false` |
+| `undo_plan_change` | Reverts a previously applied plan change set back to its pre-change snapshot. | `readOnlyHint: false` |
 
 ---
 

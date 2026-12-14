@@ -27,8 +27,8 @@ android {
         applicationId = "com.runflow2.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1002111
-        versionName = "1.0.0"
+        versionCode = 1002549
+        versionName = "1.1.0"
         // CI assigns monotonic channel codes without changing committed defaults.
         System.getenv("ANDROID_VERSION_CODE")?.let { versionCode = it.toInt() }
         System.getenv("ANDROID_VERSION_NAME")?.let { versionName = it }

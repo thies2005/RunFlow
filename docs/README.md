@@ -19,6 +19,9 @@ Start here. Everything below is either a **living reference** (kept current with
 | [PLAN_GENERATION_API.md](PLAN_GENERATION_API.md) | Public plan-generation API contract + agent eval-dataset prompt |
 | [../Web/MOBILE_API.md](../Web/MOBILE_API.md) | Native Android app ↔ server protocol (JWT, endpoint catalog, offline-first sync, App Links) |
 | [../android/README.md](../android/README.md) | Android app: features, architecture, build & signing |
+| [android-offline.md](android-offline.md) | Offline-first Android design, Health Connect, and optional self-hosting |
+| [releases/README.md](releases/README.md) | Android release channels, signing verification, and Obtainium setup |
+| [releases/obtainium.md](releases/obtainium.md) | Detailed Obtainium tracking guide for stable and development builds |
 | [../COOLIFY_DEPLOY.md](../COOLIFY_DEPLOY.md) | Production deployment on Coolify (migrator, cron services, backups) |
 | [../CODING_STANDARDS.md](../CODING_STANDARDS.md) | Code conventions (TypeScript/React + Kotlin) |
 | [../AGENTS.md](../AGENTS.md) | Notes for coding agents (build commands, engine rules) |
@@ -31,14 +34,15 @@ Start here. Everything below is either a **living reference** (kept current with
 ## Current in one paragraph
 
 RunFlow is a self-hosted multi-sport training platform: a Next.js 15 web app in `Web/`
-(dashboard, `/calendar`, `/plan-advanced` studio, analytics, health, AI coach, MCP servers,
-full REST API) and a native Kotlin/Compose Android app in `android/` (offline-first training,
-guided workout player, Health Connect, readiness scoring) that talks to the same server via a
-JWT API. Plans cover 17 race types; structured workouts v2 carry per-step pace/HR/power/RPE
-targets and export to `.zwo`. Analytics span running (VDOT, two-metric VO2max, TRIMP, PMC) and
-cycling (eFTP, MMP curves, NP/IF/VI, bike TSS). The Flutter app and Capacitor wrapper are
-retired; the on-device Daniels plan engine was removed in v2.3.0 (the web engine is the only
-engine).
+(Alpine Pro Hub dashboard, `/calendar`, `/plan-advanced` studio with multi-race season timeline
+and interactive plan-change preview/apply/undo, analytics, health, AI coach, 36-tool MCP servers,
+Intervals.icu sync, full REST API) and a native Kotlin/Compose Android app in `android/`
+(offline-first training, guided workout player with GPS smoothing and voice cues, Health Connect,
+Intervals.icu sync, readiness scoring) that talks to the same server via a JWT API. Plans cover
+17 race types; structured workouts v2 carry per-step pace/HR/power/RPE targets and export to `.zwo`
+and `.fit`. Analytics span running (VDOT, two-metric VO2max, TRIMP, PMC) and cycling (eFTP, MMP
+curves, NP/IF/VI, bike TSS). The Flutter app and Capacitor wrapper are retired; the on-device
+Daniels plan engine was removed in v2.3.0 (the web engine is the only engine).
 
 ## Archive ([archive/](archive/))
 

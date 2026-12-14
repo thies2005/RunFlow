@@ -1,9 +1,49 @@
 # RunFlow Release Notes
 
-Versioning note: the web app (`Web/package.json`) and the Android app
-(`android/app/build.gradle.kts`, `versionName`) version independently. Current as of
-**2026-10-20**: web `1.2.9`, Android `2.8.0` (versionCode 21). For fine-grained history see
-`git log` / git tags.
+Versioning note: the Android release series uses `vX.Y.Z` GitHub releases (`android/app/build.gradle.kts`,
+`versionName`, see [`docs/releases/README.md`](../docs/releases/README.md)), while `Web/package.json`
+tracks the web package version independently. Current as of **2026-12-14**: RunFlow `1.1.0` (web `1.2.9`).
+For fine-grained history see `git log` / git tags and `docs/releases/`.
+
+---
+
+## RunFlow 1.1.0 (December 2026)
+
+### Alpine Pro Hub UI & planning upgrades (Web)
+- **Alpine Pro Hub design language**: unified redesign across Dashboard, Calendar, Health, Coach studio,
+  Activity log, and `/settings`, with customizable dashboard cards, mobile layout polish, and keyboard/ARIA
+  accessibility improvements.
+- **Multi-race season timeline & interactive plan changes**: season overview with race conflict detection,
+  shared preview/apply/undo plan-change workflows, revisioned workout moves, and workout execution
+  compliance badges with synchronized stacked telemetry streams.
+- **AI Coach & Admin**: multi-provider tier routing, fallback chains, BYOK hardening, `ALLOW_SIGNUPS`
+  configuration and admin signup toggle, and workout templates manager.
+
+### Intervals.icu & Huawei watch sync (Web + Android)
+- Direct Intervals.icu workout sync with explicit single-target (`PACE`/`HR`/`POWER`) events,
+  Analytics-derived training paces, cue sanitization, and auto-provisioned Run pace zones / workout order
+  for Huawei watch sync.
+
+### Android recording, readiness, sync & Room v21
+- **Guided recording**: configurable GPS smoothing modes (`LocationFilter.forMode`), responsive pace
+  window, interval transition grace, Garmin-style step skip, prioritized TTS voice cues, hardened
+  auto-pause/auto-resume, recording `BackHandler` guard, and FIT/ZWO export.
+- **Health & readiness**: partial readiness scoring with UI indicators, split sleep coalescing, and
+  Health Connect / Intervals.icu merge improvements.
+- **Sync & local backups**: outbox sync blocker visibility in Plan & Settings, coalesced workout updates,
+  Room v21 schema with validated v19–v21 backup/restore resilience, and TLS/PII hardening.
+
+### MCP v3.1 (36 tools)
+- Expanded Personal MCP `/mcp` to 36 tools with `get_season_overview`, `get_plan_compliance`,
+  `preview_plan_change`, `apply_plan_change`, and `undo_plan_change`, plus strict revision guards and
+  `structuredSteps` validation.
+
+### Security, reliability & infrastructure hardening
+- Comprehensive audit remediation across Web, Android, Docker, and CI: Strava mobile PKCE hardening,
+  admin JWT `tokenVersion` revocation, GDPR consent cascades and fencing, SQL restore validation,
+  upload/OAuth/DoS bounds, dependency upgrades, and Alpine/Coolify container hardening.
+- Stopped tracking generated Prisma client files (`Web/src/generated/prisma` is now gitignored and
+  generated on install/build).
 
 ---
 

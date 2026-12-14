@@ -94,12 +94,15 @@ class HealthConnectManagerTest {
             hcRecordId = hcRecordId,
             hcExportedRecordId = hcExportedRecordId,
             serverId = serverId,
+            recordedLocally = serverId == null,
             intervalsActivityId = intervalsId,
         )
 
         db.activityDao().upsertAll(
             listOf(
                 row("eligible-recent"),
+                row("eligible-synced", serverId = "srv-2").copy(recordedLocally = true),
+                row("restored-server").copy(recordedLocally = false),
                 row("already-exported", hcExportedRecordId = "hc-exp-1"),
                 row("from-hc", hcRecordId = "hc-imp-1"),
                 row("from-server", serverId = "srv-1"),
@@ -110,7 +113,7 @@ class HealthConnectManagerTest {
         )
 
         val pending = repo.pendingHcAutoExports(sinceMs = sevenDaysAgo, limit = 10)
-        assertEquals(listOf("eligible-recent"), pending.map { it.id })
+        assertEquals(setOf("eligible-recent", "eligible-synced"), pending.map { it.id }.toSet())
 
         // Verify disabled and unavailable paths return 0 cleanly without throwing.
         settings.setHcExportWorkoutsEnabled(false)

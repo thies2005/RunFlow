@@ -1469,7 +1469,8 @@ class SyncManager(
             if (dto.id in pendingDeletes) continue
             val existing = dao.byServerId(dto.id) ?: Api.parseInstant(dto.startDate)?.let { start ->
                 dao.betweenStart(start - ACTIVITY_WINDOW_MS, start + ACTIVITY_WINDOW_MS).singleOrNull {
-                    it.serverId == null && !it.dirty && (it.hcRecordId != null || it.intervalsActivityId != null) &&
+                    it.serverId == null && !it.dirty && !it.isDemo &&
+                        (it.hcRecordId != null || it.intervalsActivityId != null || it.hcExportedRecordId != null) &&
                         it.matchesRecording(localTypeFromServer(dto.type), start, dto.distance, dto.movingTime) &&
                         db.syncQueueDao().pendingFor(TYPE_ACTIVITY_CREATE, it.id).isEmpty()
                 }

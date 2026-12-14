@@ -339,6 +339,7 @@ object HealthConnectMapping {
                 componentScoresJson = null,
             )
         }
+        if (existing.manuallyEdited) return existing
         var changed = false
         var restingHr = existing.restingHr
         var sourceRhr = existing.sourceRhr

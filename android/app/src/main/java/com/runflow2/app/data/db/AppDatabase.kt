@@ -359,7 +359,7 @@ interface ActivityDao {
     @Query("SELECT * FROM activities ORDER BY startDate DESC")
     suspend fun all(): List<ActivityEntity>
 
-    @Query("SELECT * FROM activities WHERE hcRecordId IS NULL AND isDemo = 0 ORDER BY startDate DESC LIMIT :limit")
+    @Query("SELECT * FROM activities WHERE (hcRecordId IS NULL OR hcRecordId = '') AND isDemo = 0 ORDER BY startDate DESC LIMIT :limit")
     suspend fun recentNonHc(limit: Int): List<ActivityEntity>
 
     @Query(

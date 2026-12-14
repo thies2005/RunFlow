@@ -314,6 +314,7 @@ class NetworkClient(
     val streamingOkHttp: OkHttpClient by lazy {
         okHttp.newBuilder()
             .readTimeout(120, TimeUnit.SECONDS)
+            .callTimeout(180, TimeUnit.SECONDS)
             .build()
             .also { streamingOkHttpInitialized = true }
     }

@@ -87,8 +87,23 @@ class LocalAiCredentialStore(
     private val kBaseUrl = stringPreferencesKey("${prefix}base_url")
 
     val stateFlow: Flow<LocalAiConfigState> = context.localAiCredDataStore.data
-        .map { prefs -> decodeState(prefs) }
+        .map { prefs -> decodeStateWithValidation(prefs) }
         .flowOn(Dispatchers.IO)
+
+    private fun decodeStateWithValidation(prefs: androidx.datastore.preferences.core.Preferences): LocalAiConfigState {
+        val base = decodeState(prefs)
+        val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return base
+        if (!cipher.isEncrypted(encKey)) {
+            return base.copy(configured = false, lastError = "Stored API key failed integrity check. Please re-enter it.")
+        }
+        return when (cipher.decryptResult(encKey)) {
+            is TokenCipher.DecryptResult.Success -> base
+            is TokenCipher.DecryptResult.PermanentlyInvalid ->
+                base.copy(configured = false, lastError = "Stored API key is invalid or was reset. Please re-enter it.")
+            is TokenCipher.DecryptResult.TransientError ->
+                base.copy(configured = false, lastError = "API key temporarily unavailable (keystore locked)")
+        }
+    }
 
     suspend fun state(): LocalAiConfigState = withContext(Dispatchers.IO) {
         val prefs = context.localAiCredDataStore.data.first()

@@ -38,11 +38,12 @@ object HealthConnectExportMapper {
             activity.movingTimeSec > 0 &&
             activity.startDate > 0L
 
-    /** Manual export allows retrying or exporting local activities, while still blocking demo/HC echo rows. */
+    /** Manual export allows retrying or exporting local activities, while still blocking demo/HC/server echo rows. */
     fun isManuallyExportable(activity: ActivityEntity): Boolean =
         !activity.isDemo &&
             activity.hcRecordId.isNullOrBlank() &&
             activity.intervalsActivityId.isNullOrBlank() &&
+            activity.serverId.isNullOrBlank() &&
             activity.movingTimeSec > 0 &&
             activity.startDate > 0L
 

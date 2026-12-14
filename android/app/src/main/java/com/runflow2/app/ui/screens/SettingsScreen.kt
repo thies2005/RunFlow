@@ -1222,6 +1222,51 @@ fun SettingsScreen(
                         Text(if (busy) "Testing…" else "Test & Save")
                     }
 
+                    OutlinedButton(
+                        onClick = {
+                            if (busy) return@OutlinedButton
+                            val key = apiKeyInput.trim()
+                            if (key.isEmpty()) {
+                                errorMsg = "Enter an API key first."
+                                return@OutlinedButton
+                            }
+                            busy = true
+                            statusMsg = null
+                            errorMsg = null
+                            scope.launch {
+                                try {
+                                    val validKey = com.runflow2.app.data.ai.LocalAiClient.validateApiKey(key)
+                                    val normalizedBase = com.runflow2.app.data.ai.LocalAiClient.normalizeBaseUrl(
+                                        if (selectedProvider == com.runflow2.app.data.ai.LocalAiProvider.OPENAI_COMPATIBLE) baseUrlInput
+                                        else selectedProvider.defaultBaseUrl,
+                                    )
+                                    val effectiveModel = com.runflow2.app.data.ai.LocalAiClient.validateModel(
+                                        modelInput.trim().ifBlank { selectedProvider.defaultModel },
+                                    )
+                                    container.localAiStore.saveConfig(
+                                        provider = selectedProvider,
+                                        apiKey = validKey,
+                                        model = effectiveModel,
+                                        baseUrl = normalizedBase,
+                                    )
+                                    apiKeyInput = ""
+                                    statusMsg = "Saved offline (${selectedProvider.displayName} · $effectiveModel)."
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: IllegalArgumentException) {
+                                    errorMsg = com.runflow2.app.data.ai.LocalAiClient.sanitizeErrorMessage(e)
+                                } catch (_: Throwable) {
+                                    errorMsg = "Could not save API key securely on this device."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy && apiKeyInput.isNotBlank(),
+                    ) {
+                        Text("Save offline")
+                    }
+
                     if (localAiState.configured) {
                         OutlinedButton(
                             onClick = {

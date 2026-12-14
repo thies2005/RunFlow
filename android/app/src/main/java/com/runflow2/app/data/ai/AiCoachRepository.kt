@@ -499,18 +499,24 @@ class AiCoachRepository(
             } catch (_: SocketTimeoutException) {
                 db.chatDao().delete(userId)
                 db.chatDao().delete(assistantId)
-                _error.value = "The coach took too long to respond. Try Fast mode or send again."
-                _lastFailedPrompt.value = message
+                if (activeStreamId == myStreamId) {
+                    _error.value = "The coach took too long to respond. Try Fast mode or send again."
+                    _lastFailedPrompt.value = message
+                }
             } catch (_: IOException) {
                 db.chatDao().delete(userId)
                 db.chatDao().delete(assistantId)
-                _error.value = "No connection — message not sent. Try again when back online."
-                _lastFailedPrompt.value = message
+                if (activeStreamId == myStreamId) {
+                    _error.value = "No connection — message not sent. Try again when back online."
+                    _lastFailedPrompt.value = message
+                }
             } catch (e: HttpException) {
                 db.chatDao().delete(userId)
                 db.chatDao().delete(assistantId)
-                _error.value = extractHttpErrorMessage(e)
-                _lastFailedPrompt.value = message
+                if (activeStreamId == myStreamId) {
+                    _error.value = extractHttpErrorMessage(e)
+                    _lastFailedPrompt.value = message
+                }
             } finally {
                 if (activeStreamId == myStreamId) {
                     activeCall = null
@@ -847,31 +853,59 @@ class AiCoachRepository(
                     _lastFailedPrompt.value = trimmed
                 }
             } catch (e: CancellationException) {
-                if (!assistantStarted && insertedUserRow) {
-                    withContext(NonCancellable) {
+                withContext(NonCancellable) {
+                    val partial = reply.toString().trim()
+                    if (assistantStarted && partial.isNotEmpty()) {
+                        db.chatDao().upsert(
+                            ChatMessageEntity(
+                                id = assistantId,
+                                sessionId = effectiveSessionId,
+                                role = "assistant",
+                                content = partial,
+                                createdAt = now + 1,
+                                activityId = activityId,
+                            ),
+                        )
+                    } else if (insertedUserRow) {
                         db.chatDao().delete(userId)
                         db.chatDao().delete(assistantId)
                     }
                 }
                 throw e
             } catch (e: IOException) {
-                if (!assistantStarted && insertedUserRow) {
-                    withContext(NonCancellable) {
+                withContext(NonCancellable) {
+                    val partial = reply.toString().trim()
+                    if (assistantStarted && partial.isNotEmpty()) {
+                        db.chatDao().upsert(
+                            ChatMessageEntity(
+                                id = assistantId,
+                                sessionId = effectiveSessionId,
+                                role = "assistant",
+                                content = partial,
+                                createdAt = now + 1,
+                                activityId = activityId,
+                            ),
+                        )
+                    } else if (insertedUserRow) {
                         db.chatDao().delete(userId)
                         db.chatDao().delete(assistantId)
                     }
                 }
-                _error.value = e.message?.take(200) ?: "Could not reach AI provider."
-                _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
+                if (activeStreamId == streamId) {
+                    _error.value = e.message?.take(200) ?: "Could not reach AI provider."
+                    _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
+                }
             } catch (_: Throwable) {
-                if (!assistantStarted && insertedUserRow) {
-                    withContext(NonCancellable) {
+                withContext(NonCancellable) {
+                    if (!assistantStarted && insertedUserRow) {
                         db.chatDao().delete(userId)
                         db.chatDao().delete(assistantId)
                     }
                 }
-                _error.value = "Local AI request failed."
-                _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
+                if (activeStreamId == streamId) {
+                    _error.value = "Local AI request failed."
+                    _lastFailedPrompt.value = if (!assistantStarted) trimmed else null
+                }
             } finally {
                 withContext(NonCancellable) {
                     if (activeStreamId == streamId) {

@@ -7,6 +7,7 @@ import { AlertCircle, CalendarDays, Clock, Layers, Link2, Route, Save, SlidersHo
 import ActivityPicker from './ActivityPicker';
 import { StructuredWorkoutEditor } from './Editor/StructuredWorkoutEditor';
 import { Modal } from '@/components/ui/Modal';
+import useConfirmAction from '@/hooks/useConfirmAction';
 import type { Workout } from '@/lib/types';
 import type { StructuredWorkoutV2 } from '@/lib/plans/structured';
 
@@ -70,6 +71,7 @@ function getDisplayActivityTitle(activity: { name?: string | null; startDate?: s
 
 export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, defaultDate, initialComplete }: EditWorkoutModalProps) {
     const queryClient = useQueryClient();
+    const { confirm, ConfirmDialog } = useConfirmAction();
     const initialCompleteRef = useRef(initialComplete);
 
     useEffect(() => {
@@ -403,7 +405,18 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
                 <div className="flex gap-3 pt-1">
                     {workout && (
                         <button
-                            onClick={() => deleteMutation.mutate()}
+                            type="button"
+                            onClick={async () => {
+                                const confirmed = await confirm({
+                                    title: 'Delete Workout',
+                                    message: 'Are you sure you want to delete this workout?',
+                                    confirmText: 'Delete',
+                                    isDestructive: true,
+                                });
+                                if (confirmed) {
+                                    deleteMutation.mutate();
+                                }
+                            }}
                             disabled={deleteMutation.isPending || saveMutation.isPending}
                             className="rounded-md border border-negative/20 bg-negative/10 px-4 py-3 text-negative transition-colors hover:bg-negative/20 disabled:opacity-50"
                             aria-label="Delete workout"
@@ -426,6 +439,7 @@ export default function EditWorkoutModal({ isOpen, onClose, workout, goalId, def
                     </button>
                 </div>
             </div>
+            <ConfirmDialog />
         </Modal>
     );
 }

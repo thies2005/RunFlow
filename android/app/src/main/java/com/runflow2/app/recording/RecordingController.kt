@@ -164,7 +164,7 @@ class RecordingController(
         if (gpsSmoothingEnabled) GpsSmoothingMode.LOW else GpsSmoothingMode.OFF
         set(value) {
             field = value
-            gpsFilter = LocationFilter.forMode(value)
+            gpsFilter = LocationFilter.forMode(value, _state.value.sportType.ifBlank { selectedSportType })
         }
 
     var gpsSmoothingEnabled: Boolean
@@ -320,6 +320,7 @@ class RecordingController(
         val s = _state.value
         if (s.status != RecStatus.RUNNING) return
         autoPaused = false
+        pauseAnchorPt = null
         slowSinceMs = null
         _state.value = s.copy(status = RecStatus.PAUSED)
     }
@@ -331,6 +332,7 @@ class RecordingController(
         gpsFilter.reset() // fresh anchor after the pause (manual or auto-pause)
         lastPt = null
         lastEle = null
+        pauseAnchorPt = null
         slowSinceMs = null
         speedWindow.clear()
         paceWarnSinceMs = null

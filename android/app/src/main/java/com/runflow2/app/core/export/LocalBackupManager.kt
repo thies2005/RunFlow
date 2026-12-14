@@ -251,8 +251,8 @@ class LocalBackupManager(
                 role = o.getValue("role").jsonPrimitive.content,
                 content = o.getValue("content").jsonPrimitive.content,
                 createdAt = o.getValue("createdAt").jsonPrimitive.long,
-                activityId = o["activityId"]?.jsonPrimitive?.contentOrNullOrNull,
-                cardsJson = o["cardsJson"]?.jsonPrimitive?.contentOrNullOrNull)
+                activityId = o["activityId"]?.jsonPrimitive?.contentOrNull,
+                cardsJson = o["cardsJson"]?.jsonPrimitive?.contentOrNull)
         }
         fun unique(values: List<String>) = values.all { it.isNotBlank() } && values.distinct().size == values.size
         require(profiles.size <= 1 && profiles.all { it.id == 1 }) { "Invalid profile" }
@@ -647,12 +647,12 @@ class LocalBackupManager(
         guidanceLevel = o["guidanceLevel"]?.jsonPrimitive?.contentOrNull,
         ftpAtCreation = o["ftpAtCreation"]?.jsonPrimitive?.intOrNull,
         swimCssAtCreation = o["swimCssAtCreation"]?.jsonPrimitive?.intOrNull,
-        phaseBlocksJson = o["phaseBlocksJson"]?.jsonPrimitive?.contentOrNullOrNull,
+        phaseBlocksJson = o["phaseBlocksJson"]?.jsonPrimitive?.contentOrNull,
         planRevision = o["planRevision"]?.jsonPrimitive?.intOrNull,
-        raceDateLocal = o["raceDateLocal"]?.jsonPrimitive?.contentOrNullOrNull,
-        raceDateSource = o["raceDateSource"]?.jsonPrimitive?.contentOrNullOrNull,
-        planStartDateLocal = o["planStartDateLocal"]?.jsonPrimitive?.contentOrNullOrNull,
-        planStartDateSource = o["planStartDateSource"]?.jsonPrimitive?.contentOrNullOrNull,
+        raceDateLocal = o["raceDateLocal"]?.jsonPrimitive?.contentOrNull,
+        raceDateSource = o["raceDateSource"]?.jsonPrimitive?.contentOrNull,
+        planStartDateLocal = o["planStartDateLocal"]?.jsonPrimitive?.contentOrNull,
+        planStartDateSource = o["planStartDateSource"]?.jsonPrimitive?.contentOrNull,
         requireWorkoutRevisions = o["requireWorkoutRevisions"]?.jsonPrimitive?.booleanOrNull ?: false,
         revisionedMoveAvailable = o["revisionedMoveAvailable"]?.jsonPrimitive?.booleanOrNull ?: false,
     )
@@ -733,12 +733,12 @@ class LocalBackupManager(
         targetRpe = o["targetRpe"]?.jsonPrimitive?.intOrNull,
         plannedTss = o["plannedTss"]?.jsonPrimitive?.doubleOrNull,
         sport = o["sport"]?.jsonPrimitive?.contentOrNull ?: "RUN",
-        suggestedActivityId = o["suggestedActivityId"]?.jsonPrimitive?.contentOrNullOrNull,
-        dismissedActivityId = o["dismissedActivityId"]?.jsonPrimitive?.contentOrNullOrNull,
-        adaptationType = o["adaptationType"]?.jsonPrimitive?.contentOrNullOrNull,
+        suggestedActivityId = o["suggestedActivityId"]?.jsonPrimitive?.contentOrNull,
+        dismissedActivityId = o["dismissedActivityId"]?.jsonPrimitive?.contentOrNull,
+        adaptationType = o["adaptationType"]?.jsonPrimitive?.contentOrNull,
         revision = o["revision"]?.jsonPrimitive?.intOrNull,
-        scheduledDateLocal = o["scheduledDateLocal"]?.jsonPrimitive?.contentOrNullOrNull,
-        scheduledDateSource = o["scheduledDateSource"]?.jsonPrimitive?.contentOrNullOrNull,
+        scheduledDateLocal = o["scheduledDateLocal"]?.jsonPrimitive?.contentOrNull,
+        scheduledDateSource = o["scheduledDateSource"]?.jsonPrimitive?.contentOrNull,
     )
 
     private fun mapActivityToJson(a: ActivityEntity): JsonObject = buildJsonObject {
@@ -823,9 +823,9 @@ class LocalBackupManager(
         updatedAt = o["updatedAt"]?.jsonPrimitive?.long ?: 0L,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,
         isDemo = o["isDemo"]?.jsonPrimitive?.boolean ?: false,
-        hcRecordId = o["hcRecordId"]?.jsonPrimitive?.contentOrNullOrNull,
-        hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.contentOrNullOrNull,
-        intervalsActivityId = o["intervalsActivityId"]?.jsonPrimitive?.contentOrNullOrNull,
+        hcRecordId = o["hcRecordId"]?.jsonPrimitive?.contentOrNull,
+        hcSourceSnapshotJson = o["hcSourceSnapshotJson"]?.jsonPrimitive?.contentOrNull,
+        intervalsActivityId = o["intervalsActivityId"]?.jsonPrimitive?.contentOrNull,
         averageWatts = o["averageWatts"]?.jsonPrimitive?.doubleOrNull,
         weightedAverageWatts = o["weightedAverageWatts"]?.jsonPrimitive?.doubleOrNull,
         maxWatts = o["maxWatts"]?.jsonPrimitive?.doubleOrNull,

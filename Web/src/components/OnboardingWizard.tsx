@@ -106,7 +106,7 @@ export default function OnboardingWizard() {
     const { data: syncStatus } = useQuery({
         queryKey: ['sync-status'],
         enabled: step === 1,
-        queryFn: async () => (await fetch('/api/sync')).json(),
+        queryFn: async () => { const res = await fetch('/api/sync'); if (!res.ok) throw new Error('Failed to fetch sync status'); return res.json(); },
         refetchInterval: (query) => query.state.data?.syncInProgress ? 1000 : false,
     });
 
@@ -148,7 +148,7 @@ export default function OnboardingWizard() {
     // Fetch activities for analysis display
     const { data: activitiesData } = useQuery({
         queryKey: ['activities', 'run'],
-        queryFn: async () => (await fetch('/api/activities?limit=100')).json(),
+        queryFn: async () => { const res = await fetch('/api/activities?limit=100'); if (!res.ok) throw new Error('Failed to fetch activities'); return res.json(); },
         enabled: step >= 2 && !skipHistory,
     });
 
@@ -164,7 +164,7 @@ export default function OnboardingWizard() {
     // Fetch User Profile for Calibration
     const { data: profile } = useQuery({
         queryKey: ['user-profile'],
-        queryFn: async () => (await fetch('/api/settings/profile')).json(),
+        queryFn: async () => { const res = await fetch('/api/settings/profile'); if (!res.ok) throw new Error('Failed to fetch profile'); return res.json(); },
         enabled: !!session,
     });
 

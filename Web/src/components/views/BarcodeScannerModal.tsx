@@ -37,6 +37,7 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan, preAuthorizedStre
     useEffect(() => {
         if (!isOpen) return;
 
+        let cancelled = false;
         setError(null);
         scanHandledRef.current = false;
 
@@ -48,6 +49,7 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan, preAuthorizedStre
                 if (preAuthorizedStream) {
                     preAuthorizedStream.getTracks().forEach(track => track.stop());
                 }
+                if (cancelled) return;
 
                 html5QrCode = new Html5Qrcode("web-reader");
                 webScannerRef.current = html5QrCode;
@@ -55,7 +57,7 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan, preAuthorizedStre
                 const config = { fps: 10, qrbox: { width: 250, height: 250 } };
 
                 const onSuccess = (decodedText: string) => {
-                    if (scanHandledRef.current) return;
+                    if (cancelled || scanHandledRef.current) return;
                     scanHandledRef.current = true;
                     stopWebScanner();
                     onScan(decodedText);
@@ -68,9 +70,21 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan, preAuthorizedStre
                         onSuccess,
                         () => { /* ignore stream noise */ }
                     );
+                    if (cancelled) {
+                        await stopWebScanner();
+                        return;
+                    }
                 } catch {
+                    if (cancelled) {
+                        await stopWebScanner();
+                        return;
+                    }
                     // Fallback: try to get camera list and use first one
                     const cameras = await Html5Qrcode.getCameras();
+                    if (cancelled) {
+                        await stopWebScanner();
+                        return;
+                    }
                     if (cameras && cameras.length > 0) {
                         await html5QrCode.start(
                             cameras[0].id,
@@ -78,11 +92,16 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan, preAuthorizedStre
                             onSuccess,
                             () => { /* ignore */ }
                         );
-                    } else {
+                        if (cancelled) {
+                            await stopWebScanner();
+                            return;
+                        }
+                    } else if (!cancelled) {
                         setError('No cameras found on this device.');
                     }
                 }
             } catch (err: any) {
+                if (cancelled) return;
                 console.error("Error starting web scanner:", err);
                 if (err?.message?.includes('Permission') || err?.name === 'NotAllowedError') {
                     setError('Camera permission was denied. Please allow camera access in your browser settings.');
@@ -96,6 +115,10 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan, preAuthorizedStre
         startWebScanner();
 
         return () => {
+            cancelled = true;
+            if (preAuthorizedStream) {
+                preAuthorizedStream.getTracks().forEach(track => track.stop());
+            }
             stopWebScanner();
         };
     }, [isOpen, onScan, stopWebScanner, preAuthorizedStream]);

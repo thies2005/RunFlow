@@ -99,16 +99,17 @@ export function UndoRedoButtons({ goalId }: UndoRedoButtonsProps) {
                     {isOpen && (
                         <div className="absolute left-0 top-full mt-1 w-64 bg-background-secondary border border-foreground/20 rounded-md z-50 py-1 max-h-48 overflow-y-auto">
                             {snapshots.map((s: { id: string; description: string; createdAt: string }) => (
-                                <div
+                                <button
                                     key={s.id}
-                                    className="px-3 py-2 text-xs text-foreground-secondary hover:bg-background-tertiary cursor-pointer"
+                                    type="button"
+                                    className="w-full text-left px-3 py-2 text-xs text-foreground-secondary hover:bg-background-tertiary cursor-pointer"
                                     onClick={() => revertMutation.mutate(s.id)}
                                 >
                                     <span className="text-foreground-secondary">{s.description}</span>
                                     <span className="block text-foreground-muted mt-0.5">
                                         {new Date(s.createdAt).toLocaleString()}
                                     </span>
-                                </div>
+                                </button>
                             ))}
                         </div>
                     )}

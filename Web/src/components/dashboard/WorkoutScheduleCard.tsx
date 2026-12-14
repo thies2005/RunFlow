@@ -107,6 +107,7 @@ export default function WorkoutScheduleCard({
     const [dismissedAdaptations, setDismissedAdaptations] = useState<Set<string>>(new Set());
     const [selectedActivityForModal, setSelectedActivityForModal] = useState<ActivityListItem | null>(null);
     const [isMutatingId, setIsMutatingId] = useState<string | null>(null);
+    const [mutationError, setMutationError] = useState<string | null>(null);
 
     // Sync layout & metric preferences
     useEffect(() => {
@@ -226,6 +227,7 @@ export default function WorkoutScheduleCard({
     // Auto-link action
     const handleAcceptAutoLink = async (workout: Workout, suggestedActivity: any) => {
         setIsMutatingId(workout.id);
+        setMutationError(null);
         try {
             const res = await fetch(`/api/mobile/v1/workouts/${workout.id}`, {
                 method: 'PATCH',
@@ -235,11 +237,15 @@ export default function WorkoutScheduleCard({
                     linkedActivityId: suggestedActivity.id,
                 }),
             });
-            if (!res.ok) return;
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                setMutationError(body?.error || body?.message || 'Failed to link workout.');
+                return;
+            }
             invalidateWorkoutQueries();
             setDismissedAutoLinks((prev) => new Set(prev).add(workout.id));
         } catch {
-            // ignore
+            setMutationError('Network error while linking workout.');
         } finally {
             setIsMutatingId(null);
         }
@@ -268,11 +274,15 @@ export default function WorkoutScheduleCard({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(patch),
             });
-            if (!res.ok) return;
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                setMutationError(body?.error || body?.message || 'Failed to reduce workout.');
+                return;
+            }
             invalidateWorkoutQueries();
             setDismissedAdaptations((prev) => new Set(prev).add(w.id));
         } catch {
-            // ignore
+            setMutationError('Network error while updating workout.');
         } finally {
             setIsMutatingId(null);
         }
@@ -286,11 +296,15 @@ export default function WorkoutScheduleCard({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ scheduledDate: targetDateKey }),
             });
-            if (!res.ok) return;
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                setMutationError(body?.error || body?.message || 'Failed to reschedule workout.');
+                return;
+            }
             invalidateWorkoutQueries();
             setDismissedAdaptations((prev) => new Set(prev).add(w.id));
         } catch {
-            // ignore
+            setMutationError('Network error while rescheduling workout.');
         } finally {
             setIsMutatingId(null);
         }
@@ -412,6 +426,15 @@ export default function WorkoutScheduleCard({
                         </p>
                     )}
                 </div>
+
+                {mutationError && (
+                    <div role="alert" className="mb-2 flex items-center justify-between gap-2 rounded-md border border-negative/30 bg-negative/10 px-3 py-2 text-xs text-negative">
+                        <span>{mutationError}</span>
+                        <button type="button" onClick={() => setMutationError(null)} className="font-semibold hover:underline" aria-label="Dismiss error">
+                            Dismiss
+                        </button>
+                    </div>
+                )}
 
                 <div className="space-y-2 flex-1 min-h-0 max-h-[480px] overflow-y-auto pr-1">
                     {currentWeekWorkouts.length === 0 && (

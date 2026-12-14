@@ -192,11 +192,12 @@ export function GoalTimeline({
                         const colorScheme = PHASE_COLORS[block.phase] || PHASE_COLORS.BASE;
 
                         return (
-                            <div
+                            <button
                                 key={idx}
+                                type="button"
                                 style={{ flex: flexGrow }}
                                 onClick={() => handleStartEdit(idx)}
-                                className={`h-full ${colorScheme.bg} px-1.5 py-1 flex flex-col justify-center cursor-pointer hover:brightness-110 transition-all select-none overflow-hidden group relative`}
+                                className={`h-full text-left ${colorScheme.bg} px-1.5 py-1 flex flex-col justify-center cursor-pointer hover:brightness-110 transition-all select-none overflow-hidden group relative`}
                                 title={`${block.phase} (W${block.startWeek}-W${block.endWeek}) — ${block.weeklyRunKmTarget} km/wk, ${block.targetTss ?? 0} TSS/wk. Click to edit.`}
                             >
                                 <div className="flex items-center justify-between gap-1 leading-tight">
@@ -219,7 +220,7 @@ export function GoalTimeline({
                                     )}
                                     {block.targetTss && <span>· {block.targetTss} TSS</span>}
                                 </div>
-                            </div>
+                            </button>
                         );
                     })}
                 </div>

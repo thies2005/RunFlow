@@ -93,6 +93,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     useEffect(() => {
         setMounted(true);
         const controller = new AbortController();
+        let prevOverflow: string | null = null;
         if (activity) {
             const inferredType: WorkoutType =
                 activity.trainingType ||
@@ -110,7 +111,8 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
             setIsGeneratingFeedback(false);
             setFeedbackError(null);
             setSaveError(null);
-            // Prevent body scroll when modal is open
+            // Prevent body scroll when modal is open, preserving prior inline style
+            prevOverflow = document.body.style.overflow;
             document.body.style.overflow = 'hidden';
 
             const fetchCyclingSettings = async () => {
@@ -163,7 +165,9 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
         }
         return () => {
             controller.abort();
-            document.body.style.overflow = 'unset';
+            if (prevOverflow !== null) {
+                document.body.style.overflow = prevOverflow;
+            }
         };
     }, [activity]);
 

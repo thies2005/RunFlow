@@ -291,12 +291,17 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         enabled: !!settingsData && (!!sessionId || !!activityId),
     });
 
-    // Load history into messages when fetched (also accepts fresh refetches for the active session)
+    // Load history into messages on initial load or session switch; never overwrite active/aborted local stream messages
     useEffect(() => {
-        if (historyData?.messages && !isStreaming) {
-            setMessages(historyData.messages);
-            activeSessionIdRef.current = sessionId;
-        }
+        if (!historyData?.messages || isStreaming) return;
+        const isSessionSwitch = activeSessionIdRef.current !== sessionId;
+        setMessages((prev) => {
+            if (isSessionSwitch || prev.length === 0) {
+                return historyData.messages;
+            }
+            return prev;
+        });
+        activeSessionIdRef.current = sessionId;
     }, [historyData, isStreaming, sessionId]);
 
     const adminAllowed = settingsData?.settings?.adminAllowed;

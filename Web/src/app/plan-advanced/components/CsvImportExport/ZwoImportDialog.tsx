@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState, useCallback, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -58,6 +59,7 @@ function isImportableFile(file: File): boolean {
 }
 
 export function ZwoImportDialog({ goalId, isOpen, onClose, onImported }: ZwoImportDialogProps) {
+    const { dialogRef, titleId } = useDialogA11y(isOpen, handleClose);
     const [files, setFiles] = useState<File[]>([]);
     const [startDate, setStartDate] = useState(todayIso);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -158,9 +160,9 @@ export function ZwoImportDialog({ goalId, isOpen, onClose, onImported }: ZwoImpo
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-            <div className="bg-background-secondary border border-glass-border rounded-md w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="bg-background-secondary border border-glass-border rounded-md w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
                 <div className="flex items-center justify-between p-4 border-b border-glass-border shrink-0">
-                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <h2 id={titleId} className="text-sm font-semibold text-foreground flex items-center gap-2">
                         <FileUp className="w-4 h-4 text-accent-orange" />
                         Import .zwo / MyWhoosh files
                     </h2>
@@ -178,7 +180,11 @@ export function ZwoImportDialog({ goalId, isOpen, onClose, onImported }: ZwoImpo
                         onDrop={handleDrop}
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Upload .zwo or .json workout files"
                         onClick={() => fileInputRef.current?.click()}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
                         className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors ${
                             isDragOver
                                 ? 'border-accent-orange/50 bg-accent-orange/5'

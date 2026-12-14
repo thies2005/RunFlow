@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Loader2, Trash2 } from 'lucide-react';
@@ -15,6 +16,7 @@ interface EditSubGoalDialogProps {
 }
 
 export function EditSubGoalDialog({ subGoal, isOpen, onClose, onUpdated }: EditSubGoalDialogProps) {
+    const { dialogRef, titleId } = useDialogA11y(isOpen, onClose);
     const queryClient = useQueryClient();
     const parentId = subGoal.parentId || subGoal.parentGoalId;
 
@@ -76,9 +78,9 @@ export function EditSubGoalDialog({ subGoal, isOpen, onClose, onUpdated }: EditS
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-            <div className="relative bg-background-secondary border border-foreground/20 rounded-md p-5 w-full max-w-md mx-4 max-h-[85vh] overflow-y-auto">
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative bg-background-secondary border border-foreground/20 rounded-md p-5 w-full max-w-md mx-4 max-h-[85vh] overflow-y-auto">
                 <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-sm font-semibold text-foreground">Edit Event</h3>
+                    <h3 id={titleId} className="text-sm font-semibold text-foreground">Edit Event</h3>
                     <button
                         type="button"
                         onClick={onClose}

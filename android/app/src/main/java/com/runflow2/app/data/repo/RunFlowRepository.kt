@@ -336,7 +336,7 @@ class RunFlowRepository(
                 avgHr = a.averageHr,
                 zoneSeconds = a.zoneSeconds,
                 distanceKm = a.distanceKm,
-                thresholdPaceSecPerKm = profile?.thresholdPace ?: 300,
+                thresholdPaceSecPerKm = profile?.thresholdPaceSecPerKm ?: 300,
                 hrMax = profile?.hrMax ?: hrMaxFallback,
                 hrRest = profile?.hrRest ?: hrRestFallback,
                 isRun = isRun,

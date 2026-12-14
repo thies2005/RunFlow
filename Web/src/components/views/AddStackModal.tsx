@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Save, Clock } from 'lucide-react';
+import { Save, Clock, AlertCircle } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/components/ui/Input';
 import useConfirmAction from '@/hooks/useConfirmAction';
@@ -75,22 +76,18 @@ export function AddStackModal({ isOpen, onClose, stackToEdit }: AddStackModalPro
         setTimeOfDay('MORNING');
     };
 
-    if (!isOpen) return null;
-
     return (
-        <div className="fixed inset-0 z-[100] flex flex-col justify-end bg-black/60 sm:items-center sm:justify-center">
-            <div className="bg-background-secondary border border-line w-full max-w-md rounded-t-md sm:rounded-md flex flex-col max-h-[90vh] overflow-hidden animate-in slide-in-from-bottom">
-
-                {/* Header */}
-                <div className="flex items-center justify-between p-4 border-b border-line shrink-0">
-                    <h2 className="text-lg font-semibold text-foreground">{stackToEdit ? 'Edit Stack' : 'Create Stack'}</h2>
-                    <button onClick={onClose} className="p-2 -mr-2 text-foreground-muted hover:text-foreground transition-colors" type="button">
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
-
+        <>
+        <Modal isOpen={isOpen} onClose={onClose} title={stackToEdit ? 'Edit Stack' : 'Create Stack'} maxWidth="md">
+            <div className="flex flex-col max-h-[75vh] overflow-hidden">
                 {/* Body */}
-                <div className="p-4 overflow-y-auto flex-1 space-y-6">
+                <div className="overflow-y-auto flex-1 space-y-6 pr-1">
+                    {(submitMutation.isError || deleteMutation.isError) && (
+                        <div role="alert" className="flex items-start gap-2 rounded-md border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{(submitMutation.error as Error)?.message || (deleteMutation.error as Error)?.message || 'Action failed'}</span>
+                        </div>
+                    )}
                     {/* Name */}
                     <div>
                         <Input
@@ -114,6 +111,7 @@ export function AddStackModal({ isOpen, onClose, stackToEdit }: AddStackModalPro
                                     key={opt.value}
                                     type="button"
                                     onClick={() => setTimeOfDay(opt.value)}
+                                    aria-pressed={timeOfDay === opt.value}
                                     className={`flex-none px-4 py-1.5 text-sm font-medium rounded-sm transition-colors ${timeOfDay === opt.value ? 'bg-glass-bg text-foreground' : 'text-foreground-muted hover:text-foreground-muted'}`}
                                 >
                                     {opt.label}
@@ -153,7 +151,8 @@ export function AddStackModal({ isOpen, onClose, stackToEdit }: AddStackModalPro
                     </button>
                 </div>
             </div>
-            <ConfirmDialog />
-        </div>
+        </Modal>
+        <ConfirmDialog />
+        </>
     );
 }

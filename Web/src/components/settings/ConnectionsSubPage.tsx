@@ -8,7 +8,8 @@ import {
     Sliders, Link2, RefreshCw, Copy, Check, AlertCircle,
 } from 'lucide-react';
 
-export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) {
+export function ConnectionsSubPage({
+    const { confirm, ConfirmDialog } = useConfirmAction(); onBack: _onBack }: { onBack: () => void }) {
     const queryClient = useQueryClient();
     const [message, setMessage] = useState('');
     const [showReauthPrompt, setShowReauthPrompt] = useState(false);
@@ -190,7 +191,17 @@ export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) 
                         {activeMcpTokens.length > 1 && (
                             <button
                                 type="button"
-                                onClick={() => revokeMcpTokenMutation.mutate(undefined)}
+                                onClick={async () => {
+                                    const confirmed = await confirm({
+                                        title: 'Revoke All MCP Clients',
+                                        message: 'Revoke all connected OAuth MCP clients? They will need to re-authenticate.',
+                                        confirmText: 'Revoke All',
+                                        isDestructive: true,
+                                    });
+                                    if (confirmed) {
+                                        revokeMcpTokenMutation.mutate(undefined);
+                                    }
+                                }}
                                 disabled={revokeMcpTokenMutation.isPending}
                                 className="text-[11px] text-negative hover:underline font-medium"
                             >
@@ -258,6 +269,7 @@ export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) 
                     )}
                 </div>
             )}
+            <ConfirmDialog />
         </div>
     );
 }

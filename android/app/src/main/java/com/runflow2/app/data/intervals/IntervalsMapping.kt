@@ -582,6 +582,26 @@ object IntervalsMapping {
         return "Z2 Pace"
     }
 
+    private fun resolvePowerZoneLabelToIntervals(zoneLabel: String): String? {
+        val raw = zoneLabel.trim()
+        if (raw.isEmpty()) return null
+        val pctMatch = Regex("""(\d+(?:\.\d+)?)\s*%""").find(raw)
+        if (pctMatch != null) return "${pctMatch.groupValues[1]}%"
+        val upper = raw.uppercase(java.util.Locale.US)
+        val zMatch = Regex("""Z([1-7])""").find(upper)
+        if (zMatch != null) return "Z${zMatch.groupValues[1]}"
+        return when {
+            "RECOVERY" in upper -> "Z1"
+            "ENDURANCE" in upper || "AEROBIC" in upper -> "Z2"
+            "TEMPO" in upper -> "Z3"
+            "THRESHOLD" in upper || "FTP" in upper -> "Z4"
+            "VO2" in upper -> "Z5"
+            "ANAEROBIC" in upper -> "Z6"
+            "SPRINT" in upper || "NEUROMUSCULAR" in upper -> "Z7"
+            else -> null
+        }
+    }
+
     private fun coerceTargetForMode(
         step: StructuredStep,
         mode: IntervalsTargetMode,

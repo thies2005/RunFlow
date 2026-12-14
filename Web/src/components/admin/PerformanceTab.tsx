@@ -27,6 +27,7 @@ export default function PerformanceTab() {
   const [activeTab, setActiveTab] = useState<TabType>('realtime');
   const [timeRange, setTimeRange] = useState<TimeRange>('24h');
   const [routeErrorFilter, setRouteErrorFilter] = useState<string>('');
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const tabs = [
     { id: 'realtime' as TabType, label: 'Real-Time', icon: Activity },
@@ -44,20 +45,22 @@ export default function PerformanceTab() {
   ];
 
   const handleExport = async () => {
+    setExportError(null);
     try {
       const res = await fetch(`/api/admin/performance-metrics?timeRange=${timeRange}`);
-      if (res.ok) {
-        const data = await res.json();
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `performance-metrics-${timeRange}-${Date.now()}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+      if (!res.ok) {
+        throw new Error(`Export failed (${res.status})`);
       }
-    } catch {
-      // silently fail export
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `performance-metrics-${timeRange}-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to export performance metrics');
     }
   };
 
@@ -89,6 +92,12 @@ export default function PerformanceTab() {
           </Button>
         </div>
       </div>
+
+      {exportError && (
+        <div role="alert" className="rounded-md border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+          {exportError}
+        </div>
+      )}
 
       <div className="border-b border-line">
         <div
@@ -196,29 +205,38 @@ const TIME_RANGE_LABELS: Record<TimeRange, string> = {
 function ApiRoutesTab({ timeRange, onInspectRouteErrors }: ApiRoutesTabProps) {
   const [routes, setRoutes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [dataSource, setDataSource] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortableRouteColumn>('requestCount');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
-  const fetchRoutes = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`/api/admin/performance-metrics?timeRange=${timeRange}`);
-      if (res.ok) {
-        const data = await res.json();
-        setRoutes(data.routes || []);
-        setDataSource(data.dataSource || 'unknown');
-      }
-    } catch {
-      // silently fail fetch
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
+    const controller = new AbortController();
+    const fetchRoutes = async () => {
+      try {
+        setLoading(true);
+        setFetchError(null);
+        const res = await fetch(`/api/admin/performance-metrics?timeRange=${timeRange}`, { signal: controller.signal });
+        if (!res.ok) {
+          throw new Error(`Failed to load metrics (${res.status})`);
+        }
+        const data = await res.json();
+        if (!controller.signal.aborted) {
+          setRoutes(data.routes || []);
+          setDataSource(data.dataSource || 'unknown');
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setFetchError(err instanceof Error ? err.message : 'Failed to load route metrics');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
     fetchRoutes();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => controller.abort();
   }, [timeRange]);
 
   const handleSort = (column: string) => {

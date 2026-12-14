@@ -83,7 +83,10 @@ export function FoodScannerModal({ isOpen, onClose, onScanComplete, embedded = f
     }, [isOpen, embedded]);
 
     const resetState = () => {
-        setImagePreview(null);
+        setImagePreview((prev) => {
+            if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+            return null;
+        });
         setImageBase64(null);
         setCaption('');
         setIsTextOnly(false);
@@ -104,7 +107,10 @@ export function FoodScannerModal({ isOpen, onClose, onScanComplete, embedded = f
 
         // Preview
         const previewUrl = URL.createObjectURL(file);
-        setImagePreview(previewUrl);
+        setImagePreview((prev) => {
+            if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+            return previewUrl;
+        });
 
         // Convert to base64
         const reader = new FileReader();

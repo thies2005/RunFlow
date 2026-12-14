@@ -40,7 +40,7 @@ export function ReminderSettingsModal({ isOpen, onClose }: ReminderSettingsModal
     const [isDirty, setIsDirty] = useState(false);
 
     // Fetch current settings
-    const { data: settings, isLoading: _isLoading } = useQuery<ReminderSettingsData>({
+    const { data: settings, isLoading: _isLoading, isError: settingsError, error: settingsErrorObj } = useQuery<ReminderSettingsData>({
         queryKey: ['reminder-settings'],
         queryFn: async () => {
             const res = await fetch('/api/reminders/settings');
@@ -50,13 +50,19 @@ export function ReminderSettingsModal({ isOpen, onClose }: ReminderSettingsModal
         enabled: isOpen,
     });
 
-    // Initialize local settings when data loads
+    // Reset dirty state when modal closes
     useEffect(() => {
-        if (settings) {
-            setLocalSettings(settings);
+        if (!isOpen) {
             setIsDirty(false);
         }
-    }, [settings]);
+    }, [isOpen]);
+
+    // Initialize local settings when data loads, without clobbering unsaved edits
+    useEffect(() => {
+        if (settings && !isDirty) {
+            setLocalSettings(settings);
+        }
+    }, [settings, isDirty]);
 
     // Auto-detect timezone
     useEffect(() => {
@@ -263,6 +269,7 @@ export function ReminderSettingsModal({ isOpen, onClose }: ReminderSettingsModal
                                     <p className="text-[10px] text-foreground-muted">Get notified before scheduled activities</p>
                                 </div>
                                 <ToggleSwitch
+                                    label="Planned workouts"
                                     enabled={!!localSettings.workoutReminderEnabled}
                                     onToggle={(v) => update('workoutReminderEnabled', v)}
                                 />
@@ -271,6 +278,7 @@ export function ReminderSettingsModal({ isOpen, onClose }: ReminderSettingsModal
                                 <div className="flex items-center justify-between mt-3 pl-4 border-l-2 border-positive/20">
                                     <span className="text-xs text-foreground-muted">Notify before</span>
                                     <select
+                                        aria-label="Notify before planned workout"
                                         value={localSettings.workoutReminderMinutes || 60}
                                         onChange={(e) => update('workoutReminderMinutes', parseInt(e.target.value))}
                                         className="bg-background-tertiary border border-line rounded-md px-3 py-1.5 text-xs text-foreground focus:outline-hidden"
@@ -302,6 +310,18 @@ export function ReminderSettingsModal({ isOpen, onClose }: ReminderSettingsModal
                             </div>
                         )}
 
+                        {settingsError && (
+                            <div role="alert" className="flex items-start gap-2 bg-negative/10 border border-negative/20 rounded-md p-3 text-xs text-negative">
+                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{(settingsErrorObj as Error)?.message || 'Failed to load reminder settings'}</span>
+                            </div>
+                        )}
+                        {saveMutation.isError && (
+                            <div role="alert" className="flex items-start gap-2 bg-negative/10 border border-negative/20 rounded-md p-3 text-xs text-negative">
+                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{(saveMutation.error as Error)?.message || 'Failed to save reminder settings'}</span>
+                            </div>
+                        )}
                         {saveMutation.isSuccess && !isDirty && (
                             <p className="text-center text-xs text-positive flex items-center justify-center gap-1">
                                 <CheckCircle className="w-3 h-3" /> Settings saved
@@ -359,21 +379,23 @@ function ReminderRow({ label, enabled, time, onToggle, onTimeChange }: {
             {enabled && (
                 <input
                     type="time"
+                    aria-label={`${label} reminder time`}
                     value={time}
                     onChange={(e) => onTimeChange(e.target.value)}
                     className="bg-background-tertiary border border-line rounded-md px-2 py-1 text-xs font-mono text-foreground focus:outline-hidden"
                 />
             )}
-            <ToggleSwitch enabled={enabled} onToggle={onToggle} />
+            <ToggleSwitch label={label} enabled={enabled} onToggle={onToggle} />
         </div>
     );
 }
 
-function ToggleSwitch({ enabled, onToggle }: { enabled: boolean; onToggle: (_v: boolean) => void }) {
+function ToggleSwitch({ label, enabled, onToggle }: { label: string; enabled: boolean; onToggle: (_v: boolean) => void }) {
     return (
         <button
             type="button"
             role="switch"
+            aria-label={label}
             aria-checked={enabled}
             onClick={() => onToggle(!enabled)}
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors shrink-0 ${enabled ? 'bg-accent-orange' : 'bg-line-strong'

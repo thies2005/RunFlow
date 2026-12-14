@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2 } from 'lucide-react';
@@ -13,6 +14,7 @@ interface BulkDeleteDialogProps {
 }
 
 export function BulkDeleteDialog({ goalId, workoutIds, onClose, onComplete }: BulkDeleteDialogProps) {
+    const { dialogRef, titleId } = useDialogA11y(true, onClose);
     const queryClient = useQueryClient();
 
     const mutation = useMutation({
@@ -41,13 +43,13 @@ export function BulkDeleteDialog({ goalId, workoutIds, onClose, onComplete }: Bu
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-            <div className="relative bg-background-secondary border border-foreground/20 rounded-md p-6 w-full max-w-sm mx-4">
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative bg-background-secondary border border-foreground/20 rounded-md p-6 w-full max-w-sm mx-4">
                 <div className="flex items-start gap-3 mb-4">
                     <div className="p-2 rounded-full bg-negative/10">
                         <AlertTriangle className="w-5 h-5 text-negative" />
                     </div>
                     <div>
-                        <h3 className="text-sm font-semibold text-foreground">Delete {workoutIds.length} workout{workoutIds.length !== 1 ? 's' : ''}?</h3>
+                        <h3 id={titleId} className="text-sm font-semibold text-foreground">Delete {workoutIds.length} workout{workoutIds.length !== 1 ? 's' : ''}?</h3>
                         <p className="text-xs text-foreground-secondary mt-1">This action cannot be undone.</p>
                     </div>
                 </div>

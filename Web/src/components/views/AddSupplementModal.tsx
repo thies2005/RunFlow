@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Save, Clock, CalendarDays } from 'lucide-react';
+import { Save, Clock, CalendarDays, AlertCircle } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -14,8 +15,8 @@ interface AddSupplementModalProps {
 }
 
 const DAYS = [
-    { label: 'S', value: 0 }, { label: 'M', value: 1 }, { label: 'T', value: 2 },
-    { label: 'W', value: 3 }, { label: 'T', value: 4 }, { label: 'F', value: 5 }, { label: 'S', value: 6 }
+    { label: 'S', name: 'Sunday', value: 0 }, { label: 'M', name: 'Monday', value: 1 }, { label: 'T', name: 'Tuesday', value: 2 },
+    { label: 'W', name: 'Wednesday', value: 3 }, { label: 'T', name: 'Thursday', value: 4 }, { label: 'F', name: 'Friday', value: 5 }, { label: 'S', name: 'Saturday', value: 6 }
 ];
 
 const TIME_OPTIONS = [
@@ -118,28 +119,18 @@ export function AddSupplementModal({ isOpen, onClose, supplementToEdit }: AddSup
         );
     };
 
-    if (!isOpen) return null;
-
     return (
         <>
-            <div className="fixed inset-0 z-[100] flex flex-col justify-end bg-black/60 sm:items-center sm:justify-center">
-                <div
-                    className="bg-background-secondary border border-line w-full max-w-md rounded-t-md sm:rounded-md flex flex-col max-h-[90vh] overflow-hidden animate-in slide-in-from-bottom"
-                >
-                    {/* Header */}
-                    <div className="flex items-center justify-between p-4 border-b border-line shrink-0">
-                        <h2 className="text-lg font-semibold text-foreground">{supplementToEdit ? 'Edit Supplement' : 'Add Supplement'}</h2>
-                        <button
-                            onClick={onClose}
-                            className="p-2 -mr-2 text-foreground-muted hover:text-foreground transition-colors"
-                            type="button"
-                        >
-                            <X className="w-5 h-5" />
-                        </button>
-                    </div>
-
+            <Modal isOpen={isOpen} onClose={onClose} title={supplementToEdit ? 'Edit Supplement' : 'Add Supplement'} maxWidth="md">
+                <div className="flex flex-col max-h-[75vh] overflow-hidden">
                     {/* Body */}
-                    <div className="p-4 overflow-y-auto flex-1 space-y-6">
+                    <div className="overflow-y-auto flex-1 space-y-6 pr-1">
+                        {(submitMutation.isError || deleteMutation.isError) && (
+                            <div role="alert" className="flex items-start gap-2 rounded-md border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{(submitMutation.error as Error)?.message || (deleteMutation.error as Error)?.message || 'Action failed'}</span>
+                            </div>
+                        )}
                         {/* Name */}
                         <div>
                             <Input
@@ -207,6 +198,7 @@ export function AddSupplementModal({ isOpen, onClose, supplementToEdit }: AddSup
                                         key={opt.value}
                                         type="button"
                                         onClick={() => setTimeOfDay(opt.value)}
+                                        aria-pressed={timeOfDay === opt.value}
                                         className={`flex-1 py-1.5 text-sm font-medium rounded-sm transition-colors ${timeOfDay === opt.value ? 'bg-glass-bg text-foreground' : 'text-foreground-muted hover:text-foreground-muted'}`}
                                     >
                                         {opt.label}
@@ -228,6 +220,8 @@ export function AddSupplementModal({ isOpen, onClose, supplementToEdit }: AddSup
                                             key={day.value}
                                             type="button"
                                             onClick={() => toggleDay(day.value)}
+                                            aria-label={day.name}
+                                            aria-pressed={isSelected}
                                             className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium transition-colors ${isSelected ? 'bg-accent-blue/10 text-accent-blue border border-accent-blue/30' : 'bg-background-tertiary text-foreground-muted border border-transparent'}`}
                                         >
                                             {day.label}
@@ -274,7 +268,7 @@ export function AddSupplementModal({ isOpen, onClose, supplementToEdit }: AddSup
                         </button>
                     </div>
                 </div>
-            </div>
+            </Modal>
             <ConfirmDialog />
         </>
     );

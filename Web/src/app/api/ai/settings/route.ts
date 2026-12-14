@@ -7,13 +7,36 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { getUsageStats } from '@/lib/ai';
+import { z } from 'zod';
 import { getAvailableModelsForUser } from '@/lib/ai/routing';
+import { validateBaseUrl } from '@/lib/ai/providers';
 import { encryptToken } from '@/lib/crypto';
 import { handleError } from '@/lib/errors/handler';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
+
+const PRINTABLE_ASCII_RE = /^[\x21-\x7E\s,;]+$/;
+
+const aiSettingsUpdateSchema = z.object({
+    aiEnabled: z.boolean().optional(),
+    feedbackMode: z.enum(['off', 'on_demand', 'auto', 'both']).optional(),
+    accessFitnessMetrics: z.boolean().optional(),
+    accessActivityHistory: z.boolean().optional(),
+    accessHeartRateData: z.boolean().optional(),
+    accessGoals: z.boolean().optional(),
+    accessTrainingPlan: z.boolean().optional(),
+    accessPerformance: z.boolean().optional(),
+    accessBiometrics: z.boolean().optional(),
+    accessAllActivities: z.boolean().optional(),
+    accessActivityLogs: z.boolean().optional(),
+    accessNutritionLogs: z.boolean().optional(),
+    customPromptAddition: z.string().max(2000).nullable().optional(),
+    customApiKey: z.string().max(1024).nullable().optional(),
+    customBaseUrl: z.string().max(512).nullable().optional(),
+    customModel: z.string().max(128).nullable().optional(),
+}).strict();
 
 /**
  * GET - Get user's AI settings
@@ -93,30 +116,47 @@ export async function PUT(request: NextRequest) {
     const userId = user.id;
 
     try {
-        const body = await request.json();
+        const rawBody = await request.json();
+        const parsedBody = aiSettingsUpdateSchema.safeParse(rawBody);
+        if (!parsedBody.success) {
+            return NextResponse.json(
+                { error: 'Invalid AI settings payload', details: parsedBody.error.issues[0]?.message },
+                { status: 400 }
+            );
+        }
+        const body = parsedBody.data;
 
-        // Validate input
         if (body.customApiKey) {
-            // Basic validation
-            if (typeof body.customApiKey !== 'string' || body.customApiKey.length < 10) {
+            const trimmedKey = body.customApiKey.trim();
+            if (trimmedKey.length < 10 || /[\r\n]/.test(trimmedKey) || !PRINTABLE_ASCII_RE.test(trimmedKey)) {
                 return NextResponse.json({ error: 'Invalid API key format' }, { status: 400 });
             }
         }
+        if (typeof body.customBaseUrl === 'string' && body.customBaseUrl.trim().length > 0) {
+            if (!validateBaseUrl(body.customBaseUrl.trim())) {
+                return NextResponse.json({ error: 'Invalid or disallowed customBaseUrl' }, { status: 400 });
+            }
+        }
+        if (typeof body.customModel === 'string' && body.customModel.trim().length > 0) {
+            if (/[\r\n\x00-\x1F\x7F]/.test(body.customModel) || body.customModel.includes('..')) {
+                return NextResponse.json({ error: 'Invalid customModel format' }, { status: 400 });
+            }
+        }
 
-        const updateData: any = {
-            aiEnabled: body.aiEnabled,
-            feedbackMode: body.feedbackMode,
-            accessFitnessMetrics: body.accessFitnessMetrics,
-            accessActivityHistory: body.accessActivityHistory,
-            accessHeartRateData: body.accessHeartRateData,
-            accessGoals: body.accessGoals,
-            accessTrainingPlan: body.accessTrainingPlan,
-            accessPerformance: body.accessPerformance,
-            accessBiometrics: body.accessBiometrics,
-            accessAllActivities: body.accessAllActivities,
-            accessActivityLogs: body.accessActivityLogs,
-            accessNutritionLogs: body.accessNutritionLogs,
-            customPromptAddition: body.customPromptAddition,
+        const updateData: Record<string, unknown> = {
+            ...(body.aiEnabled !== undefined && { aiEnabled: body.aiEnabled }),
+            ...(body.feedbackMode !== undefined && { feedbackMode: body.feedbackMode }),
+            ...(body.accessFitnessMetrics !== undefined && { accessFitnessMetrics: body.accessFitnessMetrics }),
+            ...(body.accessActivityHistory !== undefined && { accessActivityHistory: body.accessActivityHistory }),
+            ...(body.accessHeartRateData !== undefined && { accessHeartRateData: body.accessHeartRateData }),
+            ...(body.accessGoals !== undefined && { accessGoals: body.accessGoals }),
+            ...(body.accessTrainingPlan !== undefined && { accessTrainingPlan: body.accessTrainingPlan }),
+            ...(body.accessPerformance !== undefined && { accessPerformance: body.accessPerformance }),
+            ...(body.accessBiometrics !== undefined && { accessBiometrics: body.accessBiometrics }),
+            ...(body.accessAllActivities !== undefined && { accessAllActivities: body.accessAllActivities }),
+            ...(body.accessActivityLogs !== undefined && { accessActivityLogs: body.accessActivityLogs }),
+            ...(body.accessNutritionLogs !== undefined && { accessNutritionLogs: body.accessNutritionLogs }),
+            ...(body.customPromptAddition !== undefined && { customPromptAddition: body.customPromptAddition }),
         };
 
         // Get current settings to check adminAllowed

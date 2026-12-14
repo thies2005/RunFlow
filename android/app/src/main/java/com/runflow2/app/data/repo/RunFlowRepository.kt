@@ -383,7 +383,9 @@ class RunFlowRepository(
     }
 
     private suspend fun storeActivity(a: ActivityEntity) {
-        if (authStore.state.value.loggedIn && settings?.settingsOnce()?.mayUploadActivity(a.startDate) == true && a.serverId == null) {
+        val currentSettings = settings?.settingsOnce()
+        val hcAllowed = a.hcRecordId.isNullOrBlank() || currentSettings?.healthMetricsSyncEnabled == true
+        if (authStore.state.value.loggedIn && hcAllowed && currentSettings?.mayUploadActivity(a.startDate) == true && a.serverId == null) {
             activityDao.upsert(a.copy(dirty = true, updatedAt = System.currentTimeMillis()))
             queueActivityChange(a)
         } else {

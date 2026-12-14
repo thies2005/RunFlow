@@ -57,12 +57,23 @@ object LocalAiClient {
             .build()
     }
 
+    private val MODEL_ID_REGEX = Regex("^[A-Za-z0-9._:/-]{1,128}$")
+
     /** Validates printable ASCII (0x21..0x7E) before placing an API key into OkHttp headers. */
     fun validateApiKey(rawKey: String): String {
         if (rawKey.isEmpty() || rawKey.any { it.code !in 0x21..0x7E }) {
             throw IllegalArgumentException("Invalid API key format")
         }
         return rawKey
+    }
+
+    /** Validates model identifier against path-traversal sequences and control characters. */
+    fun validateModel(rawModel: String): String {
+        val trimmed = rawModel.trim()
+        if (!MODEL_ID_REGEX.matches(trimmed) || trimmed.contains("..")) {
+            throw IllegalArgumentException("Invalid model identifier.")
+        }
+        return trimmed
     }
 
     /**
@@ -76,7 +87,7 @@ object LocalAiClient {
             throw IllegalArgumentException("Invalid base URL.")
         }
         val scheme = uri.scheme?.lowercase()
-        val host = uri.host?.lowercase()
+        val host = uri.host?.lowercase()?.removePrefix("[")?.removeSuffix("]")
         require(!host.isNullOrBlank()) { "Base URL must include a valid host." }
         require(uri.userInfo == null) { "Base URL must not contain credentials." }
         require(uri.query == null && uri.fragment == null) { "Base URL must not contain query or fragment." }
@@ -263,7 +274,8 @@ object LocalAiClient {
                     .build()
             }
             LocalAiProvider.GEMINI -> {
-                val encodedModel = URLEncoder.encode(creds.model, "UTF-8").replace("+", "%20")
+                val safeModel = validateModel(creds.model)
+                val encodedModel = URLEncoder.encode(safeModel, "UTF-8").replace("+", "%20")
                 val payload = buildJsonObject {
                     if (systemPrompt.isNotBlank()) {
                         put("systemInstruction", buildJsonObject {

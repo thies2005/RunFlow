@@ -1134,10 +1134,10 @@ export async function executeCoachTool(
                     where: { userId_date: { userId, date: dateObj } },
                     select: { waterIntake: true },
                 });
-                const nextWater = (existing?.waterIntake ?? 0) + amountMl;
+                const nextWater = Math.min(8000, Math.max(0, (existing?.waterIntake ?? 0) + amountMl));
                 const updated = await tx.dailyHealthLog.upsert({
                     where: { userId_date: { userId, date: dateObj } },
-                    create: { userId, date: dateObj, waterIntake: amountMl },
+                    create: { userId, date: dateObj, waterIntake: nextWater },
                     update: { waterIntake: nextWater },
                 });
                 return updated?.waterIntake ?? nextWater;

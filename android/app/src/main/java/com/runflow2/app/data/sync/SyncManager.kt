@@ -767,10 +767,13 @@ class SyncManager(
     private suspend fun queueExistingActivities() {
         val candidates = db.activityDao().pendingHistoryUploads(MAX_OUTBOX_PER_SYNC)
         for (activity in candidates) {
-            if (settings.settingsOnce().let { !it.connectionEnabled || !it.uploadActivitiesEnabled || !it.uploadExistingActivitiesEnabled }) return
+            val currentSettings = settings.settingsOnce()
+            if (!currentSettings.connectionEnabled || !currentSettings.uploadActivitiesEnabled || !currentSettings.uploadExistingActivitiesEnabled) return
+            if (!activity.hcRecordId.isNullOrBlank() && !currentSettings.healthMetricsSyncEnabled) continue
             db.withTransaction {
                 val current = db.activityDao().byId(activity.id)
                 if (current != null && current.serverId == null && !current.isDemo &&
+                    (current.hcRecordId.isNullOrBlank() || currentSettings.healthMetricsSyncEnabled) &&
                     db.syncQueueDao().pendingFor(TYPE_ACTIVITY_CREATE, current.id).isEmpty()) {
                     db.activityDao().upsert(current.copy(dirty = true))
                     db.syncQueueDao().insert(current.createMutation())

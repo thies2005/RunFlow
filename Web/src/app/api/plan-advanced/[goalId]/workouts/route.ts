@@ -183,8 +183,35 @@ export async function POST(req: Request, ctx: RouteContext) {
             linkedActivityId,
         } = body;
 
-        if (!scheduledDate || isNaN(new Date(scheduledDate).getTime())) {
-            return NextResponse.json({ error: 'Valid scheduledDate is required' }, { status: 400 });
+        const parsedDate = scheduledDate ? new Date(scheduledDate) : null;
+        if (!parsedDate || isNaN(parsedDate.getTime()) || parsedDate.getUTCFullYear() < 2000 || parsedDate.getUTCFullYear() > 2100) {
+            return NextResponse.json({ error: 'Valid scheduledDate between 2000 and 2100 is required' }, { status: 400 });
+        }
+        const checkNumBound = (val: unknown, min: number, max: number, name: string) => {
+            if (val === undefined || val === null) return null;
+            if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) {
+                return `Invalid ${name}`;
+            }
+            return null;
+        };
+        const boundError =
+            checkNumBound(targetDistance, 0, 500_000, 'targetDistance') ??
+            checkNumBound(targetDuration, 0, 86_400, 'targetDuration') ??
+            checkNumBound(targetPace, 60, 3600, 'targetPace') ??
+            checkNumBound(targetRpe, 1, 10, 'targetRpe') ??
+            checkNumBound(targetFtpPercent, 0, 300, 'targetFtpPercent') ??
+            checkNumBound(order, -1000, 10_000, 'order');
+        if (boundError) {
+            return NextResponse.json({ error: boundError }, { status: 400 });
+        }
+        if (typeof notes === 'string' && notes.length > 2000) {
+            return NextResponse.json({ error: 'notes exceeds 2000 character limit' }, { status: 400 });
+        }
+        if (typeof customName === 'string' && customName.length > 120) {
+            return NextResponse.json({ error: 'customName exceeds 120 character limit' }, { status: 400 });
+        }
+        if (groupId !== undefined && groupId !== null && (typeof groupId !== 'string' || groupId.length > 128)) {
+            return NextResponse.json({ error: 'Invalid groupId' }, { status: 400 });
         }
 
         if (!workoutType || typeof workoutType !== 'string') {
@@ -261,6 +288,10 @@ export async function POST(req: Request, ctx: RouteContext) {
             if (lockedGoal.requireWorkoutRevisions) {
                 throw new WorkoutRevisionRequiredError();
             }
+            const existingCount = await tx.workout.count({ where: { goalId } });
+            if (existingCount >= 400) {
+                throw new Error('MAX_WORKOUTS_EXCEEDED');
+            }
             await createSnapshot(goalId, 'Before workout create', 'create_workout', tx);
             return tx.workout.create({ data: {
                 id: workoutId,
@@ -316,6 +347,9 @@ export async function POST(req: Request, ctx: RouteContext) {
     } catch (error) {
         if (error instanceof WorkoutRevisionRequiredError) {
             return NextResponse.json(revisionRequired, { status: 428 });
+        }
+        if (error instanceof Error && error.message === 'MAX_WORKOUTS_EXCEEDED') {
+            return NextResponse.json({ error: 'A training plan cannot exceed 400 workouts.' }, { status: 400 });
         }
         console.error('Advanced plan workout create error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

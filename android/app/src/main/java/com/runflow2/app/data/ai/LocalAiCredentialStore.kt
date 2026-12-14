@@ -64,7 +64,10 @@ data class LocalAiCredentials(
     val apiKey: String,
     val model: String,
     val baseUrl: String,
-)
+) {
+    override fun toString(): String =
+        "LocalAiCredentials(provider=$provider, apiKey=***, model=$model, baseUrl=$baseUrl)"
+}
 
 /**
  * On-device encrypted storage for standalone BYOK AI Coach credentials, scoped by
@@ -91,6 +94,10 @@ class LocalAiCredentialStore(
         val prefs = context.localAiCredDataStore.data.first()
         val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() }
         if (encKey != null) {
+            if (!cipher.isEncrypted(encKey)) {
+                clear()
+                return@withContext LocalAiConfigState(configured = false)
+            }
             when (val res = cipher.decryptResult(encKey)) {
                 is TokenCipher.DecryptResult.Success -> {
                     if (res.plaintext.isBlank()) {
@@ -141,6 +148,10 @@ class LocalAiCredentialStore(
     suspend fun credentials(): LocalAiCredentials? = withContext(Dispatchers.IO) {
         val prefs = context.localAiCredDataStore.data.first()
         val encKey = prefs[kApiKey]?.takeIf { it.isNotBlank() } ?: return@withContext null
+        if (!cipher.isEncrypted(encKey)) {
+            clear()
+            return@withContext null
+        }
         val key = when (val res = cipher.decryptResult(encKey)) {
             is TokenCipher.DecryptResult.Success -> res.plaintext.takeIf { it.isNotBlank() } ?: run {
                 clear()
@@ -176,7 +187,7 @@ class LocalAiCredentialStore(
             if (provider == LocalAiProvider.OPENAI_COMPATIBLE && baseUrl.isNotBlank()) baseUrl
             else provider.defaultBaseUrl,
         )
-        val effectiveModel = model.trim().ifBlank { provider.defaultModel }
+        val effectiveModel = LocalAiClient.validateModel(model.trim().ifBlank { provider.defaultModel })
         val encrypted = cipher.encrypt(trimmedKey)
         context.localAiCredDataStore.edit { p ->
             p[kProvider] = provider.id

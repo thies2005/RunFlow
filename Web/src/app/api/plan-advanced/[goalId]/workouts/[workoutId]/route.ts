@@ -75,10 +75,43 @@ export async function PATCH(req: Request, ctx: RouteContext) {
         ];
         const updateData: Record<string, unknown> = {};
 
+        const checkPatchNum = (val: unknown, min: number, max: number, name: string) => {
+            if (val === undefined || val === null) return null;
+            if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) {
+                return `Invalid ${name}`;
+            }
+            return null;
+        };
+        const patchBoundError =
+            checkPatchNum(body.targetDistance, 0, 500_000, 'targetDistance') ??
+            checkPatchNum(body.targetDuration, 0, 86_400, 'targetDuration') ??
+            checkPatchNum(body.targetPace, 60, 3600, 'targetPace') ??
+            checkPatchNum(body.targetRpe, 1, 10, 'targetRpe') ??
+            checkPatchNum(body.targetFtpPercent, 0, 300, 'targetFtpPercent') ??
+            checkPatchNum(body.order, -1000, 10_000, 'order');
+        if (patchBoundError) {
+            return NextResponse.json({ error: patchBoundError }, { status: 400 });
+        }
+        if (typeof body.notes === 'string' && body.notes.length > 2000) {
+            return NextResponse.json({ error: 'notes exceeds 2000 character limit' }, { status: 400 });
+        }
+        if (typeof body.customName === 'string' && body.customName.length > 120) {
+            return NextResponse.json({ error: 'customName exceeds 120 character limit' }, { status: 400 });
+        }
+        if (body.groupId !== undefined && body.groupId !== null && (typeof body.groupId !== 'string' || body.groupId.length > 128)) {
+            return NextResponse.json({ error: 'Invalid groupId' }, { status: 400 });
+        }
+
         for (const field of allowedFields) {
             if (body[field] !== undefined) {
                 if (field === 'scheduledDate') {
-                    updateData[field] = body[field] ? new Date(body[field]) : undefined;
+                    if (body[field]) {
+                        const d = new Date(body[field]);
+                        if (isNaN(d.getTime()) || d.getUTCFullYear() < 2000 || d.getUTCFullYear() > 2100) {
+                            return NextResponse.json({ error: 'Invalid scheduledDate' }, { status: 400 });
+                        }
+                        updateData[field] = d;
+                    }
                 } else if (field === 'completedAt') {
                     updateData[field] = body[field] ? new Date(body[field]) : null;
                 } else if (field === 'targetPowerZone') {

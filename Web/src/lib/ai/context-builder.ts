@@ -767,7 +767,7 @@ export function formatContextForAi(context: UserContext): string {
             if (a.elevationGain) details += ` | +${Math.round(a.elevationGain)}m`;
             if (a.tss) details += ` | TSS ${Math.round(a.tss)}`;
             if (a.aerobicDecoupling != null) details += ` | Decoupling ${a.aerobicDecoupling.toFixed(1)}%`;
-            if (a.locationLabel) details += ` | ${a.locationLabel}`;
+            if (a.locationLabel) details += ` | ${fenceUntrusted(a.locationLabel.slice(0, 80))}`;
             if (a.name) details += ` | ${fenceUntrusted(a.name.slice(0, 40))}`;
             if (a.id) details += ` [id:${a.id}]`;
 
@@ -855,7 +855,7 @@ export function formatActivityContextForAi(activityContext: ActivityContext): st
 
     const lines = [
         `Activity: ${fenceUntrusted(a.name)} [id:${a.id}] (${a.date})`,
-        `Type: ${a.type}${a.locationLabel ? ` | Location: ${a.locationLabel}` : ''}${a.terrainType ? ` | Terrain: ${a.terrainType}` : ''}`,
+        `Type: ${a.type}${a.locationLabel ? ` | Location: ${fenceUntrusted(a.locationLabel.slice(0, 80))}` : ''}${a.terrainType ? ` | Terrain: ${a.terrainType}` : ''}`,
         `Distance: ${distKm} km | Duration: ${durMin} min | Pace: ${paceMin}:${paceSec}/km`,
     ];
 

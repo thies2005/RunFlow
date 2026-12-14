@@ -1153,6 +1153,10 @@ fun SettingsScreen(
                     label = { Text(if (localAiState.configured) "Replace API key" else "API key") },
                     singleLine = true,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
 

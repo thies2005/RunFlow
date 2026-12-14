@@ -188,7 +188,8 @@ private fun inlineAnnotated(spans: List<MdSpan>, base: Color): androidx.compose.
                 is MdSpan.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(span.text) }
                 is MdSpan.Link -> {
                     val safeUrl = span.url.trim()
-                    if (safeUrl.startsWith("https://", ignoreCase = true) || safeUrl.startsWith("http://", ignoreCase = true)) {
+                    val parsedHost = runCatching { java.net.URI(safeUrl).host?.lowercase() }.getOrNull()
+                    if (safeUrl.startsWith("https://", ignoreCase = true) && !parsedHost.isNullOrBlank()) {
                         withLink(
                             LinkAnnotation.Url(
                                 url = safeUrl,
@@ -198,6 +199,11 @@ private fun inlineAnnotated(spans: List<MdSpan>, base: Color): androidx.compose.
                             ),
                         ) {
                             append(span.text)
+                            if (!span.text.contains(parsedHost, ignoreCase = true)) {
+                                append(" (")
+                                append(parsedHost)
+                                append(")")
+                            }
                         }
                     } else {
                         withStyle(SpanStyle(color = linkColor)) { append(span.text) }

@@ -797,7 +797,7 @@ class LocalBackupManager(
     private fun mapJsonToActivity(o: JsonObject): ActivityEntity = ActivityEntity(
         id = o["id"]?.jsonPrimitive?.contentOrNull ?: "",
         name = o["name"]?.jsonPrimitive?.contentOrNull ?: "",
-        type = o["type"]?.jsonPrimitive?.contentOrNull ?: "RUN",
+        type = com.runflow2.app.data.sync.localTypeFromServer(o["type"]?.jsonPrimitive?.contentOrNull),
         startDate = o["startDate"]?.jsonPrimitive?.long ?: 0L,
         distanceMeters = o["distanceMeters"]?.jsonPrimitive?.double ?: 0.0,
         movingTimeSec = o["movingTimeSec"]?.jsonPrimitive?.int ?: 0,

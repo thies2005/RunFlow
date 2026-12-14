@@ -11,6 +11,7 @@ import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
+import { hasStravaWriteScope } from '@/lib/strava/upload';
 
 export async function GET(request: NextRequest) {
     try {
@@ -68,12 +69,19 @@ export async function GET(request: NextRequest) {
             return errorResponses.notFound('User');
         }
 
+        const stravaAccount = await prisma.account.findFirst({
+            where: { userId: authUser.id, provider: 'strava' },
+            select: { id: true, scope: true },
+        });
+
         return NextResponse.json({
             user: {
                 ...user,
                 birthDate: user.birthDate?.toISOString() || null,
                 lastSyncAt: user.lastSyncAt?.toISOString() || null,
-                createdAt: user.createdAt.toISOString()
+                createdAt: user.createdAt.toISOString(),
+                stravaConnected: Boolean(stravaAccount),
+                stravaHasWriteScope: hasStravaWriteScope(stravaAccount?.scope),
             }
         }, { headers: rateLimitHeaders(rateLimitResult) });
 

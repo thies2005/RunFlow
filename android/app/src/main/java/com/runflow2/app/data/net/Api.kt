@@ -14,6 +14,7 @@ import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Header
 import retrofit2.http.Tag
 import retrofit2.http.PATCH
@@ -171,6 +172,36 @@ data class UserDto(
     val hrZone6Max: Int? = null,
     val thresholdHeartRate: Int? = null,
     val thresholdPace: Int? = null,
+    val stravaConnected: Boolean? = null,
+    val stravaHasWriteScope: Boolean? = null,
+)
+
+@Serializable
+data class StravaLinkResponse(
+    val stravaConnected: Boolean = true,
+    val stravaHasWriteScope: Boolean = false,
+    val stravaId: String? = null,
+)
+
+@Serializable
+data class DisconnectStravaRequest(
+    val deleteActivities: Boolean = false,
+)
+
+@Serializable
+data class DisconnectStravaResponse(
+    val message: String? = null,
+    val activitiesDeleted: Int = 0,
+)
+
+@Serializable
+data class DeleteAccountRequest(
+    val confirm: String,
+)
+
+@Serializable
+data class DeleteAccountResponse(
+    val success: Boolean = false,
 )
 
 typealias UserProfileDto = UserDto
@@ -1065,6 +1096,15 @@ interface RunFlowApi {
 
     @POST("/api/mobile/v1/auth/login")
     suspend fun stravaLogin(@Body body: StravaLoginRequest): AuthResponse
+
+    @POST("/api/mobile/v1/auth/strava/link")
+    suspend fun linkStrava(@Body body: StravaLoginRequest): StravaLinkResponse
+
+    @POST("/api/user/strava/disconnect")
+    suspend fun disconnectStrava(@Body body: DisconnectStravaRequest): DisconnectStravaResponse
+
+    @HTTP(method = "DELETE", path = "/api/user/delete", hasBody = true)
+    suspend fun deleteAccount(@Body body: DeleteAccountRequest): DeleteAccountResponse
 
     @POST("/api/mobile/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): AuthResponse

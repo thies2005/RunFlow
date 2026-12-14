@@ -187,6 +187,16 @@ fun RunFlowRoot(container: AppContainer) {
             }
         }
 
+        val pendingStravaLinkCode by container.authStore.pendingStravaLinkCode.collectAsStateWithLifecycle()
+        val pendingStravaLinkError by container.authStore.pendingStravaLinkError.collectAsStateWithLifecycle()
+        LaunchedEffect(container, currentRoute, pendingStravaLinkCode, pendingStravaLinkError) {
+            if (currentRoute != null && (pendingStravaLinkCode != null || pendingStravaLinkError != null)) {
+                if (currentRoute != Routes.SETTINGS && currentRoute != Routes.SETTINGS_ROUTE) {
+                    navController.navigate("${Routes.SETTINGS}?configureServer=true") { launchSingleTop = true }
+                }
+            }
+        }
+
         val showBottomBar = currentRoute in tabRoutes && !recording
 
         fun navigateTab(route: String) {

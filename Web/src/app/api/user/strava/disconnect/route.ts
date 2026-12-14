@@ -1,21 +1,21 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { auth } from '@/auth';
+import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { decryptToken } from '@/lib/crypto';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 
 export async function POST(request: Request) {
     try {
-        const session = await auth();
-        if (!session?.user?.id) {
+        const authUser = await getAuthenticatedUser(request);
+        if (!authUser?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const body = await request.json();
-        const deleteActivities = body.deleteActivities === true;
+        const body = await request.json().catch(() => ({}));
+        const deleteActivities = body?.deleteActivities === true;
 
-        const userId = session.user.id;
+        const userId = authUser.id;
 
         // Best-effort upstream Strava deauthorization before deleting local Account
         try {

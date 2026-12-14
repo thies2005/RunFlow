@@ -54,6 +54,10 @@ interface SessionTokenStore {
     fun accessToken(): String?
     suspend fun clear()
     suspend fun refreshWith(apiProvider: suspend () -> RunFlowApi): String?
+    suspend fun refreshWith(
+        failedAccessToken: String?,
+        apiProvider: suspend () -> RunFlowApi,
+    ): String? = refreshWith(apiProvider)
 }
 
 /**
@@ -240,35 +244,67 @@ class AuthStore(
     val pendingOAuthCodeVerifier = MutableStateFlow<String?>(null)
     val pendingOAuthError = MutableStateFlow<String?>(null)
 
+    /** Separate hand-off channel for linking Strava to an already-signed-in account. */
+    val pendingStravaLinkCode = MutableStateFlow<String?>(null)
+    val pendingStravaLinkCodeVerifier = MutableStateFlow<String?>(null)
+    val pendingStravaLinkError = MutableStateFlow<String?>(null)
+
     fun offerOAuthResult(result: com.runflow2.app.data.net.StravaAuth.Callback) {
         when (result) {
             is StravaAuth.Callback.Authorized -> {
                 // The runflow2:// deep link is deliverable by any app on the
                 // device: only accept a code that completes an authorization
-                // flow this app instance started (nonce-bound state, in
-                // flight, not expired, single use). Anything else is logged
-                // and dropped — no session change, no parked code.
-                val matchedFlow = StravaAuth.consumeMatchingFlow(result.state)
+                // flow this app started (nonce-bound state, in flight, not
+                // expired, single use). Restores persisted state across process death.
+                val matchedFlow = StravaAuth.consumeMatchingFlow(result.state, context = context)
                 if (matchedFlow == null) {
                     AppLog.w("Auth", "OAuth callback rejected: state does not match an in-app authorization flow (possible forged deep link)")
                     return
                 }
-                pendingOAuthError.value = null
-                pendingOAuthCodeVerifier.value = matchedFlow.codeVerifier
-                pendingOAuthCode.value = result.code
+                when (matchedFlow.mode) {
+                    StravaAuth.FlowMode.LOGIN -> {
+                        if (_state.value.loggedIn) {
+                            AppLog.w("Auth", "OAuth login callback ignored: user is already signed in")
+                            return
+                        }
+                        pendingOAuthError.value = null
+                        pendingOAuthCodeVerifier.value = matchedFlow.codeVerifier
+                        pendingOAuthCode.value = result.code
+                    }
+                    StravaAuth.FlowMode.LINK -> {
+                        if (!_state.value.loggedIn) {
+                            AppLog.w("Auth", "OAuth link callback ignored: no active signed-in session")
+                            return
+                        }
+                        pendingStravaLinkError.value = null
+                        pendingStravaLinkCodeVerifier.value = matchedFlow.codeVerifier
+                        pendingStravaLinkCode.value = result.code
+                    }
+                }
             }
             is StravaAuth.Callback.Failed -> {
                 // Only accept an error callback when it carries a valid state
                 // matching the active in-flight flow (RF-34). Unsolicited or
                 // state-less error deep links must never cancel an active flow
-                // or inject arbitrary text into the login UI.
-                if (StravaAuth.consumeMatchingFlow(result.state) == null) {
+                // or inject arbitrary text into the UI.
+                val matchedFlow = StravaAuth.consumeMatchingFlow(result.state, context = context)
+                if (matchedFlow == null) {
                     AppLog.w("Auth", "OAuth error callback ignored: missing or mismatched state")
                     return
                 }
-                pendingOAuthCode.value = null
-                pendingOAuthCodeVerifier.value = null
-                pendingOAuthError.value = StravaAuth.sanitizeOAuthErrorCode(result.error)
+                val sanitized = StravaAuth.sanitizeOAuthErrorCode(result.error)
+                when (matchedFlow.mode) {
+                    StravaAuth.FlowMode.LOGIN -> {
+                        pendingOAuthCode.value = null
+                        pendingOAuthCodeVerifier.value = null
+                        pendingOAuthError.value = sanitized
+                    }
+                    StravaAuth.FlowMode.LINK -> {
+                        pendingStravaLinkCode.value = null
+                        pendingStravaLinkCodeVerifier.value = null
+                        pendingStravaLinkError.value = sanitized
+                    }
+                }
             }
             StravaAuth.Callback.NotForUs -> Unit
         }
@@ -288,6 +324,22 @@ class AuthStore(
 
     fun clearOAuthError() {
         pendingOAuthError.value = null
+    }
+
+    fun consumeStravaLinkCode(): String? {
+        val code = pendingStravaLinkCode.value
+        pendingStravaLinkCode.value = null
+        return code
+    }
+
+    fun consumeStravaLinkCodeVerifier(): String? {
+        val verifier = pendingStravaLinkCodeVerifier.value
+        pendingStravaLinkCodeVerifier.value = null
+        return verifier
+    }
+
+    fun clearStravaLinkError() {
+        pendingStravaLinkError.value = null
     }
 
     init {
@@ -387,6 +439,9 @@ class AuthStore(
         pendingOAuthCode.value = null
         pendingOAuthCodeVerifier.value = null
         pendingOAuthError.value = null
+        pendingStravaLinkCode.value = null
+        pendingStravaLinkCodeVerifier.value = null
+        pendingStravaLinkError.value = null
     }
 
     /**
@@ -425,8 +480,19 @@ class AuthStore(
      * Single-flight refresh: the first caller refreshes, the rest reuse the
      * result. Returns the new access token or null when the session is gone.
      */
-    override suspend fun refreshWith(apiProvider: suspend () -> RunFlowApi): String? = refreshMutex.withLock {
+    override suspend fun refreshWith(apiProvider: suspend () -> RunFlowApi): String? =
+        refreshWith(failedAccessToken = null, apiProvider = apiProvider)
+
+    override suspend fun refreshWith(
+        failedAccessToken: String?,
+        apiProvider: suspend () -> RunFlowApi,
+    ): String? = refreshMutex.withLock {
         if (retired) return@withLock null
+        // Another concurrent 401 already rotated the token while we waited on refreshMutex.
+        val currentAccess = cachedAccess
+        if (!failedAccessToken.isNullOrBlank() && !currentAccess.isNullOrBlank() && currentAccess != failedAccessToken) {
+            return@withLock currentAccess
+        }
         val refresh = refreshToken() ?: return@withLock null
         return@withLock try {
             val resp = apiProvider().refresh(RefreshRequest(refreshToken = refresh))

@@ -492,3 +492,156 @@ export async function exchangeStravaCodeForTokens(
         return { error: 'Internal server error during authentication' };
     }
 }
+
+/**
+ * Link a Strava OAuth authorization code (PKCE-wrapped) to an already-authenticated
+ * RunFlow user without creating a duplicate account.
+ */
+export async function linkStravaAccountFromCode(
+    userId: string,
+    code: string,
+    redirectUri: string,
+    codeVerifier: string
+): Promise<{
+    stravaConnected: true;
+    stravaHasWriteScope: boolean;
+    stravaId: string;
+} | { error: string; status?: number }> {
+    try {
+        if (!process.env.STRAVA_CLIENT_ID || !process.env.STRAVA_CLIENT_SECRET) {
+            console.error('[Mobile Auth] Missing Strava API credentials');
+            return { error: 'Server configuration error', status: 500 };
+        }
+
+        if (!code || !code.startsWith('pkce1.')) {
+            return { error: 'Invalid authorization code: PKCE envelope required', status: 400 };
+        }
+        if (!codeVerifier) {
+            return { error: 'Missing PKCE codeVerifier', status: 400 };
+        }
+
+        const { decryptToken, encryptToken } = await import('@/lib/crypto');
+        let parsed: { c?: string; cc?: string; scope?: string | null; exp?: number };
+        try {
+            parsed = JSON.parse(decryptToken(code.slice('pkce1.'.length)));
+        } catch {
+            return { error: 'Invalid authorization code', status: 400 };
+        }
+        if (!parsed.c || !parsed.cc || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+            return { error: 'Expired or invalid authorization code', status: 400 };
+        }
+
+        const computedChallenge = crypto
+            .createHash('sha256')
+            .update(codeVerifier, 'ascii')
+            .digest('base64url');
+        const a = Buffer.from(computedChallenge);
+        const b = Buffer.from(parsed.cc);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+            return { error: 'PKCE verification failed', status: 401 };
+        }
+
+        const stravaResponse = await fetch('https://www.strava.com/oauth/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                client_id: process.env.STRAVA_CLIENT_ID,
+                client_secret: process.env.STRAVA_CLIENT_SECRET,
+                code: parsed.c,
+                grant_type: 'authorization_code',
+                redirect_uri: redirectUri,
+            }),
+        });
+
+        if (!stravaResponse.ok) {
+            const error = await stravaResponse.text();
+            console.error('[Mobile Auth] Strava token exchange failed (link):', error);
+            return { error: 'Failed to exchange code with Strava', status: 401 };
+        }
+
+        const stravaData = await stravaResponse.json();
+        const { access_token, refresh_token, expires_at, athlete } = stravaData;
+        const scope = parsed.scope ?? (typeof stravaData.scope === 'string' ? stravaData.scope : '');
+
+        if (!athlete?.id) {
+            return { error: 'Invalid Strava response', status: 400 };
+        }
+
+        const stravaId = String(athlete.id);
+
+        // Prevent hijacking a Strava identity already linked to another RunFlow account
+        const [existingUserByStrava, existingAccount] = await Promise.all([
+            prisma.user.findUnique({
+                where: { stravaId },
+                select: { id: true },
+            }),
+            prisma.account.findFirst({
+                where: { provider: 'strava', providerAccountId: stravaId },
+                select: { id: true, userId: true },
+            }),
+        ]);
+
+        if ((existingUserByStrava && existingUserByStrava.id !== userId) ||
+            (existingAccount && existingAccount.userId !== userId)) {
+            return {
+                error: 'This Strava account is already linked to another RunFlow account.',
+                status: 409,
+            };
+        }
+
+        const encryptedAccess = encryptToken(access_token);
+        const encryptedRefresh = encryptToken(refresh_token);
+
+        await prisma.$transaction(async (tx) => {
+            await tx.user.update({
+                where: { id: userId },
+                data: {
+                    stravaId,
+                    stravaAccessToken: encryptedAccess,
+                    stravaRefreshToken: encryptedRefresh,
+                    stravaTokenExpiry: new Date(expires_at * 1000),
+                },
+            });
+
+            if (existingAccount) {
+                await tx.account.update({
+                    where: { id: existingAccount.id },
+                    data: {
+                        access_token: encryptedAccess,
+                        refresh_token: encryptedRefresh,
+                        expires_at,
+                        scope,
+                    },
+                });
+            } else {
+                await tx.account.deleteMany({
+                    where: { userId, provider: 'strava' },
+                });
+                await tx.account.create({
+                    data: {
+                        userId,
+                        type: 'oauth',
+                        provider: 'strava',
+                        providerAccountId: stravaId,
+                        access_token: encryptedAccess,
+                        refresh_token: encryptedRefresh,
+                        expires_at,
+                        token_type: 'Bearer',
+                        scope,
+                    },
+                });
+            }
+        });
+
+        const { hasStravaWriteScope } = await import('@/lib/strava/upload');
+        logger.info(`[Mobile Auth] Linked Strava ${stravaId} to user ${userId}`);
+        return {
+            stravaConnected: true,
+            stravaHasWriteScope: hasStravaWriteScope(scope),
+            stravaId,
+        };
+    } catch (error) {
+        console.error('[Mobile Auth] Strava link error:', error);
+        return { error: 'Internal server error while linking Strava', status: 500 };
+    }
+}

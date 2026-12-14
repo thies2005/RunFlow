@@ -262,7 +262,11 @@ class NetworkClient(
                         if (tagged && !permitsReadiness(response.request, origin, settings?.settingsOnce())) {
                             throw IOException("Readiness sync scope or consent changed")
                         }
-                        val updated = authStore?.refreshWith {
+                        val failedToken = response.request.header("Authorization")
+                            ?.removePrefix("Bearer ")
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                        val updated = authStore?.refreshWith(failedToken) {
                             if (baseUrl != origin) throw IOException("Server origin changed during refresh")
                             originalApi
                         }

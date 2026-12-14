@@ -1115,8 +1115,16 @@ class SyncManager(
                             else fresh.copy(id = dto.id, revision = server.revision, dirty = true)
                         db.workoutDao().upsert(merged)
                         if (dto.id != localId) db.workoutDao().delete(localId)
+                        val parentPlanRevision = db.goalDao().byId(payload.goalId)?.planRevision
                         updates.forEach { item ->
-                            queue.insert(item.copy(id = 0, localId = dto.id))
+                            queue.insert(
+                                item.copy(
+                                    id = 0,
+                                    localId = dto.id,
+                                    expectedWorkoutRevision = item.expectedWorkoutRevision ?: server.revision,
+                                    expectedPlanRevision = item.expectedPlanRevision ?: parentPlanRevision,
+                                )
+                            )
                             queue.markCompleted(item.id)
                         }
                     } else {

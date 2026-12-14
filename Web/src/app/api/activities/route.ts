@@ -14,7 +14,8 @@ import { MINUTE_MS } from '@/lib/constants';
 import { calculateAge, calculateCalories } from '@/lib/metrics/calories';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
-import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 // Type for Prisma where clause with optional filters
 type ActivityWhereClause = {
@@ -293,33 +294,39 @@ export async function POST(request: NextRequest) {
             // calorie computation is best-effort; the activity still saves
         }
 
-        const activity = await prisma.activity.create({
-            data: {
-                userId: session.user.id,
-                stravaId,
-                source: 'MANUAL',
-                name: name.trim().substring(0, 200), // Sanitize
-                type: activityType as ActivityType,
-                startDate: parsedDate,
-                distance: parsedDistance * 1000, // km -> meters
-                movingTime: parsedDuration * 60,   // min -> seconds
-                elapsedTime: parsedDuration * 60,
-                averageHr: parsedHr ?? null,
-                hasHeartrate: parsedHr != null,
-                calories,
+        const activity = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
+            return tx.activity.create({
+                data: {
+                    userId: session.user.id,
+                    stravaId,
+                    source: 'MANUAL',
+                    name: name.trim().substring(0, 200), // Sanitize
+                    type: activityType as ActivityType,
+                    startDate: parsedDate,
+                    distance: parsedDistance * 1000, // km -> meters
+                    movingTime: parsedDuration * 60,   // min -> seconds
+                    elapsedTime: parsedDuration * 60,
+                    averageHr: parsedHr ?? null,
+                    hasHeartrate: parsedHr != null,
+                    calories,
 
-                // HR Zones
-                hrZone1Time: hrZones?.z1,
-                hrZone2Time: hrZones?.z2,
-                hrZone3Time: hrZones?.z3,
-                hrZone4Time: hrZones?.z4,
-                hrZone5Time: hrZones?.z5,
-                hrZone6Time: hrZones?.z6,
-                hrZone7Time: hrZones?.z7,
+                    // HR Zones
+                    hrZone1Time: hrZones?.z1,
+                    hrZone2Time: hrZones?.z2,
+                    hrZone3Time: hrZones?.z3,
+                    hrZone4Time: hrZones?.z4,
+                    hrZone5Time: hrZones?.z5,
+                    hrZone6Time: hrZones?.z6,
+                    hrZone7Time: hrZones?.z7,
 
-                // Defaults for manual entry
-                totalElevation: 0,
-            },
+                    // Defaults for manual entry
+                    totalElevation: 0,
+                },
+            });
         });
 
         // Refresh the DailyFitness cache so CTL/ATL/TSB reflect this activity
@@ -333,6 +340,9 @@ export async function POST(request: NextRequest) {
         });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         isError = true;
         return handleError(error);
     } finally {

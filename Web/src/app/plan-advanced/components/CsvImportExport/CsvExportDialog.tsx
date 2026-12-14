@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState, useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -16,6 +17,7 @@ interface CsvExportDialogProps {
 type DateRange = 'full' | 'custom';
 
 export function CsvExportDialog({ goalId, isOpen, onClose }: CsvExportDialogProps) {
+    const { dialogRef, titleId } = useDialogA11y(isOpen, () => handleClose());
     const [format, setFormat] = useState<CsvFormat>('runflow');
     const [dateRange, setDateRange] = useState<DateRange>('full');
     const [startDate, setStartDate] = useState('');
@@ -111,9 +113,9 @@ export function CsvExportDialog({ goalId, isOpen, onClose }: CsvExportDialogProp
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-            <div className="bg-background-secondary border border-glass-border rounded-md w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="bg-background-secondary border border-glass-border rounded-md w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
                 <div className="flex items-center justify-between p-4 border-b border-glass-border shrink-0">
-                    <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <h2 id={titleId} className="text-sm font-semibold text-foreground flex items-center gap-2">
                         <Download className="w-4 h-4 text-accent-orange" />
                         Export CSV
                     </h2>

@@ -10,6 +10,7 @@ jest.mock('@/lib/db', () => ({
         goal: { findFirst: jest.fn() },
         workout: { findMany: jest.fn() },
         user: { findUnique: jest.fn() },
+        userConsent: { findFirst: jest.fn() },
         activity: { findMany: jest.fn() },
         $transaction: jest.fn(),
     },
@@ -27,6 +28,7 @@ const mockPrisma = prisma as unknown as {
     goal: { findFirst: jest.Mock };
     workout: { findMany: jest.Mock };
     user: { findUnique: jest.Mock };
+    userConsent: { findFirst: jest.Mock };
     activity: { findMany: jest.Mock };
     $transaction: jest.Mock;
 };
@@ -34,7 +36,12 @@ const mockRecalculate = recalculateWorkoutPaces as jest.Mock;
 const mockBestEffortVdot = bestEffortVdot as jest.Mock;
 
 const GOAL_ID = 'goal-1';
-const transactionClient = { workout: { updateMany: jest.fn() } };
+const transactionClient = {
+    $executeRaw: jest.fn().mockResolvedValue(1),
+    user: { findUnique: jest.fn().mockResolvedValue({ healthTrackingEnabled: true }) },
+    userConsent: { findFirst: jest.fn().mockResolvedValue(null) },
+    workout: { updateMany: jest.fn() },
+};
 const USER_ID = 'user-1';
 
 describe('adaptPlanFromRecentActivities', () => {
@@ -49,6 +56,10 @@ describe('adaptPlanFromRecentActivities', () => {
         jest.clearAllMocks();
 
         mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(transactionClient));
+        mockPrisma.userConsent.findFirst.mockResolvedValue(null);
+        transactionClient.$executeRaw.mockResolvedValue(1);
+        transactionClient.user.findUnique.mockResolvedValue({ healthTrackingEnabled: true });
+        transactionClient.userConsent.findFirst.mockResolvedValue(null);
 
         // Default user with a valid max HR + zones.
         mockPrisma.user.findUnique.mockResolvedValue({

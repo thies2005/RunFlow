@@ -7,6 +7,10 @@ import { GET, POST } from '../route';
 jest.mock('@/generated/prisma/client', () => ({
     WorkoutType: { EASY: 'EASY', LONG_RUN: 'LONG_RUN', TEMPO: 'TEMPO' },
     PlanPhase: { BASE: 'BASE', BUILD: 'BUILD' },
+    Prisma: {
+        sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
+        empty: '',
+    },
 }));
 
 jest.mock('@/lib/mobile/auth', () => ({
@@ -23,6 +27,7 @@ jest.mock('@/lib/db', () => ({
             findFirst: jest.fn(),
             create: jest.fn(),
         },
+        $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(),
     },
 }));
@@ -148,6 +153,7 @@ describe('POST /api/plan-advanced/[goalId]/workouts', () => {
             rows.set(row.id, row);
             return row;
         });
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ requireWorkoutRevisions: false }]);
         (prisma.$transaction as jest.Mock).mockImplementation(async work => work(prisma));
     });
 

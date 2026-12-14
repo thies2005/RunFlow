@@ -1,9 +1,12 @@
 import { prisma } from '@/lib/db';
+import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { auth } from '@/auth';
 import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { WorkoutType, PlanPhase } from '@/generated/prisma/client';
 import { parseCsv, isAllowedCsvFormat, MAX_CSV_PARSE_ERRORS, type CsvFormat, type ParsedCsvWorkout } from '@/lib/plans/csv-parser';
 import { storePreview, consumePreview } from '@/lib/plans/csv-preview-cache';
@@ -65,7 +68,10 @@ export async function POST(req: Request, ctx: RouteContext) {
         const contentType = req.headers.get('content-type') || '';
 
         if (contentType.includes('multipart/form-data')) {
-            const formData = await req.formData();
+            const formData = await readFormDataWithLimit(req, MAX_CSV_BYTES + 256 * 1024);
+            if (!formData) {
+                return NextResponse.json({ error: `CSV file exceeds the ${MAX_CSV_BYTES / (1024 * 1024)}MB limit` }, { status: 413 });
+            }
             const file = formData.get('file') as File | null;
             const formatHint = formData.get('formatHint') as string | null;
 
@@ -147,7 +153,9 @@ export async function POST(req: Request, ctx: RouteContext) {
 
             const previewData = consumed.data;
 
-            await createSnapshot(goalId, 'Before CSV import', 'csv_import');
+            if (goal.requireWorkoutRevisions) {
+                return NextResponse.json(revisionRequired, { status: 428 });
+            }
 
             const userRecord = prisma.user
                 ? await prisma.user.findUnique({
@@ -159,7 +167,13 @@ export async function POST(req: Request, ctx: RouteContext) {
             const vdot = goal.currentVdot || 45;
 
             let createdCount = 0;
-            await prisma.$transaction(async (tx) => {
+            const txOk = await prisma.$transaction(async (tx) => {
+                const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: session.user.id });
+                if (!lockedGoal) return false;
+                if (lockedGoal.requireWorkoutRevisions) {
+                    throw new WorkoutRevisionRequiredError();
+                }
+                await createSnapshot(goalId, 'Before CSV import', 'csv_import', tx);
                 for (const w of previewData.workouts) {
                     const scheduledDate = new Date(w.date);
                     if (isNaN(scheduledDate.getTime())) continue;
@@ -208,13 +222,23 @@ export async function POST(req: Request, ctx: RouteContext) {
                     });
                     createdCount++;
                 }
+                return true;
             });
+
+            if (!txOk) {
+                return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+            }
+
+            await invalidateUserDashboardCache(session.user.id).catch(() => {});
 
             return NextResponse.json({ success: true, created: createdCount });
         }
 
         return NextResponse.json({ error: 'Expected multipart/form-data with file field, or JSON { previewId, confirm: true }' }, { status: 400 });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('CSV import error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

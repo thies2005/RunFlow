@@ -164,12 +164,12 @@ export async function POST(request: NextRequest) {
             const effSleepQ = clampRating(mergedSubjective.sleepQuality);
             const effEnergy = clampRating(mergedSubjective.energy);
             const effMood = clampRating(mergedSubjective.mood);
-            const effSoreness = mergedSubjective.soreness !== undefined
-                ? clampRating(mergedSubjective.soreness)
-                : fromTenToFiveScale(mergedSubjective.muscleSoreness);
-            const effStress = mergedSubjective.stress !== undefined
-                ? clampRating(mergedSubjective.stress)
-                : fromTenToFiveScale(mergedSubjective.stressLevel);
+            const effSoreness = mergedSubjective.muscleSoreness !== undefined
+                ? fromTenToFiveScale(mergedSubjective.muscleSoreness)
+                : clampRating(mergedSubjective.soreness);
+            const effStress = mergedSubjective.stressLevel !== undefined
+                ? fromTenToFiveScale(mergedSubjective.stressLevel)
+                : clampRating(mergedSubjective.stress);
             const sleep = biometricValue(mergedSleep ?? readinessInputObject(existing?.sleepJson), 'totalDurationMinutes');
             const effSleepMins = typeof sleep === 'number' ? sleep : null;
 

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
-import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 async function resolveUserId(request: NextRequest): Promise<string | undefined> {
     return (await getAuthenticatedUser(request))?.id;
@@ -23,6 +24,9 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json(supplements);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }
@@ -51,21 +55,30 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        const supplement = await prisma.supplement.create({
-            data: {
-                userId,
-                name,
-                amount: parseFloat(amount),
-                unit,
-                timeOfDay,
-                daysOfWeek: daysOfWeek || [0, 1, 2, 3, 4, 5, 6],
-                isActive: isActive ?? true,
-                stackId: stackId || null,
+        const supplement = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, userId);
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                throw new HealthDataWithdrawnError();
             }
+            return tx.supplement.create({
+                data: {
+                    userId,
+                    name,
+                    amount: parseFloat(amount),
+                    unit,
+                    timeOfDay,
+                    daysOfWeek: daysOfWeek || [0, 1, 2, 3, 4, 5, 6],
+                    isActive: isActive ?? true,
+                    stackId: stackId || null,
+                }
+            });
         });
 
         return NextResponse.json(supplement);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }
@@ -100,22 +113,31 @@ export async function PUT(request: NextRequest) {
             }
         }
 
-        const supplement = await prisma.supplement.update({
-            where: { id },
-            data: {
-                name: name ?? existing.name,
-                amount: amount !== undefined ? parseFloat(amount) : existing.amount,
-                unit: unit ?? existing.unit,
-                timeOfDay: timeOfDay ?? existing.timeOfDay,
-                daysOfWeek: daysOfWeek ?? existing.daysOfWeek,
-                isActive: isActive ?? existing.isActive,
-                order: order ?? existing.order,
-                stackId: stackId !== undefined ? (stackId || null) : existing.stackId,
+        const supplement = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, userId);
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                throw new HealthDataWithdrawnError();
             }
+            return tx.supplement.update({
+                where: { id },
+                data: {
+                    name: name ?? existing.name,
+                    amount: amount !== undefined ? parseFloat(amount) : existing.amount,
+                    unit: unit ?? existing.unit,
+                    timeOfDay: timeOfDay ?? existing.timeOfDay,
+                    daysOfWeek: daysOfWeek ?? existing.daysOfWeek,
+                    isActive: isActive ?? existing.isActive,
+                    order: order ?? existing.order,
+                    stackId: stackId !== undefined ? (stackId || null) : existing.stackId,
+                }
+            });
         });
 
         return NextResponse.json(supplement);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }
@@ -141,6 +163,9 @@ export async function DELETE(request: NextRequest) {
 
         return NextResponse.json({ success: true });
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }

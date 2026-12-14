@@ -44,7 +44,7 @@ export async function GET(request: Request) {
             where: { barcode: barcode }
         });
 
-        if (cachedItem && (cachedItem.calories > 0 || cachedItem.protein > 0 || cachedItem.carbs > 0 || cachedItem.fats > 0)) {
+        if (cachedItem && (!cachedItem.userId || cachedItem.userId === session.user.id) && (cachedItem.calories > 0 || cachedItem.protein > 0 || cachedItem.carbs > 0 || cachedItem.fats > 0)) {
             // Return the cached data in the exact format the frontend expects
             return NextResponse.json({
                 name: cachedItem.name,

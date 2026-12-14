@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db';
 import { calculateVdot, type RaceDistance } from '@/lib/metrics/vdot';
 import { AnalyticsService } from '@/lib/services/analytics';
 import { DAY_MS } from '@/lib/constants';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 // Race distances in meters for validation
 const RACE_DISTANCES: Record<string, number> = {
@@ -251,17 +253,27 @@ export async function POST(request: NextRequest) {
             updateData.autoRevolvingCalculatedAt = null;
         }
 
-        // Update user
-        const updatedUser = await prisma.user.update({
-            where: { id: session.user.id },
-            data: updateData,
-            select: {
-                vdotCorrectionFactor: true,
-                effectiveVo2maxCorrectionFactor: true,
-                vdotReferenceRaceDate: true,
-                vdotReferenceRaceTime: true,
-                vdotReferenceRaceType: true,
-            },
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
+        // Update user atomically under health-data consent lock
+        const updatedUser = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
+            return tx.user.update({
+                where: { id: session.user.id },
+                data: updateData,
+                select: {
+                    vdotCorrectionFactor: true,
+                    effectiveVo2maxCorrectionFactor: true,
+                    vdotReferenceRaceDate: true,
+                    vdotReferenceRaceTime: true,
+                    vdotReferenceRaceType: true,
+                },
+            });
         });
 
         return NextResponse.json({
@@ -277,6 +289,9 @@ export async function POST(request: NextRequest) {
         });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         console.error('VDOT correction POST error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
@@ -294,17 +309,27 @@ export async function DELETE() {
     }
 
     try {
-        await prisma.user.update({
-            where: { id: session.user.id },
-            data: {
-                vdotCorrectionFactor: 1.0,
-                effectiveVo2maxCorrectionFactor: 1.0,
-                vdotReferenceRaceDate: null,
-                vdotReferenceRaceTime: null,
-                vdotReferenceRaceType: null,
-                autoRevolvingVo2max: null,
-                autoRevolvingCalculatedAt: null,
-            },
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
+        await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
+            await tx.user.update({
+                where: { id: session.user.id },
+                data: {
+                    vdotCorrectionFactor: 1.0,
+                    effectiveVo2maxCorrectionFactor: 1.0,
+                    vdotReferenceRaceDate: null,
+                    vdotReferenceRaceTime: null,
+                    vdotReferenceRaceType: null,
+                    autoRevolvingVo2max: null,
+                    autoRevolvingCalculatedAt: null,
+                },
+            });
         });
 
         return NextResponse.json({
@@ -314,6 +339,9 @@ export async function DELETE() {
             referenceRace: null,
         });
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         console.error('VDOT correction DELETE error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

@@ -324,20 +324,39 @@ class RunFlowRepository(
     suspend fun activitiesBetweenStart(fromMs: Long, toMs: Long): List<ActivityEntity> =
         activityDao.betweenStart(fromMs, toMs)
 
+    suspend fun dismissFailedWorkoutMove(workoutId: String) = workoutMoves.dismissFailed(workoutId)
+
     /** The duplicate check and insertion share Room's writer transaction across both workers. */
     suspend fun importActivityIfNew(a: ActivityEntity): Boolean {
+        val enriched = if (a.trimp <= 0.0 && a.movingTimeSec > 0 && (a.averageHr != null || a.zoneSeconds.any { it > 0 })) {
+            val profile = profileDao.get()
+            val isRun = a.type.equals("RUN", ignoreCase = true) || a.type.equals("TRAIL_RUN", ignoreCase = true)
+            val computed = computeTrimp(
+                movingTimeSec = a.movingTimeSec,
+                avgHr = a.averageHr,
+                zoneSeconds = a.zoneSeconds,
+                distanceKm = a.distanceKm,
+                thresholdPaceSecPerKm = profile?.thresholdPaceSecPerKm ?: 300,
+                hrMax = profile?.hrMax ?: hrMaxFallback,
+                hrRest = profile?.hrRest ?: hrRestFallback,
+                isRun = isRun,
+            )
+            if (computed > 0.0) a.copy(trimp = computed) else a
+        } else {
+            a
+        }
         val saved = db.withTransaction {
-            if (a.hcRecordId?.let { activityDao.byHcRecordId(it) } != null ||
-                a.intervalsActivityId?.let { activityDao.byIntervalsActivityId(it) } != null
+            if (enriched.hcRecordId?.let { activityDao.byHcRecordId(it) } != null ||
+                enriched.intervalsActivityId?.let { activityDao.byIntervalsActivityId(it) } != null
             ) return@withTransaction false
-            val nearby = activityDao.betweenStart(a.startDate - ACTIVITY_WINDOW_MS, a.startDate + ACTIVITY_WINDOW_MS)
-            if (nearby.any { it.matchesRecording(a.type, a.startDate, a.distanceMeters, a.movingTimeSec) }) {
+            val nearby = activityDao.betweenStart(enriched.startDate - ACTIVITY_WINDOW_MS, enriched.startDate + ACTIVITY_WINDOW_MS)
+            if (nearby.any { it.matchesRecording(enriched.type, enriched.startDate, enriched.distanceMeters, enriched.movingTimeSec) }) {
                 return@withTransaction false
             }
-            storeActivity(a)
+            storeActivity(enriched)
             true
         }
-        if (saved) afterActivitySave(a)
+        if (saved) afterActivitySave(enriched)
         return saved
     }
 

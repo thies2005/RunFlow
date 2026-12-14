@@ -4,6 +4,8 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { PlanPhase, Prisma, WorkoutType } from '@/generated/prisma/client';
 import { parseStructuredWorkout, summarizeStructuredWorkout } from '@/lib/plans/structured';
 import { calculateTrainingPaces } from '@/lib/metrics/vdot';
@@ -102,11 +104,14 @@ export async function POST(req: Request, ctx: RouteContext) {
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: session.user.id },
+            where: { id: goalId, userId: session.user.id, deletedAt: null },
         });
 
         if (!goal) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
         }
 
         const body = await req.json().catch(() => null);
@@ -120,7 +125,15 @@ export async function POST(req: Request, ctx: RouteContext) {
             inlineStartWeek,
             inlineEndWeek,
             inlineWeeks,
+            workoutType: bodyWorkoutType,
+            startWeek: bodyStartWeek,
+            endWeek: bodyEndWeek,
+            weeks: bodyWeeks,
         } = body as Record<string, unknown>;
+        const rawInlineWorkoutType = inlineWorkoutType ?? bodyWorkoutType;
+        const rawInlineStartWeek = inlineStartWeek ?? bodyStartWeek;
+        const rawInlineEndWeek = inlineEndWeek ?? bodyEndWeek;
+        const rawInlineWeeks = inlineWeeks ?? bodyWeeks;
 
         if (!planStartDate || isNaN(new Date(String(planStartDate)).getTime())) {
             return NextResponse.json({ error: 'Valid planStartDate is required' }, { status: 400 });
@@ -150,15 +163,19 @@ export async function POST(req: Request, ctx: RouteContext) {
             name = progression.name;
             rawWeeks = Array.isArray(progression.weeks) ? (progression.weeks as unknown[]) : [];
         } else if (
-            typeof inlineWorkoutType === 'string' && inlineWorkoutType.trim() &&
-            typeof inlineStartWeek === 'number' && inlineStartWeek >= 1 &&
-            Array.isArray(inlineWeeks)
+            typeof rawInlineWorkoutType === 'string' && rawInlineWorkoutType.trim() &&
+            typeof rawInlineStartWeek === 'number' && rawInlineStartWeek >= 1 &&
+            Array.isArray(rawInlineWeeks)
         ) {
-            workoutType = inlineWorkoutType.trim() as WorkoutType;
-            startWeek = inlineStartWeek;
-            endWeek = typeof inlineEndWeek === 'number' ? inlineEndWeek : startWeek + inlineWeeks.length - 1;
-            name = typeof inlineEndWeek === 'number' ? `${workoutType} W${inlineStartWeek}-${inlineEndWeek}` : `${workoutType} W${inlineStartWeek}+`;
-            rawWeeks = inlineWeeks;
+            const candidateType = rawInlineWorkoutType.trim();
+            if (!(Object.values(WorkoutType) as string[]).includes(candidateType)) {
+                return NextResponse.json({ error: 'Invalid workoutType' }, { status: 400 });
+            }
+            workoutType = candidateType as WorkoutType;
+            startWeek = rawInlineStartWeek;
+            endWeek = typeof rawInlineEndWeek === 'number' ? rawInlineEndWeek : startWeek + rawInlineWeeks.length - 1;
+            name = typeof rawInlineEndWeek === 'number' ? `${workoutType} W${rawInlineStartWeek}-${rawInlineEndWeek}` : `${workoutType} W${rawInlineStartWeek}+`;
+            rawWeeks = rawInlineWeeks;
         } else {
             return NextResponse.json(
                 { error: 'Either progressionId or (workoutType, startWeek, weeks) is required' },
@@ -195,8 +212,6 @@ export async function POST(req: Request, ctx: RouteContext) {
             return NextResponse.json({ error: 'Progression has no valid weeks data' }, { status: 400 });
         }
 
-        await createSnapshot(goalId, 'Before apply progression', 'apply_progression');
-
         const planStart = new Date(String(planStartDate));
         const workoutDay = goal.workoutDay ?? 3;
         const vdot = goal.currentVdot && goal.currentVdot > 0 ? goal.currentVdot : 45;
@@ -205,12 +220,18 @@ export async function POST(req: Request, ctx: RouteContext) {
         const fallbackPaceSec = Math.round((paces.easy.min + paces.easy.max) / 2);
         let createdCount = 0;
 
-        await prisma.$transaction(async (tx) => {
+        const txOk = await prisma.$transaction(async (tx) => {
+            const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: session.user.id });
+            if (!lockedGoal) return false;
+            if (lockedGoal.requireWorkoutRevisions) {
+                throw new WorkoutRevisionRequiredError();
+            }
+            await createSnapshot(goalId, 'Before apply progression', 'apply_progression', tx);
             for (const weekData of weeks) {
                 const planWeekIndex = startWeek - 1 + Math.max(0, Math.round(weekData.weekOffset));
                 const weekLabel = `W${planWeekIndex + 1}`;
                 const scheduledDate = new Date(planStart);
-                scheduledDate.setDate(scheduledDate.getDate() + planWeekIndex * 7 + workoutDay);
+                scheduledDate.setUTCDate(scheduledDate.getUTCDate() + planWeekIndex * 7 + workoutDay);
 
                 // Canonical v2 structured steps (source: 'progression') from the
                 // builder week — pace letters resolve against the plan VDOT.
@@ -260,8 +281,8 @@ export async function POST(req: Request, ctx: RouteContext) {
                     where: {
                         goalId,
                         scheduledDate: {
-                            gte: new Date(scheduledDate.getFullYear(), scheduledDate.getMonth(), scheduledDate.getDate()),
-                            lt: new Date(scheduledDate.getFullYear(), scheduledDate.getMonth(), scheduledDate.getDate() + 1),
+                            gte: new Date(Date.UTC(scheduledDate.getUTCFullYear(), scheduledDate.getUTCMonth(), scheduledDate.getUTCDate())),
+                            lt: new Date(Date.UTC(scheduledDate.getUTCFullYear(), scheduledDate.getUTCMonth(), scheduledDate.getUTCDate() + 1)),
                         },
                         workoutType,
                     },
@@ -284,10 +305,19 @@ export async function POST(req: Request, ctx: RouteContext) {
                 }
                 createdCount++;
             }
+            return true;
         });
+        if (!txOk) {
+            return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+
+        await invalidateUserDashboardCache(session.user.id).catch(() => {});
 
         return NextResponse.json({ success: true, created: createdCount });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('Apply progression error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

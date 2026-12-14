@@ -1,5 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { prisma } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { serverOrigin } from '@/lib/server-origin';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
@@ -467,12 +469,15 @@ export const validateMcpAccessToken = validateMcpOAuthToken;
 /**
  * Issue a new access token + refresh token pair for a client and user
  */
-export async function issueOAuthTokenPair(params: {
-    clientId: string;
-    userId: string;
-    scope?: string;
-    familyId?: string;
-}): Promise<{
+export async function issueOAuthTokenPair(
+    params: {
+        clientId: string;
+        userId: string;
+        scope?: string;
+        familyId?: string;
+    },
+    db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<{
     accessToken: string;
     refreshToken: string;
     expiresIn: number;
@@ -492,7 +497,7 @@ export async function issueOAuthTokenPair(params: {
     const accessTokenHash = hashToken(accessToken);
     const refreshTokenHash = hashToken(refreshToken);
 
-    await prisma.mcpOAuthToken.create({
+    await db.mcpOAuthToken.create({
         data: {
             accessTokenHash,
             refreshTokenHash,
@@ -531,70 +536,103 @@ export async function refreshOAuthTokenPair(
 
     const refreshTokenHash = hashToken(refreshToken);
 
-    const existingToken = await prisma.mcpOAuthToken.findUnique({
+    const lookupToken = await prisma.mcpOAuthToken.findUnique({
         where: { refreshTokenHash },
-        include: {
-            user: {
-                select: {
-                    id: true,
-                    isAdmin: true,
-                    aiSettings: {
-                        select: {
-                            usageTier: true,
+        select: { id: true, userId: true, clientId: true },
+    });
+
+    if (!lookupToken) {
+        throw new OAuthTokenError('Refresh token not found');
+    }
+
+    if (lookupToken.clientId !== clientId) {
+        throw new OAuthTokenError('Client mismatch');
+    }
+
+    const txOutcome = await prisma.$transaction(async (tx) => {
+        await lockHealthDataUser(tx, lookupToken.userId);
+
+        const existingToken = await tx.mcpOAuthToken.findUnique({
+            where: { refreshTokenHash },
+            include: {
+                user: {
+                    select: {
+                        id: true,
+                        isAdmin: true,
+                        aiSettings: {
+                            select: {
+                                usageTier: true,
+                            },
                         },
                     },
                 },
             },
-        },
+        });
+
+        if (!existingToken) {
+            return { status: 'error' as const, message: 'Refresh token not found' };
+        }
+
+        if (existingToken.clientId !== clientId) {
+            return { status: 'error' as const, message: 'Client mismatch' };
+        }
+
+        if (existingToken.revokedAt) {
+            return {
+                status: 'reused' as const,
+                familyId: existingToken.familyId,
+                message: 'Refresh token has been revoked',
+            };
+        }
+
+        if (existingToken.refreshExpiresAt && existingToken.refreshExpiresAt < new Date()) {
+            return { status: 'error' as const, message: 'Refresh token has expired' };
+        }
+
+        if (!isUserPaidPremium(existingToken.user)) {
+            return { status: 'error' as const, message: 'User does not have active Paid Premium status' };
+        }
+
+        // Atomically revoke old token under the user lock
+        const revoked = await tx.mcpOAuthToken.updateMany({
+            where: { id: existingToken.id, revokedAt: null },
+            data: { revokedAt: new Date() },
+        });
+
+        if (revoked.count !== 1) {
+            return {
+                status: 'reused' as const,
+                familyId: existingToken.familyId,
+                message: 'Refresh token already used or revoked',
+            };
+        }
+
+        // Issue new pair in the same token family within the same locked transaction
+        const pair = await issueOAuthTokenPair(
+            {
+                clientId: existingToken.clientId,
+                userId: existingToken.userId,
+                scope: existingToken.scope,
+                familyId: existingToken.familyId ?? undefined,
+            },
+            tx,
+        );
+        return { status: 'ok' as const, pair };
     });
 
-    if (!existingToken) {
-        throw new OAuthTokenError('Refresh token not found');
-    }
-
-    if (existingToken.clientId !== clientId) {
-        throw new OAuthTokenError('Client mismatch');
-    }
-
-    if (existingToken.revokedAt) {
-        if (existingToken.familyId) {
+    if (txOutcome.status === 'reused') {
+        if (txOutcome.familyId) {
             await prisma.mcpOAuthToken.updateMany({
-                where: { familyId: existingToken.familyId, revokedAt: null },
+                where: { familyId: txOutcome.familyId, revokedAt: null },
                 data: { revokedAt: new Date() },
             });
         }
-        throw new OAuthTokenError('Refresh token has been revoked');
+        throw new OAuthTokenError(txOutcome.message);
     }
 
-    if (existingToken.refreshExpiresAt && existingToken.refreshExpiresAt < new Date()) {
-        throw new OAuthTokenError('Refresh token has expired');
+    if (txOutcome.status === 'error') {
+        throw new OAuthTokenError(txOutcome.message);
     }
 
-    if (!isUserPaidPremium(existingToken.user)) {
-        throw new OAuthTokenError('User does not have active Paid Premium status');
-    }
-
-    // Atomically revoke old token to prevent concurrent reuse/race conditions
-    const revoked = await prisma.mcpOAuthToken.updateMany({
-        where: { id: existingToken.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-    });
-
-    if (revoked.count !== 1) {
-        if (existingToken.familyId) {
-            await prisma.mcpOAuthToken.updateMany({
-                where: { familyId: existingToken.familyId, revokedAt: null },
-                data: { revokedAt: new Date() },
-            });
-        }
-        throw new OAuthTokenError('Refresh token already used or revoked');
-    }
-
-    // Issue new pair in the same token family
-    return issueOAuthTokenPair({
-        clientId: existingToken.clientId,
-        userId: existingToken.userId,
-        scope: existingToken.scope,
-        familyId: existingToken.familyId ?? undefined,
-    });
+    return txOutcome.pair;
 }

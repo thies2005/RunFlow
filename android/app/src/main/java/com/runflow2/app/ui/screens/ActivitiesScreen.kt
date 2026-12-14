@@ -69,6 +69,9 @@ import com.runflow2.app.domain.model.ActivityType
 import com.runflow2.app.ui.components.PixelEmptyState
 import com.runflow2.app.ui.theme.SegmentedCardShapes
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.imePadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,12 +242,18 @@ fun ActivitiesScreen(
         var avgHrText by rememberSaveable { mutableStateOf("") }
         var avgWattsText by rememberSaveable { mutableStateOf("") }
 
+        @OptIn(ExperimentalLayoutApi::class)
         AlertDialog(
             onDismissRequest = { showCreateManual = false },
             title = { Text("Log manual activity") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("RUN" to "Run", "RIDE" to "Ride", "SWIM" to "Swim", "WORKOUT" to "Gym").forEach { (code, label) ->
                             FilterChip(
                                 selected = sport == code,
@@ -265,7 +274,7 @@ fun ActivitiesScreen(
                         OutlinedTextField(
                             value = distanceText,
                             onValueChange = { distanceText = it },
-                            label = { Text("Distance (km)") },
+                            label = { Text("Distance (${if (unit == DistanceUnit.IMPERIAL) "mi" else "km"})") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -306,7 +315,8 @@ fun ActivitiesScreen(
                     enabled = (durationMinText.toIntOrNull() ?: 0) > 0,
                     onClick = {
                         val movingSec = (durationMinText.toIntOrNull() ?: 30).coerceAtLeast(1) * 60
-                        val km = distanceText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        val rawDist = distanceText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        val km = if (unit == DistanceUnit.IMPERIAL) rawDist * 1.60934 else rawDist
                         val avgHr = avgHrText.toDoubleOrNull()
                         val avgW = if (sport == "RIDE") avgWattsText.toDoubleOrNull() else null
                         scope.launch {

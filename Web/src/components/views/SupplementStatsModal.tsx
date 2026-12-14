@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, Calendar as CalendarIcon, Activity as ActivityIcon } from 'lucide-react';
+import { Calendar as CalendarIcon, Activity as ActivityIcon, AlertCircle } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -23,7 +24,7 @@ const RANGES: TimeRange[] = ['1W', '1M', '6M', '1Y', 'ALL'];
 export function SupplementStatsModal({ isOpen, onClose, targetId, targetType, targetName }: SupplementStatsModalProps) {
     const [timeRange, setTimeRange] = useState<TimeRange>('1M');
 
-    const { data: statsData, isLoading } = useQuery({
+    const { data: statsData, isLoading, isError: statsError } = useQuery({
         queryKey: ['supplement-stats', targetId, targetType, timeRange],
         queryFn: async () => {
             if (!targetId || !targetType) return null;
@@ -34,8 +35,6 @@ export function SupplementStatsModal({ isOpen, onClose, targetId, targetType, ta
         },
         enabled: isOpen && !!targetId && !!targetType,
     });
-
-    if (!isOpen) return null;
 
     // Process data for charts
     const rawLogs = statsData?.logs || [];
@@ -71,30 +70,36 @@ export function SupplementStatsModal({ isOpen, onClose, targetId, targetType, ta
     const chartData = generateChartData();
 
     return (
-        <div className="fixed inset-0 z-[100] flex flex-col justify-end bg-black/60 sm:items-center sm:justify-center">
-            <div className="bg-background-secondary border border-line w-full max-w-2xl rounded-t-md sm:rounded-md flex flex-col max-h-[90vh] overflow-hidden animate-in slide-in-from-bottom">
-
-                {/* Header */}
-                <div className="flex items-center justify-between p-4 border-b border-line shrink-0">
-                    <div>
-                        <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
-                            <ActivityIcon className="w-5 h-5 text-accent-blue" />
-                            Statistics
-                        </h2>
-                        <p className="text-xs text-foreground-muted mt-0.5">{targetName}</p>
-                    </div>
-                    <button onClick={onClose} className="p-2 -mr-2 text-foreground-muted hover:text-foreground transition-colors" type="button">
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
-
+        <Modal
+            isOpen={isOpen}
+            onClose={onClose}
+            title={
+                <span className="block">
+                    <span className="flex items-center gap-2">
+                        <ActivityIcon className="w-5 h-5 text-accent-blue" />
+                        Statistics
+                    </span>
+                    <span className="block text-xs font-normal text-foreground-muted mt-0.5">{targetName}</span>
+                </span>
+            }
+            maxWidth="2xl"
+        >
+            <div className="flex flex-col max-h-[75vh] overflow-hidden">
                 {/* Body */}
-                <div className="p-5 overflow-y-auto flex-1 space-y-6">
+                <div className="overflow-y-auto flex-1 space-y-6 pr-1">
+                    {statsError && (
+                        <div role="alert" className="flex items-start gap-2 rounded-md border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>Failed to load supplement statistics.</span>
+                        </div>
+                    )}
                     {/* Time Range Selector */}
                     <div className="flex bg-background-tertiary p-1 rounded-md border border-line shrink-0 w-full sm:w-auto self-start sm:self-end">
                         {RANGES.map(range => (
                             <button
                                 key={range}
+                                type="button"
+                                aria-pressed={timeRange === range}
                                 onClick={() => setTimeRange(range)}
                                 className={`flex-1 sm:flex-none px-4 py-1.5 text-xs font-semibold rounded-sm transition-colors ${timeRange === range
                                     ? 'bg-glass-bg text-foreground'
@@ -175,6 +180,6 @@ export function SupplementStatsModal({ isOpen, onClose, targetId, targetType, ta
                     )}
                 </div>
             </div>
-        </div>
+        </Modal>
     );
 }

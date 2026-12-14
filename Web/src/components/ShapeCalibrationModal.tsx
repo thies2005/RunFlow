@@ -53,6 +53,7 @@ export default function ShapeCalibrationModal({
 }: ShapeCalibrationModalProps) {
     const queryClient = useQueryClient();
     const [mode, setMode] = useState<'SHAPE' | 'VDOT' | 'EVO2MAX' | 'MANUAL'>('VDOT');
+    const [actionError, setActionError] = useState<string | null>(null);
 
     // VDOT Correction State
     const [vdotRaceType, setVdotRaceType] = useState<RaceType>('5K');
@@ -157,10 +158,14 @@ export default function ShapeCalibrationModal({
             return res.json();
         },
         onSuccess: () => {
+            setActionError(null);
             queryClient.invalidateQueries({ queryKey: ['goals'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             queryClient.invalidateQueries({ queryKey: ['all-activities'] });
             onClose();
+        },
+        onError: (error: Error) => {
+            setActionError(error.message || 'Failed to update shape calibration');
         },
     });
 
@@ -196,7 +201,7 @@ export default function ShapeCalibrationModal({
         },
         onError: (error: Error) => {
             console.error('VDOT correction error:', error);
-            alert(`Error: ${error.message}`);
+            setActionError(error.message || 'Failed to update VDOT correction');
         },
     });
 
@@ -417,6 +422,11 @@ export default function ShapeCalibrationModal({
 
             {/* Content */}
             <div className="space-y-6">
+                {actionError && (
+                    <div role="alert" className="rounded-md border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+                        {actionError}
+                    </div>
+                )}
                 {mode === 'VDOT' && (
                     <div className="space-y-4">
                         <div className="bg-accent-blue/10 p-3 rounded-md border border-accent-blue/20">

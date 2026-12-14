@@ -436,7 +436,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             """{"km":${it.km},"durSec":${it.durSec},"paceSecPerKm":${it.paceSecPerKm}}"""
         }
         val streamsJson = StreamCapture.build(s.points)?.toJsonOrNull()
-        val cadence = s.cadence
+        val cadence = s.averageCadence ?: s.cadence?.toDouble()
         // MET estimate matching the web engine (Compendium METs × kg × hours)
         val calories = com.runflow2.app.core.math.CalorieMath.estimate(moving, s.distanceM, weightKg, sportType)
         return ActivityEntity(
@@ -448,7 +448,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
             movingTimeSec = moving,
             averageHr = s.currentHr?.toDouble(),
             maxHr = null,
-            averageCadence = cadence?.toDouble(),
+            averageCadence = cadence,
             totalElevation = s.elevationGainM,
             calories = calories,
             trimp = trimp,

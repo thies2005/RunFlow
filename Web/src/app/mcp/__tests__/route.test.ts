@@ -98,6 +98,7 @@ jest.mock('@/lib/db', () => {
             count: jest.fn().mockResolvedValue(0),
             deleteMany: jest.fn(),
         },
+        $executeRaw: jest.fn().mockResolvedValue(1),
         $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(async (cbOrArray: any) => {
             if (Array.isArray(cbOrArray)) {

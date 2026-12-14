@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
 import { WorkoutType as WT, PlanPhase, type Prisma } from '@/generated/prisma/client';
 import { buildStructuredStepsForWorkout } from '@/lib/plans';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
@@ -122,11 +123,14 @@ export async function POST(req: Request, ctx: RouteContext) {
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: user.id },
+            where: { id: goalId, userId: user.id, deletedAt: null },
         });
 
         if (!goal) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
         }
 
         const idempotencyKey = req.headers.get('Idempotency-Key');
@@ -252,6 +256,11 @@ export async function POST(req: Request, ctx: RouteContext) {
               });
 
         const result = await prisma.$transaction(async (tx) => {
+            const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
+            if (!lockedGoal) return null;
+            if (lockedGoal.requireWorkoutRevisions) {
+                throw new WorkoutRevisionRequiredError();
+            }
             await createSnapshot(goalId, 'Before workout create', 'create_workout', tx);
             return tx.workout.create({ data: {
                 id: workoutId,
@@ -291,7 +300,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 completedAt: isCompleted ? new Date() : null,
                 linkedActivityId: linkedActivityId || null,
             } });
-        }).then(workout => ({ workout, created: true })).catch(async error => {
+        }).then(workout => (workout ? { workout, created: true } : null)).catch(async error => {
             if (workoutId && (error as Partial<Prisma.PrismaClientKnownRequestError>)?.code === 'P2002') {
                 const winner = await replay();
                 if (winner) return { workout: winner, created: false };
@@ -299,9 +308,15 @@ export async function POST(req: Request, ctx: RouteContext) {
             throw error;
         });
 
+        if (!result) {
+            return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
         if (result.created) await invalidateUserDashboardCache(user.id);
         return NextResponse.json({ workout: result.workout }, { status: result.created ? 201 : 200 });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('Advanced plan workout create error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

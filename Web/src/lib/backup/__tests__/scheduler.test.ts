@@ -5,6 +5,7 @@ import { createBackup, restoreBackup, listBackups, assertSafeSqlContent, isValid
 import * as child_process from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
+import { PassThrough, Writable } from 'stream'
 
 jest.mock('child_process', () => ({
   exec: jest.fn((cmd, opts, cb) => {
@@ -20,6 +21,17 @@ jest.mock('child_process', () => ({
 jest.mock('fs', () => ({
   existsSync: jest.fn(),
   mkdirSync: jest.fn(),
+  mkdtempSync: jest.fn(() => '/tmp/runflow-restore-test'),
+  chmodSync: jest.fn(),
+  rmSync: jest.fn(),
+  createWriteStream: jest.fn(() => {
+    const { Writable } = jest.requireActual('stream');
+    return new Writable({
+      write(_chunk: unknown, _enc: unknown, cb: () => void) {
+        cb();
+      },
+    });
+  }),
   statSync: jest.fn(),
   readdirSync: jest.fn(),
   unlinkSync: jest.fn(),
@@ -206,17 +218,19 @@ describe('RF-03 Backup Restore Security Validators', () => {
     const mockSpawn = child_process.spawn as unknown as jest.Mock;
     mockSpawn.mockReset();
 
-    const makeChild = (stdoutText: string, exitCode = 0) => ({
-      stdout: {
+    const makeChild = (stdoutText: string, exitCode = 0) => {
+      const stdout = new PassThrough();
+      if (stdoutText) stdout.write(Buffer.from(stdoutText));
+      stdout.end();
+      return {
+        stdout,
+        stderr: { on: jest.fn() },
+        kill: jest.fn(),
         on: jest.fn((event, cb) => {
-          if (event === 'data' && stdoutText) cb(Buffer.from(stdoutText));
+          if (event === 'close') setImmediate(() => cb(exitCode));
         }),
-      },
-      stderr: { on: jest.fn() },
-      on: jest.fn((event, cb) => {
-        if (event === 'close') cb(exitCode);
-      }),
-    });
+      };
+    };
 
     // Rejected malicious TOC entry
     mockSpawn.mockReturnValueOnce(makeChild('123; 0 0 EVENT TRIGGER evil_trig\n'));
@@ -226,17 +240,22 @@ describe('RF-03 Backup Restore Security Validators', () => {
     ;(fs.readFileSync as jest.Mock).mockReturnValueOnce("-- PostgreSQL\nDO $$ BEGIN PERFORM 1; END $$;\n");
     mockSpawn
       .mockReturnValueOnce(makeChild('1; 2615 2200 TABLE public users\n'))
-      .mockReturnValueOnce(makeChild(''));
+      .mockReturnValueOnce(makeChild('-- PostgreSQL\nDO $$ BEGIN PERFORM 1; END $$;\n'));
     await expect(restoreBackup('sneaky.dump')).rejects.toThrow(/DO block/i);
-    expect(fs.unlinkSync).toHaveBeenCalled();
+    expect(fs.rmSync).toHaveBeenCalled();
 
     // Valid TOC + safe rendered SQL -> proceeds with --no-owner --no-privileges
     ;(fs.readFileSync as jest.Mock).mockReturnValueOnce('-- PostgreSQL database dump\nSELECT 1;\n');
     mockSpawn
       .mockReturnValueOnce(makeChild('1; 2615 2200 TABLE public users\n'))
-      .mockReturnValueOnce(makeChild(''))
+      .mockReturnValueOnce(makeChild('-- PostgreSQL database dump\nSELECT 1;\n'))
       .mockReturnValueOnce(makeChild(''));
     await restoreBackup('good.dump');
+    expect(mockSpawn).toHaveBeenCalledWith(
+      'pg_restore',
+      expect.arrayContaining(['--file=-', '--clean', '--if-exists', '--no-owner', '--no-privileges']),
+      expect.any(Object)
+    );
     expect(mockSpawn).toHaveBeenLastCalledWith(
       'pg_restore',
       expect.arrayContaining(['--no-owner', '--no-privileges', '--single-transaction']),

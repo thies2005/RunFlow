@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
-import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function DELETE(
     request: NextRequest,
@@ -59,31 +60,45 @@ export async function PUT(
             return NextResponse.json({ error: 'Invalid quantity (must be between 0 and 1000)' }, { status: 400 });
         }
 
-        const log = await prisma.nutritionLog.findUnique({
-            where: { id },
-            include: { foodItem: true }
+        const updatedLog = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
+
+            const log = await tx.nutritionLog.findUnique({
+                where: { id },
+                include: { foodItem: true }
+            });
+
+            if (!log || log.userId !== session.user.id) {
+                return null;
+            }
+
+            const food = log.foodItem;
+
+            return tx.nutritionLog.update({
+                where: { id },
+                data: {
+                    quantity: newQty,
+                    mealType,
+                    calories: food.calories * newQty,
+                    protein: food.protein * newQty,
+                    carbs: food.carbs * newQty,
+                    fats: food.fats * newQty,
+                }
+            });
         });
 
-        if (!log || log.userId !== session.user.id) {
+        if (!updatedLog) {
             return NextResponse.json({ error: 'Not found or unauthorized' }, { status: 404 });
         }
 
-        const food = log.foodItem;
-
-        const updatedLog = await prisma.nutritionLog.update({
-            where: { id },
-            data: {
-                quantity: newQty,
-                mealType,
-                calories: food.calories * newQty,
-                protein: food.protein * newQty,
-                carbs: food.carbs * newQty,
-                fats: food.fats * newQty,
-            }
-        });
-
         return NextResponse.json(updatedLog);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }

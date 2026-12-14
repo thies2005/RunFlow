@@ -105,5 +105,15 @@ describe('bestEffortVdot', () => {
         it('treats a missing type as non-running', () => {
             expect(bestEffortVdot([{ startDate: new Date(), distance: 10000, movingTime: 2520 }])).toBe(0);
         });
+
+        it('excludes activities occurring after asOfDate', () => {
+            const asOf = new Date('2026-01-15T00:00:00Z');
+            const pastRun = { type: 'RUN', startDate: new Date('2026-01-10T00:00:00Z'), distance: 10000, movingTime: 3000 };
+            const futureFasterRun = { type: 'RUN', startDate: new Date('2026-01-20T00:00:00Z'), distance: 10000, movingTime: 2000 };
+            const onlyPast = bestEffortVdot([pastRun], 1.0, asOf);
+            expect(onlyPast).toBeGreaterThan(0);
+            expect(bestEffortVdot([pastRun, futureFasterRun], 1.0, asOf)).toBe(onlyPast);
+            expect(bestEffortVdot([futureFasterRun], 1.0, asOf)).toBe(0);
+        });
     });
 });

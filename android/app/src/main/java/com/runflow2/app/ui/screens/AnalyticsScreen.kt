@@ -48,6 +48,7 @@ import com.runflow2.app.ui.screens.analytics.CyclingAnalyticsTab
 import com.runflow2.app.ui.screens.analytics.OverviewAnalyticsTab
 import com.runflow2.app.ui.screens.analytics.RecoveryAnalyticsTab
 import com.runflow2.app.ui.screens.analytics.RunningAnalyticsTab
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 enum class AnalyticsTab {
     OVERVIEW,
@@ -64,10 +65,10 @@ fun AnalyticsScreen(
     onConsumeTargetSection: () -> Unit = {},
     onOpenZones: () -> Unit = {},
 ) {
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
-    val activities by container.repository.activities.collectAsState(initial = emptyList())
+    val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
     val analytics by produceState<AnalyticsBundle?>(null, activities) {
         value = container.repository.analytics(365)
     }

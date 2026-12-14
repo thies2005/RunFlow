@@ -95,7 +95,7 @@ services:
       dockerfile: Dockerfile.sidecars
       target: permissions
     container_name: runflow-permissions-fixer
-    command: sh -c "mkdir -p /backups && chown -R 1001:1001 /backups && chmod -R 775 /backups"
+    command: sh -c "mkdir -p /backups && chown -R 1001:1001 /backups && chmod 750 /backups && find /backups -type d -exec chmod 750 {} + && find /backups -type f -exec chmod 640 {} +"
     restart: "no"
     volumes:
       - ./backups:/backups

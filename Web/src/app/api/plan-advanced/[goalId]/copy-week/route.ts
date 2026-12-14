@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { Prisma } from '@/generated/prisma/client';
 
@@ -28,12 +30,15 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         const { goalId } = await ctx.params;
 
         const goal = await prisma.goal.findFirst({
-            where: { id: goalId, userId: user.id },
-            select: { id: true },
+            where: { id: goalId, userId: user.id, deletedAt: null },
+            select: { id: true, requireWorkoutRevisions: true },
         });
 
         if (!goal) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+        }
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
         }
 
         const body = await req.json();
@@ -69,65 +74,70 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         const srcEnd = new Date(srcStart.getTime() + 7 * 24 * 60 * 60 * 1000 - 1);
         const tgtEnd = new Date(tgtStart.getTime() + 7 * 24 * 60 * 60 * 1000 - 1);
 
-        // Snapshot before copy
-        await createSnapshot(goalId, 'Auto-snapshot before copy week', 'copy_week');
+        const factor = typeof scaleFactor === 'number' && Number.isFinite(scaleFactor) ? scaleFactor : 1;
+        const srcDayUtc = Date.UTC(srcStart.getUTCFullYear(), srcStart.getUTCMonth(), srcStart.getUTCDate());
+        const tgtDayUtc = Date.UTC(tgtStart.getUTCFullYear(), tgtStart.getUTCMonth(), tgtStart.getUTCDate());
 
-        // Fetch source workouts (capped to <= 28 per operation)
-        const sourceWorkouts = await prisma.workout.findMany({
-            where: {
-                goalId,
-                scheduledDate: {
-                    gte: srcStart,
-                    lte: srcEnd,
-                },
-            },
-            take: 28,
-            orderBy: [{ scheduledDate: 'asc' }, { order: 'asc' }],
-        });
+        const txResult = await prisma.$transaction(async (tx) => {
+            const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
+            if (!lockedGoal) {
+                return { status: 'not_found' as const };
+            }
+            if (lockedGoal.requireWorkoutRevisions) {
+                throw new WorkoutRevisionRequiredError();
+            }
 
-        if (sourceWorkouts.length === 0) {
-            return NextResponse.json({
-                success: true,
-                count: 0,
-                message: 'No workouts found in source week',
-            });
-        }
-
-        // If overwrite is true, delete existing workouts in target week
-        if (overwrite) {
-            await prisma.workout.deleteMany({
+            // Fetch source workouts under the goal lock so snapshot and copy are consistent
+            const sourceWorkouts = await tx.workout.findMany({
                 where: {
                     goalId,
                     scheduledDate: {
-                    gte: tgtStart,
-                    lte: tgtEnd,
+                        gte: srcStart,
+                        lte: srcEnd,
+                    },
                 },
-            },
-        });
-        }
+                take: 28,
+                orderBy: [{ scheduledDate: 'asc' }, { order: 'asc' }],
+            });
 
-        const factor = typeof scaleFactor === 'number' && Number.isFinite(scaleFactor) ? scaleFactor : 1;
+            if (sourceWorkouts.length === 0) {
+                return { status: 'empty' as const };
+            }
 
-        let createdCount = 0;
+            await createSnapshot(goalId, 'Auto-snapshot before copy week', 'copy_week', tx);
 
-        for (const w of sourceWorkouts.slice(0, 28)) {
-            const wDate = new Date(w.scheduledDate);
-            // Day offset relative to start of source week (0..6)
-            const diffDays = Math.round((wDate.getTime() - srcStart.getTime()) / (24 * 60 * 60 * 1000));
-            const clampedOffset = Math.max(0, Math.min(6, diffDays));
+            if (overwrite) {
+                await tx.workout.deleteMany({
+                    where: {
+                        goalId,
+                        scheduledDate: {
+                            gte: tgtStart,
+                            lte: tgtEnd,
+                        },
+                    },
+                });
+            }
 
-            const newScheduledDate = new Date(tgtStart.getTime() + clampedOffset * 24 * 60 * 60 * 1000);
-            // Retain the original time components if any
-            newScheduledDate.setHours(wDate.getHours(), wDate.getMinutes(), wDate.getSeconds(), wDate.getMilliseconds());
+            let count = 0;
+            for (const w of sourceWorkouts.slice(0, 28)) {
+                const wDate = new Date(w.scheduledDate);
+                const wDayUtc = Date.UTC(wDate.getUTCFullYear(), wDate.getUTCMonth(), wDate.getUTCDate());
+                // Day offset relative to start of source week (0..6) in UTC
+                const diffDays = Math.round((wDayUtc - srcDayUtc) / (24 * 60 * 60 * 1000));
+                const clampedOffset = Math.max(0, Math.min(6, diffDays));
 
-            const scaledDistance = w.targetDistance ? Math.round(w.targetDistance * factor) : w.targetDistance;
-            const scaledDuration = w.targetDuration ? Math.round(w.targetDuration * factor) : w.targetDuration;
-            const scaledPowerWatts = w.targetPowerWatts ? Math.round(w.targetPowerWatts * factor) : w.targetPowerWatts;
-            const scaledPowerMinWatts = w.targetPowerMinWatts ? Math.round(w.targetPowerMinWatts * factor) : w.targetPowerMinWatts;
-            const scaledPowerMaxWatts = w.targetPowerMaxWatts ? Math.round(w.targetPowerMaxWatts * factor) : w.targetPowerMaxWatts;
-            const scaledPlannedTss = w.plannedTss ? Math.round(w.plannedTss * factor) : w.plannedTss;
+                const newScheduledDate = new Date(tgtDayUtc + clampedOffset * 24 * 60 * 60 * 1000);
+                // Retain the original UTC time components if any
+                newScheduledDate.setUTCHours(wDate.getUTCHours(), wDate.getUTCMinutes(), wDate.getUTCSeconds(), wDate.getUTCMilliseconds());
 
-            await prisma.workout.create({
+                const scaledDistance = w.targetDistance ? Math.round(w.targetDistance * factor) : w.targetDistance;
+                const scaledDuration = w.targetDuration ? Math.round(w.targetDuration * factor) : w.targetDuration;
+                const scaledPowerWatts = w.targetPowerWatts ? Math.round(w.targetPowerWatts * factor) : w.targetPowerWatts;
+                const scaledPowerMinWatts = w.targetPowerMinWatts ? Math.round(w.targetPowerMinWatts * factor) : w.targetPowerMinWatts;
+                const scaledPowerMaxWatts = w.targetPowerMaxWatts ? Math.round(w.targetPowerMaxWatts * factor) : w.targetPowerMaxWatts;
+                const scaledPlannedTss = w.plannedTss ? Math.round(w.plannedTss * factor) : w.plannedTss;
+
+                await tx.workout.create({
                 data: {
                     goalId,
                     scheduledDate: newScheduledDate,
@@ -163,14 +173,32 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
                 },
             });
 
-            createdCount++;
+                count++;
+            }
+            return { status: 'copied' as const, count };
+        });
+
+        if (txResult.status === 'not_found') {
+            return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
         }
+        if (txResult.status === 'empty') {
+            return NextResponse.json({
+                success: true,
+                count: 0,
+                message: 'No workouts found in source week',
+            });
+        }
+
+        await invalidateUserDashboardCache(user.id).catch(() => {});
 
         return NextResponse.json({
             success: true,
-            count: createdCount,
+            count: txResult.count,
         });
     } catch (error) {
+        if (error instanceof WorkoutRevisionRequiredError) {
+            return NextResponse.json(revisionRequired, { status: 428 });
+        }
         console.error('Copy week error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

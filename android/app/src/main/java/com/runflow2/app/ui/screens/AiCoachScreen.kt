@@ -85,6 +85,7 @@ import com.runflow2.app.ui.theme.LocalRunFlowColors
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import androidx.activity.compose.LocalActivity
 
 /**
  * AI coach chat v2: streamed answers, live tool-status & thinking indicators,
@@ -111,7 +112,8 @@ fun AiCoachScreen(
     val availableModels by container.aiCoach.availableModels.collectAsStateWithLifecycle()
 
     val uiScope = rememberCoroutineScope()
-    var sessionId by remember { mutableStateOf<String?>(null) }
+    val hostActivity = LocalActivity.current
+    var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var input by rememberSaveable { mutableStateOf("") }
     var chatMode by rememberSaveable { mutableStateOf("fast") }
@@ -173,10 +175,12 @@ fun AiCoachScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(hostActivity) {
         onDispose {
-            container.aiCoach.cancelStreaming()
-            container.aiCoach.clearError()
+            if (hostActivity?.isChangingConfigurations != true) {
+                container.aiCoach.cancelStreaming()
+                container.aiCoach.clearError()
+            }
         }
     }
 
@@ -203,7 +207,8 @@ fun AiCoachScreen(
                 if (!streaming) {
                     uiScope.launch {
                         runCatching { container.aiCoach.newChat(forActivity = false) }
-                            .onSuccess { sessionId = it }
+                            .onSuccess { sessionId = it; loadError = null }
+                            .onFailure { loadError = "Could not start new chat." }
                     }
                 }
             },
@@ -272,7 +277,8 @@ fun AiCoachScreen(
                             if (!streaming && !offline) {
                                 uiScope.launch {
                                     runCatching { container.aiCoach.newChat(forActivity = target != null) }
-                                        .onSuccess { sessionId = it }
+                                        .onSuccess { sessionId = it; loadError = null }
+                                        .onFailure { loadError = "Could not start new chat." }
                                 }
                             }
                         },

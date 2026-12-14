@@ -20,12 +20,7 @@ services:
         - NEXT_PUBLIC_VAPID_PUBLIC_KEY=${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
         - BUILD_MAX_OLD_SPACE_SIZE=${BUILD_MAX_OLD_SPACE_SIZE:-4096}
         - NEXT_BUILD_CPUS=${NEXT_BUILD_CPUS:-2}
-    command:
-      - sh
-      - -c
-      - |
-          node node_modules/prisma/build/index.js migrate deploy
-          exec node server.js
+    command: ["node", "server.js"]
     # Coolify reads SERVICE_FQDN_APP to route external traffic here
     # Note: The healthcheck with a 300s start_period serves as a readiness check
     # Coolify's Traefik proxy will only route traffic once the healthcheck passes
@@ -74,6 +69,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     networks:
       - coolify
       - runflow-internal
@@ -107,6 +104,27 @@ services:
         max-size: "10m"
         max-file: "3"
 
+
+  migrator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+    exclude_from_hc: true
+    restart: "no"
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-runflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-runflow}?schema=public
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - runflow-internal
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   db:
     build:

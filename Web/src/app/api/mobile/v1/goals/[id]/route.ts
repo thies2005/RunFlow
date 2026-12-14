@@ -15,6 +15,8 @@ import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { z } from 'zod';
 import { serializeWorkoutDates } from '@/lib/api/workoutSerializer';
 import { goalScheduleFields } from '@/lib/plans/revisioned-move';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET(
     request: NextRequest,
@@ -62,6 +64,9 @@ export async function GET(
         return NextResponse.json({ goal: serialized }, { headers: rateLimitHeaders(rateLimitResult) });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleApiError(error, {
             path: `/api/mobile/v1/goals/${id}`
         });
@@ -116,15 +121,42 @@ export async function PUT(
 
         const { name, targetTime, isActive, currentVdot } = body;
 
-        const goal = await prisma.goal.update({
-            where: { id },
-            data: {
-                name: name !== undefined ? name : undefined,
-                targetTime: targetTime !== undefined ? targetTime : undefined,
-                isActive: isActive !== undefined ? isActive : undefined,
-                currentVdot: currentVdot !== undefined ? currentVdot : undefined,
+        if (currentVdot !== undefined && await healthDataConsentWithdrawn(user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        }
+
+        const goal = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, user.id);
+            if (currentVdot !== undefined && await healthDataConsentWithdrawn(user.id, tx)) {
+                throw new HealthDataWithdrawnError();
             }
+            const liveGoal = await tx.goal.findFirst({
+                where: { id, userId: user.id, deletedAt: null },
+                select: { id: true },
+            });
+            if (!liveGoal) {
+                return null;
+            }
+            if (isActive === true) {
+                await tx.goal.updateMany({
+                    where: { userId: user.id, id: { not: id }, isActive: true, deletedAt: null },
+                    data: { isActive: false },
+                });
+            }
+            return tx.goal.update({
+                where: { id, userId: user.id },
+                data: {
+                    name: name !== undefined ? name : undefined,
+                    targetTime: targetTime !== undefined ? targetTime : undefined,
+                    isActive: isActive !== undefined ? isActive : undefined,
+                    currentVdot: currentVdot !== undefined ? currentVdot : undefined,
+                }
+            });
         });
+
+        if (!goal) {
+            return errorResponses.notFound('Goal');
+        }
 
         await invalidateUserDashboardCache(user.id);
 
@@ -140,6 +172,9 @@ export async function PUT(
         }, { headers: rateLimitHeaders(rateLimitResult) });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleApiError(error, {
             path: `/api/mobile/v1/goals/${id}`
         });
@@ -183,6 +218,9 @@ export async function DELETE(
         return NextResponse.json({ success: true }, { headers: rateLimitHeaders(rateLimitResult) });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleApiError(error, {
             path: `/api/mobile/v1/goals/${id}`
         });

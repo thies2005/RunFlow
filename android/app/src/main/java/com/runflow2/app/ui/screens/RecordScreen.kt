@@ -152,10 +152,14 @@ fun RecordScreen(
         container.recording.cancelFinish()
     }
 
-    BackHandler(enabled = (rec.status == RecStatus.RUNNING || rec.status == RecStatus.PAUSED) && !showStopDialog) {
-        container.recording.beginFinish()
-        confirmDiscard = false
-        showStopDialog = true
+    BackHandler(enabled = (rec.status == RecStatus.COUNTDOWN || rec.status == RecStatus.RUNNING || rec.status == RecStatus.PAUSED) && !showStopDialog) {
+        if (rec.status == RecStatus.COUNTDOWN) {
+            RecordingService.send(context, container.activationId, RecordingService.ACTION_DISCARD)
+        } else {
+            container.recording.beginFinish()
+            confirmDiscard = false
+            showStopDialog = true
+        }
     }
 
     // after a save, open the summary

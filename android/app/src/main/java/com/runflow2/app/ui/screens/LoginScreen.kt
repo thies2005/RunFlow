@@ -59,6 +59,7 @@ import com.runflow2.app.data.net.StravaLoginRequest
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +78,7 @@ fun LoginScreen(
     var infoMessage by remember { mutableStateOf<String?>(null) }
     var showForgotDialog by remember { mutableStateOf(false) }
 
-    val loadedSettings by container.settings.settings.collectAsState(initial = null)
+    val loadedSettings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
 
     fun completeSession(auth: com.runflow2.app.data.net.AuthResponse, generation: Long) {
         scope.launch {

@@ -127,7 +127,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         return await prisma.$transaction(async (tx) => {
             const goal = await lockGoalForWorkoutWrite(tx, workout.goalId, {
                 userId: user.id,
-                includeDeleted: true,
             });
             if (!goal) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
             if (goal.requireWorkoutRevisions) {

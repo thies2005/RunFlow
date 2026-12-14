@@ -39,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -75,6 +76,7 @@ import com.runflow2.app.ui.theme.SegmentedCardShapes
 import com.runflow2.app.ui.theme.semanticColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Repository shown by the About dialog (Custom Tab / browser). */
 private const val GITHUB_URL = "https://github.com/thies2005/RunFlow"
@@ -92,12 +94,12 @@ fun AthleteScreen(
     onCreatePlan: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
-    val profile by container.repository.profile.collectAsState(initial = null)
-    val activities by container.repository.activities.collectAsState(initial = emptyList())
-    val activeGoal by container.repository.activeGoal.collectAsState(initial = null)
-    val auth by container.authStore.state.collectAsState()
+    val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
+    val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeGoal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
+    val auth by container.authStore.state.collectAsStateWithLifecycle()
     val analytics by produceState<AnalyticsBundle?>(null, activities.size) {
         value = container.repository.analytics(365)
     }
@@ -171,11 +173,13 @@ fun AthleteScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Icon(
-                                Icons.Outlined.Edit, "Edit profile",
-                                Modifier.clickable { onEditProfile() },
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            IconButton(onClick = onEditProfile) {
+                                Icon(
+                                    Icons.Outlined.Edit,
+                                    contentDescription = "Edit profile",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         // Full width so the long two-metric label never
                         // truncates against the neighboring tiles.

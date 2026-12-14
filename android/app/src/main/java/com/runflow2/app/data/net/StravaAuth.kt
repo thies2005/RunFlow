@@ -63,17 +63,25 @@ object StravaAuth {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor(CleartextGuardInterceptor)
+            .addNetworkInterceptor(CleartextGuardInterceptor)
             .build()
     }
 
+    private fun safeNormalizedBaseUrl(baseUrl: String): String =
+        runCatching { Api.normalizeServerUrl(baseUrl) }
+            .getOrElse { baseUrl.trimEnd('/') }
+
     /** Server callback endpoint the browser is redirected to after consent. */
-    fun callbackUriFor(baseUrl: String): String = "${baseUrl.trimEnd('/')}/api/auth/strava/callback"
+    fun callbackUriFor(baseUrl: String): String = "${safeNormalizedBaseUrl(baseUrl)}/api/auth/strava/callback"
 
     /** Server endpoint that binds the PKCE codeChallenge and issues a single-use state. */
-    fun startEndpointFor(baseUrl: String): String = "${baseUrl.trimEnd('/')}/api/mobile/v1/auth/strava/start"
+    fun startEndpointFor(baseUrl: String): String = "${safeNormalizedBaseUrl(baseUrl)}/api/mobile/v1/auth/strava/start"
 
     /**
      * An authorization flow this app instance started. Held in memory only:
@@ -286,14 +294,15 @@ object StravaAuth {
      * (falling back to the default browser). Fails closed if the server cannot issue a state.
      */
     suspend fun openForAuthorization(context: android.content.Context, baseUrl: String): Boolean {
+        val normalizedBaseUrl = runCatching { Api.normalizeServerUrl(baseUrl) }.getOrNull() ?: return false
         val verifier = newCodeVerifier()
         val challenge = computeCodeChallenge(verifier)
         val serverState = withContext(Dispatchers.IO) {
-            runCatching { requestServerState(baseUrl, challenge) }.getOrNull()
+            runCatching { requestServerState(normalizedBaseUrl, challenge) }.getOrNull()
         } ?: return false
 
         val flow = beginFlow(serverState = serverState, codeVerifier = verifier)
-        val uri = android.net.Uri.parse(authorizeUrl(baseUrl, flow))
+        val uri = android.net.Uri.parse(authorizeUrl(normalizedBaseUrl, flow))
         return withContext(Dispatchers.Main.immediate) {
             val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder()
                 .setShowTitle(true)

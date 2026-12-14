@@ -2,6 +2,8 @@ import { prisma } from '@/lib/db';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
 import type { HrZoneInput } from '@/lib/metrics/hr-zones';
+import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 /** Minimum VDOT delta (vs. the goal's current VDOT) required to apply an explicit pace recalculation. */
 export const VDOT_ADAPTIVITY_THRESHOLD = 2;
@@ -24,6 +26,10 @@ export async function adaptPlanFromRecentActivities(
     asOfDate?: Date,
 ): Promise<AdaptResult> {
     const asOf = asOfDate ?? new Date();
+
+    if (await healthDataConsentWithdrawn(userId)) {
+        return { adapted: false, reason: 'Health data consent withdrawn', workoutsUpdated: 0 };
+    }
 
     // --- 1. Load & scope the goal -------------------------------------------------
     const goal = await prisma.goal.findFirst({
@@ -102,7 +108,7 @@ export async function adaptPlanFromRecentActivities(
 
     // Performance-based best-effort VDOT (no heart-rate input) — the same
     // planning metric used everywhere else.
-    const newVdot = bestEffortVdot(recentActivities, correctionFactor);
+    const newVdot = bestEffortVdot(recentActivities, correctionFactor, asOf);
 
     if (newVdot <= 0) {
         return { adapted: false, reason: 'Could not estimate VDOT from activities', workoutsUpdated: 0 };
@@ -134,7 +140,17 @@ export async function adaptPlanFromRecentActivities(
           }
         : undefined;
 
-    const result = await prisma.$transaction(tx => recalculateWorkoutPaces(goalId, newVdot, hrInput, tx, asOf), { timeout: 30_000 });
+    const result = await prisma.$transaction(async (tx) => {
+        await lockHealthDataUser(tx, userId);
+        if (await healthDataConsentWithdrawn(userId, tx)) {
+            return null;
+        }
+        return recalculateWorkoutPaces(goalId, newVdot, hrInput, tx, asOf);
+    }, { timeout: 30_000 });
+
+    if (!result) {
+        return { adapted: false, reason: 'Health data consent withdrawn', workoutsUpdated: 0 };
+    }
 
     return {
         adapted: true,

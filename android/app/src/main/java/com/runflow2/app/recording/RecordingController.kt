@@ -85,6 +85,7 @@ data class RecordingState(
     val avgPaceSecPerKm: Double? = null,
     val currentHr: Int? = null,
     val cadence: Int? = null,
+    val averageCadence: Double? = null,
     val elevationGainM: Double = 0.0,
     val gpsAccuracyM: Float? = null,
     val gpsFixed: Boolean = false,
@@ -163,7 +164,7 @@ class RecordingController(
         if (gpsSmoothingEnabled) GpsSmoothingMode.LOW else GpsSmoothingMode.OFF
         set(value) {
             field = value
-            gpsFilter = LocationFilter.forMode(value)
+            gpsFilter = LocationFilter.forMode(value, _state.value.sportType.ifBlank { selectedSportType })
         }
 
     var gpsSmoothingEnabled: Boolean
@@ -194,6 +195,8 @@ class RecordingController(
     // engine internals
     private val pointsBuffer = ArrayList<GeoPt>(2048)
     private val previewBuffer = ArrayList<Pair<Double, Double>>(2048)
+    private var totalActiveSteps = 0L
+    private var pauseAnchorPt: GeoPt? = null
     private val stepTimestampsMs = ArrayDeque<Long>()
     private var lastPt: GeoPt? = null
     private var lastLapDistM = 0.0
@@ -240,6 +243,8 @@ class RecordingController(
         pointsBuffer.clear()
         previewBuffer.clear()
         stepTimestampsMs.clear()
+        totalActiveSteps = 0L
+        pauseAnchorPt = null
         _state.value = RecordingState(
             status = RecStatus.COUNTDOWN,
             sportType = resolvedSport,
@@ -263,6 +268,7 @@ class RecordingController(
         )
         lastPt = null
         lastEle = null
+        pauseAnchorPt = null
         lastLapDistM = 0.0
         lastLapMovingSec = 0.0
         lastAutoLapKm = 0
@@ -274,7 +280,7 @@ class RecordingController(
         lastStepTransitionMovingSec = Double.NEGATIVE_INFINITY
         speedWindow.clear()
         paceWarnSinceMs = null
-        gpsFilter = LocationFilter.forMode(gpsSmoothingMode)
+        gpsFilter = LocationFilter.forMode(gpsSmoothingMode, resolvedSport)
     }
 
     private fun runName(w: WorkoutEntity): String {
@@ -314,6 +320,7 @@ class RecordingController(
         val s = _state.value
         if (s.status != RecStatus.RUNNING) return
         autoPaused = false
+        pauseAnchorPt = null
         slowSinceMs = null
         _state.value = s.copy(status = RecStatus.PAUSED)
     }
@@ -325,6 +332,7 @@ class RecordingController(
         gpsFilter.reset() // fresh anchor after the pause (manual or auto-pause)
         lastPt = null
         lastEle = null
+        pauseAnchorPt = null
         slowSinceMs = null
         speedWindow.clear()
         paceWarnSinceMs = null
@@ -405,16 +413,34 @@ class RecordingController(
             var dist = s.distanceM
             var eleGain = s.elevationGainM
             val last = lastPt
-            if (last != null) {
+            if (last == null) {
+                lastPt = pt
+                lastEle = fix.altitudeMeters
+            } else {
                 val d = haversine(last.lat, last.lng, fix.latitude, fix.longitude)
-                if (d > 1.5 && d < 60.0 && accuracy < 25f) {
-                    dist += d
-                    val dEle = fix.altitudeMeters - (lastEle ?: fix.altitudeMeters)
-                    if (dEle > 1.0) eleGain += dEle
+                if (accuracy < 25f) {
+                    if (d > 1.5 && d < 60.0) {
+                        dist += d
+                        lastPt = pt
+                        val prevEle = lastEle
+                        if (prevEle == null) {
+                            lastEle = fix.altitudeMeters
+                        } else {
+                            val dEle = fix.altitudeMeters - prevEle
+                            if (dEle > 1.0) {
+                                eleGain += dEle
+                                lastEle = fix.altitudeMeters
+                            } else if (dEle < -1.0) {
+                                lastEle = fix.altitudeMeters
+                            }
+                        }
+                    } else if (d >= 60.0) {
+                        // Re-anchor after a legitimate GPS dropout/discontinuity without counting the gap.
+                        lastPt = pt
+                        lastEle = fix.altitudeMeters
+                    }
                 }
             }
-            lastEle = fix.altitudeMeters
-            lastPt = pt
             // mode-aware responsive pace window (8 s for LOW/OFF, 15 s for HIGH)
             val speedWindowMs = if (gpsSmoothingMode == GpsSmoothingMode.HIGH) 15_000L else 8_000L
             speedWindow.addLast(t to dist)
@@ -513,8 +539,21 @@ class RecordingController(
             }
             st
         } else {
-            val resumeSpeed = maxOf(speed, fix.speedMetersPerSecond.toDouble())
-            if (autoPaused && accuracy < 25f && resumeSpeed > 0.9) {
+            var dispSpeed = 0.0
+            var dispDist = 0.0
+            if (autoPaused && accuracy < 25f) {
+                val anchor = pauseAnchorPt
+                if (anchor == null) {
+                    pauseAnchorPt = pt
+                } else {
+                    dispDist = haversine(anchor.lat, anchor.lng, pt.lat, pt.lng)
+                    val dtSec = (t - anchor.t) / 1000.0
+                    if (dtSec > 0.5) dispSpeed = dispDist / dtSec
+                }
+            }
+            val resumeSpeed = maxOf(speed, fix.speedMetersPerSecond.toDouble(), dispSpeed)
+            if (autoPaused && accuracy < 25f && (resumeSpeed > 0.9 || dispDist > 10.0)) {
+                pauseAnchorPt = null
                 resume()
                 _voice.tryEmit(VoiceEvent.AutoResumed)
                 _state.value = _state.value.copy(
@@ -535,14 +574,22 @@ class RecordingController(
     fun onStepDetected(nowMs: Long = System.currentTimeMillis()) {
         val s = _state.value
         if (s.status != RecStatus.RUNNING) return
+        totalActiveSteps++
         stepTimestampsMs.addLast(nowMs)
         while (stepTimestampsMs.isNotEmpty() && nowMs - stepTimestampsMs.first() > 20_000L) {
             stepTimestampsMs.removeFirst()
         }
+        val avgCadence = if (totalActiveSteps >= 6 && s.elapsedMovingSec >= 10.0) {
+            (totalActiveSteps * 60.0 / s.elapsedMovingSec).coerceIn(40.0, 240.0)
+        } else {
+            s.averageCadence
+        }
         if (stepTimestampsMs.size >= 6) {
             val spanSec = ((nowMs - stepTimestampsMs.first()) / 1000.0).coerceAtLeast(3.0)
             val spm = ((stepTimestampsMs.size - 1) * 60.0 / spanSec).toInt().coerceIn(80, 240)
-            _state.value = s.copy(cadence = spm)
+            _state.value = s.copy(cadence = spm, averageCadence = avgCadence)
+        } else if (avgCadence != s.averageCadence) {
+            _state.value = s.copy(averageCadence = avgCadence)
         }
     }
 

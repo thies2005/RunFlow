@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState, useCallback, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -26,6 +27,7 @@ interface PreviewResponse {
 }
 
 export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImportDialogProps) {
+    const { dialogRef, titleId } = useDialogA11y(isOpen, () => handleClose());
     const [format, setFormat] = useState<CsvFormat>('runflow');
     const [autoDetected, setAutoDetected] = useState<string | undefined>();
     const [file, setFile] = useState<File | null>(null);
@@ -167,9 +169,9 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-            <div role="dialog" aria-modal="true" aria-labelledby="csv-import-title" className="bg-background-secondary border border-glass-border rounded-md w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="bg-background-secondary border border-glass-border rounded-md w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
                 <div className="flex items-center justify-between p-4 border-b border-glass-border shrink-0">
-                    <h2 id="csv-import-title" className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <h2 id={titleId} className="text-sm font-semibold text-foreground flex items-center gap-2">
                         <Upload className="w-4 h-4 text-accent-orange" />
                         Import CSV
                     </h2>

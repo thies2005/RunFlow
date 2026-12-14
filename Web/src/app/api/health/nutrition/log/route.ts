@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
-import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function POST(request: Request) {
     try {
@@ -12,7 +13,7 @@ export async function POST(request: Request) {
         const userId = session.user.id;
 
         if (await healthDataConsentWithdrawn(userId)) {
-            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 400 });
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const body = await request.json();
@@ -46,15 +47,20 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Invalid food item data' }, { status: 400 });
         }
 
+        const log = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, userId);
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
         let dbFoodItem;
         if (foodItem.barcode) {
-            const existing = await prisma.foodItem.findUnique({
+            const existing = await tx.foodItem.findUnique({
                 where: { barcode: String(foodItem.barcode) },
             });
             if (existing && (!existing.userId || existing.userId === userId)) {
                 dbFoodItem = existing;
             } else {
-                dbFoodItem = await prisma.foodItem.create({
+                dbFoodItem = await tx.foodItem.create({
                     data: {
                         userId,
                         name: foodItem.name,
@@ -78,7 +84,7 @@ export async function POST(request: Request) {
                 });
             }
         } else {
-            dbFoodItem = await prisma.foodItem.create({
+            dbFoodItem = await tx.foodItem.create({
                 data: {
                     userId,
                     name: foodItem.name,
@@ -103,7 +109,7 @@ export async function POST(request: Request) {
         }
 
         // Create the user's log record with snapshot macros and micronutrients based on quantity
-        const log = await prisma.nutritionLog.create({
+        const log = await tx.nutritionLog.create({
             data: {
                 userId,
                 date,
@@ -126,8 +132,15 @@ export async function POST(request: Request) {
             }
         });
 
+
+            return log;
+        });
+
         return NextResponse.json(log);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }

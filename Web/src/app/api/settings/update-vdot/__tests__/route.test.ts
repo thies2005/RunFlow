@@ -35,7 +35,9 @@ jest.mock('@/lib/db', () => {
             return Promise.resolve({});
         });
         const tx = {
-            user: { update: write('user.update'), findUnique: jest.fn(async () => ({})) },
+            $executeRaw: jest.fn(async () => 1),
+            user: { update: write('user.update'), findUnique: jest.fn(async () => ({ healthTrackingEnabled: true })) },
+            userConsent: { findFirst: jest.fn(async () => null) },
             goal: { findFirst: jest.fn(async () => state.activeGoal), update: write('goal.update') },
             workout: { findFirst: jest.fn(async () => null) },
         };
@@ -48,7 +50,8 @@ jest.mock('@/lib/db', () => {
         __begin: begin,
         // The root client is read-only: a profile write outside the
         // transaction below fails loudly instead of committing on its own.
-        user: { findUnique: async () => ({ matchToMyWhoosh: false, hrMax: 185, thresholdHeartRate: 165 }) },
+        user: { findUnique: async () => ({ matchToMyWhoosh: false, hrMax: 185, thresholdHeartRate: 165, healthTrackingEnabled: true }) },
+        userConsent: { findFirst: jest.fn(async () => null) },
         $transaction: jest.fn(),
     };
     return { prisma };

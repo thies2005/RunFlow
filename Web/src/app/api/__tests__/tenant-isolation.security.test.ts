@@ -71,6 +71,14 @@ jest.mock('@/lib/db', () => {
             findUnique: jest.fn(),
             upsert: jest.fn(),
         },
+        user: {
+            findUnique: jest.fn().mockResolvedValue({ healthTrackingEnabled: true }),
+        },
+        userConsent: {
+            findFirst: jest.fn().mockResolvedValue(null),
+        },
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(async (cb: any) => cb(mockPrisma)),
     };
     return { prisma: mockPrisma };

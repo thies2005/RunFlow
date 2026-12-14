@@ -410,8 +410,8 @@ object AnalyticsEngine {
                         }.getOrNull()
                     } else null
 
-                    val wattsStream = streams?.watts?.filter { !it.isNaN() && it.isFinite() && it >= 0.0 }
-                    val timeStream = if (streams != null && streams.time.isNotEmpty() && streams.watts != null && streams.time.size == streams.watts.size) {
+                    val wattsStream = streams?.watts?.map { if (it.isNaN() || !it.isFinite() || it < 0.0) 0.0 else it }
+                    val timeStream = if (streams != null && streams.time.isNotEmpty() && wattsStream != null && streams.time.size == wattsStream.size) {
                         streams.time.map { it.toInt() }
                     } else null
 

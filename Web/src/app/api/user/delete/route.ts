@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier } from '@/lib/rateLimit';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 
 export async function DELETE(request: NextRequest) {
     try {
@@ -34,6 +35,8 @@ export async function DELETE(request: NextRequest) {
             prisma.sessionReplay.deleteMany({ where: { userId } }),
             prisma.user.delete({ where: { id: userId } }),
         ]);
+
+        await invalidateUserDashboardCache(userId).catch(() => {});
 
         return NextResponse.json({ success: true });
     } catch (error) {

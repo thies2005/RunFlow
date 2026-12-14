@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { Loader2, FileDown } from 'lucide-react';
@@ -12,6 +13,7 @@ interface TemplateApplyDialogProps {
 }
 
 export function TemplateApplyDialog({ goalId, onClose, onComplete }: TemplateApplyDialogProps) {
+    const { dialogRef, titleId } = useDialogA11y(true, onClose);
     const queryClient = useQueryClient();
     const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
     const [startWeek, setStartWeek] = useState(1);
@@ -59,8 +61,8 @@ export function TemplateApplyDialog({ goalId, onClose, onComplete }: TemplateApp
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-            <div className="relative bg-background-secondary border border-foreground/20 rounded-md p-6 w-full max-w-sm mx-4">
-                <h3 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative bg-background-secondary border border-foreground/20 rounded-md p-6 w-full max-w-sm mx-4">
+                <h3 id={titleId} className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
                     <FileDown className="w-4 h-4 text-foreground-secondary" />
                     Apply Template
                 </h3>

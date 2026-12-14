@@ -94,7 +94,26 @@ internal fun CustomizationEditor(container: AppContainer, onDismiss: () -> Unit)
                 Text("Effort card", style = MaterialTheme.typography.titleMedium)
                 listOf("WEEK_AND_MONTH" to "Week + month", "WEEK_ONLY" to "Week only", "LEGACY_KM" to "Distance").forEach { (value, label) -> ChoiceRow(label, settings.effortCardMode == value) { focus(DashboardWidget.EFFORT); scope.launch { container.settings.setEffortCardMode(value) } } }
                 Text("These choices stay on this device.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { scope.launch { container.settings.resetDashboardCustomization() } }) { Text("Reset customization") }
+                var showResetConfirm by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { showResetConfirm = true }) { Text("Reset customization") }
+                if (showResetConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showResetConfirm = false },
+                        title = { Text("Reset dashboard customization?") },
+                        text = { Text("Restore all dashboard widgets, metrics, and card styles to their defaults.") },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showResetConfirm = false
+                                    scope.launch { container.settings.resetDashboardCustomization() }
+                                },
+                            ) { Text("Reset", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
+                        },
+                    )
+                }
                 }
             }
         }

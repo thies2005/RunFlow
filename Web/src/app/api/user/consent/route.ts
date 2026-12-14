@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import type { Prisma } from '@/generated/prisma/client';
 import { lockHealthDataUser } from '@/lib/readiness/write';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
@@ -142,6 +143,7 @@ export async function POST(req: Request) {
                 operations.push(prisma.foodItem.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.calendarStatusTag.deleteMany({ where: { userId: session.user.id } }));
                 operations.push(prisma.stravaWebhookJob.deleteMany({ where: { userId: session.user.id } }));
+                operations.push(prisma.aiPlanAnalysis.deleteMany({ where: { goal: { userId: session.user.id } } }));
                 // Disable tracking and scrub biometric/physiological profile columns on User
                 operations.push(prisma.user.update({
                     where: { id: session.user.id },
@@ -171,6 +173,8 @@ export async function POST(req: Request) {
                         swimCssSecPer100m: null,
                         autoRevolvingVo2max: null,
                         autoRevolvingCalculatedAt: null,
+                        vdotCorrectionFactor: 1.0,
+                        effectiveVo2maxCorrectionFactor: 1.0,
                         vdotReferenceRaceDate: null,
                         vdotReferenceRaceTime: null,
                         vdotReferenceRaceType: null,
@@ -181,6 +185,10 @@ export async function POST(req: Request) {
 
         // Execute all operations in a single transaction
         const results = await prisma.$transaction(operations);
+
+        if (updates.some((u) => u.consentType === 'HEALTH_DATA' && u.action === 'WITHDRAWN')) {
+            await invalidateUserDashboardCache(session.user.id).catch(() => {});
+        }
 
         // Return the created consents (filtering out the deletion results)
         // We know the create operations are the ones that return objects with 'consentType'

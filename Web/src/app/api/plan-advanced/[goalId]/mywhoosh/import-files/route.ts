@@ -13,9 +13,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
+import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS } from '@/lib/rateLimit';
 import { ApiError, handleApiError } from '@/lib/apiError';
 import { createSnapshot } from '@/lib/plans/snapshot';
+import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { PlanPhase } from '@/generated/prisma/client';
 import type { Prisma } from '@/generated/prisma/client';
 import {
@@ -83,10 +86,13 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
 
         const goal = await prisma.goal.findFirst({
             where: { id: goalId, userId: user.id, deletedAt: null },
-            select: { id: true },
+            select: { id: true, requireWorkoutRevisions: true },
         });
         if (!goal) {
             throw ApiError.notFound('Plan');
+        }
+        if (goal.requireWorkoutRevisions) {
+            return NextResponse.json(revisionRequired, { status: 428 });
         }
 
         const contentType = request.headers.get('content-type') || '';
@@ -94,7 +100,12 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
             throw ApiError.validation('Expected multipart/form-data with files and startDate');
         }
 
-        const formData = await request.formData();
+        const formData = await readFormDataWithLimit(request, MAX_TOTAL_BYTES + 512 * 1024);
+        if (!formData) {
+            throw ApiError.payloadTooLarge(
+                `Upload exceeds the ${MAX_TOTAL_BYTES / (1024 * 1024)}MB total size limit`,
+            );
+        }
         const startDateRaw = formData.get('startDate');
         const startDate = StartDateSchema.safeParse(startDateRaw);
         if (!startDate.success) {
@@ -140,12 +151,29 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
 
         const rows = toWorkoutRows(goalId, new Date(startDate.data), imported);
 
-        // Snapshot BEFORE mutation so the import is undoable, same as csv import.
-        await createSnapshot(goalId, 'Before MyWhoosh file import', 'mywhoosh_file_import');
+        try {
+            const txOk = await prisma.$transaction(async (tx) => {
+                const lockedGoal = await lockGoalForWorkoutWrite(tx, goalId, { userId: user.id });
+                if (!lockedGoal) return false;
+                if (lockedGoal.requireWorkoutRevisions) {
+                    throw new WorkoutRevisionRequiredError();
+                }
+                // Snapshot BEFORE mutation so the import is undoable, same as csv import.
+                await createSnapshot(goalId, 'Before MyWhoosh file import', 'mywhoosh_file_import', tx);
+                await tx.workout.createMany({ data: rows });
+                return true;
+            });
+            if (!txOk) {
+                throw ApiError.notFound('Plan');
+            }
+        } catch (err) {
+            if (err instanceof WorkoutRevisionRequiredError) {
+                return NextResponse.json(revisionRequired, { status: 428 });
+            }
+            throw err;
+        }
 
-        await prisma.$transaction(async (tx) => {
-            await tx.workout.createMany({ data: rows });
-        });
+        await invalidateUserDashboardCache(user.id).catch(() => {});
 
         return NextResponse.json({
             created: rows.length,

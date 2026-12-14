@@ -440,7 +440,8 @@ object IntervalsMapping {
 
     private fun hasExplicitPowerTarget(step: StructuredStep): Boolean {
         val t = step.target as? Target.Power ?: return false
-        return t.ftpPercent != null || t.minWatts != null || t.maxWatts != null
+        return t.ftpPercent != null || t.minWatts != null || t.maxWatts != null ||
+            (!t.zoneLabel.isNullOrBlank() && resolvePowerZoneLabelToIntervals(t.zoneLabel) != null)
     }
 
     fun resolveWorkoutTargetMode(steps: List<StepNode>, intervalsType: String): IntervalsTargetMode {
@@ -582,6 +583,26 @@ object IntervalsMapping {
         return "Z2 Pace"
     }
 
+    private fun resolvePowerZoneLabelToIntervals(zoneLabel: String): String? {
+        val raw = zoneLabel.trim()
+        if (raw.isEmpty()) return null
+        val pctMatch = Regex("""(\d+(?:\.\d+)?)\s*%""").find(raw)
+        if (pctMatch != null) return "${pctMatch.groupValues[1]}%"
+        val upper = raw.uppercase(java.util.Locale.US)
+        val zMatch = Regex("""Z([1-7])""").find(upper)
+        if (zMatch != null) return "Z${zMatch.groupValues[1]}"
+        return when {
+            "RECOVERY" in upper -> "Z1"
+            "ANAEROBIC" in upper -> "Z6"
+            "ENDURANCE" in upper || "AEROBIC" in upper -> "Z2"
+            "TEMPO" in upper -> "Z3"
+            "THRESHOLD" in upper || "FTP" in upper -> "Z4"
+            "VO2" in upper -> "Z5"
+            "SPRINT" in upper || "NEUROMUSCULAR" in upper -> "Z7"
+            else -> null
+        }
+    }
+
     private fun coerceTargetForMode(
         step: StructuredStep,
         mode: IntervalsTargetMode,
@@ -602,6 +623,7 @@ object IntervalsMapping {
                         }
                         t.minWatts != null -> return "${formatNum(t.minWatts)}w"
                         t.maxWatts != null -> return "${formatNum(t.maxWatts)}w"
+                        !t.zoneLabel.isNullOrBlank() -> resolvePowerZoneLabelToIntervals(t.zoneLabel)?.let { return it }
                     }
                 }
                 return when (step.kind.lowercase()) {

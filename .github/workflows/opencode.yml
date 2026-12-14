@@ -37,28 +37,48 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Verify the commenter is a repo collaborator or owner
+      - name: Verify commenter, issue/PR author, and non-fork origin
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           ACTOR: ${{ github.event.comment.user.login }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          IS_PR: ${{ github.event.issue.pull_request != null }}
         run: |
           set -euo pipefail
-          # Authoritative check via the GitHub API: only admin/maintain/write
-          # collaborators may start the token-bearing agent.
-          if perm="$(gh api "repos/${REPO}/collaborators/${ACTOR}/permission" --jq .permission 2>/dev/null)"; then
-            case "${perm}" in
-              admin|maintain|write)
-                echo "::notice::${ACTOR} authorized to run the OpenCode agent (permission: ${perm})"
-                ;;
-              *)
-                echo "::error::Refusing to run the OpenCode agent: ${ACTOR} has '${perm}' access, collaborator/owner required"
-                exit 1
-                ;;
-            esac
-          else
-            echo "::error::Collaborator permission API unavailable; refusing to fail open."
-            exit 1
+          check_collab() {
+            local user="$1"
+            local label="$2"
+            local perm
+            if perm="$(gh api "repos/${REPO}/collaborators/${user}/permission" --jq .permission 2>/dev/null)"; then
+              case "${perm}" in
+                admin|maintain|write)
+                  echo "::notice::${label} (${user}) authorized (permission: ${perm})"
+                  ;;
+                *)
+                  echo "::error::Refusing OpenCode: ${label} (${user}) has '${perm}' access, collaborator/owner required"
+                  exit 1
+                  ;;
+              esac
+            else
+              echo "::error::Collaborator permission API unavailable for ${label}; refusing to fail open."
+              exit 1
+            fi
+          }
+
+          # 1. Commenter must be a repo collaborator/owner.
+          check_collab "${ACTOR}" "commenter"
+          # 2. Issue/PR author must also be a repo collaborator/owner to prevent indirect prompt injection.
+          check_collab "${ISSUE_AUTHOR}" "issue/PR author"
+
+          # 3. If triggered on a PR, reject fork PRs so untrusted fork code/diffs cannot reach secrets.
+          if [ "${IS_PR}" = "true" ]; then
+            head_repo="$(gh api "repos/${REPO}/pulls/${ISSUE_NUMBER}" --jq '.head.repo.full_name // ""' 2>/dev/null || true)"
+            if [ "${head_repo}" != "${REPO}" ]; then
+              echo "::error::Refusing OpenCode on fork PR (${head_repo} != ${REPO})."
+              exit 1
+            fi
           fi
 
   opencode:

@@ -22,6 +22,7 @@ jest.mock('@/lib/db', () => ({
             findMany: jest.fn(),
             updateMany: jest.fn(),
         },
+        $executeRaw: jest.fn().mockResolvedValue(1),
         $transaction: jest.fn(),
     },
 }));
@@ -45,10 +46,13 @@ jest.mock('@/lib/validation/validator', () => ({
 
 jest.mock('@/lib/metrics/fitnessCache', () => ({ updateFitnessCache: jest.fn() }));
 
-jest.mock('@/lib/health/consent-gate', () => ({
-    healthDataConsentWithdrawn: jest.fn(async () => false),
-    HEALTH_DATA_WITHDRAWN_MESSAGE: 'Health data consent has been withdrawn',
-}));
+jest.mock('@/lib/health/consent-gate', () => {
+    const actual = jest.requireActual('@/lib/health/consent-gate');
+    return {
+        ...actual,
+        healthDataConsentWithdrawn: jest.fn(async () => false),
+    };
+});
 
 jest.mock('@/lib/errors/handler', () => ({
     handleError: jest.fn(),
@@ -190,6 +194,7 @@ describe('POST /api/activities', () => {
             },
         });
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue(null);
+        (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma));
         (prisma.activity.create as jest.Mock).mockResolvedValue({
             id: 'activity-1',
             stravaId: BigInt(-1234567890),
@@ -311,6 +316,28 @@ describe('POST /api/activities', () => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({}),
+        });
+
+        const response = await POST(mockRequest);
+        expect(response.status).toBe(403);
+        expect(prisma.activity.create).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 when HEALTH_DATA consent is withdrawn between initial check and transaction lock', async () => {
+        (healthDataConsentWithdrawn as jest.Mock)
+            .mockResolvedValueOnce(false)
+            .mockResolvedValueOnce(true);
+
+        const mockRequest = new NextRequest('http://localhost:3000/api/activities', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: 'Test Run',
+                date: '2024-01-01',
+                type: 'RUN',
+                distance: 5,
+                duration: 30,
+            }),
         });
 
         const response = await POST(mockRequest);

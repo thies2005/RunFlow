@@ -29,6 +29,7 @@ import com.runflow2.app.core.math.TrainingLoad
 import com.runflow2.app.core.util.DistanceUnit
 import java.time.DayOfWeek
 import java.time.LocalDate
+import androidx.compose.foundation.layout.heightIn
 
 internal fun periodActivities(activities: List<ActivityEntity>, start: LocalDate, end: LocalDate): List<ActivityEntity> =
     activities.filter { Format.localDate(it.startDate).let { d -> !d.isBefore(start) && !d.isAfter(end) } }
@@ -59,11 +60,14 @@ internal fun currentWeekBikeTss(activities: List<ActivityEntity>, today: LocalDa
 internal fun DashboardSportMetrics(settings: AppSettings, analytics: AnalyticsBundle?, activities: List<ActivityEntity>, today: LocalDate, unit: DistanceUnit, sample: Boolean = false, previewSport: String? = null, onOpenAnalytics: ((String?) -> Unit)? = null) {
     val c = settings.customization
     val bike = analytics?.cycling
-    val weekStart = today.with(DayOfWeek.MONDAY)
-    val week = periodActivities(activities, weekStart, today)
-    val runWeekKm = week.filter { it.type == "RUN" }.sumOf { it.distanceKm }
-    val runAvgKm = periodActivities(activities, weekStart.minusWeeks(11), today).filter { it.type == "RUN" }.sumOf { it.distanceKm } / 12.0
-    val bikeWeekKm = week.filter { Format.isRideType(it.type) }.sumOf { it.distanceKm }
+    val weekStart = remember(today) { today.with(DayOfWeek.MONDAY) }
+    val (runWeekKm, runAvgKm, bikeWeekKm) = remember(activities, weekStart, today) {
+        val week = periodActivities(activities, weekStart, today)
+        val rWeek = week.filter { it.type == "RUN" }.sumOf { it.distanceKm }
+        val rAvg = periodActivities(activities, weekStart.minusWeeks(11), today).filter { it.type == "RUN" }.sumOf { it.distanceKm } / 12.0
+        val bWeek = week.filter { Format.isRideType(it.type) }.sumOf { it.distanceKm }
+        Triple(rWeek, rAvg, bWeek)
+    }
     val running = listOfNotNull(
         ("VDOT" to (analytics?.effectiveVdot?.let { Format.oneDecimal(it) } ?: "—")).takeIf { DashboardMetric.RUN_VDOT in c.metrics },
         ("Week distance" to (analytics?.let { Format.distance(runWeekKm, unit) } ?: "—")).takeIf { DashboardMetric.RUN_WEEK_DISTANCE in c.metrics },
@@ -74,11 +78,11 @@ internal fun DashboardSportMetrics(settings: AppSettings, analytics: AnalyticsBu
         ("FTP" to (bike?.let { (it.ftpWatts.takeIf { n -> n > 0 } ?: it.eFtpWatts)?.let { n -> "$n W" } } ?: "—")).takeIf { DashboardMetric.BIKE_FTP in c.metrics },
         ("W/kg" to (bike?.wPerKg?.let { Format.oneDecimal(it) } ?: "—")).takeIf { DashboardMetric.BIKE_WKG in c.metrics },
         ("Week distance" to (analytics?.let { Format.distance(bikeWeekKm, unit) } ?: "—")).takeIf { DashboardMetric.BIKE_WEEK_DISTANCE in c.metrics },
-        ("Week TSS" to (if (analytics == null) "—" else currentWeekBikeTss(activities, today)?.let { Format.roundedIntOrDash(it) } ?: "—")).takeIf { DashboardMetric.BIKE_WEEK_TSS in c.metrics },
+        ("Week TSS" to (if (analytics == null) "—" else remember(activities, today) { currentWeekBikeTss(activities, today) }?.let { Format.roundedIntOrDash(it) } ?: "—")).takeIf { DashboardMetric.BIKE_WEEK_TSS in c.metrics },
         ("Fitness" to Format.roundedIntOrDash(bike?.ctlBike)).takeIf { DashboardMetric.BIKE_FITNESS in c.metrics },
         ("Form" to Format.roundedIntOrDash(bike?.tsbBike)).takeIf { DashboardMetric.BIKE_FORM in c.metrics },
     )
-    val swimWeekKm = swimDistanceKm(activities, weekStart, today)
+    val swimWeekKm = remember(activities, weekStart, today) { swimDistanceKm(activities, weekStart, today) }
     val swimming = listOfNotNull(("Week distance" to Format.distance(swimWeekKm, unit)).takeIf { DashboardMetric.SWIM_WEEK_DISTANCE in c.metrics })
     val sampleRun = listOf("VDOT" to "48.2", "Week distance" to if (unit == DistanceUnit.IMPERIAL) "18.6 mi" else "30.0 km", "Avg weekly distance" to if (unit == DistanceUnit.IMPERIAL) "21.7 mi" else "35.0 km")
     val sampleBike = listOf("VO2max" to "49.0", "FTP" to "240 W", "W/kg" to "3.4", "Week distance" to if (unit == DistanceUnit.IMPERIAL) "31.1 mi" else "50.0 km", "Week TSS" to "120", "Fitness" to "42", "Form" to "+3")
@@ -104,14 +108,14 @@ private fun SportMetricCard(title: String, metrics: List<Pair<String, String>>, 
     var expanded by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(if (title != "Swimming") Modifier.fillMaxWidth().clickable { expanded = !expanded } else Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(if (title != "Swimming") Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded } else Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(when(title) { "Running" -> Icons.Outlined.DirectionsRun; "Cycling" -> Icons.Outlined.DirectionsBike; else -> Icons.Outlined.Pool }, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                 Text("$title status", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (title != "Swimming") Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (expanded) "Collapse $title status" else "Expand $title status")
             }
             if (metrics.isEmpty()) Text("No metrics selected", style = MaterialTheme.typography.bodySmall)
             metrics.chunked(2).forEach { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { (label, value) -> Row((if (route != null && onOpen != null) Modifier.weight(1f).clickable { onOpen(route) } else Modifier.weight(1f)).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (label, value) -> Row((if (route != null && onOpen != null) Modifier.weight(1f).heightIn(min = 48.dp).clickable { onOpen(route) } else Modifier.weight(1f)).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(when { label.contains("distance", ignoreCase = true) -> Icons.Outlined.Place; label == "FTP" || label == "W/kg" || label == "Week TSS" -> Icons.Outlined.Bolt; label == "VDOT" || label == "VO2max" -> Icons.Outlined.Favorite; else -> Icons.Outlined.Insights }, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp)).padding(5.dp))
                     Column(Modifier.weight(1f)) {
                         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

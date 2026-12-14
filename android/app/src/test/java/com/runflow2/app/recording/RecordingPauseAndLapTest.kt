@@ -148,4 +148,39 @@ class RecordingPauseAndLapTest {
         val small = pts.take(100)
         assertEquals(small, RecordingService.downsampleRoutePoints(small, 4000))
     }
+
+    @Test
+    fun `gps dropout jump over 60m re-anchors without freezing subsequent distance`() {
+        val controller = RecordingController(gpsSmoothingEnabled = false)
+        controller.start(null, countdownSec = 1)
+        controller.beginCountdownTick()
+
+        var t = 10_000L
+        var lat = 52.0000
+        // Normal running segment
+        repeat(5) {
+            controller.onLocation(lat, 0.0, 10.0, 3.0, 5f, t)
+            lat += 0.0001 // ~11.1 m
+            t += 3_000L
+        }
+        val distBeforeGap = controller.state.value.distanceM
+        assertTrue("Expected initial distance > 30m, got $distBeforeGap", distBeforeGap > 30.0)
+
+        // Simulate a 150m GPS tunnel dropout (exceeds 60m single-step cap)
+        lat += 0.0014 // ~155 m
+        t += 45_000L
+        controller.onLocation(lat, 0.0, 10.0, 3.0, 5f, t)
+        assertEquals("Gap jump should not be added to distance", distBeforeGap, controller.state.value.distanceM, 0.01)
+
+        // Subsequent normal fixes must resume accumulating distance instead of staying frozen
+        repeat(4) {
+            lat += 0.0001
+            t += 3_000L
+            controller.onLocation(lat, 0.0, 10.0, 3.0, 5f, t)
+        }
+        assertTrue(
+            "Expected distance to resume after re-anchor (> ${distBeforeGap + 30.0}), got ${controller.state.value.distanceM}",
+            controller.state.value.distanceM > distBeforeGap + 30.0
+        )
+    }
 }

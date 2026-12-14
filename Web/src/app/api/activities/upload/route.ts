@@ -15,6 +15,7 @@ import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 import { lockHealthDataUser } from '@/lib/readiness/write';
+import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 
@@ -59,15 +60,10 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const contentLengthHeader = request.headers.get('content-length');
-        if (contentLengthHeader) {
-            const contentLength = Number(contentLengthHeader);
-            if (Number.isFinite(contentLength) && contentLength > MAX_ACTIVITY_FILE_BYTES + MULTIPART_OVERHEAD_BYTES) {
-                return NextResponse.json({ error: 'File exceeds the 20 MB limit.' }, { status: 413 });
-            }
+        const formData = await readFormDataWithLimit(request, MAX_ACTIVITY_FILE_BYTES + MULTIPART_OVERHEAD_BYTES);
+        if (!formData) {
+            return NextResponse.json({ error: 'File exceeds the 20 MB limit.' }, { status: 413 });
         }
-
-        const formData = await request.formData();
         const file = formData.get('file');
         const customName = formData.get('name');
 

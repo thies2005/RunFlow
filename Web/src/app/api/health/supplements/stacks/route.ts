@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { handleError } from '@/lib/errors/handler';
-import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export async function GET(_request: NextRequest) {
     try {
@@ -19,6 +20,9 @@ export async function GET(_request: NextRequest) {
 
         return NextResponse.json(stacks);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }
@@ -37,17 +41,26 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
         const { name, timeOfDay, isActive } = body;
 
-        const stack = await prisma.supplementStack.create({
-            data: {
-                userId: session.user.id,
-                name,
-                timeOfDay,
-                isActive: isActive ?? true
+        const stack = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                throw new HealthDataWithdrawnError();
             }
+            return tx.supplementStack.create({
+                data: {
+                    userId: session.user.id,
+                    name,
+                    timeOfDay,
+                    isActive: isActive ?? true
+                }
+            });
         });
 
         return NextResponse.json(stack);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }
@@ -71,18 +84,27 @@ export async function PUT(request: NextRequest) {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }
 
-        const stack = await prisma.supplementStack.update({
-            where: { id },
-            data: {
-                name: name ?? existing.name,
-                timeOfDay: timeOfDay ?? existing.timeOfDay,
-                isActive: isActive ?? existing.isActive,
-                order: order ?? existing.order,
+        const stack = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                throw new HealthDataWithdrawnError();
             }
+            return tx.supplementStack.update({
+                where: { id },
+                data: {
+                    name: name ?? existing.name,
+                    timeOfDay: timeOfDay ?? existing.timeOfDay,
+                    isActive: isActive ?? existing.isActive,
+                    order: order ?? existing.order,
+                }
+            });
         });
 
         return NextResponse.json(stack);
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }
@@ -108,6 +130,9 @@ export async function DELETE(request: NextRequest) {
 
         return NextResponse.json({ success: true });
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         return handleError(error);
     }
 }

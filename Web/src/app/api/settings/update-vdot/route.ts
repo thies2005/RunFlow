@@ -12,6 +12,8 @@ import {
     type PlanConfig,
 } from '@/lib/plans';
 import { regenerateGoalPlan } from '@/lib/services/plan-creation';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import {
     isConcurrentWrite,
     revisionRequired,
@@ -153,6 +155,9 @@ export async function POST(req: NextRequest) {
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        if (await healthDataConsentWithdrawn(session.user.id)) {
+            return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         }
 
         const body = await req.json();
@@ -463,6 +468,10 @@ export async function POST(req: NextRequest) {
         for (let attempt = 0; ; attempt++) {
             try {
                 paceResult = await prisma.$transaction(async (tx) => {
+                    await lockHealthDataUser(tx, session.user.id);
+                    if (await healthDataConsentWithdrawn(session.user.id, tx)) {
+                        throw new HealthDataWithdrawnError();
+                    }
                     const plan = await recomputePlan(tx);
 
                     // Update user if there's anything to update. It shares the
@@ -478,6 +487,9 @@ export async function POST(req: NextRequest) {
                 }, { timeout: 30_000 });
                 break;
             } catch (error) {
+                if (error instanceof HealthDataWithdrawnError) {
+                    return NextResponse.json({ error: error.message }, { status: 403 });
+                }
                 if (error instanceof WorkoutRevisionRequiredError) {
                     return NextResponse.json(revisionRequired, { status: 428 });
                 }

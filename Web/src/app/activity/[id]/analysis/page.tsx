@@ -8,20 +8,16 @@ export default async function AnalysisPage({ params }: { params: Promise<{ id: s
     const { id } = await params;
     const session = await auth();
 
-    if (!session || !session.user) {
+    if (!session?.user?.id) {
         redirect('/login');
     }
 
-    const activity = await prisma.activity.findUnique({
-        where: { id },
+    const activity = await prisma.activity.findFirst({
+        where: { id, userId: session.user.id },
     });
 
     if (!activity) {
         return <div className="p-8 text-center text-foreground-muted">Activity not found</div>;
-    }
-
-    if (activity.userId !== session.user.id) {
-        return <div className="p-8 text-center text-negative">Unauthorized</div>;
     }
 
     const serialized = {

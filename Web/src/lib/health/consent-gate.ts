@@ -51,3 +51,10 @@ export async function healthDataConsentWithdrawn(
 
     return latestConsent?.action === 'WITHDRAWN' && user?.healthTrackingEnabled !== true;
 }
+
+export class HealthDataWithdrawnError extends Error {
+    constructor(message: string = HEALTH_DATA_WITHDRAWN_MESSAGE) {
+        super(message);
+        this.name = 'HealthDataWithdrawnError';
+    }
+}

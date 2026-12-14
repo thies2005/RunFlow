@@ -66,6 +66,19 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        // Per-email anti-enumeration throttle in addition to IP rate limit
+        const emailRateLimit = await checkRateLimitAsync(`email:${email.toLowerCase()}`, {
+            limit: 3,
+            windowSeconds: 3600,
+            prefix: 'mobile-register-email'
+        });
+        if (!emailRateLimit.allowed) {
+            return NextResponse.json(
+                { error: 'Too many registration attempts. Please try again later.' },
+                { status: 429, headers: rateLimitHeaders(emailRateLimit) }
+            );
+        }
+
         // Validate password
         if (!password || typeof password !== 'string') {
             return NextResponse.json(

@@ -84,3 +84,58 @@ export async function readBodyWithLimit(
     const materialized = JSON.stringify(body);
     return encoder.encode(materialized).length > maxBytes ? null : materialized;
 }
+
+/**
+ * Read a multipart/form-data request body without buffering more than `maxBytes`.
+ * Pre-checks Content-Length and enforces a streaming byte cap on chunked bodies,
+ * returning `null` when the limit is exceeded so callers can return HTTP 413.
+ */
+export async function readFormDataWithLimit(
+    request: Request,
+    maxBytes: number,
+): Promise<FormData | null> {
+    if (maxBytes < 0 || !Number.isFinite(maxBytes)) {
+        throw new RangeError('maxBytes must be a non-negative finite number');
+    }
+    const contentLengthHeader = request.headers.get('content-length');
+    if (contentLengthHeader) {
+        const contentLength = Number(contentLengthHeader);
+        if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+            return null;
+        }
+    }
+
+    const body = request.body as unknown;
+    if (body != null && typeof (body as ReadableStream<Uint8Array>).getReader === 'function') {
+        const reader = (body as ReadableStream<Uint8Array>).getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+
+        try {
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                received += value.byteLength;
+                if (received > maxBytes) {
+                    await reader.cancel().catch(() => {});
+                    return null;
+                }
+                chunks.push(value);
+            }
+        } finally {
+            reader.releaseLock();
+        }
+
+        const combined = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+            combined.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        return new Response(combined, {
+            headers: { 'content-type': request.headers.get('content-type') || '' },
+        }).formData();
+    }
+
+    return request.formData();
+}

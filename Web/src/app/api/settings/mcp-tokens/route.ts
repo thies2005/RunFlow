@@ -78,12 +78,24 @@ export async function DELETE(request: NextRequest) {
             ? { id: tokenId, userId: session.user.id, revokedAt: null }
             : { userId: session.user.id, revokedAt: null };
 
-        const result = await prisma.mcpOAuthToken.updateMany({
-            where: whereClause,
-            data: {
-                revokedAt: new Date(),
-            },
-        });
+        const result = tokenId
+            ? await prisma.mcpOAuthToken.updateMany({
+                  where: whereClause,
+                  data: {
+                      revokedAt: new Date(),
+                  },
+              })
+            : await prisma.$transaction(async (tx) => {
+                  await tx.mcpOAuthCode.deleteMany({
+                      where: { userId: session.user.id },
+                  });
+                  return tx.mcpOAuthToken.updateMany({
+                      where: whereClause,
+                      data: {
+                          revokedAt: new Date(),
+                      },
+                  });
+              });
 
         return NextResponse.json({
             success: true,

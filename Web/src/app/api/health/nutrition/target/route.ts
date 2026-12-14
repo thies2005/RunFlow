@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
 import { encryptToken } from '@/lib/crypto';
-import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { calculateMifflinStJeorBmr } from '@/lib/health/bmr';
 
 const nutritionTargetSchema = z.object({
@@ -164,7 +165,12 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
         }
 
-        const target = await prisma.userNutritionTarget.upsert({
+        const target = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, effectiveUserId);
+            if (await healthDataConsentWithdrawn(effectiveUserId, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
+        const target = return tx.userNutritionTarget.upsert({
             where: { userId: effectiveUserId },
             update: {
                 dailyCalories,
@@ -197,12 +203,17 @@ export async function POST(request: Request) {
             }
         });
 
+        });
+
         const { aiInsightApiKey: _redactedKey, ...safeTarget } = target;
         return NextResponse.json({
             ...safeTarget,
             hasAiInsightApiKey: Boolean(target.aiInsightApiKey),
         });
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         console.error("Error updating nutrition target:", error);
         return NextResponse.json({ error: 'Failed to update nutrition target' }, { status: 500 });
     }

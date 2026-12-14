@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
+import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS } from '@/lib/rateLimit';
 import { ApiError, handleApiError } from '@/lib/apiError';
 import { createSnapshot } from '@/lib/plans/snapshot';
@@ -94,7 +95,12 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
             throw ApiError.validation('Expected multipart/form-data with files and startDate');
         }
 
-        const formData = await request.formData();
+        const formData = await readFormDataWithLimit(request, MAX_TOTAL_BYTES + 512 * 1024);
+        if (!formData) {
+            throw ApiError.payloadTooLarge(
+                `Upload exceeds the ${MAX_TOTAL_BYTES / (1024 * 1024)}MB total size limit`,
+            );
+        }
         const startDateRaw = formData.get('startDate');
         const startDate = StartDateSchema.safeParse(startDateRaw);
         if (!startDate.success) {

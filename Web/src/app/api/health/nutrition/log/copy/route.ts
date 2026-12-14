@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
 import { subDays, format } from 'date-fns';
-import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
+import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -67,13 +68,22 @@ export async function POST(request: Request) {
             iron: log.iron,
         }));
 
-        const result = await prisma.nutritionLog.createMany({
-            data: createOperations,
+        const result = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, userId);
+            if (await healthDataConsentWithdrawn(userId, tx)) {
+                throw new HealthDataWithdrawnError();
+            }
+            return tx.nutritionLog.createMany({
+                data: createOperations,
+            });
         });
 
         return NextResponse.json({ success: true, count: result.count });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         console.error("Error copying yesterday's meals:", error);
         return NextResponse.json({ error: 'Failed to copy meals' }, { status: 500 });
     }

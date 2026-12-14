@@ -492,6 +492,8 @@ export async function GET(request: NextRequest) {
       headers: {
         'Content-Type': 'application/json',
         'Content-Disposition': `attachment; filename="runflow-migration-${new Date().toISOString().replace(/[:.]/g, '-')}.json"`,
+        'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+        'Pragma': 'no-cache',
       },
     });
 

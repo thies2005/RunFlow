@@ -471,41 +471,50 @@ function assertSafeSqlRestoreFile(sqlFilePath: string): void {
   assertSafeSqlContent(content)
 }
 
+function createByteLimiter(label: string): Transform {
+  let totalBytes = 0
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      totalBytes += chunk.length
+      if (totalBytes > MAX_RESTORE_UNCOMPRESSED_BYTES) {
+        callback(new Error(`${label} exceeds maximum allowed size (500MB)`))
+        return
+      }
+      callback(null, chunk)
+    }
+  })
+}
+
+function createPrivateTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runflow-restore-'))
+  fs.chmodSync(dir, 0o700)
+  return dir
+}
+
 async function prepareRestoreFile(fullPath: string): Promise<{ restorePath: string; cleanupPath: string | null }> {
   if (!fullPath.toLowerCase().endsWith('.gz')) {
     assertSafeSqlRestoreFile(fullPath)
     return { restorePath: fullPath, cleanupPath: null }
   }
 
-  const tempPath = path.join(os.tmpdir(), `${path.basename(fullPath, '.gz')}.restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.sql`)
-  let decompressedBytes = 0
-  const byteLimiter = new Transform({
-    transform(chunk: Buffer, _encoding, callback) {
-      decompressedBytes += chunk.length
-      if (decompressedBytes > MAX_RESTORE_UNCOMPRESSED_BYTES) {
-        callback(new Error('Decompressed backup exceeds maximum allowed size (500MB)'))
-        return
-      }
-      callback(null, chunk)
-    }
-  })
+  const tempDir = createPrivateTempDir()
+  const tempPath = path.join(tempDir, `${path.basename(fullPath, '.gz')}.sql`)
+  const byteLimiter = createByteLimiter('Decompressed backup')
 
   try {
     await pipeline(
       fs.createReadStream(fullPath),
       createGunzip(),
       byteLimiter,
-      fs.createWriteStream(tempPath)
+      fs.createWriteStream(tempPath, { mode: 0o600 })
     )
     assertSafeSqlRestoreFile(tempPath)
   } catch (err) {
-    if (fs.existsSync(tempPath)) {
-      fs.unlinkSync(tempPath)
-    }
+    fs.rmSync(tempDir, { recursive: true, force: true })
     throw err
   }
 
-  return { restorePath: tempPath, cleanupPath: tempPath }
+  return { restorePath: tempPath, cleanupPath: tempDir }
 }
 
 export async function createBackup(name?: string): Promise<BackupMetadata> {
@@ -629,18 +638,47 @@ export async function restoreBackup(backupPath: string): Promise<void> {
         }
       }
 
-      // Render the custom archive to a temporary SQL file and validate its full SQL content
-      // (a clean TOC alone does not inspect SQL statements embedded inside archive entries).
-      const tempSqlPath = path.join(os.tmpdir(), `${path.basename(fullPath, '.dump')}.validate-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.sql`)
-      cleanupPath = tempSqlPath
-      await spawnAsync(
-        'pg_restore',
-        ['-f', tempSqlPath, '--clean', '--if-exists', '--no-owner', '--no-privileges', fullPath],
-        {
-          ...process.env,
-          PGPASSWORD: pass
+      // Render the custom archive to a private 0700 temp file via bounded stdout streaming
+      // so oversized dumps are aborted before exhausting disk or memory.
+      const tempDir = createPrivateTempDir()
+      cleanupPath = tempDir
+      const tempSqlPath = path.join(tempDir, `${path.basename(fullPath, '.dump')}.validate.sql`)
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn(
+          'pg_restore',
+          ['--clean', '--if-exists', '--no-owner', '--no-privileges', fullPath],
+          {
+            env: { ...process.env, PGPASSWORD: pass },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          }
+        )
+        const stderrChunks: Buffer[] = []
+        proc.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk))
+        const limiter = createByteLimiter('Rendered dump SQL')
+        const outStream = fs.createWriteStream(tempSqlPath, { mode: 0o600 })
+        let settled = false
+        const fail = (err: Error) => {
+          if (settled) return
+          settled = true
+          proc.kill('SIGKILL')
+          reject(err)
         }
-      )
+        pipeline(proc.stdout, limiter, outStream).then(() => {
+          if (settled) return
+          // Wait for process exit status
+        }).catch(fail)
+        proc.on('error', fail)
+        proc.on('close', (code) => {
+          if (settled) return
+          if (code === 0) {
+            settled = true
+            resolve()
+          } else {
+            settled = true
+            reject(new Error(`pg_restore failed (${code}): ${Buffer.concat(stderrChunks).toString('utf8').slice(0, 500)}`))
+          }
+        })
+      })
       assertSafeSqlRestoreFile(tempSqlPath)
 
       await spawnAsync(
@@ -672,7 +710,7 @@ export async function restoreBackup(backupPath: string): Promise<void> {
     throw error
   } finally {
     if (cleanupPath && fs.existsSync(cleanupPath)) {
-      fs.unlinkSync(cleanupPath)
+      fs.rmSync(cleanupPath, { recursive: true, force: true })
     }
   }
 }

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { auth } from '@/auth';
 import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
@@ -65,7 +66,10 @@ export async function POST(req: Request, ctx: RouteContext) {
         const contentType = req.headers.get('content-type') || '';
 
         if (contentType.includes('multipart/form-data')) {
-            const formData = await req.formData();
+            const formData = await readFormDataWithLimit(req, MAX_CSV_BYTES + 256 * 1024);
+            if (!formData) {
+                return NextResponse.json({ error: `CSV file exceeds the ${MAX_CSV_BYTES / (1024 * 1024)}MB limit` }, { status: 413 });
+            }
             const file = formData.get('file') as File | null;
             const formatHint = formData.get('formatHint') as string | null;
 

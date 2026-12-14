@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 import { checkRateLimitAsync, getClientIdentifier, rateLimitHeaders } from '@/lib/rateLimit';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import {
@@ -180,19 +181,18 @@ export async function POST(request: NextRequest) {
             const codeHash = hashToken(code);
             const now = new Date();
 
-            // Atomically claim the authorization code to prevent replay attacks / TOCTOU races
-            const claimed = await prisma.mcpOAuthCode.updateMany({
-                where: {
-                    codeHash,
-                    clientId,
-                    redirectUri,
-                    usedAt: null,
-                    expiresAt: { gt: now },
-                },
-                data: { usedAt: now },
+            const lookupCode = await prisma.mcpOAuthCode.findUnique({
+                where: { codeHash },
+                select: { userId: true, clientId: true, redirectUri: true, usedAt: true, expiresAt: true },
             });
 
-            if (claimed.count !== 1) {
+            if (
+                !lookupCode ||
+                lookupCode.clientId !== clientId ||
+                lookupCode.redirectUri !== redirectUri ||
+                lookupCode.usedAt !== null ||
+                lookupCode.expiresAt <= now
+            ) {
                 return NextResponse.json(
                     {
                         error: 'invalid_grant',
@@ -202,63 +202,101 @@ export async function POST(request: NextRequest) {
                 );
             }
 
-            const codeRecord = await prisma.mcpOAuthCode.findUnique({
-                where: { codeHash },
-                include: {
-                    user: {
-                        select: {
-                            id: true,
-                            isAdmin: true,
-                            aiSettings: {
-                                select: {
-                                    usageTier: true,
+            // Serialize code claim + token issuance against concurrent revoke-all under the user lock
+            const exchangeOutcome = await prisma.$transaction(async (tx) => {
+                await lockHealthDataUser(tx, lookupCode.userId);
+
+                const claimed = await tx.mcpOAuthCode.updateMany({
+                    where: {
+                        codeHash,
+                        clientId,
+                        redirectUri,
+                        usedAt: null,
+                        expiresAt: { gt: now },
+                    },
+                    data: { usedAt: now },
+                });
+
+                if (claimed.count !== 1) {
+                    return {
+                        status: 400 as const,
+                        error: 'invalid_grant',
+                        errorDescription: 'Authorization code is invalid, expired, or already used',
+                    };
+                }
+
+                const codeRecord = await tx.mcpOAuthCode.findUnique({
+                    where: { codeHash },
+                    include: {
+                        user: {
+                            select: {
+                                id: true,
+                                isAdmin: true,
+                                aiSettings: {
+                                    select: {
+                                        usageTier: true,
+                                    },
                                 },
                             },
                         },
                     },
-                },
-            });
+                });
 
-            if (!codeRecord) {
-                return NextResponse.json(
-                    { error: 'invalid_grant', error_description: 'Authorization code record not found' },
-                    { status: 400, headers: CORS_HEADERS }
-                );
-            }
+                if (!codeRecord) {
+                    return {
+                        status: 400 as const,
+                        error: 'invalid_grant',
+                        errorDescription: 'Authorization code record not found',
+                    };
+                }
 
-            if (codeRecord.codeChallengeMethod && codeRecord.codeChallengeMethod !== 'S256') {
-                return NextResponse.json(
-                    { error: 'invalid_grant', error_description: 'Only S256 code_challenge_method is supported' },
-                    { status: 400, headers: CORS_HEADERS }
-                );
-            }
+                if (codeRecord.codeChallengeMethod && codeRecord.codeChallengeMethod !== 'S256') {
+                    return {
+                        status: 400 as const,
+                        error: 'invalid_grant',
+                        errorDescription: 'Only S256 code_challenge_method is supported',
+                    };
+                }
 
-            // Verify PKCE S256 using timing-safe comparison
-            const isPkceValid = verifyPkce(codeVerifier, codeRecord.codeChallenge);
-            if (!isPkceValid) {
-                return NextResponse.json(
-                    { error: 'invalid_grant', error_description: 'PKCE code_verifier verification failed' },
-                    { status: 400, headers: CORS_HEADERS }
-                );
-            }
+                // Verify PKCE S256 using timing-safe comparison
+                const isPkceValid = verifyPkce(codeVerifier, codeRecord.codeChallenge);
+                if (!isPkceValid) {
+                    return {
+                        status: 400 as const,
+                        error: 'invalid_grant',
+                        errorDescription: 'PKCE code_verifier verification failed',
+                    };
+                }
 
-            // Verify user still has Paid Premium access
-            if (!isUserPaidPremium(codeRecord.user)) {
-                return NextResponse.json(
-                    {
+                // Verify user still has Paid Premium access
+                if (!isUserPaidPremium(codeRecord.user)) {
+                    return {
+                        status: 403 as const,
                         error: 'unauthorized_client',
-                        error_description: 'RunFlow Personal MCP requires an active Paid Premium account (Tier 2/3).',
+                        errorDescription: 'RunFlow Personal MCP requires an active Paid Premium account (Tier 2/3).',
+                    };
+                }
+
+                const tokens = await issueOAuthTokenPair(
+                    {
+                        clientId: codeRecord.clientId,
+                        userId: codeRecord.userId,
+                        scope: codeRecord.scope,
                     },
-                    { status: 403, headers: CORS_HEADERS }
+                    tx,
+                );
+
+                return { status: 200 as const, tokens };
+            });
+
+            if (exchangeOutcome.status !== 200) {
+                return NextResponse.json(
+                    { error: exchangeOutcome.error, error_description: exchangeOutcome.errorDescription },
+                    { status: exchangeOutcome.status, headers: CORS_HEADERS }
                 );
             }
 
-            // Issue token pair
-            const tokens = await issueOAuthTokenPair({
-                clientId: codeRecord.clientId,
-                userId: codeRecord.userId,
-                scope: codeRecord.scope,
-            });
+            const { tokens } = exchangeOutcome;
 
             return NextResponse.json(
                 {

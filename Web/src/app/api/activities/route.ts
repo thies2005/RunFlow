@@ -340,6 +340,9 @@ export async function POST(request: NextRequest) {
         });
 
     } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) {
+            return NextResponse.json({ error: error.message }, { status: 403 });
+        }
         isError = true;
         return handleError(error);
     } finally {
@@ -389,9 +392,6 @@ export async function DELETE(request: NextRequest) {
     } catch (error) {
         if (error instanceof Error && error.message === 'ACTIVITY_DELETE_CONFLICT') {
             return NextResponse.json({ error: 'Activities changed. Refresh and try again.' }, { status: 409 });
-        }
-        if (error instanceof HealthDataWithdrawnError) {
-            return NextResponse.json({ error: error.message }, { status: 403 });
         }
         return handleError(error);
     }

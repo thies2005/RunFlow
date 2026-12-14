@@ -49,6 +49,10 @@ jest.mock('@/generated/prisma/client', () => ({
         TUNE_UP: 'TUNE_UP',
         MAINTAIN: 'MAINTAIN',
     },
+    Prisma: {
+        sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
+        empty: '',
+    },
 }));
 
 jest.mock('@/lib/mobile/auth', () => ({
@@ -63,6 +67,7 @@ jest.mock('@/lib/db', () => ({
         workout: {
             createMany: jest.fn(),
         },
+        $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(),
     },
 }));
@@ -170,6 +175,7 @@ describe('POST /api/plan-advanced/[goalId]/mywhoosh/import-files', () => {
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (prisma.goal.findFirst as jest.Mock).mockResolvedValue({ id: 'goal-1', userId: 'user-1' });
         (prisma.workout.createMany as jest.Mock).mockResolvedValue({ count: 0 });
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ requireWorkoutRevisions: false }]);
         (prisma.$transaction as jest.Mock).mockImplementation(
             async (arg: unknown) =>
                 typeof arg === 'function'
@@ -323,7 +329,7 @@ describe('POST /api/plan-advanced/[goalId]/mywhoosh/import-files', () => {
 
         // Snapshot exactly once, with the import operation label, BEFORE mutation.
         expect(createSnapshot).toHaveBeenCalledTimes(1);
-        expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before MyWhoosh file import', 'mywhoosh_file_import');
+        expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before MyWhoosh file import', 'mywhoosh_file_import', prisma);
         expect(prisma.workout.createMany).toHaveBeenCalledTimes(1);
         expect((createSnapshot as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
             (prisma.workout.createMany as jest.Mock).mock.invocationCallOrder[0],

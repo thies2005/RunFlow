@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
+import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,24 +79,20 @@ export async function DELETE(request: NextRequest) {
             ? { id: tokenId, userId: session.user.id, revokedAt: null }
             : { userId: session.user.id, revokedAt: null };
 
-        const result = tokenId
-            ? await prisma.mcpOAuthToken.updateMany({
-                  where: whereClause,
-                  data: {
-                      revokedAt: new Date(),
-                  },
-              })
-            : await prisma.$transaction(async (tx) => {
-                  await tx.mcpOAuthCode.deleteMany({
-                      where: { userId: session.user.id },
-                  });
-                  return tx.mcpOAuthToken.updateMany({
-                      where: whereClause,
-                      data: {
-                          revokedAt: new Date(),
-                      },
-                  });
-              });
+        const result = await prisma.$transaction(async (tx) => {
+            await lockHealthDataUser(tx, session.user.id);
+            if (!tokenId) {
+                await tx.mcpOAuthCode.deleteMany({
+                    where: { userId: session.user.id },
+                });
+            }
+            return tx.mcpOAuthToken.updateMany({
+                where: whereClause,
+                data: {
+                    revokedAt: new Date(),
+                },
+            });
+        });
 
         return NextResponse.json({
             success: true,

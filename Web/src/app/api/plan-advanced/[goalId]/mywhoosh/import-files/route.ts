@@ -18,6 +18,7 @@ import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS } from '@/lib/rat
 import { ApiError, handleApiError } from '@/lib/apiError';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { PlanPhase } from '@/generated/prisma/client';
 import type { Prisma } from '@/generated/prisma/client';
 import {
@@ -171,6 +172,8 @@ export async function POST(request: NextRequest, ctx: RouteContext) {
             }
             throw err;
         }
+
+        await invalidateUserDashboardCache(user.id).catch(() => {});
 
         return NextResponse.json({
             created: rows.length,

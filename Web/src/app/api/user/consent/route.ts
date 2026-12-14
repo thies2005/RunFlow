@@ -173,6 +173,8 @@ export async function POST(req: Request) {
                         swimCssSecPer100m: null,
                         autoRevolvingVo2max: null,
                         autoRevolvingCalculatedAt: null,
+                        vdotCorrectionFactor: 1.0,
+                        effectiveVo2maxCorrectionFactor: 1.0,
                         vdotReferenceRaceDate: null,
                         vdotReferenceRaceTime: null,
                         vdotReferenceRaceType: null,

@@ -35,6 +35,7 @@ const EXPECTED_HEALTH_TABLES = [
     'foodItem',
     'calendarStatusTag',
     'stravaWebhookJob',
+    'aiPlanAnalysis',
 ];
 
 jest.mock('@/lib/db', () => {
@@ -109,6 +110,7 @@ jest.mock('@/lib/db', () => {
         foodItem: recorder('foodItem'),
         calendarStatusTag: recorder('calendarStatusTag'),
         stravaWebhookJob: recorder('stravaWebhookJob'),
+        aiPlanAnalysis: recorder('aiPlanAnalysis'),
         // Like Prisma's batch transaction, operations run in array order.
         $transaction: jest.fn(async (operations: Array<Promise<unknown>>) => {
             const results: unknown[] = [];
@@ -165,7 +167,8 @@ describe('POST /api/user/consent HEALTH_DATA withdrawal cascade', () => {
             const where = call.where as Record<string, unknown>;
             const userId =
                 where.userId ??
-                (where.supplement as Record<string, unknown> | undefined)?.userId;
+                (where.supplement as Record<string, unknown> | undefined)?.userId ??
+                (where.goal as Record<string, unknown> | undefined)?.userId;
             expect(userId).toBe('user-1');
         }
 

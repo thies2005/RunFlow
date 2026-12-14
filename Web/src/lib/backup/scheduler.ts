@@ -646,7 +646,7 @@ export async function restoreBackup(backupPath: string): Promise<void> {
       await new Promise<void>((resolve, reject) => {
         const proc = spawn(
           'pg_restore',
-          ['--clean', '--if-exists', '--no-owner', '--no-privileges', fullPath],
+          ['--file=-', '--clean', '--if-exists', '--no-owner', '--no-privileges', fullPath],
           {
             env: { ...process.env, PGPASSWORD: pass },
             stdio: ['ignore', 'pipe', 'pipe'],

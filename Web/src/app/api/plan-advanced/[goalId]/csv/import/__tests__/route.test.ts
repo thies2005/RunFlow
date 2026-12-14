@@ -47,6 +47,10 @@ jest.mock('@/generated/prisma/client', () => ({
         TUNE_UP: 'TUNE_UP',
         MAINTAIN: 'MAINTAIN',
     },
+    Prisma: {
+        sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
+        empty: '',
+    },
 }));
 
 jest.mock('@/lib/db', () => ({
@@ -57,6 +61,7 @@ jest.mock('@/lib/db', () => ({
         workout: {
             create: jest.fn(),
         },
+        $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(),
     },
 }));
@@ -129,6 +134,7 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         (getClientIdentifier as jest.Mock).mockReturnValue('test-client');
         (checkRateLimitAsync as jest.Mock).mockResolvedValue({ allowed: true });
         (prisma.goal.findFirst as jest.Mock).mockResolvedValue({ id: 'goal-1', userId: 'user-1' });
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ requireWorkoutRevisions: false }]);
         (prisma.$transaction as jest.Mock).mockImplementation(
             async (arg: unknown) =>
                 typeof arg === 'function' ? (arg as (tx: unknown) => Promise<unknown>)(prisma) : Promise.all(arg as Promise<unknown>[]),
@@ -158,7 +164,7 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         const confirmed = await confirmRes.json();
         expect(confirmed).toEqual({ success: true, created: 2 });
         expect(prisma.workout.create).toHaveBeenCalledTimes(2);
-        expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before CSV import', 'csv_import');
+        expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before CSV import', 'csv_import', prisma);
 
         // the preview is consumed on confirm
         expect(getPreview(preview.previewId)).toBeNull();

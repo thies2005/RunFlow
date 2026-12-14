@@ -440,7 +440,8 @@ object IntervalsMapping {
 
     private fun hasExplicitPowerTarget(step: StructuredStep): Boolean {
         val t = step.target as? Target.Power ?: return false
-        return t.ftpPercent != null || t.minWatts != null || t.maxWatts != null
+        return t.ftpPercent != null || t.minWatts != null || t.maxWatts != null ||
+            (!t.zoneLabel.isNullOrBlank() && resolvePowerZoneLabelToIntervals(t.zoneLabel) != null)
     }
 
     fun resolveWorkoutTargetMode(steps: List<StepNode>, intervalsType: String): IntervalsTargetMode {
@@ -592,11 +593,11 @@ object IntervalsMapping {
         if (zMatch != null) return "Z${zMatch.groupValues[1]}"
         return when {
             "RECOVERY" in upper -> "Z1"
+            "ANAEROBIC" in upper -> "Z6"
             "ENDURANCE" in upper || "AEROBIC" in upper -> "Z2"
             "TEMPO" in upper -> "Z3"
             "THRESHOLD" in upper || "FTP" in upper -> "Z4"
             "VO2" in upper -> "Z5"
-            "ANAEROBIC" in upper -> "Z6"
             "SPRINT" in upper || "NEUROMUSCULAR" in upper -> "Z7"
             else -> null
         }

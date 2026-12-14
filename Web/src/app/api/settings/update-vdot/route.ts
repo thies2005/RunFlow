@@ -14,6 +14,7 @@ import {
 import { regenerateGoalPlan } from '@/lib/services/plan-creation';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
 import { lockHealthDataUser } from '@/lib/readiness/write';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import {
     isConcurrentWrite,
     revisionRequired,
@@ -499,6 +500,8 @@ export async function POST(req: NextRequest) {
         if (paceResult) {
             console.log(`Pace recalculation complete: ${paceResult.updatedCount} updated, ${paceResult.skippedCount} skipped`);
         }
+
+        await invalidateUserDashboardCache(session.user.id).catch(() => {});
 
         return NextResponse.json({ success: true, vdot: newVdot });
     } catch (error) {

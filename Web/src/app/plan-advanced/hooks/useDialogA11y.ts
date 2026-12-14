@@ -32,7 +32,11 @@ export function useDialogA11y(isOpen: boolean, onClose: () => void) {
             if (e.key === 'Tab' && dialogRef.current) {
                 const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
                     .filter((el) => el.getClientRects().length > 0);
-                if (focusables.length === 0) return;
+                if (focusables.length === 0) {
+                    e.preventDefault();
+                    dialogRef.current.focus();
+                    return;
+                }
                 const first = focusables[0];
                 const last = focusables[focusables.length - 1];
                 if (e.shiftKey) {

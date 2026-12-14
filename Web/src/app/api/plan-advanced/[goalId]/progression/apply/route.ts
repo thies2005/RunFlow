@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { lockGoalForWorkoutWrite, revisionRequired, WorkoutRevisionRequiredError } from '@/lib/plans/revisioned-move';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { PlanPhase, Prisma, WorkoutType } from '@/generated/prisma/client';
 import { parseStructuredWorkout, summarizeStructuredWorkout } from '@/lib/plans/structured';
 import { calculateTrainingPaces } from '@/lib/metrics/vdot';
@@ -309,6 +310,8 @@ export async function POST(req: Request, ctx: RouteContext) {
         if (!txOk) {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
         }
+
+        await invalidateUserDashboardCache(session.user.id).catch(() => {});
 
         return NextResponse.json({ success: true, created: createdCount });
     } catch (error) {

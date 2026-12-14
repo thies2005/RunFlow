@@ -519,4 +519,44 @@ class IntervalsBridgeTest {
         assertEquals("POWER", IntervalsMapping.buildEventPayload(fallback90s.copy(sport = "BIKE", workoutType = "RIDE")).target)
         assertEquals(null, IntervalsMapping.buildEventPayload(strengthWorkout).target)
     }
+
+    @Test
+    fun `zone-only power targets select POWER mode and map ANAEROBIC to Z6`() {
+        val rideStructured = StructuredWorkoutV2(
+            version = 2,
+            steps = listOf(
+                StructuredStep(
+                    kind = "work",
+                    label = "Anaerobic Surge",
+                    duration = Duration.Time(120),
+                    target = Target.Power(zoneLabel = "Anaerobic"),
+                ),
+                StructuredStep(
+                    kind = "steady",
+                    label = "Aerobic Spin",
+                    duration = Duration.Time(600),
+                    target = Target.Power(zoneLabel = "Aerobic"),
+                ),
+            ),
+        )
+        val rideWorkout = WorkoutEntity(
+            id = "wk-power-zone",
+            goalId = "g1",
+            scheduledDate = 1776000000000L,
+            workoutType = "RIDE_INTERVALS",
+            phase = "BUILD",
+            description = "Anaerobic Power",
+            targetDistanceKm = null,
+            targetPaceSecPerKm = null,
+            targetDurationSec = 720,
+            sport = "BIKE",
+            structuredStepsJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+                .encodeToString(StructuredWorkoutV2.serializer(), rideStructured),
+        )
+
+        val payload = IntervalsMapping.buildEventPayload(rideWorkout)
+        assertEquals("POWER", payload.target)
+        assertTrue("Expected Z6 for Anaerobic, got: ${payload.description}", payload.description.contains("2m Z6"))
+        assertTrue("Expected Z2 for Aerobic, got: ${payload.description}", payload.description.contains("10m Z2"))
+    }
 }

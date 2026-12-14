@@ -418,20 +418,26 @@ class RecordingController(
                 lastEle = fix.altitudeMeters
             } else {
                 val d = haversine(last.lat, last.lng, fix.latitude, fix.longitude)
-                if (d > 1.5 && d < 60.0 && accuracy < 25f) {
-                    dist += d
-                    lastPt = pt
-                    val prevEle = lastEle
-                    if (prevEle == null) {
-                        lastEle = fix.altitudeMeters
-                    } else {
-                        val dEle = fix.altitudeMeters - prevEle
-                        if (dEle > 1.0) {
-                            eleGain += dEle
+                if (accuracy < 25f) {
+                    if (d > 1.5 && d < 60.0) {
+                        dist += d
+                        lastPt = pt
+                        val prevEle = lastEle
+                        if (prevEle == null) {
                             lastEle = fix.altitudeMeters
-                        } else if (dEle < -1.0) {
-                            lastEle = fix.altitudeMeters
+                        } else {
+                            val dEle = fix.altitudeMeters - prevEle
+                            if (dEle > 1.0) {
+                                eleGain += dEle
+                                lastEle = fix.altitudeMeters
+                            } else if (dEle < -1.0) {
+                                lastEle = fix.altitudeMeters
+                            }
                         }
+                    } else if (d >= 60.0) {
+                        // Re-anchor after a legitimate GPS dropout/discontinuity without counting the gap.
+                        lastPt = pt
+                        lastEle = fix.altitudeMeters
                     }
                 }
             }

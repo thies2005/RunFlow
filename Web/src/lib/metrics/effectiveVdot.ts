@@ -58,15 +58,20 @@ export function bestEffortVdot(
     vdotCorrectionFactor: number = 1.0,
     asOfDate: Date = new Date(),
 ): number {
-    const cutoff = asOfDate.getTime() - BEST_EFFORT_VDOT_LOOKBACK_DAYS * DAY_MS;
+    const asOfMs = asOfDate.getTime();
+    const cutoff = asOfMs - BEST_EFFORT_VDOT_LOOKBACK_DAYS * DAY_MS;
 
     const bestRawVdot = activities
-        .filter(a =>
-            (a.type?.toUpperCase() || '') === RUN_TYPE &&
-            new Date(a.startDate).getTime() > cutoff &&
-            a.distance >= BEST_EFFORT_VDOT_MIN_DISTANCE_M &&
-            a.movingTime > 0
-        )
+        .filter(a => {
+            const startMs = new Date(a.startDate).getTime();
+            return (
+                (a.type?.toUpperCase() || '') === RUN_TYPE &&
+                startMs > cutoff &&
+                startMs <= asOfMs &&
+                a.distance >= BEST_EFFORT_VDOT_MIN_DISTANCE_M &&
+                a.movingTime > 0
+            );
+        })
         .map(a => calculateVdot({ distance: a.distance, timeSeconds: a.movingTime }))
         .filter(v => v > BEST_EFFORT_VDOT_MIN_VDOT)
         .reduce((max, v) => (v > max ? v : max), 0);

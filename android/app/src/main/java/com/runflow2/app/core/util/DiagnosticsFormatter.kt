@@ -12,6 +12,7 @@ data class DiagnosticsInfo(
     val syncStatus: String?,
     val pending: Int,
     val failed: Int,
+    val failedItems: List<String> = emptyList(),
 )
 
 /** Redact credentials in both log messages and stack traces before exporting them. */
@@ -44,6 +45,10 @@ fun formatDiagnostics(info: DiagnosticsInfo, entries: List<LogEntry>): String {
         appendLine("Account ID: ${hashAccountId(info.accountId)}")
         appendLine("Sync: ${info.syncStatus ?: "unknown"}")
         appendLine("Queue: ${info.pending} pending, ${info.failed} failed")
+        if (info.failedItems.isNotEmpty()) {
+            appendLine("Failed queue items (${info.failedItems.size}):")
+            info.failedItems.forEach { appendLine("  - $it") }
+        }
         appendLine("Events (${entries.size}, oldest first):")
         entries.sortedBy { it.at }.forEach { entry ->
             val level = when (entry.level) { Level.ERROR -> "ERROR"; Level.WARN -> "WARN"; Level.INFO -> "INFO"; else -> "DEBUG" }

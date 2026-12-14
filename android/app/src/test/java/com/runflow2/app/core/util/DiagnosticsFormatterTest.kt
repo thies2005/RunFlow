@@ -28,4 +28,23 @@ class DiagnosticsFormatterTest {
         assertTrue(report.contains("trace-end"))
         assertTrue(report.length < stack.length * 3)
     }
+
+    @Test fun `includes failed queue item summaries when present`() {
+        val report = formatDiagnostics(
+            DiagnosticsInfo(
+                version = "1.1.2",
+                serverOrigin = "https://example.com",
+                accountId = "user-1",
+                accountName = "Runner",
+                syncStatus = "ok",
+                pending = 0,
+                failed = 1,
+                failedItems = listOf("workout_update (w-1234567890, retries=3)"),
+            ),
+            emptyList(),
+        )
+        assertTrue(report.contains("Queue: 0 pending, 1 failed"))
+        assertTrue(report.contains("Failed queue items (1):"))
+        assertTrue(report.contains("workout_update (w-1234567890, retries=3)"))
+    }
 }

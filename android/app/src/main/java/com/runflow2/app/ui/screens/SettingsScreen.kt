@@ -708,6 +708,9 @@ fun SettingsScreen(
                                 syncStatus = if (syncStatus.running) "Syncing" else syncStatus.lastMessage ?: settings.lastSyncSummary,
                                 pending = container.database.syncQueueDao().pendingCount(),
                                 failed = container.database.syncQueueDao().failedCount(),
+                                failedItems = container.database.syncQueueDao().failedItems().map {
+                                    "${it.entityType} (${it.localId.take(12)}, retries=${it.retryCount})"
+                                },
                             ),
                             container.recentLogs(),
                         )
@@ -1320,6 +1323,14 @@ fun SettingsScreen(
                     )
                     SwitchRow(title = "Upload existing activities", subtitle = "Also upload earlier and restored activities, including Health Connect imports", checked = settings.uploadExistingActivitiesEnabled,
                         onChecked = { if (settings.uploadActivitiesEnabled) scope.launch { container.settings.setUploadExistingActivitiesEnabled(it) } })
+                    SwitchRow(
+                        title = "Auto-upload recorded workouts to Strava",
+                        subtitle = "Automatically push newly recorded workouts to Strava after syncing to RunFlow",
+                        checked = settings.stravaAutoUploadEnabled,
+                        onChecked = { enabled ->
+                            scope.launch { container.settings.setStravaAutoUploadEnabled(enabled) }
+                        },
+                    )
                     SwitchRow(
                         title = "Sync plans, workout edits & profile",
                         subtitle = "Upload workout & interval edits, moves, profile changes, and new plans created after enabling",

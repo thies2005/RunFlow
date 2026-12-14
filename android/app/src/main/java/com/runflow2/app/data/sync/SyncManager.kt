@@ -510,6 +510,7 @@ class SyncManager(
                         val again = pullActivities()
                         pulled += again.first
                         pruned += again.second
+                        AppLog.i(TAG, "post-Strava activity pull succeeded: ${again.first} activity(ies), ${again.second} pruned")
                     } catch (e: HttpException) {
                         if (e.code() == 401) throw e
                         AppLog.w(TAG, "post-Strava activity pull failed: HTTP ${e.code()}", e)
@@ -622,7 +623,7 @@ class SyncManager(
                     val date = if (deleting) runCatching {
                         json.parseToJsonElement(item.payloadJson).jsonObject["startDate"]?.jsonPrimitive?.longOrNull
                     }.getOrNull() else activity?.startDate
-                    if (!cancellation && !(date?.let { policy.mayUploadActivity(it) } ?: policy.uploadExistingActivitiesEnabled)) {
+                    if (!deleting && !cancellation && !(date?.let { policy.mayUploadActivity(it) } ?: policy.uploadExistingActivitiesEnabled)) {
                         heldByActivityConsent++
                         continue
                     }
@@ -968,6 +969,29 @@ class SyncManager(
         if (uploaded > 0) AppLog.i(TAG, "uploaded $uploaded local plan(s)")
     }
 
+    private suspend fun autoUploadToStrava(api: com.runflow2.app.data.net.RunFlowApi, localId: String, serverId: String) {
+        try {
+            val resp = api.uploadActivityToStrava(serverId)
+            if (resp.isSuccessful) {
+                val body = resp.body()
+                val stravaId = body?.stravaId?.takeIf { it.isNotBlank() }
+                if (stravaId != null) {
+                    db.activityDao().setStravaId(localId, stravaId)
+                    AppLog.i(TAG, "auto-uploaded activity $localId to Strava (stravaId=$stravaId)")
+                } else {
+                    AppLog.i(TAG, "Strava auto-upload queued for $localId (status=${body?.status ?: "processing"})")
+                }
+            } else {
+                AppLog.w(TAG, "Strava auto-upload skipped for $localId: HTTP ${resp.code()}")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best-effort: never fail the RunFlow activity sync if Strava is disconnected or unavailable.
+            AppLog.w(TAG, "Strava auto-upload failed for $localId: ${e.message ?: e::class.simpleName}")
+        }
+    }
+
     private suspend fun handleOutboxItem(queueId: Long, type: String, localId: String, payloadJson: String, idempotencyKey: String? = null) {
         val api = client.api()
         when (type) {
@@ -1001,6 +1025,18 @@ class SyncManager(
                     dao.upsert(if (latest == null && duplicate?.dirty != true) merged else
                         base.copy(serverId = dto.id, dirty = true))
                     queue.markCompleted(queueId)
+                }
+                val policy = settings.settingsOnce()
+                val shouldAutoUploadStrava = db.activityDao().byId(localId)?.let { saved ->
+                    saved.recordedLocally &&
+                        saved.hcRecordId.isNullOrBlank() &&
+                        saved.intervalsActivityId.isNullOrBlank() &&
+                        saved.stravaId.isNullOrBlank() &&
+                        saved.serverId != null &&
+                        saved.startDate >= policy.uploadActivitiesConsentSince
+                } == true
+                if (shouldAutoUploadStrava && policy.stravaAutoUploadEnabled) {
+                    autoUploadToStrava(api, localId, dto.id)
                 }
             }
             TYPE_ACTIVITY_UPDATE -> {

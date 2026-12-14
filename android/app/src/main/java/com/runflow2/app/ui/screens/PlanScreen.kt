@@ -135,6 +135,7 @@ import com.runflow2.app.ui.theme.semanticColors
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import androidx.compose.foundation.layout.imePadding
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -1117,7 +1118,7 @@ internal fun WorkoutActionSheet(
 ) {
     val type = runCatching { WorkoutType.valueOf(workout.workoutType) }.getOrDefault(WorkoutType.EASY)
     val visual = WorkoutVisuals.themedForType(type)
-    var editMode by remember { mutableStateOf(false) }
+    var editMode by rememberSaveable(workout.id) { mutableStateOf(false) }
     // Revisioned PATCH now supports completing, linking, target edits, and
     // structured interval edits on revision-protected plans; only DELETE
     // remains blocked until a revisioned delete endpoint exists.
@@ -1127,6 +1128,7 @@ internal fun WorkoutActionSheet(
 
     Column(
         Modifier
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),
@@ -1428,15 +1430,15 @@ private fun EditWorkoutFields(
     onCancel: () -> Unit,
     onEditIntervals: (() -> Unit)? = null,
 ) {
-    var name by remember(workout.id) { mutableStateOf(workout.customName ?: "") }
-    var desc by remember(workout.id) { mutableStateOf(workout.description) }
-    var kmText by remember(workout.id) {
+    var name by rememberSaveable(workout.id) { mutableStateOf(workout.customName ?: "") }
+    var desc by rememberSaveable(workout.id) { mutableStateOf(workout.description) }
+    var kmText by rememberSaveable(workout.id) {
         mutableStateOf(workout.targetDistanceKm?.let { "%.1f".format(it) } ?: "")
     }
-    var durMinText by remember(workout.id) {
+    var durMinText by rememberSaveable(workout.id) {
         mutableStateOf(workout.targetDurationSec?.let { (it / 60).toString() } ?: "")
     }
-    var paceText by remember(workout.id) {
+    var paceText by rememberSaveable(workout.id) {
         mutableStateOf(workout.targetPaceSecPerKm?.let { Format.pace(it.toDouble()) } ?: "")
     }
 
@@ -1607,7 +1609,7 @@ private fun AddWorkoutDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add workout") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 androidx.compose.material3.OutlinedButton(
                     onClick = { showPicker = true },
                     modifier = Modifier.fillMaxWidth(),

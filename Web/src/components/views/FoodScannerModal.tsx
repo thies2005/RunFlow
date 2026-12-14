@@ -82,6 +82,14 @@ export function FoodScannerModal({ isOpen, onClose, onScanComplete, embedded = f
         };
     }, [isOpen, embedded]);
 
+    useEffect(() => {
+        return () => {
+            if (imagePreview && imagePreview.startsWith('blob:')) {
+                URL.revokeObjectURL(imagePreview);
+            }
+        };
+    }, [imagePreview]);
+
     const resetState = () => {
         setImagePreview((prev) => {
             if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);

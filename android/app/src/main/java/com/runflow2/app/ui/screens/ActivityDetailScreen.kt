@@ -301,11 +301,11 @@ fun ActivityDetailScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StatTile("Elev gain", "${a.totalElevation.toInt()} m", Icons.Outlined.Straighten)
-                        StatTile("Calories", a.calories?.toString() ?: "—", Icons.Outlined.LocalFireDepartment)
-                        StatTile("TRIMP", Format.intOrDash(a.trimp), Icons.Outlined.Bolt, accent = MaterialTheme.colorScheme.tertiary)
+                        StatTile("Elev gain", "${a.totalElevation.toInt()} m", Icons.Outlined.Straighten, modifier = Modifier.weight(1f))
+                        StatTile("Calories", a.calories?.toString() ?: "—", Icons.Outlined.LocalFireDepartment, modifier = Modifier.weight(1f))
+                        StatTile("TRIMP", Format.intOrDash(a.trimp), Icons.Outlined.Bolt, accent = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
                     }
                 }
             }

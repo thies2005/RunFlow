@@ -66,6 +66,7 @@ import com.runflow2.app.ui.components.StatTile
 import com.runflow2.app.ui.theme.semanticColors
 import java.time.LocalDate
 import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun RecoveryAnalyticsTab(
@@ -78,10 +79,10 @@ fun RecoveryAnalyticsTab(
     val today = remember { LocalDate.now() }
     val maxLookback = maxOf(healthRange, sleepRange).toLong()
 
-    val entries by produceState<List<DailyEntryEntity>>(emptyList(), maxLookback) {
+    val entriesFlow = remember(container, maxLookback, today) {
         container.repository.dailyEntryRangeFlow(today.minusDays(maxLookback), today)
-            .collect { value = it }
     }
+    val entries by entriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val todayRow = remember(entries, today) {
         entries.find { it.date == today.toString() }

@@ -59,7 +59,7 @@ function isImportableFile(file: File): boolean {
 }
 
 export function ZwoImportDialog({ goalId, isOpen, onClose, onImported }: ZwoImportDialogProps) {
-    const { dialogRef, titleId } = useDialogA11y(isOpen, handleClose);
+    const { dialogRef, titleId } = useDialogA11y(isOpen, () => handleClose());
     const [files, setFiles] = useState<File[]>([]);
     const [startDate, setStartDate] = useState(todayIso);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);

@@ -17,7 +17,7 @@ interface CsvExportDialogProps {
 type DateRange = 'full' | 'custom';
 
 export function CsvExportDialog({ goalId, isOpen, onClose }: CsvExportDialogProps) {
-    const { dialogRef, titleId } = useDialogA11y(isOpen, handleClose);
+    const { dialogRef, titleId } = useDialogA11y(isOpen, () => handleClose());
     const [format, setFormat] = useState<CsvFormat>('runflow');
     const [dateRange, setDateRange] = useState<DateRange>('full');
     const [startDate, setStartDate] = useState('');

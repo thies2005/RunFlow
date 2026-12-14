@@ -209,6 +209,7 @@ function ApiRoutesTab({ timeRange, onInspectRouteErrors }: ApiRoutesTabProps) {
   const [dataSource, setDataSource] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortableRouteColumn>('requestCount');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -237,7 +238,7 @@ function ApiRoutesTab({ timeRange, onInspectRouteErrors }: ApiRoutesTabProps) {
     };
     fetchRoutes();
     return () => controller.abort();
-  }, [timeRange]);
+  }, [timeRange, reloadKey]);
 
   const handleSort = (column: string) => {
     const col = column as SortableRouteColumn;
@@ -300,11 +301,16 @@ function ApiRoutesTab({ timeRange, onInspectRouteErrors }: ApiRoutesTabProps) {
               <Clock className="w-4 h-4" />
               Last {TIME_RANGE_LABELS[timeRange]}
             </div>
-            <Button onClick={fetchRoutes} variant="outline" size="sm">
+            <Button onClick={() => setReloadKey((k) => k + 1)} variant="outline" size="sm">
               Refresh
             </Button>
           </div>
         </div>
+        {fetchError && (
+          <div role="alert" className="mb-4 rounded-md border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+            {fetchError}
+          </div>
+        )}
         <ApiRoutesTable
           routes={sortedRoutes}
           _sortBy={sortBy}

@@ -42,6 +42,7 @@ import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.ProfileEntity
 import com.runflow2.app.ui.components.PixelLoadingBox
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +51,7 @@ fun EditProfileScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val profile by container.repository.profile.collectAsState(initial = null)
+    val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
     val p = profile ?: return Scaffold(
         topBar = {
             TopAppBar(

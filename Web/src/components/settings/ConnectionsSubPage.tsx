@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import useConfirmAction from '@/hooks/useConfirmAction';
 import { IntervalsConnectionCard } from './IntervalsConnectionCard';
 import { signIn } from 'next-auth/react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
@@ -8,8 +9,8 @@ import {
     Sliders, Link2, RefreshCw, Copy, Check, AlertCircle,
 } from 'lucide-react';
 
-export function ConnectionsSubPage({
-    const { confirm, ConfirmDialog } = useConfirmAction(); onBack: _onBack }: { onBack: () => void }) {
+export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) {
+    const { confirm, ConfirmDialog } = useConfirmAction();
     const queryClient = useQueryClient();
     const [message, setMessage] = useState('');
     const [showReauthPrompt, setShowReauthPrompt] = useState(false);

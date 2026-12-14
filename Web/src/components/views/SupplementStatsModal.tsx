@@ -74,13 +74,13 @@ export function SupplementStatsModal({ isOpen, onClose, targetId, targetType, ta
             isOpen={isOpen}
             onClose={onClose}
             title={
-                <div>
+                <span className="block">
                     <span className="flex items-center gap-2">
                         <ActivityIcon className="w-5 h-5 text-accent-blue" />
                         Statistics
                     </span>
-                    <p className="text-xs font-normal text-foreground-muted mt-0.5">{targetName}</p>
-                </div>
+                    <span className="block text-xs font-normal text-foreground-muted mt-0.5">{targetName}</span>
+                </span>
             }
             maxWidth="2xl"
         >

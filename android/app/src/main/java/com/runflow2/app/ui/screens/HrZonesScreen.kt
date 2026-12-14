@@ -64,6 +64,7 @@ import com.runflow2.app.ui.components.PixelSwitch
 import com.runflow2.app.ui.components.StatTile
 import com.runflow2.app.ui.theme.semanticColors
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,8 +73,8 @@ fun HrZonesScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val profile by container.repository.profile.collectAsState(initial = null)
-    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
+    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val analytics by produceState<AnalyticsBundle?>(null) {
         value = container.repository.analytics(365)
     }
@@ -102,7 +103,7 @@ fun HrZonesScreen(
     var z5 by rememberSaveable(p.id) { mutableStateOf(p.hrZone5Max.toFloat()) }
     var z6 by rememberSaveable(p.id) { mutableStateOf(p.hrZone6Max.toFloat()) }
 
-    var auto by remember(p) { mutableStateOf(p.hrZonesAuto) }
+    var auto by rememberSaveable(p.id) { mutableStateOf(p.hrZonesAuto) }
     val autoZones = if (auto) Personalization.karvonenZoneMaxes(p.hrMax, p.hrRest) else null
 
     val bounds = listOf(z1, z2, z3, z4, z5, z6)

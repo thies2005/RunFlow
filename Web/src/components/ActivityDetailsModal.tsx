@@ -94,7 +94,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
         setMounted(true);
         const controller = new AbortController();
         let prevOverflow: string | null = null;
-        if (activity) {
+        if (isOpen && activity) {
             const inferredType: WorkoutType =
                 activity.trainingType ||
                 (activity.type === 'RIDE' || activity.type === 'VIRTUAL_RIDE'
@@ -169,7 +169,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                 document.body.style.overflow = prevOverflow;
             }
         };
-    }, [activity]);
+    }, [isOpen, activity]);
 
     // Details retry is isolated so an in-progress name or type edit stays intact.
     useEffect(() => {

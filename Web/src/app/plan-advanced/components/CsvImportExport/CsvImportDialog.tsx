@@ -27,7 +27,7 @@ interface PreviewResponse {
 }
 
 export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImportDialogProps) {
-    const { dialogRef, titleId } = useDialogA11y(isOpen, handleClose);
+    const { dialogRef, titleId } = useDialogA11y(isOpen, () => handleClose());
     const [format, setFormat] = useState<CsvFormat>('runflow');
     const [autoDetected, setAutoDetected] = useState<string | undefined>();
     const [file, setFile] = useState<File | null>(null);

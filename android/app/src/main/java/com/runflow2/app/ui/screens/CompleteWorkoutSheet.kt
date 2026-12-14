@@ -58,6 +58,9 @@ import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.repo.AppSettings
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,9 +79,9 @@ fun CompleteWorkoutSheet(
         container.repository.workoutsForGoal(workout.goalId)
     }
     val goalWorkouts by goalWorkoutsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    var showMoreDays by remember { mutableStateOf(false) }
-    var showAlreadyLinked by remember { mutableStateOf(false) }
-    var selectedActivityId by remember { mutableStateOf<String?>(workout.activityId ?: workout.suggestedActivityId) }
+    var showMoreDays by rememberSaveable(workout.id) { mutableStateOf(false) }
+    var showAlreadyLinked by rememberSaveable(workout.id) { mutableStateOf(false) }
+    var selectedActivityId by rememberSaveable(workout.id) { mutableStateOf<String?>(workout.activityId ?: workout.suggestedActivityId) }
 
     val workoutDate = remember(workout.scheduledDate) {
         Format.localDate(workout.scheduledDate)
@@ -266,7 +269,7 @@ fun CompleteWorkoutSheet(
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Complete Without Activity", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Complete Without Activity", maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
 
                 Button(
@@ -315,7 +318,7 @@ private fun CandidateActivityCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .selectable(selected = isSelected, onClick = onClick, role = Role.RadioButton)
             .then(
                 if (isSelected) {
                     Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
@@ -329,7 +332,7 @@ private fun CandidateActivityCard(
         ) {
             RadioButton(
                 selected = isSelected,
-                onClick = onClick,
+                onClick = null,
             )
 
             Box(

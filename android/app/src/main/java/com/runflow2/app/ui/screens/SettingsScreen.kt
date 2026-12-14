@@ -102,6 +102,7 @@ import com.runflow2.app.ui.components.PixelSwitch
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.imePadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1498,7 +1499,7 @@ private fun IntervalsIcuSection(
             onDismissRequest = { dismissConnectDialog() },
             title = { Text("Connect Intervals.icu") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         if (isDirect) {
                             "Connect directly from this device — no RunFlow server required. Enter your Intervals.icu Athlete ID (e.g. i12345 or 0) and API key from Intervals.icu Developer Settings."
@@ -1599,30 +1600,47 @@ private fun IntervalsIcuSection(
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
+                    var showDisconnectConfirm by remember { mutableStateOf(false) }
                     TextButton(
                         enabled = !busy,
-                        onClick = {
-                            if (busy) return@TextButton
-                            busy = true
-                            errorText = null
-                            statusText = null
-                            scope.launch {
-                                try {
-                                    container.runWorkspaceTask { container.intervalsBridge.disconnect() }
-                                    connected = false
-                                    athleteId = null
-                                    autoPush = false
-                                    statusText = "Disconnected from Intervals.icu."
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Throwable) {
-                                    errorText = intervalsErrorMessage(e, "Could not disconnect Intervals.icu.", isDirect)
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
+                        onClick = { showDisconnectConfirm = true },
                     ) { Text("Disconnect") }
+                    if (showDisconnectConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showDisconnectConfirm = false },
+                            title = { Text("Disconnect Intervals.icu?") },
+                            text = { Text("You can reconnect anytime, but automatic workout and activity sync will stop.") },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        showDisconnectConfirm = false
+                                        if (busy) return@TextButton
+                                        busy = true
+                                        errorText = null
+                                        statusText = null
+                                        scope.launch {
+                                            try {
+                                                container.runWorkspaceTask { container.intervalsBridge.disconnect() }
+                                                connected = false
+                                                athleteId = null
+                                                autoPush = false
+                                                statusText = "Disconnected from Intervals.icu."
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Throwable) {
+                                                errorText = intervalsErrorMessage(e, "Could not disconnect Intervals.icu.", isDirect)
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                ) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showDisconnectConfirm = false }) { Text("Cancel") }
+                            },
+                        )
+                    }
                 }
                 Row(
                     Modifier

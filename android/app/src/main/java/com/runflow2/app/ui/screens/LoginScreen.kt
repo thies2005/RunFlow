@@ -83,7 +83,7 @@ fun LoginScreen(
     fun completeSession(auth: com.runflow2.app.data.net.AuthResponse, generation: Long) {
         scope.launch {
             try {
-                container.signIn(auth, generation)
+                container.signIn(auth, generation, enableActivityUploadConsent = true)
             } catch (e: IOException) {
                 busy = false
                 error = e.message ?: "Sign in again."
@@ -372,7 +372,7 @@ fun LoginScreen(
             }
 
             Text(
-                "Sync keeps working offline: runs are stored on-device first and uploaded automatically whenever a connection is available.",
+                "Signing in enables syncing your new workouts with RunFlow and Strava (configurable anytime in Settings). Runs are stored on-device first and uploaded automatically when you are online.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -88,7 +88,12 @@ import androidx.compose.ui.unit.dp
 import com.runflow2.app.AppContainer
 import com.runflow2.app.BuildConfig
 import com.runflow2.app.core.export.LocalBackupManager
+import androidx.compose.material3.Checkbox
+import com.runflow2.app.data.net.DisconnectStravaRequest
+import com.runflow2.app.data.net.StravaAuth
+import com.runflow2.app.data.net.StravaLoginRequest
 import com.runflow2.app.data.repo.AppSettings
+import retrofit2.HttpException
 import com.runflow2.app.data.repo.GpsSmoothingMode
 import com.runflow2.app.data.repo.ThemeMode
 import com.runflow2.app.data.repo.ThemePreset
@@ -121,6 +126,91 @@ fun SettingsScreen(
     var showCustomization by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var disconnectError by remember { mutableStateOf<String?>(null) }
+    var stravaConnected by remember(auth.loggedIn, auth.userId) { mutableStateOf<Boolean?>(null) }
+    var stravaHasWriteScope by remember(auth.loggedIn, auth.userId) { mutableStateOf(false) }
+    var stravaStateVersion by remember(auth.loggedIn, auth.userId) { mutableStateOf(0) }
+    var stravaBusy by remember { mutableStateOf(false) }
+    var stravaStatusMessage by remember { mutableStateOf<String?>(null) }
+    var stravaErrorMessage by remember { mutableStateOf<String?>(null) }
+    var showDisconnectStravaDialog by remember { mutableStateOf(false) }
+    var deleteStravaActivitiesOnDisconnect by remember { mutableStateOf(true) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteAccountConfirmText by remember { mutableStateOf("") }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
+    val settingsContext = LocalContext.current
+
+    LaunchedEffect(auth.loggedIn, auth.userId, settings.connectionEnabled) {
+        if (auth.loggedIn && settings.connectionEnabled) {
+            val startVersion = stravaStateVersion
+            runCatching { container.network.api().profile().user }.onSuccess { profile ->
+                if (stravaStateVersion == startVersion) {
+                    stravaConnected = profile.stravaConnected
+                    stravaHasWriteScope = profile.stravaHasWriteScope == true
+                }
+            }
+        } else {
+            stravaStateVersion++
+            stravaConnected = null
+            stravaHasWriteScope = false
+        }
+    }
+
+    LaunchedEffect(container.authStore) {
+        container.authStore.pendingStravaLinkCode.collect { code ->
+            if (code == null) return@collect
+            container.authStore.consumeStravaLinkCode()
+            val verifier = container.authStore.consumeStravaLinkCodeVerifier()
+            stravaBusy = true
+            stravaErrorMessage = null
+            stravaStatusMessage = null
+            try {
+                val resp = container.network.api().linkStrava(
+                    StravaLoginRequest(
+                        code = code,
+                        redirectUri = StravaAuth.callbackUriFor(container.network.baseUrl),
+                        codeVerifier = verifier,
+                    )
+                )
+                stravaStateVersion++
+                stravaConnected = resp.stravaConnected
+                stravaHasWriteScope = resp.stravaHasWriteScope
+                stravaStatusMessage = if (resp.stravaHasWriteScope) {
+                    "Strava connected with upload permission."
+                } else {
+                    "Strava connected (re-authorize to enable workout uploads)."
+                }
+                container.appScope.launch { container.syncManager.syncNow("strava_linked", forceStrava = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                stravaErrorMessage = when (e.code()) {
+                    409 -> "This Strava account is already linked to another RunFlow account."
+                    401, 400 -> "Strava authorization expired or was rejected. Try again."
+                    else -> "Could not link Strava (HTTP ${e.code()})."
+                }
+            } catch (e: IOException) {
+                stravaErrorMessage = "No connection. Try linking Strava again when online."
+            } catch (e: Exception) {
+                stravaErrorMessage = e.message ?: "Could not link Strava."
+            } finally {
+                stravaBusy = false
+            }
+        }
+    }
+
+    LaunchedEffect(container.authStore) {
+        container.authStore.pendingStravaLinkError.collect { err ->
+            if (err == null) return@collect
+            container.authStore.clearStravaLinkError()
+            stravaErrorMessage = when (StravaAuth.sanitizeOAuthErrorCode(err)) {
+                "access_denied" -> "Strava connection was cancelled."
+                "invalid_state" -> "The Strava link request expired — try again."
+                "missing_code" -> "Strava did not return an authorization code."
+                else -> "Could not connect Strava."
+            }
+        }
+    }
     val guestWorkspace = container.workspace == WorkspaceKey.Guest
     val serverSection = remember { BringIntoViewRequester() }
     var serverSectionPositioned by remember { mutableStateOf(false) }
@@ -1325,12 +1415,82 @@ fun SettingsScreen(
                         onChecked = { if (settings.uploadActivitiesEnabled) scope.launch { container.settings.setUploadExistingActivitiesEnabled(it) } })
                     SwitchRow(
                         title = "Auto-upload recorded workouts to Strava",
-                        subtitle = "Automatically push newly recorded workouts to Strava after syncing to RunFlow",
+                        subtitle = if (settings.uploadActivitiesEnabled) {
+                            "Automatically push newly recorded workouts to Strava after syncing to RunFlow"
+                        } else {
+                            "Enable 'Upload new activities' above so recorded workouts can sync and upload to Strava"
+                        },
                         checked = settings.stravaAutoUploadEnabled,
                         onChecked = { enabled ->
                             scope.launch { container.settings.setStravaAutoUploadEnabled(enabled) }
                         },
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        when {
+                            stravaConnected == true && stravaHasWriteScope -> "Strava: Connected (sync & upload enabled)"
+                            stravaConnected == true -> "Strava: Connected (reconnect to grant upload permission)"
+                            stravaConnected == false -> "Strava: Not connected"
+                            else -> "Strava: Checking connection…"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    stravaStatusMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    stravaErrorMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (stravaConnected != true || !stravaHasWriteScope) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (stravaBusy) return@OutlinedButton
+                                    stravaBusy = true
+                                    stravaErrorMessage = null
+                                    stravaStatusMessage = null
+                                    container.authStore.clearStravaLinkError()
+                                    scope.launch {
+                                        try {
+                                            val opened = StravaAuth.openForAuthorization(
+                                                settingsContext,
+                                                container.network.baseUrl,
+                                                mode = StravaAuth.FlowMode.LINK,
+                                            )
+                                            if (!opened) stravaErrorMessage = "Could not open Strava authorization."
+                                        } finally {
+                                            stravaBusy = false
+                                        }
+                                    }
+                                },
+                                enabled = !stravaBusy,
+                            ) {
+                                Text(if (stravaConnected == true) "Reconnect Strava" else "Connect Strava")
+                            }
+                        }
+                        if (stravaConnected == true) {
+                            TextButton(
+                                onClick = { showDisconnectStravaDialog = true },
+                                enabled = !stravaBusy,
+                            ) {
+                                Text("Disconnect Strava", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    deleteAccountError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(
+                        onClick = {
+                            deleteAccountConfirmText = ""
+                            deleteAccountError = null
+                            showDeleteAccountDialog = true
+                        },
+                        enabled = !deletingAccount,
+                    ) {
+                        Text("Delete RunFlow account", color = MaterialTheme.colorScheme.error)
+                    }
                     SwitchRow(
                         title = "Sync plans, workout edits & profile",
                         subtitle = "Upload workout & interval edits, moves, profile changes, and new plans created after enabling",
@@ -1469,6 +1629,122 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showDisconnectStravaDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!stravaBusy) showDisconnectStravaDialog = false },
+            title = { Text("Disconnect Strava?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "RunFlow will revoke its Strava authorization and stop syncing with Strava.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = deleteStravaActivitiesOnDisconnect,
+                            onCheckedChange = { deleteStravaActivitiesOnDisconnect = it },
+                            enabled = !stravaBusy,
+                        )
+                        Text(
+                            "Also delete Strava-imported activities from RunFlow",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !stravaBusy,
+                    onClick = {
+                        stravaBusy = true
+                        stravaErrorMessage = null
+                        stravaStatusMessage = null
+                        scope.launch {
+                            try {
+                                container.network.api().disconnectStrava(
+                                    DisconnectStravaRequest(deleteActivities = deleteStravaActivitiesOnDisconnect)
+                                )
+                                stravaStateVersion++
+                                stravaConnected = false
+                                stravaHasWriteScope = false
+                                stravaStatusMessage = "Strava disconnected."
+                                showDisconnectStravaDialog = false
+                                container.appScope.launch { container.syncManager.syncNow("strava_disconnected") }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                stravaErrorMessage = e.message ?: "Could not disconnect Strava."
+                                showDisconnectStravaDialog = false
+                            } finally {
+                                stravaBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (stravaBusy) "Disconnecting…" else "Disconnect", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDisconnectStravaDialog = false },
+                    enabled = !stravaBusy,
+                ) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingAccount) showDeleteAccountDialog = false },
+            title = { Text("Delete RunFlow account?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This permanently deletes your RunFlow account, cloud activities, training plans, and revokes Strava access. Type DELETE_MY_ACCOUNT to confirm.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = deleteAccountConfirmText,
+                        onValueChange = { deleteAccountConfirmText = it },
+                        label = { Text("Type DELETE_MY_ACCOUNT") },
+                        singleLine = true,
+                        enabled = !deletingAccount,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deletingAccount && deleteAccountConfirmText.trim() == "DELETE_MY_ACCOUNT",
+                    onClick = {
+                        deletingAccount = true
+                        deleteAccountError = null
+                        scope.launch {
+                            try {
+                                container.deleteAccount()
+                                showDeleteAccountDialog = false
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                deleteAccountError = e.message ?: "Could not delete account."
+                                showDeleteAccountDialog = false
+                            } finally {
+                                deletingAccount = false
+                            }
+                        }
+                    },
+                ) { Text(if (deletingAccount) "Deleting…" else "Delete permanently", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteAccountDialog = false },
+                    enabled = !deletingAccount,
+                ) { Text("Cancel") }
+            },
+        )
     }
 
     if (showLogoutDialog) {

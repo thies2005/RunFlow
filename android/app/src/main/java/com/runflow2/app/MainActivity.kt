@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         if (result == StravaAuth.Callback.NotForUs) return
         lifecycleScope.launch {
             val container = runFlowApp.activeWorkspace.filterNotNull().first()
-            if (!container.authStore.state.value.loggedIn) container.authStore.offerOAuthResult(result)
+            container.authStore.offerOAuthResult(result)
         }
     }
 }

@@ -1,10 +1,12 @@
 package com.runflow2.app.data.net
 
+import android.content.Context
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -30,7 +32,7 @@ import java.util.concurrent.TimeUnit
  *     server-stored `codeChallenge` for `state` and wraps the code in a `pkce1.` envelope.
  *  4. The app receives the App Link / deep link and accepts the code only when `state`
  *     matches the in-flight flow ([validateAndConsumeCallbackState]), then exchanges the
- *     wrapped code + `codeVerifier` via POST /api/mobile/v1/auth/login.
+ *     wrapped code + `codeVerifier` via POST /api/mobile/v1/auth/login (or /auth/strava/link).
  */
 object StravaAuth {
     /** Public Strava API client id (same as the Flutter app, see AGENTS.md). */
@@ -59,7 +61,14 @@ object StravaAuth {
 
     private const val NONCE_BYTES = 24
     private const val PKCE_VERIFIER_BYTES = 32
+    private const val PENDING_PREFS_NAME = "runflow_oauth_pending"
+    private const val PENDING_FLOW_KEY = "pending_flow_v1"
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+    enum class FlowMode {
+        LOGIN,
+        LINK,
+    }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -84,10 +93,10 @@ object StravaAuth {
     fun startEndpointFor(baseUrl: String): String = "${safeNormalizedBaseUrl(baseUrl)}/api/mobile/v1/auth/strava/start"
 
     /**
-     * An authorization flow this app instance started. Held in memory only:
-     * a code is accepted exclusively while the process that built the consent
-     * URL is still running, which is exactly the binding an arriving deep
-     * link must prove. Single use — consumed by the first matching callback.
+     * An authorization flow this app started. Kept in memory and mirrored
+     * (encrypted, short-lived, single-use) in private SharedPreferences when a
+     * Context is supplied so Android process death while Chrome/Custom Tabs is
+     * in the foreground does not break returning to the app.
      */
     data class PendingFlow(
         val nonce: String,
@@ -96,11 +105,12 @@ object StravaAuth {
         val codeVerifier: String = newCodeVerifier(),
         val codeChallenge: String = computeCodeChallenge(codeVerifier),
         val serverState: String? = null,
+        val mode: FlowMode = FlowMode.LOGIN,
     )
 
     /**
-     * The one flow currently in flight, if any. Volatile: begun from the login
-     * UI thread, consumed from the main activity's deep-link handler.
+     * The one flow currently in flight, if any. Volatile: begun from the UI
+     * thread, consumed from the main activity's deep-link handler.
      */
     @Volatile
     private var pendingFlow: PendingFlow? = null
@@ -125,11 +135,63 @@ object StravaAuth {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
+    private fun persistPendingFlow(context: Context?, flow: PendingFlow?) {
+        if (context == null) return
+        runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(PENDING_PREFS_NAME, Context.MODE_PRIVATE)
+            if (flow == null) {
+                prefs.edit().remove(PENDING_FLOW_KEY).apply()
+            } else {
+                val json = buildJsonObject {
+                    put("nonce", flow.nonce)
+                    put("createdAtMillis", flow.createdAtMillis)
+                    put("expiresAtMillis", flow.expiresAtMillis)
+                    put("codeVerifier", flow.codeVerifier)
+                    put("codeChallenge", flow.codeChallenge)
+                    flow.serverState?.let { put("serverState", it) }
+                    put("mode", flow.mode.name)
+                }.toString()
+                val encrypted = TokenCipher.DEFAULT.encrypt(json)
+                prefs.edit().putString(PENDING_FLOW_KEY, encrypted).apply()
+            }
+        }
+    }
+
+    private fun loadPersistedPendingFlow(context: Context?): PendingFlow? {
+        if (context == null) return null
+        return runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(PENDING_PREFS_NAME, Context.MODE_PRIVATE)
+            val stored = prefs.getString(PENDING_FLOW_KEY, null)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val decrypted = TokenCipher.DEFAULT.decrypt(stored) ?: return@runCatching null
+            val obj = Json.parseToJsonElement(decrypted).jsonObject
+            val nonce = obj["nonce"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+            val createdAt = obj["createdAtMillis"]?.jsonPrimitive?.longOrNull ?: return@runCatching null
+            val expiresAt = obj["expiresAtMillis"]?.jsonPrimitive?.longOrNull ?: return@runCatching null
+            val verifier = obj["codeVerifier"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+            val challenge = obj["codeChallenge"]?.jsonPrimitive?.contentOrNull ?: computeCodeChallenge(verifier)
+            val serverState = obj["serverState"]?.jsonPrimitive?.contentOrNull
+            val mode = obj["mode"]?.jsonPrimitive?.contentOrNull?.let {
+                runCatching { FlowMode.valueOf(it) }.getOrNull()
+            } ?: FlowMode.LOGIN
+            PendingFlow(
+                nonce = nonce,
+                createdAtMillis = createdAt,
+                expiresAtMillis = expiresAt,
+                codeVerifier = verifier,
+                codeChallenge = challenge,
+                serverState = serverState,
+                mode = mode,
+            )
+        }.getOrNull()
+    }
+
     /** Starts an authorization flow: mints the PKCE verifier/challenge and binds [serverState]. */
     fun beginFlow(
         nowMillis: Long = System.currentTimeMillis(),
         serverState: String? = null,
         codeVerifier: String = newCodeVerifier(),
+        mode: FlowMode = FlowMode.LOGIN,
+        context: Context? = null,
     ): PendingFlow {
         val flow = PendingFlow(
             nonce = newNonce(),
@@ -138,14 +200,17 @@ object StravaAuth {
             codeVerifier = codeVerifier,
             codeChallenge = computeCodeChallenge(codeVerifier),
             serverState = serverState,
+            mode = mode,
         )
         pendingFlow = flow
+        persistPendingFlow(context, flow)
         return flow
     }
 
     /** Drops any in-flight flow (also used by tests to reset the singleton). */
-    fun clearPendingFlow() {
+    fun clearPendingFlow(context: Context? = null) {
         pendingFlow = null
+        persistPendingFlow(context, null)
     }
 
     /**
@@ -206,23 +271,26 @@ object StravaAuth {
     fun validateAndConsumeCallbackState(
         state: String?,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Boolean = consumeMatchingFlow(state, nowMillis) != null
+        context: Context? = null,
+    ): Boolean = consumeMatchingFlow(state, nowMillis, context) != null
 
     /**
-     * Validates [state] against the active in-flight flow and consumes + returns
-     * the [PendingFlow] (including its PKCE [PendingFlow.codeVerifier]) on match.
+     * Validates [state] against the active in-flight flow (restoring from
+     * encrypted storage if the process was killed while in the browser) and
+     * consumes + returns the [PendingFlow] on match.
      */
     fun consumeMatchingFlow(
         state: String?,
         nowMillis: Long = System.currentTimeMillis(),
+        context: Context? = null,
     ): PendingFlow? {
-        val flow = pendingFlow ?: return null
+        val flow = pendingFlow ?: loadPersistedPendingFlow(context) ?: return null
         if (nowMillis >= flow.expiresAtMillis) {
-            pendingFlow = null
+            clearPendingFlow(context)
             return null
         }
         if (state != stateFor(flow)) return null
-        pendingFlow = null
+        clearPendingFlow(context)
         return flow
     }
 
@@ -293,7 +361,11 @@ object StravaAuth {
      * to obtain a server-issued `state`, then opens the Strava consent page in a Custom Tab
      * (falling back to the default browser). Fails closed if the server cannot issue a state.
      */
-    suspend fun openForAuthorization(context: android.content.Context, baseUrl: String): Boolean {
+    suspend fun openForAuthorization(
+        context: Context,
+        baseUrl: String,
+        mode: FlowMode = FlowMode.LOGIN,
+    ): Boolean {
         val normalizedBaseUrl = runCatching { Api.normalizeServerUrl(baseUrl) }.getOrNull() ?: return false
         val verifier = newCodeVerifier()
         val challenge = computeCodeChallenge(verifier)
@@ -301,7 +373,7 @@ object StravaAuth {
             runCatching { requestServerState(normalizedBaseUrl, challenge) }.getOrNull()
         } ?: return false
 
-        val flow = beginFlow(serverState = serverState, codeVerifier = verifier)
+        val flow = beginFlow(serverState = serverState, codeVerifier = verifier, mode = mode, context = context)
         val uri = android.net.Uri.parse(authorizeUrl(normalizedBaseUrl, flow))
         return withContext(Dispatchers.Main.immediate) {
             val customTabs = androidx.browser.customtabs.CustomTabsIntent.Builder()
@@ -322,7 +394,7 @@ object StravaAuth {
                 )
                 true
             }.getOrDefault(false)
-            if (!opened) clearPendingFlow()
+            if (!opened) clearPendingFlow(context)
             opened
         }
     }

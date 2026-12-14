@@ -199,9 +199,14 @@ class AppContainer internal constructor(
         }
     }
 
-    internal suspend fun signIn(response: AuthResponse, generation: Long) = app.signIn(this, response, generation)
+    internal suspend fun signIn(
+        response: AuthResponse,
+        generation: Long,
+        enableActivityUploadConsent: Boolean = false,
+    ) = app.signIn(this, response, generation, enableActivityUploadConsent)
     internal suspend fun configureConnection(origin: String) = app.configureConnection(this, origin)
     internal suspend fun disconnect() = app.disconnect(this)
+    internal suspend fun deleteAccount() = app.deleteAccount(this)
     internal suspend fun <T> restoreLocalBackup(restore: suspend () -> T): T = app.restoreLocalBackup(this, restore)
 }
 
@@ -268,7 +273,12 @@ class RunFlowApp : Application() {
         container.start()
     }
 
-    internal suspend fun signIn(expected: AppContainer, response: AuthResponse, generation: Long) = transition.withLock {
+    internal suspend fun signIn(
+        expected: AppContainer,
+        response: AuthResponse,
+        generation: Long,
+        enableActivityUploadConsent: Boolean = false,
+    ) = transition.withLock {
         if (expected.workspace != WorkspaceKey.Guest) throw IOException("Disconnect before signing in to another account.")
         val userId = response.user?.id?.takeIf { it.isNotBlank() }
             ?: throw IOException("The server did not identify this account.")
@@ -280,7 +290,11 @@ class RunFlowApp : Application() {
             auth.saveSession(response, account.origin)
             expected.settings.setOfflineModeChosen(false)
             expected.settings.clearAllRejectedLocalGoalIds()
-            SettingsRepository(this, account.storageKey).clearAllRejectedLocalGoalIds()
+            val accountSettings = SettingsRepository(this, account.storageKey)
+            accountSettings.clearAllRejectedLocalGoalIds()
+            if (enableActivityUploadConsent && !accountSettings.settingsOnce().uploadActivitiesEnabled) {
+                accountSettings.setUploadActivitiesEnabled(true)
+            }
             activate(account, account.origin, auth)
         }
     }
@@ -309,6 +323,21 @@ class RunFlowApp : Application() {
         }
     }
 
+    internal suspend fun deleteAccount(expected: AppContainer) = transition.withLock {
+        check(expected.workspace is WorkspaceKey.Account) { "Sign in before deleting an account." }
+        expected.network.api().deleteAccount(com.runflow2.app.data.net.DeleteAccountRequest(confirm = "DELETE_MY_ACCOUNT"))
+        val dbName = expected.workspace.databaseName
+        replace(expected, revokeSession = false) {
+            val auth = newAuthStore()
+            auth.clear()
+            expected.localAiStore.clear()
+            expected.settings.clearAllRejectedLocalGoalIds()
+            withContext(Dispatchers.IO) { deleteDatabase(dbName) }
+            connectionSettings.configureConnection(expected.origin, enabled = false)
+            activate(WorkspaceKey.Guest, expected.origin, auth)
+        }
+    }
+
     internal fun openOfflineAfterWorkspaceFailure() {
         scope.launch {
             transition.withLock {
@@ -330,13 +359,17 @@ class RunFlowApp : Application() {
         }
     }
 
-    private suspend fun replace(expected: AppContainer, open: suspend () -> Unit) {
+    private suspend fun replace(
+        expected: AppContainer,
+        revokeSession: Boolean = true,
+        open: suspend () -> Unit,
+    ) {
         handoff.begin(expected)
         // The initiating composable is disposed as soon as the old workspace is hidden.
         withContext(NonCancellable) {
             try {
-                StravaAuth.clearPendingFlow()
-                expected.close(revokeSession = true)
+                StravaAuth.clearPendingFlow(this@RunFlowApp)
+                expected.close(revokeSession = revokeSession)
                 open()
             } catch (e: Exception) {
                 AppLog.e("App", "Workspace change failed", e)

@@ -2,6 +2,8 @@ package com.runflow2.app.data.ai
 
 import com.runflow2.app.domain.model.PlanPhase
 import com.runflow2.app.domain.model.WorkoutType
+import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
+import com.runflow2.app.domain.plan.structured.flattenStructuredWorkout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,6 +17,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import java.security.MessageDigest
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /**
  * Deterministically parses and validates fenced ```workout and ```plan-draft JSON
@@ -39,7 +42,7 @@ object LocalWorkoutProposalParser {
     private val json = Json { ignoreUnknownKeys = true; isLenient = false }
     private val fenceRegex = Regex("```(?:workout|runflow-workout)\\s*\\r?\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
     private val planDraftFenceRegex = Regex("```(?:plan-draft|plan_draft|runflow-plan-draft)\\s*\\r?\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
-    private val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val isoDateOrTimestampRegex = Regex("^(\\d{4}-\\d{2}-\\d{2})(?:T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})?)?$")
     private val validActions = setOf("add", "move", "reduce", "modify", "delete")
 
     data class ParsedLocalOp(
@@ -136,53 +139,55 @@ object LocalWorkoutProposalParser {
     }
 
     fun parsePlanDraftCard(markdown: String): JsonObject? {
-        val match = planDraftFenceRegex.find(markdown) ?: return null
-        val raw = match.groupValues[1].trim()
-        if (raw.isEmpty() || raw.length > 16_384) return null
-        val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
-        val name = obj.str("name")?.replace(Regex("[\\r\\n\\t]+"), " ")?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
-            ?: return null
-        val sport = obj.str("sport")?.trim()?.uppercase()?.takeIf {
-            it in setOf("RUN", "BIKE", "TRIATHLON", "SWIM", "OTHER")
-        } ?: "RUN"
-        val raceType = obj.str("raceType")?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
-        val raceDate = obj.str("raceDate")?.trim()?.takeIf { isValidDate(it) }
-        val weeks = obj.int("weeks")?.takeIf { it in 1..52 }
-        val weeklyVolumeHint = obj.str("weeklyVolumeHint")?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
-        val method = obj.str("method")?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
-        val rationale = obj.str("rationale")?.replace(Regex("[\\r\\n\\t]+"), " ")?.trim()?.take(400)
-            ?.takeIf { it.isNotEmpty() }
-            ?: "Structured progression tailored to your goal."
+        for (match in planDraftFenceRegex.findAll(markdown)) {
+            val raw = match.groupValues[1].trim()
+            if (raw.isEmpty() || raw.length > 16_384) continue
+            val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: continue
+            val name = obj.str("name")?.replace(Regex("[\\r\\n\\t]+"), " ")?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+                ?: continue
+            val sport = obj.str("sport")?.trim()?.uppercase()?.takeIf {
+                it in setOf("RUN", "BIKE", "TRIATHLON", "SWIM", "OTHER")
+            } ?: "RUN"
+            val raceType = obj.str("raceType")?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+            val raceDate = normalizeIsoDate(obj.str("raceDate"))
+            val weeks = obj.wholeInt("weeks")?.takeIf { it in 1..52 }
+            val weeklyVolumeHint = obj.str("weeklyVolumeHint")?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+            val method = obj.str("method")?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+            val rationale = obj.str("rationale")?.replace(Regex("[\\r\\n\\t]+"), " ")?.trim()?.take(400)
+                ?.takeIf { it.isNotEmpty() }
+                ?: "Structured progression tailored to your goal."
 
-        val phases = (obj["phases"] as? JsonArray)?.mapNotNull { el ->
-            val p = el as? JsonObject ?: return@mapNotNull null
-            val pName = p.str("name")?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            buildJsonObject {
-                put("name", pName)
-                p.int("weeks")?.takeIf { it in 1..52 }?.let { put("weeks", it) }
-                p.str("focus")?.trim()?.take(120)?.takeIf { it.isNotEmpty() }?.let { put("focus", it) }
+            val phases = (obj["phases"] as? JsonArray)?.mapNotNull { el ->
+                val p = el as? JsonObject ?: return@mapNotNull null
+                val pName = p.str("name")?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                buildJsonObject {
+                    put("name", pName)
+                    p.wholeInt("weeks")?.takeIf { it in 1..52 }?.let { put("weeks", it) }
+                    p.str("focus")?.trim()?.take(120)?.takeIf { it.isNotEmpty() }?.let { put("focus", it) }
+                }
+            }?.take(8).orEmpty()
+
+            val sampleWeek = (obj["sampleWeek"] as? JsonArray)?.mapNotNull { el ->
+                (el as? JsonPrimitive)?.contentOrNull?.trim()?.take(140)?.takeIf { it.isNotEmpty() }
+            }?.take(7).orEmpty()
+
+            return buildJsonObject {
+                put("type", "plan_draft_proposal")
+                put("data", buildJsonObject {
+                    put("name", name)
+                    put("sport", sport)
+                    raceType?.let { put("raceType", it) }
+                    raceDate?.let { put("raceDate", it) }
+                    weeks?.let { put("weeks", it) }
+                    weeklyVolumeHint?.let { put("weeklyVolumeHint", it) }
+                    method?.let { put("method", it) }
+                    put("rationale", rationale)
+                    if (phases.isNotEmpty()) put("phases", buildJsonArray { phases.forEach { add(it) } })
+                    if (sampleWeek.isNotEmpty()) put("sampleWeek", buildJsonArray { sampleWeek.forEach { add(JsonPrimitive(it)) } })
+                })
             }
-        }?.take(8).orEmpty()
-
-        val sampleWeek = (obj["sampleWeek"] as? JsonArray)?.mapNotNull { el ->
-            (el as? JsonPrimitive)?.contentOrNull?.trim()?.take(140)?.takeIf { it.isNotEmpty() }
-        }?.take(7).orEmpty()
-
-        return buildJsonObject {
-            put("type", "plan_draft_proposal")
-            put("data", buildJsonObject {
-                put("name", name)
-                put("sport", sport)
-                raceType?.let { put("raceType", it) }
-                raceDate?.let { put("raceDate", it) }
-                weeks?.let { put("weeks", it) }
-                weeklyVolumeHint?.let { put("weeklyVolumeHint", it) }
-                method?.let { put("method", it) }
-                put("rationale", rationale)
-                if (phases.isNotEmpty()) put("phases", buildJsonArray { phases.forEach { add(it) } })
-                if (sampleWeek.isNotEmpty()) put("sampleWeek", buildJsonArray { sampleWeek.forEach { add(JsonPrimitive(it)) } })
-            })
         }
+        return null
     }
 
     fun computeLocalHash(goalId: String, operations: JsonArray): String {
@@ -219,7 +224,7 @@ object LocalWorkoutProposalParser {
     fun parseSingleOp(obj: JsonObject): ParsedLocalOp? {
         val action = obj.str("action")?.lowercase()?.takeIf { it in validActions } ?: return null
         val workoutId = obj.str("workoutId")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
-        val scheduledDate = obj.str("scheduledDate")?.trim()?.takeIf { isValidDate(it) }
+        val scheduledDate = normalizeIsoDate(obj.str("scheduledDate"))
         val rawType = obj.str("workoutType")?.trim()?.uppercase()?.replace(Regex("[\\s-]+"), "_")
         val workoutType = rawType?.let { t -> WorkoutType.entries.firstOrNull { it.name == t } }
         val rawPhase = obj.str("phase")?.trim()?.uppercase()?.replace(Regex("[\\s-]+"), "_")
@@ -237,14 +242,17 @@ object LocalWorkoutProposalParser {
 
         val distanceKm = obj.dbl("distanceKm")?.takeIf { it.isFinite() && it in 0.0..500.0 }
             ?: obj.dbl("targetDistance")?.takeIf { it.isFinite() && it in 0.0..500_000.0 }?.let { it / 1000.0 }
-        val targetDurationSec = obj.int("targetDurationSec")?.takeIf { it in 60..86_400 }
-            ?: obj.int("targetDuration")?.takeIf { it in 60..86_400 }
+        val targetDurationSec = (
+            obj.roundedInt("targetDurationSec")
+                ?: obj.roundedInt("targetDurationSeconds")
+                ?: obj.roundedInt("targetDuration")
+            )?.takeIf { it in 60..86_400 }
             ?: obj.int("durationMin")?.takeIf { it in 1..1440 }?.let { it * 60 }
             ?: obj.dbl("durationMin")?.takeIf { it.isFinite() && it in 1.0..1440.0 }?.let { (it * 60.0).toInt() }
-        val paceSecPerKm = obj.int("paceSecPerKm")?.takeIf { it in 60..3600 }
-        val targetPaceMinSecPerKm = (obj.int("targetPaceMinSecPerKm") ?: obj.int("targetPaceMin"))?.takeIf { it in 60..3600 }
-        val targetPaceMaxSecPerKm = (obj.int("targetPaceMaxSecPerKm") ?: obj.int("targetPaceMax"))?.takeIf { it in 60..3600 }
-        val targetHrZone = obj.int("targetHrZone")?.takeIf { it in 1..6 }
+        val paceSecPerKm = (obj.roundedInt("paceSecPerKm") ?: obj.roundedInt("targetPace"))?.takeIf { it in 60..3600 }
+        val targetPaceMinSecPerKm = (obj.roundedInt("targetPaceMinSecPerKm") ?: obj.roundedInt("targetPaceMin"))?.takeIf { it in 60..3600 }
+        val targetPaceMaxSecPerKm = (obj.roundedInt("targetPaceMaxSecPerKm") ?: obj.roundedInt("targetPaceMax"))?.takeIf { it in 60..3600 }
+        val targetHrZone = obj.wholeInt("targetHrZone")?.takeIf { it in 1..6 }
         val structuredStepsJson = extractStructuredStepsJson(obj)
 
         return when (action) {
@@ -344,7 +352,9 @@ object LocalWorkoutProposalParser {
         val rawStr = obj.str("structuredStepsJson")?.trim()
         if (!rawStr.isNullOrEmpty() && rawStr.length <= 16_384) {
             val parsed = runCatching { json.parseToJsonElement(rawStr) }.getOrNull()
-            if (parsed is JsonObject && parsed["steps"] is JsonArray) return parsed.toString()
+            if (parsed is JsonObject && parsed["steps"] is JsonArray) {
+                return validateStructuredStepsJson(parsed.toString())
+            }
         }
         val elem: JsonElement = obj["structuredSteps"] ?: return null
         val normalized = when (elem) {
@@ -368,16 +378,32 @@ object LocalWorkoutProposalParser {
             else -> return null
         }
         val serialized = normalized.toString()
-        return serialized.takeIf { it.length <= 16_384 }
+        if (serialized.length > 16_384) return null
+        return validateStructuredStepsJson(serialized)
     }
 
-    private fun isValidDate(value: String): Boolean {
-        if (!dateRegex.matches(value)) return false
-        val parsed = runCatching { LocalDate.parse(value) }.getOrNull() ?: return false
-        return parsed.year in 2000..2100
+    private fun validateStructuredStepsJson(serialized: String): String? {
+        if (serialized.length > 16_384) return null
+        val decoded = runCatching {
+            json.decodeFromString(StructuredWorkoutV2.serializer(), serialized)
+        }.getOrNull() ?: return null
+        if (decoded.version != 2 || decoded.steps.isEmpty()) return null
+        if (flattenStructuredWorkout(decoded).isEmpty()) return null
+        return serialized
+    }
+
+    private fun normalizeIsoDate(raw: String?): String? {
+        val trimmed = raw?.trim() ?: return null
+        val dateOnly = isoDateOrTimestampRegex.matchEntire(trimmed)?.groupValues?.get(1) ?: return null
+        val parsed = runCatching { LocalDate.parse(dateOnly) }.getOrNull() ?: return null
+        return if (parsed.year in 2000..2100) dateOnly else null
     }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.dbl(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.wholeInt(key: String): Int? =
+        int(key) ?: dbl(key)?.takeIf { it.isFinite() && it % 1.0 == 0.0 && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.toInt()
+    private fun JsonObject.roundedInt(key: String): Int? =
+        int(key) ?: dbl(key)?.takeIf { it.isFinite() && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.roundToInt()
 }

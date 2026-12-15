@@ -102,9 +102,14 @@ object Routes {
     const val AI_COACH_ACTIVITY = "ai_coach/activity/{activityId}"
     fun aiCoachActivity(activityId: String) = "ai_coach/activity/$activityId"
     const val AI_COACH_PLAN = "ai_coach/plan/{goalId}?workoutId={workoutId}"
-    fun aiCoachPlan(goalId: String, workoutId: String? = null) =
-        if (workoutId.isNullOrBlank()) "ai_coach/plan/$goalId"
-        else "ai_coach/plan/$goalId?workoutId=$workoutId"
+    fun aiCoachPlan(goalId: String, workoutId: String? = null): String {
+        val encodedGoalId = android.net.Uri.encode(goalId)
+        return if (workoutId.isNullOrBlank()) {
+            "ai_coach/plan/$encodedGoalId"
+        } else {
+            "ai_coach/plan/$encodedGoalId?workoutId=${android.net.Uri.encode(workoutId)}"
+        }
+    }
     const val EDIT_PROFILE = "edit_profile"
     const val HR_ZONES = "hr_zones"
     const val ACTIVITY_DETAIL = "activity/{id}"
@@ -526,8 +531,8 @@ fun RunFlowRoot(container: AppContainer) {
                         },
                     ),
                 ) { entry ->
-                    val goalId = entry.arguments?.getString("goalId") ?: return@composable
-                    val workoutId = entry.arguments?.getString("workoutId")
+                    val goalId = entry.arguments?.getString("goalId")?.takeIf { it.isNotBlank() } ?: return@composable
+                    val workoutId = entry.arguments?.getString("workoutId")?.takeIf { it.isNotBlank() }
                     AiCoachScreen(
                         container = container,
                         onBack = { navController.popBackStack() },

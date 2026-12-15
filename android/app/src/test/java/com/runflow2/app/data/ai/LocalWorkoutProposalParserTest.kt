@@ -89,7 +89,7 @@ class LocalWorkoutProposalParserTest {
         assertEquals(4, ops[0].targetHrZone)
         assertEquals(250, ops[0].targetPaceMinSecPerKm)
         assertEquals(265, ops[0].targetPaceMaxSecPerKm)
-        assert(ops[0].structuredStepsJson?.contains("\"version\":2") == true)
+        assertTrue(ops[0].structuredStepsJson?.contains("\"version\":2") == true)
     }
 
     @Test
@@ -101,6 +101,58 @@ class LocalWorkoutProposalParserTest {
             ```
         """.trimIndent()
         val cardsJson = LocalWorkoutProposalParser.extractCardsJson(md, goalId = null)
-        assert(cardsJson != null && cardsJson.contains("plan_draft_proposal") && cardsJson.contains("Autumn Half Marathon"))
+        assertNotNull(cardsJson)
+        assertTrue(cardsJson!!.contains("plan_draft_proposal"))
+        assertTrue(cardsJson.contains("Autumn Half Marathon"))
+    }
+
+    @Test
+    fun normalizesFloatTargetsAliasesAndIsoTimestamps() {
+        val md = """
+            ```workout
+            [
+              {"action":"modify","workoutId":"wk-9","scheduledDate":"2026-12-21T00:00:00Z","targetDurationSeconds":2700.0,"targetPace":255.4,"targetPaceMin":248.0,"targetPaceMax":262.6,"targetHrZone":4.0}
+            ]
+            ```
+            ```plan-draft
+            {"weeks":8}
+            ```
+            ```plan-draft
+            {"name":"Spring 10K","raceDate":"2027-04-10T08:00:00Z","weeks":8.0}
+            ```
+        """.trimIndent()
+
+        val ops = LocalWorkoutProposalParser.parseOperations(md)
+        assertEquals(1, ops.size)
+        assertEquals("2026-12-21", ops[0].scheduledDate)
+        assertEquals(2700, ops[0].targetDurationSec)
+        assertEquals(255, ops[0].paceSecPerKm)
+        assertEquals(248, ops[0].targetPaceMinSecPerKm)
+        assertEquals(263, ops[0].targetPaceMaxSecPerKm)
+        assertEquals(4, ops[0].targetHrZone)
+
+        val draftCard = LocalWorkoutProposalParser.parsePlanDraftCard(md)
+        assertNotNull(draftCard)
+        val draftJson = draftCard.toString()
+        assertTrue(draftJson.contains("Spring 10K"))
+        assertTrue(draftJson.contains("2027-04-10"))
+    }
+
+    @Test
+    fun dropsInvalidStructuredStepsWhileAcceptingValidRepeatTrees() {
+        val md = """
+            ```workout
+            [
+              {"action":"add","scheduledDate":"2026-12-22","workoutType":"INTERVALS","name":"Bad Steps","structuredSteps":[{"kind":"warmup","duration":{"type":"bogus"}}]},
+              {"action":"add","scheduledDate":"2026-12-23","workoutType":"INTERVALS","name":"Good Repeats","structuredSteps":{"steps":[{"kind":"repeat","times":4,"steps":[{"kind":"work","duration":{"type":"distance","meters":1000}}]}]}}
+            ]
+            ```
+        """.trimIndent()
+
+        val ops = LocalWorkoutProposalParser.parseOperations(md)
+        assertEquals(2, ops.size)
+        assertNull(ops[0].structuredStepsJson)
+        assertNotNull(ops[1].structuredStepsJson)
+        assertTrue(ops[1].structuredStepsJson!!.contains("\"repeat\""))
     }
 }

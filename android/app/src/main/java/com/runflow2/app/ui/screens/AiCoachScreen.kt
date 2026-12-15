@@ -131,6 +131,8 @@ fun AiCoachScreen(
     var showSessionsSheet by remember { mutableStateOf(false) }
     var sessionToDelete by remember { mutableStateOf<ChatSessionDto?>(null) }
 
+    val normalizedFocusWorkoutId = focusWorkoutId?.takeIf { it.isNotBlank() }
+
     var chatActivity by remember { mutableStateOf<ChatTarget?>(null) }
     var activityResolved by remember(activityId) { mutableStateOf(activityId == null) }
     var activityNoun by remember { mutableStateOf("activity") }
@@ -163,9 +165,60 @@ fun AiCoachScreen(
         activityResolved = true
     }
 
+    var chatPlanGoal by remember { mutableStateOf<com.runflow2.app.data.db.GoalEntity?>(null) }
+    var planBackendMode by remember { mutableStateOf(CoachBackendMode.UNAVAILABLE) }
+    var planResolved by remember(planGoalId, normalizedFocusWorkoutId) { mutableStateOf(planGoalId == null) }
+    var planUnavailableReason by remember(planGoalId, normalizedFocusWorkoutId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(planGoalId, normalizedFocusWorkoutId, serverReady, localAiState.configured) {
+        if (planGoalId == null) {
+            chatPlanGoal = null
+            planBackendMode = CoachBackendMode.UNAVAILABLE
+            planUnavailableReason = null
+            planResolved = true
+            return@LaunchedEffect
+        }
+        planResolved = false
+        sessionId = null
+        val g = container.repository.goal(planGoalId)
+        val workoutBelongsToGoal = normalizedFocusWorkoutId == null ||
+            container.repository.workout(normalizedFocusWorkoutId)?.goalId == planGoalId
+        val mode = if (g == null) {
+            CoachBackendMode.UNAVAILABLE
+        } else {
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = g.isLocalOnly,
+                goalIsDemo = g.isDemo,
+                workoutBelongsToGoal = workoutBelongsToGoal,
+                serverReady = serverReady,
+                localByokConfigured = localAiState.configured,
+            )
+        }
+        planBackendMode = mode
+        chatPlanGoal = if (mode != CoachBackendMode.UNAVAILABLE) g else null
+        planUnavailableReason = when {
+            mode != CoachBackendMode.UNAVAILABLE -> null
+            g == null -> "This training plan is no longer available."
+            g.isDemo -> "Sample demo plans can't be edited with AI Coach."
+            !workoutBelongsToGoal -> "This workout is no longer in the training plan."
+            g.isLocalOnly && serverReady && !localAiState.configured ->
+                "This plan is stored only on this device. Enable Plan Upload or add a local AI key in Settings to edit it with AI Coach."
+            else -> "Sign in or add a local AI key in Settings to edit this plan with AI Coach."
+        }
+        planResolved = true
+    }
+
     val target = chatActivity
-    val useLocalByok = if (activityId != null) target?.isLocal == true else (!serverReady && localAiState.configured)
-    val useServer = if (activityId != null) (target != null && !target.isLocal && serverReady) else serverReady
+    val planGoal = chatPlanGoal
+    val useLocalByok = when {
+        activityId != null -> target?.isLocal == true
+        planGoalId != null -> planBackendMode == CoachBackendMode.LOCAL_BYOK
+        else -> !serverReady && localAiState.configured
+    }
+    val useServer = when {
+        activityId != null -> target != null && !target.isLocal && serverReady
+        planGoalId != null -> planBackendMode == CoachBackendMode.SERVER
+        else -> serverReady
+    }
     val offline = !useServer && !useLocalByok
 
     val listState = rememberLazyListState()
@@ -184,11 +237,17 @@ fun AiCoachScreen(
         activityResolved,
         target?.serverId,
         target?.isLocal,
+        planGoalId,
+        normalizedFocusWorkoutId,
+        planResolved,
+        planGoal?.id,
+        planGoal?.isLocalOnly,
     ) {
         sessionId = null
         loadError = null
-        if (!activityResolved) return@LaunchedEffect
+        if (!activityResolved || !planResolved) return@LaunchedEffect
         if (activityId != null && target == null) return@LaunchedEffect
+        if (planGoalId != null && planGoal == null) return@LaunchedEffect
         if (useServer) {
             try {
                 val id = if (target != null) {
@@ -211,7 +270,10 @@ fun AiCoachScreen(
                 loadError = "Could not open chat (${e.code()})."
             }
         } else if (useLocalByok) {
-            sessionId = container.aiCoach.ensureLocalSession(activityId = target?.serverId)
+            sessionId = container.aiCoach.ensureLocalSession(
+                activityId = target?.serverId,
+                goalId = planGoalId,
+            )
         }
     }
 
@@ -231,16 +293,16 @@ fun AiCoachScreen(
                 text = prompt,
                 activityId = target?.serverId,
                 goalId = planGoalId,
-                focusWorkoutId = focusWorkoutId,
+                focusWorkoutId = normalizedFocusWorkoutId,
                 planStudioMode = planGoalId != null,
                 onSessionReconciled = { sessionId = it },
             )
         } else {
-            val effectivePrompt = if (planGoalId != null && focusWorkoutId != null) {
-                "[Plan Studio · workoutId:$focusWorkoutId] $prompt"
-            } else {
-                prompt
-            }
+            val effectivePrompt = formatServerPlanStudioPrompt(
+                prompt = prompt,
+                planGoalId = planGoalId,
+                focusWorkoutId = normalizedFocusWorkoutId,
+            )
             container.aiCoach.send(
                 sessionId = id,
                 text = effectivePrompt,
@@ -317,7 +379,7 @@ fun AiCoachScreen(
                     Text(
                         when {
                             target?.name != null -> "Coach · ${target.name}"
-                            planGoalId != null && focusWorkoutId != null -> "AI Plan Studio · Workout"
+                            planGoalId != null && normalizedFocusWorkoutId != null -> "AI Plan Studio · Workout"
                             planGoalId != null -> "AI Plan Studio"
                             else -> "AI Coach"
                         },
@@ -347,7 +409,10 @@ fun AiCoachScreen(
                             if (!streaming && !offline) {
                                 uiScope.launch {
                                     if (useLocalByok) {
-                                        sessionId = container.aiCoach.startNewLocalSession(activityId = target?.serverId)
+                                        sessionId = container.aiCoach.startNewLocalSession(
+                                            activityId = target?.serverId,
+                                            goalId = planGoalId,
+                                        )
                                         loadError = null
                                     } else {
                                         runCatching { container.aiCoach.newChat(forActivity = target != null) }
@@ -357,7 +422,7 @@ fun AiCoachScreen(
                                 }
                             }
                         },
-                        enabled = !offline && !streaming && (activityId == null || target != null),
+                        enabled = !offline && !streaming && (activityId == null || target != null) && (planGoalId == null || planGoal != null),
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = "New chat")
                     }
@@ -365,10 +430,11 @@ fun AiCoachScreen(
             )
         },
     ) { padding ->
-        val messagesFlow = remember(offline, useLocalByok, target?.serverId, sessionId) {
+        val messagesFlow = remember(offline, useLocalByok, target?.serverId, planGoalId, planGoal, sessionId) {
             when {
                 useLocalByok && sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
                 target != null -> container.aiCoach.observeMessagesForActivity(target.serverId)
+                planGoalId != null && planGoal == null -> kotlinx.coroutines.flow.flowOf(emptyList())
                 sessionId != null -> container.aiCoach.observeMessages(sessionId!!)
                 offline -> container.aiCoach.observeArchivedMessages()
                 else -> kotlinx.coroutines.flow.flowOf(emptyList())
@@ -410,7 +476,28 @@ fun AiCoachScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    (activityId != null && !activityResolved) || (!offline && sessionId == null && loadError == null) -> CircularProgressIndicator(
+                    planGoalId != null && planResolved && planGoal == null -> Column(
+                        Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text("Plan Studio unavailable", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            planUnavailableReason ?: "This training plan isn't available for AI editing right now.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (planUnavailableReason?.contains("Settings") == true) {
+                            TextButton(onClick = onOpenSettings) {
+                                Text("Open Settings")
+                            }
+                        }
+                    }
+                    (activityId != null && !activityResolved) ||
+                        (planGoalId != null && !planResolved) ||
+                        (!offline && sessionId == null && loadError == null) -> CircularProgressIndicator(
                         Modifier.align(Alignment.Center),
                     )
                     messages.isEmpty() -> Column(
@@ -420,7 +507,12 @@ fun AiCoachScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        EmptyConversation(offlineNote = offline || loadError != null, aboutNoun = target?.noun)
+                        EmptyConversation(
+                            offlineNote = offline || loadError != null,
+                            aboutNoun = target?.noun,
+                            isPlanStudio = planGoalId != null,
+                            hasFocusWorkout = normalizedFocusWorkoutId != null,
+                        )
                         val err = error ?: loadError
                         if (err != null) {
                             ErrorRetryBanner(
@@ -491,7 +583,7 @@ fun AiCoachScreen(
                         onSelectModel = { selectedModelId = it },
                         showModelMenu = showModelMenu,
                         onShowModelMenu = { showModelMenu = it },
-                        enabled = !offline && !streaming && (activityId == null || target != null),
+                        enabled = !offline && !streaming && (activityId == null || target != null) && (planGoalId == null || planGoal != null),
                     )
                 }
 
@@ -512,12 +604,18 @@ fun AiCoachScreen(
                             value = input,
                             onValueChange = { input = it },
                             placeholder = {
-                                Text("Ask about this ${target?.noun ?: "training"}…")
+                                val placeholderText = when {
+                                    target != null -> "Ask about this ${target.noun}…"
+                                    planGoalId != null && normalizedFocusWorkoutId != null -> "Ask to edit this workout…"
+                                    planGoalId != null -> "Ask to adjust this plan or draft a new one…"
+                                    else -> "Ask about this training…"
+                                }
+                                Text(placeholderText)
                             },
                             modifier = Modifier.weight(1f),
                             maxLines = 4,
                             keyboardOptions = KeyboardOptions.Default,
-                            enabled = !offline && !streaming && (activityId == null || target != null),
+                            enabled = !offline && !streaming && (activityId == null || target != null) && (planGoalId == null || planGoal != null),
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
                                 unfocusedContainerColor = Color.Transparent,
@@ -916,14 +1014,25 @@ private fun MessageBubble(
 }
 
 @Composable
-private fun EmptyConversation(modifier: Modifier = Modifier, offlineNote: Boolean, aboutNoun: String? = null) {
+private fun EmptyConversation(
+    modifier: Modifier = Modifier,
+    offlineNote: Boolean,
+    aboutNoun: String? = null,
+    isPlanStudio: Boolean = false,
+    hasFocusWorkout: Boolean = false,
+) {
     Column(
         modifier.padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            if (aboutNoun != null) "Ask about this $aboutNoun" else "Ask anything about your training",
+            when {
+                aboutNoun != null -> "Ask about this $aboutNoun"
+                isPlanStudio && hasFocusWorkout -> "Edit this workout with AI"
+                isPlanStudio -> "AI Plan Studio"
+                else -> "Ask anything about your training"
+            },
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
@@ -931,6 +1040,10 @@ private fun EmptyConversation(modifier: Modifier = Modifier, offlineNote: Boolea
                 offlineNote -> "Offline — your conversation will load once you're connected again."
                 aboutNoun != null ->
                     "Pacing, effort, how it fit the plan — the coach sees this $aboutNoun's full data."
+                isPlanStudio && hasFocusWorkout ->
+                    "Adjust intervals, targets, description, or reschedule this workout."
+                isPlanStudio ->
+                    "Add or edit workouts, tweak upcoming weeks, or brainstorm a new plan."
                 else -> "Race strategy, pacing, recovery, plan tweaks — your coach knows your training data."
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -964,6 +1077,34 @@ private fun SignInPlaceholder(
             Text("Connect self-hosted server")
         }
     }
+}
+
+/** Backend routing outcome for Plan Studio sessions. */
+internal enum class CoachBackendMode { SERVER, LOCAL_BYOK, UNAVAILABLE }
+
+internal fun resolvePlanStudioBackend(
+    goalIsLocalOnly: Boolean,
+    goalIsDemo: Boolean,
+    workoutBelongsToGoal: Boolean,
+    serverReady: Boolean,
+    localByokConfigured: Boolean,
+): CoachBackendMode = when {
+    goalIsDemo || !workoutBelongsToGoal -> CoachBackendMode.UNAVAILABLE
+    !goalIsLocalOnly && serverReady -> CoachBackendMode.SERVER
+    localByokConfigured -> CoachBackendMode.LOCAL_BYOK
+    else -> CoachBackendMode.UNAVAILABLE
+}
+
+internal fun formatServerPlanStudioPrompt(
+    prompt: String,
+    planGoalId: String?,
+    focusWorkoutId: String?,
+): String = when {
+    planGoalId != null && !focusWorkoutId.isNullOrBlank() ->
+        "[Plan Studio · goalId:$planGoalId · workoutId:$focusWorkoutId] $prompt"
+    planGoalId != null ->
+        "[Plan Studio · goalId:$planGoalId] $prompt"
+    else -> prompt
 }
 
 /** Activity-thread target resolved from the local row (see [AiCoachScreen]). */

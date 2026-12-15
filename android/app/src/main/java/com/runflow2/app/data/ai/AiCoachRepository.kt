@@ -709,8 +709,16 @@ class AiCoachRepository(
     private fun localScopePrefix(state: LocalAiConfigState): String =
         localScopePrefix(state.provider, state.baseUrl)
 
+    private fun localPlanSessionId(prefix: String, goalId: String) =
+        "${prefix}plan-${goalId.length}-$goalId"
+
+    private suspend fun findLatestLocalPlanSession(prefix: String, goalId: String): String {
+        val baseId = localPlanSessionId(prefix, goalId)
+        return db.chatDao().newestForPlanSession(baseId)?.sessionId ?: baseId
+    }
+
     /** Returns or creates a provider-scoped local-only session ID (isolated from server sessions and other providers). */
-    suspend fun ensureLocalSession(activityId: String? = null): String {
+    suspend fun ensureLocalSession(activityId: String? = null, goalId: String? = null): String {
         val state = localAiStore?.state() ?: LocalAiConfigState()
         val prefix = localScopePrefix(state)
         if (activityId != null) {
@@ -719,18 +727,24 @@ class AiCoachRepository(
                 ?.sessionId
                 ?: "${prefix}act-$activityId"
         }
+        if (goalId != null) {
+            return findLatestLocalPlanSession(prefix, goalId)
+        }
         settings.settingsOnce().localAiSessionId.takeIf { it.startsWith(prefix) }?.let { return it }
         val fresh = "$prefix${UUID.randomUUID()}"
         settings.setLocalAiSessionId(fresh)
         return fresh
     }
 
-    suspend fun startNewLocalSession(activityId: String? = null): String {
+    suspend fun startNewLocalSession(activityId: String? = null, goalId: String? = null): String {
         clearError()
         val state = localAiStore?.state() ?: LocalAiConfigState()
         val prefix = localScopePrefix(state)
         if (activityId != null) {
             return "${prefix}act-$activityId-${UUID.randomUUID()}"
+        }
+        if (goalId != null) {
+            return "${localPlanSessionId(prefix, goalId)}-${UUID.randomUUID()}"
         }
         val fresh = "$prefix${UUID.randomUUID()}"
         settings.setLocalAiSessionId(fresh)
@@ -789,13 +803,13 @@ class AiCoachRepository(
                 effectiveSessionId = if (sessionId.startsWith(expectedPrefix)) {
                     sessionId
                 } else {
-                    val fresh = if (activityId != null) {
-                        db.chatDao().observeForActivity(activityId).first()
+                    val fresh = when {
+                        activityId != null -> db.chatDao().observeForActivity(activityId).first()
                             .lastOrNull { it.sessionId.startsWith(expectedPrefix) }
                             ?.sessionId
                             ?: "${expectedPrefix}act-$activityId"
-                    } else {
-                        "$expectedPrefix${UUID.randomUUID()}".also { settings.setLocalAiSessionId(it) }
+                        goalId != null -> findLatestLocalPlanSession(expectedPrefix, goalId)
+                        else -> "$expectedPrefix${UUID.randomUUID()}".also { settings.setLocalAiSessionId(it) }
                     }
                     onSessionReconciled?.invoke(fresh)
                     fresh
@@ -855,8 +869,15 @@ class AiCoachRepository(
 
                 val finalText = reply.toString().trim()
                 if (finalText.isNotEmpty()) {
-                    val targetGoalId = goalId
-                        ?: runCatching { repository?.activeGoal?.first()?.takeIf { !it.isDemo }?.id }.getOrNull()
+                    val targetGoalId = if (goalId != null) {
+                        if (repository != null) {
+                            runCatching { repository.goal(goalId)?.takeIf { !it.isDemo }?.id }.getOrNull()
+                        } else {
+                            goalId
+                        }
+                    } else {
+                        runCatching { repository?.activeGoal?.first()?.takeIf { !it.isDemo }?.id }.getOrNull()
+                    }
                     val maxOps = if (planStudioMode) {
                         LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS
                     } else {
@@ -953,6 +974,9 @@ class AiCoachRepository(
         proposalHash: String,
     ): PlanChangeActionResult {
         val repo = repository ?: return PlanChangeActionResult.Error("Local plan repository unavailable.")
+        if (db.goalDao().byId(goalId)?.isDemo == true) {
+            return PlanChangeActionResult.Error("Sample demo plans cannot be modified.")
+        }
         if (operations.isEmpty() || operations.size > LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS) {
             return PlanChangeActionResult.Error("Invalid number of workout operations.")
         }
@@ -990,10 +1014,12 @@ class AiCoachRepository(
                 when (op.action) {
                     "add" -> {
                         val date = java.time.LocalDate.parse(op.scheduledDate!!)
+                        val workoutType = op.workoutType ?: com.runflow2.app.domain.model.WorkoutType.EASY
+                        val inferredSport = inferSportForWorkoutType(workoutType)
                         val createdId = repo.createWorkoutInGoal(
                             goalId = goalId,
                             date = date,
-                            workoutType = op.workoutType ?: com.runflow2.app.domain.model.WorkoutType.EASY,
+                            workoutType = workoutType,
                             name = op.name,
                             distanceKm = op.distanceKm,
                             paceSecPerKm = op.paceSecPerKm,
@@ -1002,13 +1028,20 @@ class AiCoachRepository(
                             targetDurationSec = op.targetDurationSec,
                             takeSnapshot = false,
                         )
-                        if (op.description != null || op.targetPaceMinSecPerKm != null || op.targetPaceMaxSecPerKm != null || op.targetHrZone != null) {
+                        if (
+                            op.description != null ||
+                            op.targetPaceMinSecPerKm != null ||
+                            op.targetPaceMaxSecPerKm != null ||
+                            op.targetHrZone != null ||
+                            inferredSport != "RUN"
+                        ) {
                             db.workoutDao().byId(createdId)?.let { created ->
                                 repo.saveWorkout(
                                     created.copy(
+                                        sport = inferredSport,
                                         description = op.description ?: created.description,
-                                        targetPaceMinSecPerKm = op.targetPaceMinSecPerKm ?: created.targetPaceMinSecPerKm,
-                                        targetPaceMaxSecPerKm = op.targetPaceMaxSecPerKm ?: created.targetPaceMaxSecPerKm,
+                                        targetPaceMinSecPerKm = op.targetPaceMinSecPerKm?.toDouble() ?: created.targetPaceMinSecPerKm,
+                                        targetPaceMaxSecPerKm = op.targetPaceMaxSecPerKm?.toDouble() ?: created.targetPaceMaxSecPerKm,
                                         targetHrZone = op.targetHrZone ?: created.targetHrZone,
                                     ),
                                     changeSchedule = false,
@@ -1032,17 +1065,19 @@ class AiCoachRepository(
                         val nextDateMillis = op.scheduledDate?.let {
                             com.runflow2.app.core.util.Format.epochMillis(java.time.LocalDate.parse(it))
                         } ?: existing.scheduledDate
+                        val nextSport = op.workoutType?.let { inferSportForWorkoutType(it, existing.sport) } ?: existing.sport
                         val updated = existing.copy(
                             scheduledDate = nextDateMillis,
                             workoutType = op.workoutType?.name ?: existing.workoutType,
+                            sport = nextSport,
                             phase = op.phase?.name ?: existing.phase,
                             customName = op.name ?: existing.customName,
-                            description = op.description ?: op.name ?: existing.description,
+                            description = op.description ?: existing.description,
                             targetDistanceKm = op.distanceKm ?: existing.targetDistanceKm,
                             targetDurationSec = op.targetDurationSec ?: existing.targetDurationSec,
                             targetPaceSecPerKm = op.paceSecPerKm ?: existing.targetPaceSecPerKm,
-                            targetPaceMinSecPerKm = op.targetPaceMinSecPerKm ?: existing.targetPaceMinSecPerKm,
-                            targetPaceMaxSecPerKm = op.targetPaceMaxSecPerKm ?: existing.targetPaceMaxSecPerKm,
+                            targetPaceMinSecPerKm = op.targetPaceMinSecPerKm?.toDouble() ?: existing.targetPaceMinSecPerKm,
+                            targetPaceMaxSecPerKm = op.targetPaceMaxSecPerKm?.toDouble() ?: existing.targetPaceMaxSecPerKm,
                             targetHrZone = op.targetHrZone ?: existing.targetHrZone,
                             structuredStepsJson = op.structuredStepsJson ?: existing.structuredStepsJson,
                         )
@@ -1066,5 +1101,22 @@ class AiCoachRepository(
         } catch (e: Exception) {
             PlanChangeActionResult.Error(e.message?.take(160) ?: "Failed to apply local workout proposal.")
         }
+    }
+
+    private fun inferSportForWorkoutType(
+        workoutType: com.runflow2.app.domain.model.WorkoutType,
+        fallback: String = "RUN",
+    ): String = when (workoutType) {
+        com.runflow2.app.domain.model.WorkoutType.RIDE,
+        com.runflow2.app.domain.model.WorkoutType.LONG_RIDE,
+        com.runflow2.app.domain.model.WorkoutType.RIDE_INTERVALS -> "BIKE"
+        com.runflow2.app.domain.model.WorkoutType.SWIM,
+        com.runflow2.app.domain.model.WorkoutType.SWIM_DRILL,
+        com.runflow2.app.domain.model.WorkoutType.OPEN_WATER_SWIM -> "SWIM"
+        com.runflow2.app.domain.model.WorkoutType.STRENGTH -> "STRENGTH"
+        com.runflow2.app.domain.model.WorkoutType.CROSS_TRAIN,
+        com.runflow2.app.domain.model.WorkoutType.OTHER,
+        com.runflow2.app.domain.model.WorkoutType.REST -> fallback
+        else -> "RUN"
     }
 }

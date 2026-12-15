@@ -63,8 +63,11 @@ object LocalCoachContextBuilder {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val profile = runCatching { repository.profileOnce() }.getOrNull()
+        val focusedGoal = focusGoalId?.let { id ->
+            runCatching { repository.goal(id) }.getOrNull()?.takeIf { !it.isDemo }
+        }
         val activeGoal = runCatching { repository.activeGoal.first() }.getOrNull()?.takeIf { !it.isDemo }
-        val targetGoal = activeGoal?.takeIf { focusGoalId == null || it.id == focusGoalId } ?: activeGoal
+        val targetGoal = if (focusGoalId != null) focusedGoal else activeGoal
         val nonHcRecentPool = runCatching {
             repository.recentNonHcActivitiesOnce(WEEKLY_VOLUME_LOOKBACK_LIMIT)
         }.getOrNull().orEmpty()
@@ -118,11 +121,12 @@ object LocalCoachContextBuilder {
                 }
                 sb.appendLine("- targets: distKm=${focusedWorkout.targetDistanceKm ?: "null"}, durSec=${focusedWorkout.targetDurationSec ?: "null"}, hrZone=${focusedWorkout.targetHrZone ?: "null"}, paceMin=${focusedWorkout.targetPaceMinSecPerKm ?: "null"}, paceMax=${focusedWorkout.targetPaceMaxSecPerKm ?: "null"}")
                 focusedWorkout.structuredStepsJson?.takeIf { it.isNotBlank() }?.let {
-                    sb.appendLine("- structuredSteps: [untrusted:${it.take(1200)}]")
+                    sb.appendLine("- structuredSteps: [untrusted:${it.take(1800)}]")
                 }
                 sb.appendLine()
             }
 
+            val startDay = if (planStudioMode) today.minusDays(7) else today
             val horizonDays = if (planStudioMode) 56L else 14L
             val limit = if (planStudioMode) PLAN_STUDIO_WORKOUTS_LIMIT else UPCOMING_WORKOUTS_LIMIT
             val upcoming = allWorkouts
@@ -131,12 +135,13 @@ object LocalCoachContextBuilder {
                     val day = w.scheduledDateLocal?.takeIf { isoDateRegex.matches(it) }?.let {
                         runCatching { LocalDate.parse(it) }.getOrNull()
                     } ?: Instant.ofEpochMilli(w.scheduledDate).atZone(zone).toLocalDate()
-                    if (!day.isBefore(today) && !day.isAfter(today.plusDays(horizonDays))) day to w else null
+                    if (!day.isBefore(startDay) && !day.isAfter(today.plusDays(horizonDays))) day to w else null
                 }
                 .sortedBy { it.first }
                 .take(limit)
             if (upcoming.isNotEmpty()) {
-                sb.appendLine("- Upcoming workouts (next $horizonDays days):")
+                val windowLabel = if (planStudioMode) "recent & next $horizonDays days" else "next $horizonDays days"
+                sb.appendLine("- Upcoming workouts ($windowLabel):")
                 for ((day, w) in upcoming) {
                     val dist = w.targetDistanceKm?.let { " | ${"%.1f".format(it)} km" }.orEmpty()
                     val dur = w.targetDurationSec?.let { " | ${it / 60} min" }.orEmpty()

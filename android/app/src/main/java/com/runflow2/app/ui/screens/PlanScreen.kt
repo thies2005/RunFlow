@@ -312,9 +312,11 @@ fun PlanScreen(
                 scrollBehavior = scrollBehavior,
                 actions = {
                     if (goal != null) {
-                        val activeGoalId = goal!!.id
-                        IconButton(onClick = { onOpenPlanCoach(activeGoalId, null) }) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = "AI Plan Chat")
+                        val activeGoal = goal!!
+                        if (!activeGoal.isDemo) {
+                            IconButton(onClick = { onOpenPlanCoach(activeGoal.id, null) }) {
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = "AI Plan Chat")
+                            }
                         }
                         IconButton(onClick = onCreatePlan) {
                             Icon(Icons.Outlined.Add, contentDescription = "New plan")
@@ -594,10 +596,12 @@ fun PlanScreen(
                     selectedWorkoutId = null
                     onEditIntervals(liveWorkout.id)
                 },
-                onEditWithAi = {
-                    selectedWorkoutId = null
-                    onOpenPlanCoach(liveWorkout.goalId, liveWorkout.id)
-                },
+                onEditWithAi = if (!liveWorkout.isDemo) {
+                    {
+                        selectedWorkoutId = null
+                        onOpenPlanCoach(liveWorkout.goalId, liveWorkout.id)
+                    }
+                } else null,
                 intervalsConnected = intervalsConnected,
                 alreadyPushedToIntervals = liveWorkout.id in pushedToIntervalsIds,
                 pushingToIntervals = pushingToIntervals,

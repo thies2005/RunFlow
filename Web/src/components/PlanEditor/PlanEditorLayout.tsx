@@ -242,6 +242,8 @@ function EditorContent({
     const handleDayClick = useCallback((date: Date) => {
         const monday = startOfWeek(date, { weekStartsOn: 1 });
         const weekKey = format(monday, 'yyyy-MM-dd');
+        setFocusedDayIso(format(date, 'yyyy-MM-dd'));
+        setFocusedWeekStart(weekKey);
         const el = document.getElementById(`week-${weekKey}`);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, []);
@@ -366,6 +368,15 @@ function EditorContent({
         [weeks, dismissedAiSuggestions]
     );
 
+    const handleCopyWeekShortcut = useCallback(
+        (weekStartIso: string) => {
+            setCopiedWeekStart(weekStartIso);
+            const wk = weeks.find((w) => format(w.weekStart, 'yyyy-MM-dd') === weekStartIso);
+            setClipboard({ kind: 'week', weekStartIso, weekNumber: wk?.weekNumber });
+        },
+        [weeks],
+    );
+
     const renderWeek = useCallback(
         (week: WeekData, index: number) => {
             const weekKey = format(week.weekStart, 'yyyy-MM-dd');
@@ -460,15 +471,6 @@ function EditorContent({
     const handleOperationComplete = useCallback(() => {
         queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
     }, [goalId, queryClient]);
-
-    const handleCopyWeekShortcut = useCallback(
-        (weekStartIso: string) => {
-            setCopiedWeekStart(weekStartIso);
-            const wk = weeks.find((w) => format(w.weekStart, 'yyyy-MM-dd') === weekStartIso);
-            setClipboard({ kind: 'week', weekStartIso, weekNumber: wk?.weekNumber });
-        },
-        [weeks],
-    );
 
     const handleKeyboardCopy = useCallback(() => {
         const picked = selectedIds.size > 0
@@ -826,7 +828,12 @@ function EditorContent({
                                     <PanelLeftClose className="w-3.5 h-3.5" />
                                 </button>
                             </div>
-                            <MiniCalendar workouts={workouts} raceDate={raceDate} onDayClick={handleDayClick} />
+                            <MiniCalendar
+                                workouts={workouts}
+                                raceDate={raceDate}
+                                selectedDate={focusedDayIso ? calendarDate(focusedDayIso) : null}
+                                onDayClick={handleDayClick}
+                            />
                         </div>
 
                         <div className="flex-1 min-w-0 overflow-y-auto py-3" ref={mainScrollRef}>

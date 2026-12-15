@@ -64,6 +64,7 @@ describe('AI Coach tool registry (tools.ts)', () => {
                 'get_decoupling_trends',
                 'get_fitness_and_readiness_trends',
                 'get_training_plan',
+                'propose_new_plan',
                 'log_meal',
                 'log_water',
             ])
@@ -81,6 +82,14 @@ describe('AI Coach tool registry (tools.ts)', () => {
             })
         );
         expect(minimal).toEqual([]);
+    });
+
+    it.each(['accessGoals', 'accessTrainingPlan'])('gates blueprint generation on %s', async permission => {
+        const settings = makeSettings({ [permission]: false });
+        expect(getAllowedToolsForUser(settings).map(tool => tool.name)).not.toContain('propose_new_plan');
+        const output = await executeCoachTool('propose_new_plan', {}, { userId: 'user-1', settings });
+        expect(output.result.error).toMatch(/disabled/);
+        expect(output.card).toBeUndefined();
     });
 
     it('fences untrusted activity names and resolves offline location in search_activities', async () => {

@@ -311,15 +311,16 @@ export function AiChatPanel({ goalId, isOpen, onClose, onExpand, selectedWorkout
 
     // Auto-scroll on new content
     useEffect(() => {
-        if (scrollRef.current) {
+        if (isOpen && scrollRef.current) {
             scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         }
-    }, [messages, streamingContent]);
+    }, [isOpen, messages, streamingContent]);
 
     // Focus input when opened
     useEffect(() => {
         if (isOpen && inputRef.current) {
-            setTimeout(() => inputRef.current?.focus(), 100);
+            const timer = setTimeout(() => inputRef.current?.focus(), 100);
+            return () => clearTimeout(timer);
         }
     }, [isOpen]);
 
@@ -548,7 +549,7 @@ export function AiChatPanel({ goalId, isOpen, onClose, onExpand, selectedWorkout
                     </button>
                 </div>
             )}
-            <div className={isOpen ? 'w-80 border-l border-glass-border bg-background flex flex-col overflow-hidden shrink-0' : 'hidden'}>
+            <div hidden={!isOpen} className={isOpen ? 'w-80 border-l border-glass-border bg-background flex flex-col overflow-hidden shrink-0' : 'hidden'}>
                 {/* Header */}
                 <div className="h-10 border-b border-glass-border flex items-center justify-between px-3 shrink-0">
                     <span className="text-xs font-semibold text-foreground-secondary flex items-center gap-1.5">

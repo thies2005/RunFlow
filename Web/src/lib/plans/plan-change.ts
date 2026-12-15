@@ -8,7 +8,7 @@ import { evaluateWorkoutScheduleSafety } from '@/lib/mcp/safety';
 import { isConcurrentWrite, lockGoalForWorkoutWrite } from './revisioned-move';
 import { normalizeStructuredStepsInput } from './ai-workout-action';
 import {
-    MAX_REPEAT_DEPTH, structuredWorkoutV2Schema, type Duration, type StepNode, type StructuredWorkoutV2,
+    MAX_REPEAT_DEPTH, resolveWorkoutSport, structuredWorkoutV2Schema, type Duration, type StepNode, type StructuredWorkoutV2,
 } from './structured';
 
 const scope = 'plan_change';
@@ -90,7 +90,7 @@ const operationSchema = z.discriminatedUnion('type', [
 
 const operationsSchema = z.array(operationSchema).min(1).max(200).refine(operations => {
     const seenExisting = new Set<string>();
-    const deletedIds = new Set<string>();
+    const exclusiveIds = new Set<string>();
     const touchedIds = new Set<string>();
     for (const op of operations) {
         if (op.type === 'ADD') continue;
@@ -101,11 +101,14 @@ const operationsSchema = z.array(operationSchema).min(1).max(200).refine(operati
         const key = JSON.stringify([op.workoutId, op.type]);
         if (seenExisting.has(key)) return false;
         seenExisting.add(key);
-        if (op.type === 'DELETE') deletedIds.add(op.workoutId);
+        if (op.type === 'DELETE' || op.type === 'MODIFY') {
+            if (exclusiveIds.has(op.workoutId)) return false;
+            exclusiveIds.add(op.workoutId);
+        }
         else touchedIds.add(op.workoutId);
     }
-    for (const deletedId of deletedIds) {
-        if (touchedIds.has(deletedId)) return false;
+    for (const exclusiveId of exclusiveIds) {
+        if (touchedIds.has(exclusiveId)) return false;
     }
     return true;
 });
@@ -156,15 +159,10 @@ function sortedJson(value: Prisma.JsonValue): Prisma.JsonValue {
 }
 
 function resolveSportForWorkoutType(workoutType: WorkoutType, fallback = 'RUN'): string {
-    if (workoutType === WorkoutType.RIDE || workoutType === WorkoutType.LONG_RIDE || workoutType === WorkoutType.RIDE_INTERVALS) {
-        return 'BIKE';
-    }
-    if (workoutType === WorkoutType.SWIM) return 'SWIM';
-    if (workoutType === WorkoutType.STRENGTH) return 'STRENGTH';
     if (workoutType === WorkoutType.CROSS_TRAIN || workoutType === WorkoutType.OTHER || workoutType === WorkoutType.REST) {
         return fallback;
     }
-    return 'RUN';
+    return resolveWorkoutSport(workoutType);
 }
 
 function operationSortKey(op: Operation): string {
@@ -432,6 +430,15 @@ function computeChanges(workouts: Workout[], operations: Operation[]) {
             if (operation.targetPaceMin !== undefined) nextContent.targetPaceMinSecondsPerKm = operation.targetPaceMin;
             if (operation.targetPaceMax !== undefined) nextContent.targetPaceMaxSecondsPerKm = operation.targetPaceMax;
             if (operation.targetHrZone !== undefined) nextContent.targetHrZone = operation.targetHrZone;
+            const loadChanged = change.before.targetDuration !== change.after.targetDuration ||
+                change.before.targetDistance !== change.after.targetDistance ||
+                JSON.stringify(sortedJson(before.structuredSteps)) !== JSON.stringify(sortedJson(change.after.structuredSteps)) ||
+                prevContent.workoutType !== nextContent.workoutType ||
+                prevContent.targetFtpPercent !== nextContent.targetFtpPercent ||
+                prevContent.targetPaceMinSecondsPerKm !== nextContent.targetPaceMinSecondsPerKm ||
+                prevContent.targetPaceMaxSecondsPerKm !== nextContent.targetPaceMaxSecondsPerKm ||
+                prevContent.targetHrZone !== nextContent.targetHrZone;
+            if (loadChanged) change.after.plannedTss = null;
             change.contentBefore = prevContent;
             change.contentAfter = nextContent;
         }
@@ -540,6 +547,32 @@ const contentSnapshotSchema = z.object({
     targetHrZone: int.nullable(),
 });
 
+// Only restore persisted workout fields. The database supplies a fresh revision and local date.
+const deletedFieldsSchema = z.object({
+    order: z.number().int(),
+    targetPace: z.number().nullable(),
+    targetHrZoneLabel: z.string().nullable(),
+    targetHrMinBpm: z.number().int().nullable(),
+    targetHrMaxBpm: z.number().int().nullable(),
+    targetPaceZoneLabel: z.string().nullable(),
+    targetPowerWatts: z.number().int().nullable(),
+    targetPowerMinWatts: z.number().int().nullable(),
+    targetPowerMaxWatts: z.number().int().nullable(),
+    targetPowerZone: z.number().int().nullable(),
+    targetCadenceRpm: z.number().int().nullable(),
+    targetRpe: z.number().int().nullable(),
+    completedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    linkedActivityId: z.string().nullable(),
+    color: z.string().nullable(),
+    intervalProgressionId: z.string().nullable(),
+    groupId: z.string().nullable(),
+    subGoalId: z.string().nullable(),
+    displayDesc: z.string().nullable(),
+    intensityZone: z.string().nullable(),
+    adaptationType: z.string().nullable(),
+}).partial();
+
 const imagesSchema = z.array(z.object({
     kind: z.enum(['MOVE_REDUCE', 'ADD', 'MODIFY', 'DELETE']).optional(),
     workoutId: id,
@@ -563,6 +596,7 @@ const imagesSchema = z.array(z.object({
         content: contentSnapshotSchema,
     }).optional(),
     deletedWorkout: z.object({
+        fields: deletedFieldsSchema.optional(),
         id: id,
         scheduledDate: z.iso.datetime(),
         targetDuration: int.nullable(),
@@ -661,9 +695,7 @@ export async function applyPlanChange(input: Proposal & {
                         targetPaceMinSecondsPerKm: c.targetPaceMinSecondsPerKm ?? null,
                         targetPaceMaxSecondsPerKm: c.targetPaceMaxSecondsPerKm ?? null,
                         targetHrZone: c.targetHrZone ?? null,
-                        structuredSteps: change.after.structuredSteps
-                            ? (change.after.structuredSteps as Prisma.InputJsonValue)
-                            : undefined,
+                        structuredSteps: change.after.structuredSteps ?? Prisma.DbNull,
                     },
                     select: { id: true, revision: true },
                 });
@@ -674,12 +706,17 @@ export async function applyPlanChange(input: Proposal & {
             if (change.action === 'DELETE' && change.contentBefore) {
                 const beforeDate = beforeDates.get(change.workoutId)!;
                 const c = change.contentBefore as ContentSnapshot;
-                await tx.workout.delete({ where: { id: change.workoutId } });
+                const removed = await tx.workout.delete({ where: { id: change.workoutId } });
                 images.push({
                     kind: 'DELETE' as const,
                     workoutId: change.workoutId,
                     postRevision: change.workoutRevision,
                     deletedWorkout: {
+                        fields: deletedFieldsSchema.parse({
+                            ...removed,
+                            createdAt: removed.createdAt?.toISOString(),
+                            completedAt: removed.completedAt?.toISOString() ?? null,
+                        }),
                         id: change.workoutId,
                         scheduledDate: beforeDate.toISOString(),
                         targetDuration: change.before.targetDuration,
@@ -703,6 +740,7 @@ export async function applyPlanChange(input: Proposal & {
                     where: { id: workoutId },
                     data: {
                         ...(moved && { scheduledDate: new Date(after.scheduledDate) }),
+                        ...(before.plannedTss !== after.plannedTss && { plannedTss: after.plannedTss }),
                         ...(op.workoutType !== undefined && { workoutType: cAfter.workoutType, sport: cAfter.sport }),
                         ...(op.customName !== undefined && { customName: cAfter.customName }),
                         ...(op.description !== undefined && op.description !== null && { description: cAfter.description }),
@@ -804,7 +842,7 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             return metadata.undoResult as { status: 200; receiptId: string; undoneCount: number; planRevision: number };
         }
         const images = imagesSchema.parse(snapshot.snapshot);
-        const lookupIds = images.filter(img => img.kind !== 'DELETE').map(img => img.workoutId);
+        const lookupIds = images.map(img => img.workoutId);
         const workouts = lookupIds.length > 0
             ? await tx.workout.findMany({
                 where: { goalId, id: { in: lookupIds } },
@@ -816,8 +854,14 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             : [];
         const byId = new Map(workouts.map(workout => [workout.id, workout]));
         for (const image of images) {
-            if (image.kind === 'DELETE') continue;
             const current = byId.get(image.workoutId);
+            if (image.kind === 'DELETE') {
+                if (current) return {
+                    ...failure(409, 'REVISION_CONFLICT'), workoutId: image.workoutId,
+                    expectedWorkoutRevision: null, currentWorkoutRevision: current.revision,
+                };
+                continue;
+            }
             const currentWorkoutRevision = current?.revision ?? null;
             if (!current) return {
                 ...failure(409, 'REVISION_CONFLICT'), workoutId: image.workoutId,
@@ -859,6 +903,7 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
                 const dw = image.deletedWorkout;
                 await tx.workout.create({
                     data: {
+                        ...dw.fields,
                         id: dw.id,
                         goalId,
                         scheduledDate: new Date(dw.scheduledDate),
@@ -920,5 +965,12 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             data: { editMetadata: { ...metadata, undoResult } as Prisma.InputJsonValue },
         });
         return undoResult;
+    }).catch((error: unknown) => {
+        // A related activity, progression or subgoal may have disappeared since deletion.
+        // Handle this outside the transaction so earlier writes are rolled back.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+            return failure(409, 'REVISION_CONFLICT');
+        }
+        throw error;
     });
 }

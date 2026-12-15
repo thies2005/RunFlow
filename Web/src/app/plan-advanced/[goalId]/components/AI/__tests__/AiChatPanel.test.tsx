@@ -220,3 +220,20 @@ describe('AiChatPanel workout cards', () => {
         expect(screen.getByRole('button', { name: 'Apply All (2)' })).toBeEnabled();
     });
 });
+
+it('preserves the draft and textarea while minimized', () => {
+    const client = new QueryClient();
+    const panel = (isOpen: boolean) => (
+        <QueryClientProvider client={client}>
+            <AiChatPanel goalId="goal-1" isOpen={isOpen} onClose={() => {}} />
+        </QueryClientProvider>
+    );
+    const { rerender } = render(panel(true));
+    const input = screen.getByPlaceholderText(/Ask or upload a calendar screenshot/);
+    fireEvent.change(input, { target: { value: 'Plan next week' } });
+    rerender(panel(false));
+    expect(input).not.toBeVisible();
+    rerender(panel(true));
+    expect(screen.getByPlaceholderText(/Ask or upload a calendar screenshot/)).toBe(input);
+    expect(input).toHaveValue('Plan next week');
+});

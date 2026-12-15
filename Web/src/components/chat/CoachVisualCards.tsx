@@ -1,5 +1,6 @@
 'use client';
 
+import type { PlanChangeOperation } from '@/lib/plans/plan-change';
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
@@ -305,19 +306,22 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
     );
 }
 
+type PlanChangeState = { scheduledDate: string; targetDuration: number | null; targetDistance?: number | null };
+type PlanChangeContent = { customName?: string | null; workoutType?: string; description?: string };
+
 interface PlanChangeEntry {
+    action?: PlanChangeOperation['type'];
+    contentBefore?: PlanChangeContent;
+    contentAfter?: PlanChangeContent;
     workoutId: string;
-    before: { scheduledDate: string; targetDuration: number | null };
-    after: { scheduledDate: string; targetDuration: number | null };
+    before: PlanChangeState;
+    after: PlanChangeState;
 }
 
 interface PlanChangeProposalPayload {
     goalId: string;
     reason?: string;
-    operations: Array<
-        | { type: 'MOVE'; workoutId: string; scheduledDate: string }
-        | { type: 'REDUCE'; workoutId: string; targetDurationSeconds: number }
-    >;
+    operations: PlanChangeOperation[];
     basePlanRevision: number;
     proposalHash: string;
     changes: PlanChangeEntry[];
@@ -441,16 +445,11 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                 <div className="space-y-1 rounded bg-background-secondary/80 border border-line/70 p-2 font-mono text-[11px]">
                     {data.changes.map((c, idx) => {
                         if (!c?.before || !c?.after) return null;
-                        const changeExt = c as unknown as {
-                            action?: 'MOVE' | 'REDUCE' | 'ADD' | 'MODIFY' | 'DELETE';
-                            contentBefore?: { customName?: string | null; workoutType?: string; description?: string };
-                            contentAfter?: { customName?: string | null; workoutType?: string; description?: string };
-                        };
-                        const action = changeExt.action;
-                        const title = changeExt.contentAfter?.customName
-                            || changeExt.contentBefore?.customName
-                            || changeExt.contentAfter?.workoutType?.replace(/_/g, ' ')
-                            || changeExt.contentBefore?.workoutType?.replace(/_/g, ' ')
+                        const action = c.action;
+                        const title = c.contentAfter?.customName
+                            || c.contentBefore?.customName
+                            || c.contentAfter?.workoutType?.replace(/_/g, ' ')
+                            || c.contentBefore?.workoutType?.replace(/_/g, ' ')
                             || '';
                         const dateChanged = c.before.scheduledDate !== c.after.scheduledDate;
                         const durChanged = c.before.targetDuration !== c.after.targetDuration;
@@ -467,8 +466,8 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                             if (dateChanged) parts.push(`${c.before.scheduledDate} → ${c.after.scheduledDate}`);
                             if (distChanged && c.after.targetDistance != null) parts.push(`${(c.after.targetDistance / 1000).toFixed(1)} km`);
                             if (durChanged && c.after.targetDuration != null) parts.push(`${Math.round(c.after.targetDuration / 60)}m`);
-                            if (changeExt.contentAfter?.description && changeExt.contentAfter.description !== changeExt.contentBefore?.description) {
-                                parts.push(changeExt.contentAfter.description.slice(0, 60));
+                            if (c.contentAfter?.description && c.contentAfter.description !== c.contentBefore?.description) {
+                                parts.push(c.contentAfter.description.slice(0, 60));
                             }
                             if (parts.length === 0) parts.push(`Edit ${title || 'workout'} on ${c.after.scheduledDate}`);
                             else parts.unshift(`Edit ${title || 'workout'}:`);

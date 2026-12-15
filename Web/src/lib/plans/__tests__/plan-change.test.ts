@@ -1,4 +1,4 @@
-import type { Prisma } from '@/generated/prisma/client';
+import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/lib/db';
 import { applyPlanChange, previewPlanChange, undoPlanChange } from '../plan-change';
 
@@ -84,7 +84,7 @@ beforeEach(() => {
             ...originalWorkout(),
             ...data,
             id: (data.id as string) ?? `created-${workouts.length + 1}`,
-            revision: 1,
+            revision,
             isCompleted: false,
             scheduledDateLocal: new Date((data.scheduledDate as Date).toISOString().slice(0, 10)),
         };
@@ -303,4 +303,47 @@ test('supports ADD, MODIFY content, and DELETE with clean undo rollback', async 
     expect(workouts.find(w => w.customName === 'Threshold Cruise')).toBeUndefined();
     expect(workouts.find(w => w.id === 'w1')).toMatchObject({ customName: null, description: 'Intervals', targetHrZone: null });
     expect(workouts.find(w => w.id === 'unrelated')).toBeTruthy();
+});
+
+test('undo restores deleted workout metadata with a fresh trigger revision', async () => {
+    const fields = { order: 4, targetPowerWatts: 210, groupId: 'group', color: 'blue' };
+    Object.assign(workouts[0], fields);
+    await applyPlanChange(await applyInput([{ type: 'DELETE', workoutId: 'w1' }]));
+    const restoreRevision = revision;
+    expect(await undoPlanChange({ ...identity, receiptId: 'receipt' })).toMatchObject({ status: 200 });
+    expect(workouts.find(w => w.id === 'w1')).toMatchObject({ ...fields, revision: restoreRevision });
+});
+
+test('undo rejects a reused workout ID before reversing any writes', async () => {
+    await applyPlanChange(await applyInput([{ type: 'DELETE', workoutId: 'w1' }]));
+    workouts.push(originalWorkout());
+    expect(await undoPlanChange({ ...identity, receiptId: 'receipt' })).toMatchObject({
+        status: 409, error: 'REVISION_CONFLICT',
+    });
+    expect(db.workout.create).not.toHaveBeenCalled();
+});
+
+test.each([move, reduce])('rejects ambiguous MODIFY paired with $type', async operation => {
+    const operations = [operation, { type: 'MODIFY', workoutId: 'w1', notes: 'new notes' }];
+    expect(await previewPlanChange({ ...identity, operations })).toMatchObject({ status: 422 });
+});
+
+test('moves and clears structured steps on MODIFY and restores both on undo', async () => {
+    const operation = { ...move, type: 'MODIFY', workoutType: 'SWIM_DRILL', structuredSteps: null };
+    await applyPlanChange(await applyInput([operation]));
+    expect(workouts[0]).toMatchObject({ sport: 'SWIM', plannedTss: null, scheduledDate: new Date(move.scheduledDate) });
+    expect(db.workout.update.mock.calls[0][0].data.structuredSteps).toBe(Prisma.DbNull);
+    await undoPlanChange({ ...identity, receiptId: 'receipt' });
+    expect(workouts[0]).toMatchObject({ sport: 'RUN', plannedTss: 10, scheduledDate: originalDate, structuredSteps: originalTree });
+    expect(db.$queryRaw.mock.calls.filter(([sql]) => String(sql).includes('set_config'))).toHaveLength(2);
+});
+
+test('undo returns a conflict if a deleted workout reference disappeared', async () => {
+    await applyPlanChange(await applyInput([{ type: 'DELETE', workoutId: 'w1' }]));
+    db.workout.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+        'Missing progression', { code: 'P2003', clientVersion: 'test' },
+    ));
+    expect(await undoPlanChange({ ...identity, receiptId: 'receipt' })).toMatchObject({
+        status: 409, error: 'REVISION_CONFLICT',
+    });
 });

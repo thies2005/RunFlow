@@ -301,45 +301,45 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
                 required: ['goalId', 'operations'],
             },
         });
-    }
 
-    tools.push({
-        name: 'propose_new_plan',
-        description:
-            'Present a structured new training plan blueprint card while brainstorming a new race, season block, or training plan with the athlete. Use whenever the athlete asks to brainstorm, design, or start a new plan (even if they already have an active plan or have no plan yet). Does NOT overwrite any active plan—shows a visual blueprint card with a direct link to the Plan Generator.',
-        parameters: {
-            type: 'object',
-            properties: {
-                name: { type: 'string', description: 'Proposed plan name (e.g. "Autumn Half Marathon Sub-1:35")' },
-                sport: { type: 'string', enum: ['RUN', 'BIKE', 'TRIATHLON', 'SWIM', 'OTHER'], description: 'Primary sport' },
-                raceType: { type: 'string', description: 'Event or block type (e.g. HALF_MARATHON, MARATHON, TEN_K, FIVE_K, 70.3, BASE_BUILD)' },
-                raceDate: { type: 'string', description: 'Optional target race date YYYY-MM-DD' },
-                weeks: { type: 'number', description: 'Total plan duration in weeks (e.g. 12)' },
-                weeklyVolumeHint: { type: 'string', description: 'Target weekly volume/hours summary (e.g. "45-60 km/wk" or "8-10 hrs/wk")' },
-                method: { type: 'string', description: 'Recommended methodology (e.g. "80/20 Polarized", "Daniels 2Q", "Sweet Spot Base")' },
-                phases: {
-                    type: 'array',
-                    description: 'High-level phase breakdown',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            name: { type: 'string' },
-                            weeks: { type: 'number' },
-                            focus: { type: 'string' },
+        tools.push({
+            name: 'propose_new_plan',
+            description:
+                'Present a structured new training plan blueprint card while brainstorming a new race, season block, or training plan with the athlete. Use whenever the athlete asks to brainstorm, design, or start a new plan (even if they already have an active plan or have no plan yet). Does NOT overwrite any active plan—shows a visual blueprint card with a direct link to the Plan Generator.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    name: { type: 'string', description: 'Proposed plan name (e.g. "Autumn Half Marathon Sub-1:35")' },
+                    sport: { type: 'string', enum: ['RUN', 'BIKE', 'TRIATHLON', 'SWIM', 'OTHER'], description: 'Primary sport' },
+                    raceType: { type: 'string', description: 'Event or block type (e.g. HALF_MARATHON, MARATHON, TEN_K, FIVE_K, 70.3, BASE_BUILD)' },
+                    raceDate: { type: 'string', description: 'Optional target race date YYYY-MM-DD' },
+                    weeks: { type: 'number', description: 'Total plan duration in weeks (e.g. 12)' },
+                    weeklyVolumeHint: { type: 'string', description: 'Target weekly volume/hours summary (e.g. "45-60 km/wk" or "8-10 hrs/wk")' },
+                    method: { type: 'string', description: 'Recommended methodology (e.g. "80/20 Polarized", "Daniels 2Q", "Sweet Spot Base")' },
+                    phases: {
+                        type: 'array',
+                        description: 'High-level phase breakdown',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                name: { type: 'string' },
+                                weeks: { type: 'number' },
+                                focus: { type: 'string' },
+                            },
+                            required: ['name'],
                         },
-                        required: ['name'],
                     },
+                    sampleWeek: {
+                        type: 'array',
+                        description: 'Representative weekly template (up to 7 entries)',
+                        items: { type: 'string' },
+                    },
+                    rationale: { type: 'string', description: 'Why this structure fits the athlete\'s current fitness and goals' },
                 },
-                sampleWeek: {
-                    type: 'array',
-                    description: 'Representative weekly template (up to 7 entries)',
-                    items: { type: 'string' },
-                },
-                rationale: { type: 'string', description: 'Why this structure fits the athlete\'s current fitness and goals' },
+                required: ['name', 'sport', 'rationale'],
             },
-            required: ['name', 'sport', 'rationale'],
-        },
-    });
+        });
+    }
 
     return tools;
 }
@@ -1146,6 +1146,9 @@ export async function executeCoachTool(
         }
 
         case 'propose_new_plan': {
+            if (!settings.accessGoals || !settings.accessTrainingPlan) {
+                return { result: { error: 'Training plan access is disabled in AI Settings.' } };
+            }
             const name = clampString(typeof args.name === 'string' ? args.name : '', 120) || 'New Training Plan';
             const sport = typeof args.sport === 'string' ? args.sport.trim().toUpperCase() : 'RUN';
             const raceType = clampString(typeof args.raceType === 'string' ? args.raceType : '', 60) || undefined;

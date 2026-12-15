@@ -39,17 +39,9 @@ export function PlanKeyboardShortcuts({
 
     const handleKeyDown = useCallback(
         (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement | null;
-            const isInput = Boolean(
-                target && (
-                    target.tagName === 'INPUT' ||
-                    target.tagName === 'TEXTAREA' ||
-                    target.tagName === 'SELECT' ||
-                    target.isContentEditable
-                ),
-            );
-
-            if (isInput) return;
+            if (e.defaultPrevented || e.isComposing || e.altKey) return;
+            const target = e.target instanceof Element ? e.target : document.activeElement;
+            if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"]')) return;
 
             const isMod = e.ctrlKey || e.metaKey;
             const keyLower = e.key.toLowerCase();
@@ -66,9 +58,9 @@ export function PlanKeyboardShortcuts({
                 return;
             }
 
-            if (isMod && keyLower === 'c' && !e.altKey) {
-                const selectedText = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
-                if (selectedText && selectedText.trim().length > 0) return;
+            if (isMod && (keyLower === 'c' || keyLower === 'v') && window.getSelection()?.toString()) return;
+
+            if (isMod && keyLower === 'c' && !e.shiftKey) {
                 if (onCopy) {
                     e.preventDefault();
                     onCopy();
@@ -76,7 +68,7 @@ export function PlanKeyboardShortcuts({
                 return;
             }
 
-            if (isMod && keyLower === 'v' && !e.altKey) {
+            if (isMod && keyLower === 'v') {
                 if (onPaste) {
                     e.preventDefault();
                     onPaste(e.shiftKey);
@@ -84,13 +76,13 @@ export function PlanKeyboardShortcuts({
                 return;
             }
 
-            if (!isMod && !e.altKey && e.key === '[' && onToggleCalendar) {
+            if (!isMod && e.key === '[' && onToggleCalendar) {
                 e.preventDefault();
                 onToggleCalendar();
                 return;
             }
 
-            if (!isMod && !e.altKey && e.key === ']' && onToggleChat) {
+            if (!isMod && e.key === ']' && onToggleChat) {
                 e.preventDefault();
                 onToggleChat();
                 return;

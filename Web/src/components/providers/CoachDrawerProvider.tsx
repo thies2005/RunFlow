@@ -2,18 +2,21 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { X, Sparkles, Minus, Maximize2 } from 'lucide-react';
-import { AiChat } from '@/components/AiChat';
+import AiChat from '@/components/AiChat';
 
 export interface CoachDrawerRequest {
     activityId?: string;
     initialPrompt?: string;
+    prompt?: string;
+    contextType?: string;
+    autoSend?: boolean;
     title?: string;
 }
 
 interface CoachDrawerContextValue {
     isOpen: boolean;
     isMinimized: boolean;
-    openCoach: (req?: CoachDrawerRequest) => void;
+    openCoach: (_req?: CoachDrawerRequest) => void;
     closeCoach: () => void;
     minimizeCoach: () => void;
     restoreCoach: () => void;
@@ -39,7 +42,7 @@ export function CoachDrawerProvider({ children }: { children: React.ReactNode })
     const [requestNonce, setRequestNonce] = useState(0);
 
     const openCoach = useCallback((req?: CoachDrawerRequest) => {
-        if (req && (req.activityId !== undefined || req.initialPrompt !== undefined || req.title !== undefined)) {
+        if (req && Object.keys(req).length > 0) {
             setRequest(req);
             setRequestNonce((n) => n + 1);
         }
@@ -49,6 +52,7 @@ export function CoachDrawerProvider({ children }: { children: React.ReactNode })
 
     const closeCoach = useCallback(() => {
         setIsOpen(false);
+        setRequest({});
         setIsMinimized(false);
     }, []);
 
@@ -65,7 +69,7 @@ export function CoachDrawerProvider({ children }: { children: React.ReactNode })
     useEffect(() => {
         if (!isOpen || isMinimized) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') closeCoach();
+            if (!e.defaultPrevented && !e.isComposing && e.key === 'Escape') closeCoach();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
@@ -105,6 +109,7 @@ export function CoachDrawerProvider({ children }: { children: React.ReactNode })
                     {/* Slide-over drawer kept mounted when minimized so chat & streaming state persist */}
                     <div
                         className={expanded ? 'fixed inset-0 z-50 flex justify-end pointer-events-none' : 'hidden'}
+                        hidden={!expanded}
                         role="dialog"
                         aria-modal="true"
                         aria-label={request.title || 'AI Coach'}
@@ -157,8 +162,10 @@ export function CoachDrawerProvider({ children }: { children: React.ReactNode })
                                 <AiChat
                                     key={requestNonce}
                                     activityId={request.activityId}
-                                    initialPrompt={request.initialPrompt}
-                                    embedded={true}
+                                    initialPrompt={request.initialPrompt ?? request.prompt}
+                                    contextType={request.contextType}
+                                    autoSend={request.autoSend}
+                                    mode="drawer"
                                 />
                             </div>
                         </div>

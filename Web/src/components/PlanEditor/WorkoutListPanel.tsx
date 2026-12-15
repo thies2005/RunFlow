@@ -51,8 +51,8 @@ interface WorkoutListPanelProps {
     copiedWeekStart?: string | null;
     onCopyWeek?: (weekStartIso: string) => void;
     focusedDayIso?: string | null;
-    onFocusDay?: (dayIso: string, weekStartIso: string) => void;
-    onFocusWeek?: (weekStartIso: string) => void;
+    onFocusDay?: (_dayIso: string, _weekStartIso: string) => void;
+    onFocusWeek?: (_weekStartIso: string) => void;
 }
 
 // ---------------------------------------------------------------------------

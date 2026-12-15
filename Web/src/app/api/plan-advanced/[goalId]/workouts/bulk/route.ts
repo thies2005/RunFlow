@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { isConcurrentWrite, lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
-import { WorkoutType as WT, PlanPhase, type Prisma } from '@/generated/prisma/client';
+import { WorkoutType as WT, PlanPhase, Prisma } from '@/generated/prisma/client';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { aiWorkoutActionSchema, MAX_AI_WORKOUT_ACTIONS } from '@/lib/plans/ai-workout-action';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';

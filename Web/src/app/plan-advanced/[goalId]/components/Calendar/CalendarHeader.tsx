@@ -15,6 +15,7 @@ export function CalendarHeader({ month, onPrevMonth, onNextMonth }: CalendarHead
             <button
                 type="button"
                 onClick={onPrevMonth}
+                aria-label="Previous month"
                 className="p-1 rounded hover:bg-background-tertiary text-foreground-secondary hover:text-foreground transition-colors"
             >
                 <ChevronLeft className="w-4 h-4" />
@@ -25,6 +26,7 @@ export function CalendarHeader({ month, onPrevMonth, onNextMonth }: CalendarHead
             <button
                 type="button"
                 onClick={onNextMonth}
+                aria-label="Next month"
                 className="p-1 rounded hover:bg-background-tertiary text-foreground-secondary hover:text-foreground transition-colors"
             >
                 <ChevronRight className="w-4 h-4" />

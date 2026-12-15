@@ -66,6 +66,35 @@ describe('aiWorkoutActionSchema', () => {
     ])('rejects %s', (_case, action) => {
         expect(aiWorkoutActionSchema.safeParse(action).success).toBe(false);
     });
+
+    it('accepts pace bounds, HR zone, and bare-array structuredSteps normalized to v2', () => {
+        const parsed = aiWorkoutActionSchema.parse({
+            action: 'modify',
+            workoutId: 'w-1',
+            targetPaceMin: '250',
+            targetPaceMax: 265,
+            targetHrZone: '4',
+            structuredSteps: [
+                { kind: 'warmup', duration: { type: 'time', seconds: 600 } },
+                { kind: 'work', duration: { type: 'distance', meters: 4000 } },
+            ],
+        });
+        expect(parsed).toMatchObject({
+            action: 'modify',
+            workoutId: 'w-1',
+            targetPaceMin: 250,
+            targetPaceMax: 265,
+            targetHrZone: 4,
+            structuredSteps: {
+                version: 2,
+                source: 'editor',
+                steps: [
+                    { kind: 'warmup', duration: { type: 'time', seconds: 600 } },
+                    { kind: 'work', duration: { type: 'distance', meters: 4000 } },
+                ],
+            },
+        });
+    });
 });
 
 describe('splitWorkoutActions', () => {

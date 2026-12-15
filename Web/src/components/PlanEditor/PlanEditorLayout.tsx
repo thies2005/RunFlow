@@ -13,7 +13,8 @@ import { InfiniteScroll } from '@/app/plan-advanced/[goalId]/components/Shared/I
 import { WorkoutDetailPanel, type Workout } from './WorkoutDetailPanel';
 import { WorkoutListPanel, type WeekData } from './WorkoutListPanel';
 import { MassEditToolbar } from '@/app/plan-advanced/[goalId]/components/MassEdit/MassEditToolbar';
-import { SelectionProvider } from '@/app/plan-advanced/[goalId]/components/MassEdit/SelectionOverlay';
+import { SelectionProvider, useSelection } from '@/app/plan-advanced/[goalId]/components/MassEdit/SelectionOverlay';
+import { Calendar, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { PlanKeyboardShortcuts } from '@/app/plan-advanced/[goalId]/components/Shared/PlanKeyboardShortcuts';
 import { EventsPanel } from '@/app/plan-advanced/[goalId]/components/MultiGoal/EventsPanel';
 import { GoalTimeline } from './GoalTimeline';
@@ -24,7 +25,7 @@ import { useIsPremium } from '@/app/plan-advanced/[goalId]/hooks/useIsPremium';
 import { GuidedTipCard } from '@/app/plan-advanced/[goalId]/components/AI/GuidedTipCard';
 import { GuidedWeekSuggest } from '@/app/plan-advanced/[goalId]/components/AI/GuidedWeekSuggest';
 import { AiSuggestionCard } from '@/app/plan-advanced/[goalId]/components/AI/AiSuggestionCard';
-import { startOfWeek, addDays, endOfDay, format, differenceInCalendarWeeks } from 'date-fns';
+import { startOfWeek, addDays, endOfDay, format, differenceInCalendarWeeks, differenceInCalendarDays } from 'date-fns';
 import { estimateWorkoutTssWithFallback } from '@/lib/metrics/plannedTss';
 import type { PlanPhase } from '@/app/plan-advanced/[goalId]/components/Editor/PhaseSelector';
 import type { Goal } from '@/app/plan-advanced/[goalId]/components/Progression/types';
@@ -157,8 +158,30 @@ function EditorContent({
     const [zwoImportOpen, setZwoImportOpen] = useState(false);
     const [csvExportOpen, setCsvExportOpen] = useState(false);
     const [copiedWeekStart, setCopiedWeekStart] = useState<string | null>(null);
+    const [calendarCollapsed, setCalendarCollapsed] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        return window.localStorage.getItem('runflow:planEditor:calendarCollapsed') === 'true';
+    });
+    const [focusedDayIso, setFocusedDayIso] = useState<string | null>(null);
+    const [focusedWeekStart, setFocusedWeekStart] = useState<string | null>(null);
+    const [clipboard, setClipboard] = useState<
+        | { kind: 'workouts'; workouts: Workout[]; anchorDateIso: string }
+        | { kind: 'week'; weekStartIso: string; weekNumber?: number }
+        | null
+    >(null);
+    const { selectedIds } = useSelection();
     const [currentPhaseBlocks, setCurrentPhaseBlocks] = useState<PhaseBlock[]>(phaseBlocks);
     const mainScrollRef = useRef<HTMLDivElement>(null);
+
+    const toggleCalendarCollapsed = useCallback(() => {
+        setCalendarCollapsed((prev) => {
+            const next = !prev;
+            if (typeof window !== 'undefined') {
+                window.localStorage.setItem('runflow:planEditor:calendarCollapsed', String(next));
+            }
+            return next;
+        });
+    }, []);
 
     useEffect(() => {
         if (phaseBlocks && phaseBlocks.length > 0) {
@@ -219,6 +242,8 @@ function EditorContent({
     const handleDayClick = useCallback((date: Date) => {
         const monday = startOfWeek(date, { weekStartsOn: 1 });
         const weekKey = format(monday, 'yyyy-MM-dd');
+        setFocusedDayIso(format(date, 'yyyy-MM-dd'));
+        setFocusedWeekStart(weekKey);
         const el = document.getElementById(`week-${weekKey}`);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, []);
@@ -343,6 +368,15 @@ function EditorContent({
         [weeks, dismissedAiSuggestions]
     );
 
+    const handleCopyWeekShortcut = useCallback(
+        (weekStartIso: string) => {
+            setCopiedWeekStart(weekStartIso);
+            const wk = weeks.find((w) => format(w.weekStart, 'yyyy-MM-dd') === weekStartIso);
+            setClipboard({ kind: 'week', weekStartIso, weekNumber: wk?.weekNumber });
+        },
+        [weeks],
+    );
+
     const renderWeek = useCallback(
         (week: WeekData, index: number) => {
             const weekKey = format(week.weekStart, 'yyyy-MM-dd');
@@ -390,7 +424,13 @@ function EditorContent({
                         onWorkoutClick={handleWorkoutClick}
                         onPhaseChange={handlePhaseChange}
                         copiedWeekStart={copiedWeekStart}
-                        onCopyWeek={setCopiedWeekStart}
+                        onCopyWeek={handleCopyWeekShortcut}
+                        focusedDayIso={focusedDayIso}
+                        onFocusDay={(dayIso, weekStartIso) => {
+                            setFocusedDayIso(dayIso);
+                            setFocusedWeekStart(weekStartIso);
+                        }}
+                        onFocusWeek={(weekStartIso) => setFocusedWeekStart(weekStartIso)}
                     />
 
                     {isAiAssisted &&
@@ -423,12 +463,140 @@ function EditorContent({
             handlePhaseChange,
             currentVdot,
             copiedWeekStart,
+            focusedDayIso,
+            handleCopyWeekShortcut,
         ]
     );
 
     const handleOperationComplete = useCallback(() => {
         queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
     }, [goalId, queryClient]);
+
+    const handleKeyboardCopy = useCallback(() => {
+        const picked = selectedIds.size > 0
+            ? workouts.filter((w) => selectedIds.has(w.id))
+            : selectedWorkout
+                ? [selectedWorkout]
+                : [];
+
+        if (picked.length > 0) {
+            const sorted = [...picked].sort((a, b) =>
+                String(a.scheduledDate).localeCompare(String(b.scheduledDate)),
+            );
+            const anchorDateIso = format(calendarDate(sorted[0].scheduledDate), 'yyyy-MM-dd');
+            setClipboard({ kind: 'workouts', workouts: sorted, anchorDateIso });
+            toast.success(
+                `Copied ${sorted.length} workout${sorted.length === 1 ? '' : 's'} — hover a day and press Ctrl+V to paste`,
+            );
+            return;
+        }
+
+        if (focusedWeekStart) {
+            handleCopyWeekShortcut(focusedWeekStart);
+            const wk = weeks.find((w) => format(w.weekStart, 'yyyy-MM-dd') === focusedWeekStart);
+            toast.success(
+                `Copied ${wk ? `Week ${wk.weekNumber}` : focusedWeekStart} — press Ctrl+V to merge (Ctrl+Shift+V to replace)`,
+            );
+            return;
+        }
+
+        toast.info('Select a workout or hover a week first, then press Ctrl+C');
+    }, [selectedIds, workouts, selectedWorkout, focusedWeekStart, handleCopyWeekShortcut, weeks]);
+
+    const handleKeyboardPaste = useCallback(
+        async (overwrite: boolean) => {
+            if (!clipboard) {
+                toast.info('Nothing copied yet — press Ctrl+C on a workout or week first');
+                return;
+            }
+            if (clipboard.kind === 'workouts') {
+                const targetIso = focusedDayIso || focusedWeekStart;
+                if (!targetIso) {
+                    toast.info('Hover or click a day to paste workouts there');
+                    return;
+                }
+                const anchor = calendarDate(clipboard.anchorDateIso);
+                const target = calendarDate(targetIso);
+                const payload = clipboard.workouts.map((w) => {
+                    const offset = differenceInCalendarDays(calendarDate(w.scheduledDate), anchor);
+                    const scheduledDate = format(addDays(target, offset), 'yyyy-MM-dd');
+                    return {
+                        action: 'add' as const,
+                        scheduledDate,
+                        workoutType: w.workoutType,
+                        customName: w.customName ?? undefined,
+                        description: w.description || undefined,
+                        notes: w.notes ?? undefined,
+                        phase: w.phase || undefined,
+                        targetDistance: w.targetDistance ?? undefined,
+                        targetDuration: w.targetDuration ?? undefined,
+                        targetFtpPercent: (w as unknown as { targetFtpPercent?: number | null }).targetFtpPercent ?? undefined,
+                        targetHrZone: (w as unknown as { targetHrZone?: number | null }).targetHrZone ?? undefined,
+                        structuredSteps: (w as unknown as { structuredSteps?: unknown }).structuredSteps ?? undefined,
+                    };
+                });
+                try {
+                    const res = await fetch(`/api/plan-advanced/${encodeURIComponent(goalId)}/workouts/bulk`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ workouts: payload }),
+                    });
+                    if (!res.ok) {
+                        const err = await res.json().catch(() => null);
+                        throw new Error(err?.error || 'Paste failed');
+                    }
+                    queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
+                    queryClient.invalidateQueries({ queryKey: ['plan'] });
+                    toast.success(`Pasted ${payload.length} workout${payload.length === 1 ? '' : 's'} onto ${targetIso}`);
+                } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Failed to paste workouts');
+                }
+                return;
+            }
+
+            if (clipboard.kind === 'week') {
+                const targetWeekStart = focusedWeekStart;
+                if (!targetWeekStart) {
+                    toast.info('Hover a target week and press Ctrl+V to paste');
+                    return;
+                }
+                if (targetWeekStart === clipboard.weekStartIso) {
+                    toast.info('Hover a different week to paste into');
+                    return;
+                }
+                try {
+                    const res = await fetch(`/api/plan-advanced/${encodeURIComponent(goalId)}/copy-week`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            sourceWeekStart: clipboard.weekStartIso,
+                            targetWeekStart,
+                            scaleFactor: 1,
+                            overwrite,
+                        }),
+                    });
+                    if (!res.ok) {
+                        const err = await res.json().catch(() => null);
+                        throw new Error(err?.error || 'Paste week failed');
+                    }
+                    queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
+                    queryClient.invalidateQueries({ queryKey: ['plan'] });
+                    toast.success(`Week pasted (${overwrite ? 'replaced' : 'merged'})`);
+                } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Failed to paste week');
+                }
+            }
+        },
+        [clipboard, focusedDayIso, focusedWeekStart, goalId, queryClient],
+    );
+
+    const clipboardLabel = useMemo(() => {
+        if (!clipboard) return null;
+        if (clipboard.kind === 'workouts') {
+            return `Copied: ${clipboard.workouts.length} workout${clipboard.workouts.length === 1 ? '' : 's'}`;
+        }
+        return `Copied: ${clipboard.weekNumber ? `Week ${clipboard.weekNumber}` : clipboard.weekStartIso}`;
+    }, [clipboard]);
 
     const handleAddSubGoal = useCallback(() => {
         setAddSubGoalOpen(true);
@@ -586,6 +754,11 @@ function EditorContent({
                 raceDate={raceDate}
                 currentVdot={currentVdot}
                 workouts={workouts}
+                clipboardLabel={clipboardLabel}
+                onClearClipboard={() => {
+                    setClipboard(null);
+                    setCopiedWeekStart(null);
+                }}
             />
 
             <EventsPanel
@@ -615,9 +788,53 @@ function EditorContent({
             <div className="flex-1 flex overflow-hidden relative min-h-0">
                 {viewMode === 'calendar' ? (
                     <>
-                        <div className={`${calendarOpen ? 'block absolute z-20 top-10 left-0 shadow-xl bg-background-secondary' : 'hidden'} md:static md:block md:shadow-none w-64 border-r border-glass-border overflow-y-auto shrink-0`}>
-                                <MiniCalendar workouts={workouts} raceDate={raceDate} onDayClick={handleDayClick} />
+                        {calendarCollapsed && (
+                            <div className="hidden md:flex w-10 border-r border-glass-border bg-background-secondary/80 flex-col items-center py-2.5 gap-3 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={toggleCalendarCollapsed}
+                                    aria-label="Expand Mini Calendar"
+                                    title="Expand Mini Calendar ([)"
+                                    className="p-1.5 rounded-md text-foreground-secondary hover:text-foreground hover:bg-background-tertiary transition-colors"
+                                >
+                                    <PanelLeftOpen className="w-4 h-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={toggleCalendarCollapsed}
+                                    className="flex flex-col items-center gap-1.5 text-[10px] font-medium text-foreground-muted hover:text-foreground transition-colors"
+                                    title="Reopen Mini Calendar"
+                                >
+                                    <Calendar className="w-3.5 h-3.5 text-accent-blue" />
+                                    <span className="[writing-mode:vertical-rl] rotate-180 tracking-wider uppercase">
+                                        Calendar
+                                    </span>
+                                </button>
                             </div>
+                        )}
+                        <div className={`${calendarOpen ? 'block absolute z-20 top-10 left-0 shadow-xl bg-background-secondary' : 'hidden'} ${calendarCollapsed ? 'md:hidden' : 'md:static md:flex md:flex-col md:shadow-none'} w-64 border-r border-glass-border overflow-y-auto shrink-0`}>
+                            <div className="hidden md:flex items-center justify-between px-3 h-9 border-b border-glass-border shrink-0">
+                                <span className="text-[11px] font-semibold text-foreground-secondary flex items-center gap-1.5">
+                                    <Calendar className="w-3.5 h-3.5 text-accent-blue" />
+                                    Calendar
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={toggleCalendarCollapsed}
+                                    aria-label="Minimize Mini Calendar"
+                                    title="Minimize Mini Calendar ([)"
+                                    className="p-1 rounded text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
+                                >
+                                    <PanelLeftClose className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
+                            <MiniCalendar
+                                workouts={workouts}
+                                raceDate={raceDate}
+                                selectedDate={focusedDayIso ? calendarDate(focusedDayIso) : null}
+                                onDayClick={handleDayClick}
+                            />
+                        </div>
 
                         <div className="flex-1 min-w-0 overflow-y-auto py-3" ref={mainScrollRef}>
                             <button type="button" className="md:hidden mx-4 mb-2 rounded border border-glass-border px-3 py-2 text-sm" aria-expanded={calendarOpen} onClick={() => setCalendarOpen(!calendarOpen)}>{calendarOpen ? 'Hide calendar' : 'Show calendar'}</button>
@@ -654,7 +871,18 @@ function EditorContent({
 
                 {isPremium && (
                     <Suspense fallback={null}>
-                        <AiChatPanel goalId={goalId} isOpen={chatOpen} onClose={() => setChatOpen(false)} />
+                        <AiChatPanel
+                            goalId={goalId}
+                            isOpen={chatOpen}
+                            onClose={() => setChatOpen(false)}
+                            onExpand={() => setChatOpen(true)}
+                            selectedWorkout={selectedWorkout ? {
+                                id: selectedWorkout.id,
+                                customName: selectedWorkout.customName,
+                                workoutType: selectedWorkout.workoutType,
+                                scheduledDate: String(selectedWorkout.scheduledDate),
+                            } : null}
+                        />
                     </Suspense>
                 )}
 
@@ -692,7 +920,15 @@ function EditorContent({
                 />
             )}
 
-            <PlanKeyboardShortcuts goalId={goalId} workouts={workouts} onClosePanel={handleClosePanel} />
+            <PlanKeyboardShortcuts
+                goalId={goalId}
+                workouts={workouts}
+                onClosePanel={handleClosePanel}
+                onCopy={handleKeyboardCopy}
+                onPaste={handleKeyboardPaste}
+                onToggleCalendar={toggleCalendarCollapsed}
+                onToggleChat={isPremium ? () => setChatOpen((prev) => !prev) : undefined}
+            />
 
             <Suspense fallback={null}>
                 <CsvImportDialog

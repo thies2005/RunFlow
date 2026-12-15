@@ -7,6 +7,7 @@ import com.runflow2.app.data.db.ActivityEntity
 import com.runflow2.app.data.db.AppDatabase
 import com.runflow2.app.data.db.GoalEntity
 import com.runflow2.app.data.db.ProfileEntity
+import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.repo.RunFlowRepository
@@ -161,5 +162,120 @@ class LocalCoachContextBuilderTest {
         val localFocusPrompt = LocalCoachContextBuilder.buildSystemPrompt(repo, focusActivityId = "local-act")
         assertTrue(localFocusPrompt.contains("## Focused Activity"))
         assertTrue(localFocusPrompt.contains("8.00 km"))
+    }
+
+    @Test
+    fun `buildSystemPrompt resolves explicit focusGoalId focusWorkoutId and rejects demo goals`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val today = java.time.LocalDate.now()
+        db.goalDao().upsert(
+            GoalEntity(
+                id = "goal-active",
+                name = "Active 10K",
+                raceType = "TEN_K",
+                raceDate = now + 60L * 86_400_000L,
+                raceDateLocal = today.plusDays(60).toString(),
+                targetTimeSec = 2500,
+                weeklyKmGoal = 45.0,
+                planWeeks = 10,
+                runsPerWeek = 4,
+                strengthPerWeek = 1,
+                longRunDay = 7,
+                workoutDay = 3,
+                restDays = "1",
+                taperWeeks = 1,
+                vdotAtCreation = 48.0,
+                isActive = true,
+                createdAt = now,
+                isDemo = false,
+            ),
+        )
+        db.goalDao().upsert(
+            GoalEntity(
+                id = "goal-secondary",
+                name = "Secondary Half Plan",
+                raceType = "HALF_MARATHON",
+                raceDate = now + 120L * 86_400_000L,
+                raceDateLocal = today.plusDays(120).toString(),
+                targetTimeSec = 5400,
+                weeklyKmGoal = 55.0,
+                planWeeks = 12,
+                runsPerWeek = 5,
+                strengthPerWeek = 1,
+                longRunDay = 7,
+                workoutDay = 2,
+                restDays = "5",
+                taperWeeks = 2,
+                vdotAtCreation = 50.0,
+                isActive = false,
+                createdAt = now - 1000L,
+                isDemo = false,
+            ),
+        )
+        db.goalDao().upsert(
+            GoalEntity(
+                id = "goal-demo",
+                name = "Demo Marathon",
+                raceType = "MARATHON",
+                raceDate = now + 90L * 86_400_000L,
+                raceDateLocal = today.plusDays(90).toString(),
+                targetTimeSec = 12000,
+                weeklyKmGoal = 40.0,
+                planWeeks = 12,
+                runsPerWeek = 4,
+                strengthPerWeek = 0,
+                longRunDay = 7,
+                workoutDay = 3,
+                restDays = "1",
+                taperWeeks = 2,
+                vdotAtCreation = 42.0,
+                isActive = false,
+                createdAt = now - 2000L,
+                isDemo = true,
+            ),
+        )
+        db.workoutDao().upsert(
+            WorkoutEntity(
+                id = "wk-focus",
+                goalId = "goal-secondary",
+                scheduledDate = now + 2L * 86_400_000L,
+                scheduledDateLocal = today.plusDays(2).toString(),
+                workoutType = "TEMPO",
+                phase = "BUILD",
+                description = "2x15m threshold",
+                customName = "Cruise Threshold",
+                targetDistanceKm = 12.0,
+                targetPaceSecPerKm = 255,
+                targetDurationSec = 3100,
+                targetHrZone = 4,
+                targetPaceMinSecPerKm = 250.0,
+                targetPaceMaxSecPerKm = 260.0,
+                structuredStepsJson = """{"version":2,"source":"editor","steps":[{"kind":"warmup","duration":{"type":"time","seconds":600}}]}""",
+                isDemo = false,
+            ),
+        )
+
+        val studioPrompt = LocalCoachContextBuilder.buildSystemPrompt(
+            repository = repo,
+            focusGoalId = "goal-secondary",
+            focusWorkoutId = "wk-focus",
+            planStudioMode = true,
+        )
+        assertTrue(studioPrompt.contains("Plan Studio Coach"))
+        assertTrue(studioPrompt.contains("max 40 operations"))
+        assertTrue(studioPrompt.contains("Secondary Half Plan"))
+        assertFalse(studioPrompt.contains("Active 10K"))
+        assertTrue(studioPrompt.contains("## Focused Workout (Edit Target)"))
+        assertTrue(studioPrompt.contains("wk-focus"))
+        assertTrue(studioPrompt.contains("Cruise Threshold"))
+        assertTrue(studioPrompt.contains("2x15m threshold"))
+
+        val demoFocusPrompt = LocalCoachContextBuilder.buildSystemPrompt(
+            repository = repo,
+            focusGoalId = "goal-demo",
+            planStudioMode = true,
+        )
+        assertFalse(demoFocusPrompt.contains("Demo Marathon"))
+        assertFalse(demoFocusPrompt.contains("Active 10K"))
     }
 }

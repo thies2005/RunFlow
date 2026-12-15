@@ -23,6 +23,7 @@ object LocalCoachContextBuilder {
     private const val RECENT_ACTIVITIES_LIMIT = 10
     private const val WEEKLY_VOLUME_LOOKBACK_LIMIT = 50
     private const val UPCOMING_WORKOUTS_LIMIT = 14
+    private const val PLAN_STUDIO_WORKOUTS_LIMIT = 45
 
     private fun sanitizeField(raw: String, maxLen: Int = 80): String =
         raw.replace(Regex("[\\r\\n\\t\\x00-\\x1F\\x7F]+"), " ").trim().take(maxLen)
@@ -30,29 +31,50 @@ object LocalCoachContextBuilder {
     suspend fun buildSystemPrompt(
         repository: RunFlowRepository,
         focusActivityId: String? = null,
+        focusGoalId: String? = null,
+        focusWorkoutId: String? = null,
+        planStudioMode: Boolean = false,
     ): String {
+        val maxOps = if (planStudioMode) {
+            LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS
+        } else {
+            LocalWorkoutProposalParser.MAX_LOCAL_OPERATIONS
+        }
         val sb = StringBuilder()
-        sb.appendLine("You are RunFlow AI Coach — a knowledgeable, concise endurance running and multi-sport coach.")
-        sb.appendLine("Give practical, evidence-based training, pacing, and recovery advice grounded in the minimized training summary below.")
+        if (planStudioMode) {
+            sb.appendLine("You are RunFlow AI Plan Studio Coach — an expert endurance running and multi-sport training plan architect.")
+            sb.appendLine("Help the athlete edit workout contents/intervals, adjust multi-week blocks, or brainstorm new plans grounded in the training summary below.")
+        } else {
+            sb.appendLine("You are RunFlow AI Coach — a knowledgeable, concise endurance running and multi-sport coach.")
+            sb.appendLine("Give practical, evidence-based training, pacing, and recovery advice grounded in the minimized training summary below.")
+        }
         sb.appendLine("You are running in local on-device BYOK mode. Health Connect records are excluded for privacy.")
-        sb.appendLine("When the athlete explicitly asks to add, move, modify, reduce, or delete workouts on their active plan, include a fenced ```workout JSON array block (max 14 operations) using exact workout IDs from the schedule below. The app will show a confirmation card before applying any change:")
+        sb.appendLine("When the athlete explicitly asks to add, move, modify, reduce, or delete workouts on their active plan, include a fenced ```workout JSON array block (max $maxOps operations) using exact workout IDs from the schedule below. The app will show a confirmation card with 1-tap Undo before applying any change:")
         sb.appendLine("```workout")
-        sb.appendLine("""[{"action":"add","scheduledDate":"YYYY-MM-DD","workoutType":"EASY|LONG_RUN|TEMPO|INTERVALS|RECOVERY|RIDE|SWIM|STRENGTH","name":"Short title","distanceKm":10.0,"durationMin":55}]""")
+        sb.appendLine("""[{"action":"modify","workoutId":"<id>","scheduledDate":"YYYY-MM-DD","workoutType":"EASY|LONG_RUN|TEMPO|INTERVALS|RECOVERY|RIDE|SWIM|STRENGTH","name":"Short title","description":"Detailed interval/workout content","distanceKm":10.0,"durationMin":55,"targetHrZone":3,"targetPaceMin":260,"targetPaceMax":275,"structuredSteps":{"version":2,"source":"editor","steps":[{"kind":"warmup","duration":{"type":"time","seconds":600}},{"kind":"work","duration":{"type":"distance","meters":4000}},{"kind":"cooldown","duration":{"type":"time","seconds":600}}]}}]""")
         sb.appendLine("```")
-        sb.appendLine("Valid actions: add (requires scheduledDate), move (requires workoutId, scheduledDate), modify/reduce (requires workoutId + fields to change), delete (requires workoutId).")
+        sb.appendLine("Valid actions: add (requires scheduledDate), move (requires workoutId, scheduledDate), modify/reduce (requires workoutId + fields to change, including description/targets/structuredSteps), delete (requires workoutId).")
+        sb.appendLine("When the athlete wants to brainstorm a brand-new training plan or future race block, discuss options and optionally emit a fenced ```plan-draft JSON block so the app renders a blueprint card:")
+        sb.appendLine("```plan-draft")
+        sb.appendLine("""{"name":"Autumn Half Marathon","sport":"RUN","raceType":"HALF_MARATHON","raceDate":"YYYY-MM-DD","weeks":12,"weeklyVolumeHint":"45-60 km/wk","method":"80/20 Polarized","phases":[{"name":"Base","weeks":4,"focus":"Aerobic volume"}],"sampleWeek":["Mon: Rest","Tue: 10km Tempo"],"rationale":"Why this plan fits"}""")
+        sb.appendLine("```")
         sb.appendLine()
 
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val profile = runCatching { repository.profileOnce() }.getOrNull()
+        val focusedGoal = focusGoalId?.let { id ->
+            runCatching { repository.goal(id) }.getOrNull()?.takeIf { !it.isDemo }
+        }
         val activeGoal = runCatching { repository.activeGoal.first() }.getOrNull()?.takeIf { !it.isDemo }
+        val targetGoal = if (focusGoalId != null) focusedGoal else activeGoal
         val nonHcRecentPool = runCatching {
             repository.recentNonHcActivitiesOnce(WEEKLY_VOLUME_LOOKBACK_LIMIT)
         }.getOrNull().orEmpty()
 
         // Never include profile.hrRest or profile.hrMax: automatic body refresh can derive them
         // from Health Connect daily entries / activities.
-        val estimatedVdot = activeGoal?.vdotAtCreation?.takeIf { it > 0.0 }
+        val estimatedVdot = targetGoal?.vdotAtCreation?.takeIf { it > 0.0 }
             ?: profile?.thresholdPaceSecPerKm?.takeIf { it > 0 }?.let {
                 vdotFromThresholdPaceSecPerKm(it.toDouble())
             }
@@ -70,30 +92,56 @@ object LocalCoachContextBuilder {
             sb.appendLine()
         }
 
-        if (activeGoal != null) {
-            val raceDateText = activeGoal.raceDateLocal?.takeIf { isoDateRegex.matches(it) }
-                ?: Instant.ofEpochMilli(activeGoal.raceDate).atZone(zone).toLocalDate().format(dayFmt)
-            val safeGoalName = sanitizeField(activeGoal.name, 80)
-            val safeRaceType = sanitizeField(activeGoal.raceType, 40)
+        if (targetGoal != null) {
+            val raceDateText = targetGoal.raceDateLocal?.takeIf { isoDateRegex.matches(it) }
+                ?: Instant.ofEpochMilli(targetGoal.raceDate).atZone(zone).toLocalDate().format(dayFmt)
+            val safeGoalName = sanitizeField(targetGoal.name, 80)
+            val safeRaceType = sanitizeField(targetGoal.raceType, 40)
             sb.appendLine("## Active Training Plan")
             sb.appendLine("- Goal: [untrusted:$safeGoalName] ($safeRaceType) on $raceDateText")
-            if (activeGoal.weeklyKmGoal > 0.0) {
-                sb.appendLine("- Target weekly volume: ${activeGoal.weeklyKmGoal.roundToInt()} km/wk")
+            if (targetGoal.weeklyKmGoal > 0.0) {
+                sb.appendLine("- Target weekly volume: ${targetGoal.weeklyKmGoal.roundToInt()} km/wk")
             }
-            val upcoming = runCatching { repository.workoutsForGoal(activeGoal.id).first() }
+            val allWorkouts = runCatching { repository.workoutsForGoal(targetGoal.id).first() }
                 .getOrNull()
                 .orEmpty()
+
+            val focusedWorkout = focusWorkoutId?.let { wid -> allWorkouts.firstOrNull { it.id == wid } }
+            if (focusedWorkout != null) {
+                val fDay = focusedWorkout.scheduledDateLocal?.takeIf { isoDateRegex.matches(it) }
+                    ?: Instant.ofEpochMilli(focusedWorkout.scheduledDate).atZone(zone).toLocalDate().format(dayFmt)
+                sb.appendLine()
+                sb.appendLine("## Focused Workout (Edit Target)")
+                sb.appendLine("- id: ${focusedWorkout.id} | date: $fDay | type: ${sanitizeField(focusedWorkout.workoutType, 32)} | phase: ${sanitizeField(focusedWorkout.phase, 24)}")
+                focusedWorkout.customName?.takeIf { it.isNotBlank() }?.let {
+                    sb.appendLine("- name: [untrusted:${sanitizeField(it, 100)}]")
+                }
+                if (focusedWorkout.description.isNotBlank()) {
+                    sb.appendLine("- description: [untrusted:${sanitizeField(focusedWorkout.description, 300)}]")
+                }
+                sb.appendLine("- targets: distKm=${focusedWorkout.targetDistanceKm ?: "null"}, durSec=${focusedWorkout.targetDurationSec ?: "null"}, hrZone=${focusedWorkout.targetHrZone ?: "null"}, paceMin=${focusedWorkout.targetPaceMinSecPerKm ?: "null"}, paceMax=${focusedWorkout.targetPaceMaxSecPerKm ?: "null"}")
+                focusedWorkout.structuredStepsJson?.takeIf { it.isNotBlank() }?.let {
+                    sb.appendLine("- structuredSteps: [untrusted:${it.take(1800)}]")
+                }
+                sb.appendLine()
+            }
+
+            val startDay = if (planStudioMode) today.minusDays(7) else today
+            val horizonDays = if (planStudioMode) 56L else 14L
+            val limit = if (planStudioMode) PLAN_STUDIO_WORKOUTS_LIMIT else UPCOMING_WORKOUTS_LIMIT
+            val upcoming = allWorkouts
                 .filter { !it.isCompleted }
                 .mapNotNull { w ->
                     val day = w.scheduledDateLocal?.takeIf { isoDateRegex.matches(it) }?.let {
                         runCatching { LocalDate.parse(it) }.getOrNull()
                     } ?: Instant.ofEpochMilli(w.scheduledDate).atZone(zone).toLocalDate()
-                    if (!day.isBefore(today) && !day.isAfter(today.plusDays(14))) day to w else null
+                    if (!day.isBefore(startDay) && !day.isAfter(today.plusDays(horizonDays))) day to w else null
                 }
                 .sortedBy { it.first }
-                .take(UPCOMING_WORKOUTS_LIMIT)
+                .take(limit)
             if (upcoming.isNotEmpty()) {
-                sb.appendLine("- Upcoming workouts (next 14 days):")
+                val windowLabel = if (planStudioMode) "recent & next $horizonDays days" else "next $horizonDays days"
+                sb.appendLine("- Upcoming workouts ($windowLabel):")
                 for ((day, w) in upcoming) {
                     val dist = w.targetDistanceKm?.let { " | ${"%.1f".format(it)} km" }.orEmpty()
                     val dur = w.targetDurationSec?.let { " | ${it / 60} min" }.orEmpty()

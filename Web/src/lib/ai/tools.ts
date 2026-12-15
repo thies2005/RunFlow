@@ -33,7 +33,7 @@ import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib
 import { lockHealthDataUser } from '@/lib/readiness/write';
 
 export interface CoachVisualCard {
-    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal' | 'advanced_plan_editor';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal' | 'advanced_plan_editor' | 'plan_draft_proposal';
     data: Record<string, unknown>;
 }
 
@@ -114,6 +114,8 @@ export function getToolProgressLabel(name: string, args?: Record<string, unknown
             return 'Checking training plan & race goals…';
         case 'propose_plan_change':
             return 'Drafting a safe training plan adjustment…';
+        case 'propose_new_plan':
+            return 'Drafting a new training plan blueprint…';
         case 'log_meal':
             return 'Logging meal to nutrition diary…';
         case 'log_water':
@@ -263,7 +265,7 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
         tools.push({
             name: 'propose_plan_change',
             description:
-                'Propose a safe, reviewable adjustment to the athlete\'s active training plan (MOVE a workout to another YYYY-MM-DD date, or REDUCE a time-based workout\'s targetDurationSeconds, up to 14 operations). Does NOT modify the plan immediately—returns an interactive Approve/Undo card for the user. Call get_training_plan first to obtain exact goalId and workoutId values. For bigger plan changes (adding/deleting workouts, restructuring weeks, >14 operations), direct the athlete to the Advanced Plan Editor using the goal\'s editorUrl link.',
+                'Propose a safe, reviewable adjustment to the athlete\'s active training plan (ADD new workouts, MODIFY workout contents/targets/structuredSteps/date, MOVE a workout to another YYYY-MM-DD date, REDUCE a time-based workout\'s targetDurationSeconds, or DELETE workouts — up to 14 operations). Does NOT modify the plan immediately—returns an interactive Approve/Undo card for the user. Call get_training_plan first to obtain exact goalId and workoutId values. For mass adaptations (>14 operations or full multi-week block rewrites), direct the athlete to the Advanced Plan Editor using the goal\'s editorUrl link.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -271,20 +273,70 @@ export function getAllowedToolsForUser(settings: UserAiSettings): AiToolDefiniti
                     reason: { type: 'string', description: 'Brief athlete-facing explanation for this adjustment' },
                     operations: {
                         type: 'array',
-                        description: 'List of MOVE or REDUCE operations',
+                        description: 'List of ADD, MODIFY, MOVE, REDUCE, or DELETE operations (max 14 inline)',
                         items: {
                             type: 'object',
                             properties: {
-                                type: { type: 'string', enum: ['MOVE', 'REDUCE'] },
-                                workoutId: { type: 'string' },
-                                scheduledDate: { type: 'string', description: 'Target YYYY-MM-DD date (for MOVE)' },
+                                type: { type: 'string', enum: ['ADD', 'MODIFY', 'MOVE', 'REDUCE', 'DELETE'] },
+                                workoutId: { type: 'string', description: 'Existing workout ID (required for MODIFY, MOVE, REDUCE, DELETE)' },
+                                scheduledDate: { type: 'string', description: 'Target YYYY-MM-DD date (required for ADD and MOVE; optional for MODIFY)' },
+                                workoutType: { type: 'string', description: 'WorkoutType enum e.g. EASY, LONG_RUN, TEMPO, INTERVALS, FARTLEK, RECOVERY, RIDE, LONG_RIDE, RIDE_INTERVALS, SWIM, STRENGTH, REST' },
+                                customName: { type: 'string', description: 'Short display title for the workout' },
+                                description: { type: 'string', description: 'Workout content / interval breakdown' },
+                                notes: { type: 'string', description: 'Optional coaching notes' },
+                                phase: { type: 'string', description: 'Optional phase: BASE, BUILD, PEAK, TAPER, RACE_WEEK, RECOVERY' },
+                                targetDistance: { type: 'number', description: 'Target distance in meters (for ADD/MODIFY)' },
+                                targetDuration: { type: 'number', description: 'Target duration in seconds (for ADD/MODIFY)' },
                                 targetDurationSeconds: { type: 'number', description: 'Reduced target duration in seconds (for REDUCE)' },
+                                targetFtpPercent: { type: 'number', description: 'Target %FTP for cycling (20-250)' },
+                                targetPaceMin: { type: 'number', description: 'Faster pace bound in sec/km (60-1800)' },
+                                targetPaceMax: { type: 'number', description: 'Slower pace bound in sec/km (60-1800)' },
+                                targetHrZone: { type: 'number', description: 'Target heart rate zone (1-6)' },
+                                structuredSteps: { type: 'object', description: 'Optional StructuredWorkoutV2 object ({ version: 2, source: "editor", steps: [...] })' },
                             },
-                            required: ['type', 'workoutId'],
+                            required: ['type'],
                         },
                     },
                 },
                 required: ['goalId', 'operations'],
+            },
+        });
+
+        tools.push({
+            name: 'propose_new_plan',
+            description:
+                'Present a structured new training plan blueprint card while brainstorming a new race, season block, or training plan with the athlete. Use whenever the athlete asks to brainstorm, design, or start a new plan (even if they already have an active plan or have no plan yet). Does NOT overwrite any active plan—shows a visual blueprint card with a direct link to the Plan Generator.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    name: { type: 'string', description: 'Proposed plan name (e.g. "Autumn Half Marathon Sub-1:35")' },
+                    sport: { type: 'string', enum: ['RUN', 'BIKE', 'TRIATHLON', 'SWIM', 'OTHER'], description: 'Primary sport' },
+                    raceType: { type: 'string', description: 'Event or block type (e.g. HALF_MARATHON, MARATHON, TEN_K, FIVE_K, 70.3, BASE_BUILD)' },
+                    raceDate: { type: 'string', description: 'Optional target race date YYYY-MM-DD' },
+                    weeks: { type: 'number', description: 'Total plan duration in weeks (e.g. 12)' },
+                    weeklyVolumeHint: { type: 'string', description: 'Target weekly volume/hours summary (e.g. "45-60 km/wk" or "8-10 hrs/wk")' },
+                    method: { type: 'string', description: 'Recommended methodology (e.g. "80/20 Polarized", "Daniels 2Q", "Sweet Spot Base")' },
+                    phases: {
+                        type: 'array',
+                        description: 'High-level phase breakdown',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                name: { type: 'string' },
+                                weeks: { type: 'number' },
+                                focus: { type: 'string' },
+                            },
+                            required: ['name'],
+                        },
+                    },
+                    sampleWeek: {
+                        type: 'array',
+                        description: 'Representative weekly template (up to 7 entries)',
+                        items: { type: 'string' },
+                    },
+                    rationale: { type: 'string', description: 'Why this structure fits the athlete\'s current fitness and goals' },
+                },
+                required: ['name', 'sport', 'rationale'],
             },
         });
     }
@@ -965,15 +1017,57 @@ export async function executeCoachTool(
                 return { result: { error: 'goalId and at least one operation are required.' } };
             }
 
+            const pickContentFields = (o: Record<string, unknown>) => {
+                const out: Record<string, unknown> = {};
+                if (typeof o.workoutType === 'string') out.workoutType = o.workoutType.trim().toUpperCase().replace(/[\s-]+/g, '_');
+                if (typeof o.customName === 'string' || o.customName === null) out.customName = o.customName;
+                if (typeof o.description === 'string' || o.description === null) out.description = o.description;
+                if (typeof o.notes === 'string' || o.notes === null) out.notes = o.notes;
+                if (typeof o.phase === 'string') out.phase = o.phase.trim().toUpperCase().replace(/[\s-]+/g, '_');
+                if (typeof o.targetDistance === 'number' || o.targetDistance === null) out.targetDistance = o.targetDistance;
+                if (typeof o.targetDuration === 'number' || o.targetDuration === null) {
+                    out.targetDuration = typeof o.targetDuration === 'number' ? Math.round(o.targetDuration) : null;
+                }
+                if (typeof o.targetFtpPercent === 'number' || o.targetFtpPercent === null) {
+                    out.targetFtpPercent = typeof o.targetFtpPercent === 'number' ? Math.round(o.targetFtpPercent) : null;
+                }
+                if (typeof o.targetPaceMin === 'number' || o.targetPaceMin === null) out.targetPaceMin = o.targetPaceMin;
+                if (typeof o.targetPaceMax === 'number' || o.targetPaceMax === null) out.targetPaceMax = o.targetPaceMax;
+                if (typeof o.targetHrZone === 'number' || o.targetHrZone === null) {
+                    out.targetHrZone = typeof o.targetHrZone === 'number' ? Math.round(o.targetHrZone) : null;
+                }
+                if (o.structuredSteps !== undefined) out.structuredSteps = o.structuredSteps;
+                return out;
+            };
+
             const operations = rawOps
                 .map((op: unknown) => {
                     if (!op || typeof op !== 'object') return null;
                     const o = op as Record<string, unknown>;
-                    if (o.type === 'MOVE' && typeof o.workoutId === 'string' && typeof o.scheduledDate === 'string') {
+                    const rawType = typeof o.type === 'string' ? o.type.trim().toUpperCase() : '';
+                    if (rawType === 'MOVE' && typeof o.workoutId === 'string' && typeof o.scheduledDate === 'string') {
                         return { type: 'MOVE' as const, workoutId: o.workoutId, scheduledDate: o.scheduledDate };
                     }
-                    if (o.type === 'REDUCE' && typeof o.workoutId === 'string' && typeof o.targetDurationSeconds === 'number') {
+                    if (rawType === 'REDUCE' && typeof o.workoutId === 'string' && typeof o.targetDurationSeconds === 'number') {
                         return { type: 'REDUCE' as const, workoutId: o.workoutId, targetDurationSeconds: Math.round(o.targetDurationSeconds) };
+                    }
+                    if (rawType === 'ADD' && typeof o.scheduledDate === 'string' && typeof o.workoutType === 'string') {
+                        return {
+                            type: 'ADD' as const,
+                            scheduledDate: o.scheduledDate.trim(),
+                            ...pickContentFields(o),
+                        };
+                    }
+                    if (rawType === 'MODIFY' && typeof o.workoutId === 'string') {
+                        return {
+                            type: 'MODIFY' as const,
+                            workoutId: o.workoutId.trim(),
+                            ...(typeof o.scheduledDate === 'string' ? { scheduledDate: o.scheduledDate.trim() } : {}),
+                            ...pickContentFields(o),
+                        };
+                    }
+                    if (rawType === 'DELETE' && typeof o.workoutId === 'string') {
+                        return { type: 'DELETE' as const, workoutId: o.workoutId.trim() };
                     }
                     return null;
                 })
@@ -998,7 +1092,7 @@ export async function executeCoachTool(
                 };
             }
             if (operations.length === 0) {
-                return { result: { error: 'No valid MOVE or REDUCE operations provided.', editorUrl } };
+                return { result: { error: 'No valid ADD, MODIFY, MOVE, REDUCE, or DELETE operations provided.', editorUrl } };
             }
 
             const preview = await previewPlanChange({ userId, goalId, operations });
@@ -1046,6 +1140,76 @@ export async function executeCoachTool(
                 },
                 card: {
                     type: 'plan_change_proposal',
+                    data: cardData,
+                },
+            };
+        }
+
+        case 'propose_new_plan': {
+            if (!settings.accessGoals || !settings.accessTrainingPlan) {
+                return { result: { error: 'Training plan access is disabled in AI Settings.' } };
+            }
+            const name = clampString(typeof args.name === 'string' ? args.name : '', 120) || 'New Training Plan';
+            const sport = typeof args.sport === 'string' ? args.sport.trim().toUpperCase() : 'RUN';
+            const raceType = clampString(typeof args.raceType === 'string' ? args.raceType : '', 60) || undefined;
+            const raceDate = typeof args.raceDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.raceDate.trim())
+                ? args.raceDate.trim()
+                : undefined;
+            const weeks = typeof args.weeks === 'number' && Number.isFinite(args.weeks)
+                ? Math.max(1, Math.min(52, Math.round(args.weeks)))
+                : undefined;
+            const weeklyVolumeHint = clampString(typeof args.weeklyVolumeHint === 'string' ? args.weeklyVolumeHint : '', 100) || undefined;
+            const method = clampString(typeof args.method === 'string' ? args.method : '', 100) || undefined;
+            const rationale = clampString(typeof args.rationale === 'string' ? args.rationale : '', 400) || 'Structured progression tailored to your goal.';
+            const phases = Array.isArray(args.phases)
+                ? args.phases
+                    .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+                    .slice(0, 8)
+                    .map(p => ({
+                        name: clampString(typeof p.name === 'string' ? p.name : 'Phase', 40) || 'Phase',
+                        ...(typeof p.weeks === 'number' && Number.isFinite(p.weeks) ? { weeks: Math.max(1, Math.round(p.weeks)) } : {}),
+                        ...(typeof p.focus === 'string' ? { focus: clampString(p.focus, 120) } : {}),
+                    }))
+                : [];
+            const sampleWeek = Array.isArray(args.sampleWeek)
+                ? args.sampleWeek
+                    .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+                    .slice(0, 7)
+                    .map(s => clampString(s, 140) || '')
+                : [];
+
+            const params = new URLSearchParams();
+            params.set('draftName', name);
+            params.set('sport', sport);
+            if (raceType) params.set('raceType', raceType);
+            if (raceDate) params.set('raceDate', raceDate);
+            if (weeks) params.set('weeks', String(weeks));
+            const generatorUrl = `/plan-generator?${params.toString()}`;
+
+            const cardData: Record<string, unknown> = {
+                name,
+                sport,
+                raceType,
+                raceDate,
+                weeks,
+                weeklyVolumeHint,
+                method,
+                phases,
+                sampleWeek,
+                rationale,
+                generatorUrl,
+            };
+
+            return {
+                result: {
+                    proposed: true,
+                    name,
+                    sport,
+                    generatorUrl,
+                    note: 'Plan blueprint card shown to the athlete. Keep brainstorming or let them open the Plan Generator when ready.',
+                },
+                card: {
+                    type: 'plan_draft_proposal',
                     data: cardData,
                 },
             };

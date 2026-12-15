@@ -50,6 +50,9 @@ interface WorkoutListPanelProps {
     onPhaseChange: (phase: PlanPhase) => void;
     copiedWeekStart?: string | null;
     onCopyWeek?: (weekStartIso: string) => void;
+    focusedDayIso?: string | null;
+    onFocusDay?: (_dayIso: string, _weekStartIso: string) => void;
+    onFocusWeek?: (_weekStartIso: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +156,8 @@ function DroppableDayRow({
     dayIdx,
     workouts,
     isSelected,
+    isFocusedDay,
+    onFocusDay,
     onWorkoutClick,
     onAddWorkout,
 }: {
@@ -160,6 +165,8 @@ function DroppableDayRow({
     dayIdx: number;
     workouts: Workout[];
     isSelected: (id: string) => boolean;
+    isFocusedDay?: boolean;
+    onFocusDay?: (day: Date) => void;
     onWorkoutClick: (w: Workout, e: React.MouseEvent) => void;
     onAddWorkout: (day: Date) => void;
 }) {
@@ -172,8 +179,14 @@ function DroppableDayRow({
     return (
         <div
             ref={setNodeRef}
+            onMouseEnter={() => onFocusDay?.(day)}
+            onClick={() => onFocusDay?.(day)}
             className={`flex items-center px-4 py-2 transition-colors group ${
-                isOver ? 'bg-accent-blue/15 border-l-2 border-accent-blue' : 'hover:bg-background-tertiary/40'
+                isOver
+                    ? 'bg-accent-blue/15 border-l-2 border-accent-blue'
+                    : isFocusedDay
+                        ? 'bg-background-tertiary/50 border-l-2 border-accent-blue/50'
+                        : 'hover:bg-background-tertiary/40'
             }`}
         >
             <div className="w-16 shrink-0">
@@ -221,6 +234,9 @@ export function WorkoutListPanel({
     onPhaseChange,
     copiedWeekStart,
     onCopyWeek,
+    focusedDayIso,
+    onFocusDay,
+    onFocusWeek,
 }: WorkoutListPanelProps) {
     const queryClient = useQueryClient();
     const { selectWorkout, isSelected, selectAllInWeek, anchorId, setAnchorId } = useSelection();
@@ -595,6 +611,8 @@ export function WorkoutListPanel({
                                 dayIdx={dayIdx}
                                 workouts={dayWorkouts}
                                 isSelected={isSelected}
+                                    isFocusedDay={focusedDayIso === format(day, 'yyyy-MM-dd')}
+                                    onFocusDay={(d) => onFocusDay?.(format(d, 'yyyy-MM-dd'), format(week.weekStart, 'yyyy-MM-dd'))}
                                 onWorkoutClick={handleWorkoutClick}
                                 onAddWorkout={(d) => createWorkoutMutation.mutate(d)}
                             />

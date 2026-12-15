@@ -4,11 +4,21 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.runflow2.app.data.db.AppDatabase
+import com.runflow2.app.data.db.GoalEntity
+import com.runflow2.app.data.db.WorkoutEntity
+import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.AuthResponse
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.net.UserDto
+import com.runflow2.app.data.repo.RunFlowRepository
 import com.runflow2.app.data.repo.SettingsRepository
+import com.runflow2.app.ui.screens.CoachBackendMode
+import com.runflow2.app.ui.screens.formatServerPlanStudioPrompt
+import com.runflow2.app.ui.screens.resolvePlanStudioBackend
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -417,6 +427,218 @@ class AiCoachRepositoryTest {
         assertEquals("assistant", msgs[1].role)
         assertEquals("Recovered", msgs[1].content)
         localCoach.cancelStreaming()
+    }
+
+    @Test
+    fun `applyPlanChange local applies rich content fields preserves description on rename and supports undo`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val repo = RunFlowRepository(
+            db = db,
+            activityDao = db.activityDao(),
+            goalDao = db.goalDao(),
+            workoutDao = db.workoutDao(),
+            profileDao = db.profileDao(),
+            syncQueueDao = db.syncQueueDao(),
+            planSnapshotDao = db.planSnapshotDao(),
+            dailyEntryDao = db.dailyEntryDao(),
+            authStore = auth,
+            network = client,
+            settings = settings,
+        )
+        val localCoach = AiCoachRepository(db, client, settings, repository = repo)
+
+        db.goalDao().upsert(
+            GoalEntity(
+                id = "goal-local-1",
+                name = "Local Half",
+                raceType = "HALF_MARATHON",
+                raceDate = now + 90L * 86_400_000L,
+                raceDateLocal = "2027-03-15",
+                targetTimeSec = 5400,
+                weeklyKmGoal = 50.0,
+                planWeeks = 12,
+                runsPerWeek = 4,
+                strengthPerWeek = 1,
+                longRunDay = 7,
+                workoutDay = 3,
+                restDays = "1",
+                taperWeeks = 2,
+                vdotAtCreation = 48.0,
+                isActive = true,
+                createdAt = now,
+                isDemo = false,
+                isLocalOnly = true,
+            ),
+        )
+        db.workoutDao().upsert(
+            WorkoutEntity(
+                id = "wk-existing",
+                goalId = "goal-local-1",
+                scheduledDate = now + 86_400_000L,
+                scheduledDateLocal = "2026-12-16",
+                workoutType = "TEMPO",
+                phase = "BUILD",
+                description = "Original detailed threshold notes",
+                customName = "Tempo",
+                targetDistanceKm = 10.0,
+                targetPaceSecPerKm = 260,
+                targetDurationSec = 2600,
+                isDemo = false,
+            ),
+        )
+
+        val md = """
+            ```workout
+            [
+              {"action":"add","scheduledDate":"2026-12-18","workoutType":"RIDE_INTERVALS","name":"Sweet Spot","description":"3x10m @ 88% FTP","targetHrZone":4,"targetPaceMin":250,"targetPaceMax":265,"structuredSteps":[{"kind":"warmup","duration":{"type":"time","seconds":600}}]},
+              {"action":"modify","workoutId":"wk-existing","name":"Threshold Cruise","targetPaceMin":245,"targetPaceMax":255,"targetHrZone":4}
+            ]
+            ```
+        """.trimIndent()
+        val cardsJson = LocalWorkoutProposalParser.extractCardsJson(md, "goal-local-1", LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS)!!
+        val data = Api.json.parseToJsonElement(cardsJson).jsonArray[0].jsonObject["data"]!!.jsonObject
+        val ops = data["operations"]!!.jsonArray
+        val hash = data["proposalHash"]!!.jsonPrimitive.content
+
+        val applied = localCoach.applyPlanChange("goal-local-1", ops, 0, hash)
+        assertTrue(applied is PlanChangeActionResult.Applied)
+        val receiptId = (applied as PlanChangeActionResult.Applied).receiptId!!
+
+        val allAfter = db.workoutDao().forGoal("goal-local-1")
+        assertEquals(2, allAfter.size)
+
+        val modified = db.workoutDao().byId("wk-existing")!!
+        assertEquals("Threshold Cruise", modified.customName)
+        assertEquals("Original detailed threshold notes", modified.description)
+        assertEquals(245.0, modified.targetPaceMinSecPerKm!!, 0.001)
+        assertEquals(255.0, modified.targetPaceMaxSecPerKm!!, 0.001)
+        assertEquals(4, modified.targetHrZone)
+
+        val added = allAfter.first { it.id != "wk-existing" }
+        assertEquals("BIKE", added.sport)
+        assertEquals("Sweet Spot", added.customName)
+        assertEquals("3x10m @ 88% FTP", added.description)
+        assertEquals(250.0, added.targetPaceMinSecPerKm!!, 0.001)
+        assertEquals(265.0, added.targetPaceMaxSecPerKm!!, 0.001)
+        assertEquals(4, added.targetHrZone)
+        assertTrue(added.structuredStepsJson?.contains("\"version\":2") == true)
+
+        val undone = localCoach.undoPlanChange("goal-local-1", receiptId)
+        assertEquals(PlanChangeActionResult.Undone, undone)
+        val allRestored = db.workoutDao().forGoal("goal-local-1")
+        assertEquals(1, allRestored.size)
+        assertEquals("Tempo", allRestored[0].customName)
+    }
+
+    @Test
+    fun `ensureLocalSession isolates Plan Studio goal sessions from general local session`() = runBlocking {
+        val store = LocalAiCredentialStore(ctx, "ws_plan_${System.nanoTime()}")
+        store.saveConfig(
+            provider = LocalAiProvider.OPENAI_COMPATIBLE,
+            apiKey = "sk-local-test",
+            model = "gpt-4o-mini",
+            baseUrl = server.url("/v1").toString().trimEnd('/'),
+        )
+        val localCoach = AiCoachRepository(db, client, settings, localAiStore = store)
+
+        val general = localCoach.ensureLocalSession()
+        val planA = localCoach.ensureLocalSession(goalId = "goal-1")
+        val planB = localCoach.ensureLocalSession(goalId = "goal-10")
+        assertNotEquals(general, planA)
+        assertNotEquals(planA, planB)
+
+        val branchedPlanA = localCoach.startNewLocalSession(goalId = "goal-1")
+        assertNotEquals(planA, branchedPlanA)
+        assertEquals(general, settings.settingsOnce().localAiSessionId)
+
+        db.chatDao().upsert(
+            com.runflow2.app.data.db.ChatMessageEntity(
+                id = "pm-1",
+                sessionId = branchedPlanA,
+                role = "user",
+                content = "Adjust my peak week",
+                createdAt = 2000L,
+            ),
+        )
+        assertEquals(branchedPlanA, localCoach.ensureLocalSession(goalId = "goal-1"))
+        assertEquals(planB, localCoach.ensureLocalSession(goalId = "goal-10"))
+    }
+
+    @Test
+    fun `resolvePlanStudioBackend routes synced vs local-only vs offline BYOK and formats server prompts`() {
+        assertEquals(
+            CoachBackendMode.SERVER,
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = false,
+                goalIsDemo = false,
+                workoutBelongsToGoal = true,
+                serverReady = true,
+                localByokConfigured = true,
+            ),
+        )
+        assertEquals(
+            CoachBackendMode.LOCAL_BYOK,
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = true,
+                goalIsDemo = false,
+                workoutBelongsToGoal = true,
+                serverReady = true,
+                localByokConfigured = true,
+            ),
+        )
+        assertEquals(
+            CoachBackendMode.UNAVAILABLE,
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = true,
+                goalIsDemo = false,
+                workoutBelongsToGoal = true,
+                serverReady = true,
+                localByokConfigured = false,
+            ),
+        )
+        assertEquals(
+            CoachBackendMode.LOCAL_BYOK,
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = false,
+                goalIsDemo = false,
+                workoutBelongsToGoal = true,
+                serverReady = false,
+                localByokConfigured = true,
+            ),
+        )
+        assertEquals(
+            CoachBackendMode.UNAVAILABLE,
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = false,
+                goalIsDemo = true,
+                workoutBelongsToGoal = true,
+                serverReady = true,
+                localByokConfigured = true,
+            ),
+        )
+        assertEquals(
+            CoachBackendMode.UNAVAILABLE,
+            resolvePlanStudioBackend(
+                goalIsLocalOnly = false,
+                goalIsDemo = false,
+                workoutBelongsToGoal = false,
+                serverReady = true,
+                localByokConfigured = true,
+            ),
+        )
+
+        assertEquals(
+            "[Plan Studio · goalId:g1 · workoutId:w1] Add strides",
+            formatServerPlanStudioPrompt("Add strides", "g1", "w1"),
+        )
+        assertEquals(
+            "[Plan Studio · goalId:g1] Taper week",
+            formatServerPlanStudioPrompt("Taper week", "g1", null),
+        )
+        assertEquals(
+            "General question",
+            formatServerPlanStudioPrompt("General question", null, null),
+        )
     }
 
     private suspend fun awaitStreamingFinished() {

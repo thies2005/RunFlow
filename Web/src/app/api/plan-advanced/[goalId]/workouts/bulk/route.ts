@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { createSnapshot } from '@/lib/plans/snapshot';
 import { isConcurrentWrite, lockGoalForWorkoutWrite, revisionRequired } from '@/lib/plans/revisioned-move';
-import { WorkoutType as WT, PlanPhase, type Prisma } from '@/generated/prisma/client';
+import { WorkoutType as WT, PlanPhase, Prisma } from '@/generated/prisma/client';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { aiWorkoutActionSchema, MAX_AI_WORKOUT_ACTIONS } from '@/lib/plans/ai-workout-action';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
@@ -350,6 +350,9 @@ export async function POST(req: Request, ctx: RouteContext) {
                     if (item.targetDistance !== undefined) updateData.targetDistance = item.targetDistance;
                     if (item.targetDuration !== undefined) updateData.targetDuration = item.targetDuration;
                     if (item.targetFtpPercent !== undefined) updateData.targetFtpPercent = item.targetFtpPercent;
+                    if (item.targetPaceMin !== undefined) updateData.targetPaceMinSecondsPerKm = item.targetPaceMin;
+                    if (item.targetPaceMax !== undefined) updateData.targetPaceMaxSecondsPerKm = item.targetPaceMax;
+                    if (item.targetHrZone !== undefined) updateData.targetHrZone = item.targetHrZone;
                     if (item.notes !== undefined) updateData.notes = item.notes || null;
 
                     const affectsLoad = Boolean(
@@ -357,7 +360,9 @@ export async function POST(req: Request, ctx: RouteContext) {
                         item.description ||
                         item.targetDistance !== undefined ||
                         item.targetDuration !== undefined ||
-                        item.targetFtpPercent !== undefined,
+                        item.targetFtpPercent !== undefined ||
+                        item.targetHrZone !== undefined ||
+                        item.structuredSteps !== undefined,
                     );
 
                     if (affectsLoad) {
@@ -396,18 +401,21 @@ export async function POST(req: Request, ctx: RouteContext) {
                         if (derivedMod.targetDuration !== undefined) updateData.targetDuration = derivedMod.targetDuration;
                         const nextFtp = item.targetFtpPercent !== undefined ? item.targetFtpPercent : existing.targetFtpPercent;
 
-                        const nextSteps = buildStructuredStepsForWorkout(
-                            {
-                                type: nextType,
-                                description: nextDesc,
-                                totalDistance: nextDistance ?? 0,
-                                targetDuration: nextDuration ?? undefined,
-                                targetPace: existing.targetPace ?? undefined,
-                                targetHrZone: existing.targetHrZone ?? undefined,
-                                targetFtpPercent: nextFtp,
-                            },
-                            { vdot, ftpWatts },
-                        );
+                        const nextHrZone = item.targetHrZone !== undefined ? item.targetHrZone : existing.targetHrZone;
+                        const nextSteps = item.structuredSteps !== undefined
+                            ? item.structuredSteps
+                            : buildStructuredStepsForWorkout(
+                                {
+                                    type: nextType,
+                                    description: nextDesc,
+                                    totalDistance: nextDistance ?? 0,
+                                    targetDuration: nextDuration ?? undefined,
+                                    targetPace: existing.targetPace ?? undefined,
+                                    targetHrZone: nextHrZone ?? undefined,
+                                    targetFtpPercent: nextFtp,
+                                },
+                                { vdot, ftpWatts },
+                            );
                         const nextPlannedTss = calculateWorkoutPlannedTss({
                             workoutType: nextType,
                             sport: nextSport,
@@ -423,9 +431,11 @@ export async function POST(req: Request, ctx: RouteContext) {
                             updateData.sport = nextSport;
                         }
                         updateData.plannedTss = nextPlannedTss;
-                        updateData.structuredSteps = nextSteps
-                            ? (nextSteps as unknown as Prisma.InputJsonValue)
-                            : undefined;
+                        updateData.structuredSteps = item.structuredSteps === null
+                            ? Prisma.DbNull
+                            : nextSteps
+                                ? (nextSteps as unknown as Prisma.InputJsonValue)
+                                : undefined;
 
                         await tx.workout.update({
                             where: { id: existing.id },
@@ -458,19 +468,21 @@ export async function POST(req: Request, ctx: RouteContext) {
                 const resolvedDistance = derivedAdd.targetDistance !== undefined ? derivedAdd.targetDistance : (item.targetDistance ?? null);
                 const resolvedDuration = derivedAdd.targetDuration !== undefined ? derivedAdd.targetDuration : (item.targetDuration ?? null);
 
-                const finalStructuredSteps = buildStructuredStepsForWorkout(
-                    {
-                        type: wt,
-                        description: desc,
-                        totalDistance: resolvedDistance ?? 0,
-                        // The builder takes optional numbers, not nulls.
-                        targetDuration: resolvedDuration ?? undefined,
-                        targetPace: undefined,
-                        targetHrZone: undefined,
-                        targetFtpPercent: item.targetFtpPercent,
-                    },
-                    { vdot, ftpWatts },
-                );
+                const finalStructuredSteps = item.structuredSteps !== undefined
+                    ? item.structuredSteps
+                    : buildStructuredStepsForWorkout(
+                        {
+                            type: wt,
+                            description: desc,
+                            totalDistance: resolvedDistance ?? 0,
+                            // The builder takes optional numbers, not nulls.
+                            targetDuration: resolvedDuration ?? undefined,
+                            targetPace: undefined,
+                            targetHrZone: item.targetHrZone ?? undefined,
+                            targetFtpPercent: item.targetFtpPercent,
+                        },
+                        { vdot, ftpWatts },
+                    );
 
                 const finalPlannedTss = calculateWorkoutPlannedTss({
                     workoutType: wt,
@@ -494,6 +506,9 @@ export async function POST(req: Request, ctx: RouteContext) {
                         targetDistance: resolvedDistance,
                         targetDuration: resolvedDuration,
                         targetFtpPercent: item.targetFtpPercent ?? null,
+                        targetPaceMinSecondsPerKm: item.targetPaceMin ?? null,
+                        targetPaceMaxSecondsPerKm: item.targetPaceMax ?? null,
+                        targetHrZone: item.targetHrZone ?? null,
                         plannedTss: finalPlannedTss,
                         customName: item.customName || null,
                         structuredSteps: finalStructuredSteps

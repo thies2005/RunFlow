@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -145,6 +146,7 @@ fun PlanScreen(
     onOpenActivity: (String) -> Unit,
     onStartWorkout: (String) -> Unit = {},
     onEditIntervals: (String) -> Unit = {},
+    onOpenPlanCoach: (goalId: String, workoutId: String?) -> Unit = { _, _ -> },
 ) {
     val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val auth by container.authStore.state.collectAsStateWithLifecycle()
@@ -310,6 +312,12 @@ fun PlanScreen(
                 scrollBehavior = scrollBehavior,
                 actions = {
                     if (goal != null) {
+                        val activeGoal = goal!!
+                        if (!activeGoal.isDemo) {
+                            IconButton(onClick = { onOpenPlanCoach(activeGoal.id, null) }) {
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = "AI Plan Chat")
+                            }
+                        }
                         IconButton(onClick = onCreatePlan) {
                             Icon(Icons.Outlined.Add, contentDescription = "New plan")
                         }
@@ -588,6 +596,12 @@ fun PlanScreen(
                     selectedWorkoutId = null
                     onEditIntervals(liveWorkout.id)
                 },
+                onEditWithAi = if (!liveWorkout.isDemo) {
+                    {
+                        selectedWorkoutId = null
+                        onOpenPlanCoach(liveWorkout.goalId, liveWorkout.id)
+                    }
+                } else null,
                 intervalsConnected = intervalsConnected,
                 alreadyPushedToIntervals = liveWorkout.id in pushedToIntervalsIds,
                 pushingToIntervals = pushingToIntervals,
@@ -1104,6 +1118,7 @@ internal fun WorkoutActionSheet(
     onDelete: () -> Unit,
     onSaveEdit: (WorkoutEntity) -> Unit,
     onEditIntervals: () -> Unit,
+    onEditWithAi: (() -> Unit)? = null,
     onLinkActivity: () -> Unit = {},
     intervalsConnected: Boolean = false,
     alreadyPushedToIntervals: Boolean = false,
@@ -1230,6 +1245,16 @@ internal fun WorkoutActionSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Edit intervals (structured)")
+                }
+                if (onEditWithAi != null) {
+                    ListItem(
+                        onClick = onEditWithAi,
+                        leadingContent = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Edit with AI Coach")
+                    }
                 }
             }
             if (intervalsConnected && onPushToIntervals != null && type != WorkoutType.REST) {

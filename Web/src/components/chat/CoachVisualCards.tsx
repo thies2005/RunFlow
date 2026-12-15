@@ -1,12 +1,13 @@
 'use client';
 
+import type { PlanChangeOperation } from '@/lib/plans/plan-change';
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp, CalendarClock, Check, Undo2, AlertTriangle, ExternalLink } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, MapPin, Activity as ActivityIcon, TrendingDown, TrendingUp, CalendarClock, Check, Undo2, AlertTriangle, ExternalLink, Sparkles } from 'lucide-react';
 
 export interface CoachVisualCardData {
-    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal' | 'advanced_plan_editor';
+    type: 'workout_comparison' | 'decoupling_trends' | 'plan_change_proposal' | 'advanced_plan_editor' | 'plan_draft_proposal';
     data: Record<string, unknown>;
 }
 
@@ -305,19 +306,22 @@ function DecouplingTrendCard({ data }: { data: DecouplingPayload }) {
     );
 }
 
+type PlanChangeState = { scheduledDate: string; targetDuration: number | null; targetDistance?: number | null };
+type PlanChangeContent = { customName?: string | null; workoutType?: string; description?: string };
+
 interface PlanChangeEntry {
+    action?: PlanChangeOperation['type'];
+    contentBefore?: PlanChangeContent;
+    contentAfter?: PlanChangeContent;
     workoutId: string;
-    before: { scheduledDate: string; targetDuration: number | null };
-    after: { scheduledDate: string; targetDuration: number | null };
+    before: PlanChangeState;
+    after: PlanChangeState;
 }
 
 interface PlanChangeProposalPayload {
     goalId: string;
     reason?: string;
-    operations: Array<
-        | { type: 'MOVE'; workoutId: string; scheduledDate: string }
-        | { type: 'REDUCE'; workoutId: string; targetDurationSeconds: number }
-    >;
+    operations: PlanChangeOperation[];
     basePlanRevision: number;
     proposalHash: string;
     changes: PlanChangeEntry[];
@@ -441,13 +445,50 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                 <div className="space-y-1 rounded bg-background-secondary/80 border border-line/70 p-2 font-mono text-[11px]">
                     {data.changes.map((c, idx) => {
                         if (!c?.before || !c?.after) return null;
+                        const action = c.action;
+                        const title = c.contentAfter?.customName
+                            || c.contentBefore?.customName
+                            || c.contentAfter?.workoutType?.replace(/_/g, ' ')
+                            || c.contentBefore?.workoutType?.replace(/_/g, ' ')
+                            || '';
                         const dateChanged = c.before.scheduledDate !== c.after.scheduledDate;
                         const durChanged = c.before.targetDuration !== c.after.targetDuration;
+                        const distChanged = c.before.targetDistance !== c.after.targetDistance;
                         const parts: string[] = [];
-                        if (dateChanged) parts.push(`Move: ${c.before.scheduledDate} → ${c.after.scheduledDate}`);
-                        if (durChanged) parts.push(`Reduce: ${Math.round((c.before.targetDuration ?? 0) / 60)}m → ${Math.round((c.after.targetDuration ?? 0) / 60)}m`);
+                        if (action === 'ADD') {
+                            const metrics: string[] = [];
+                            if (c.after.targetDistance) metrics.push(`${(c.after.targetDistance / 1000).toFixed(1)} km`);
+                            if (c.after.targetDuration) metrics.push(`${Math.round(c.after.targetDuration / 60)}m`);
+                            parts.push(`Add ${title || 'Workout'} on ${c.after.scheduledDate}${metrics.length ? ` (${metrics.join(', ')})` : ''}`);
+                        } else if (action === 'DELETE') {
+                            parts.push(`Delete ${title || 'Workout'} on ${c.before.scheduledDate}`);
+                        } else if (action === 'MODIFY') {
+                            if (dateChanged) parts.push(`${c.before.scheduledDate} → ${c.after.scheduledDate}`);
+                            if (distChanged && c.after.targetDistance != null) parts.push(`${(c.after.targetDistance / 1000).toFixed(1)} km`);
+                            if (durChanged && c.after.targetDuration != null) parts.push(`${Math.round(c.after.targetDuration / 60)}m`);
+                            if (c.contentAfter?.description && c.contentAfter.description !== c.contentBefore?.description) {
+                                parts.push(c.contentAfter.description.slice(0, 60));
+                            }
+                            if (parts.length === 0) parts.push(`Edit ${title || 'workout'} on ${c.after.scheduledDate}`);
+                            else parts.unshift(`Edit ${title || 'workout'}:`);
+                        } else {
+                            if (dateChanged) parts.push(`Move: ${c.before.scheduledDate} → ${c.after.scheduledDate}`);
+                            if (durChanged) parts.push(`Reduce: ${Math.round((c.before.targetDuration ?? 0) / 60)}m → ${Math.round((c.after.targetDuration ?? 0) / 60)}m`);
+                        }
+                        const badgeClass = action === 'ADD'
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : action === 'DELETE'
+                                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                : action === 'MODIFY'
+                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                    : 'bg-accent-blue/15 text-accent-blue';
                         return (
-                            <div key={`${c.workoutId}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                            <div key={`${c.workoutId}-${idx}`} className="flex flex-wrap items-center gap-1.5">
+                                {action && (
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${badgeClass}`}>
+                                        {action}
+                                    </span>
+                                )}
                                 <span className="text-foreground">
                                     {parts.length > 0 ? parts.join(' · ') : `Update on ${c.after.scheduledDate}`}
                                 </span>
@@ -546,6 +587,89 @@ function AdvancedPlanEditorCard({ data }: { data: AdvancedEditorPayload }) {
     );
 }
 
+interface PlanDraftPhase {
+    name: string;
+    weeks?: number;
+    focus?: string;
+}
+
+interface PlanDraftProposalPayload {
+    name?: string;
+    sport?: string;
+    raceType?: string;
+    raceDate?: string;
+    weeks?: number;
+    weeklyVolumeHint?: string;
+    method?: string;
+    phases?: PlanDraftPhase[];
+    sampleWeek?: string[];
+    rationale?: string;
+    generatorUrl?: string;
+}
+
+function PlanDraftProposalCard({ data }: { data: PlanDraftProposalPayload }) {
+    const href = typeof data?.generatorUrl === 'string' && data.generatorUrl.startsWith('/plan-generator')
+        ? data.generatorUrl
+        : '/plan-generator';
+
+    return (
+        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/5 p-3.5 text-xs shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+                    {data?.name || 'New Training Plan Blueprint'}
+                </span>
+                <div className="flex items-center gap-1.5 font-mono text-[10px] text-foreground-muted">
+                    {data?.sport && <span className="px-1.5 py-0.5 rounded bg-background-secondary border border-line/70">{data.sport}</span>}
+                    {data?.weeks && <span>{data.weeks}w</span>}
+                </div>
+            </div>
+
+            {(data?.raceType || data?.raceDate || data?.weeklyVolumeHint || data?.method) && (
+                <div className="flex flex-wrap gap-1.5 text-[11px] text-foreground-secondary">
+                    {data.raceType && <span className="px-2 py-0.5 rounded bg-background-secondary border border-line/60">{data.raceType.replace(/_/g, ' ')}</span>}
+                    {data.raceDate && <span className="px-2 py-0.5 rounded bg-background-secondary border border-line/60 font-mono">Race: {data.raceDate}</span>}
+                    {data.weeklyVolumeHint && <span className="px-2 py-0.5 rounded bg-background-secondary border border-line/60">{data.weeklyVolumeHint}</span>}
+                    {data.method && <span className="px-2 py-0.5 rounded bg-background-secondary border border-line/60">{data.method}</span>}
+                </div>
+            )}
+
+            {data?.rationale && <p className="text-foreground-muted leading-relaxed">{data.rationale}</p>}
+
+            {Array.isArray(data?.phases) && data.phases.length > 0 && (
+                <div className="space-y-1 rounded bg-background-secondary/80 border border-line/70 p-2 text-[11px]">
+                    <div className="font-semibold text-foreground-secondary text-[10px] uppercase tracking-wider">Phases</div>
+                    {data.phases.map((p, i) => (
+                        <div key={i} className="flex items-baseline justify-between gap-2">
+                            <span className="font-medium text-foreground">{p.name}{p.weeks ? ` (${p.weeks}w)` : ''}</span>
+                            {p.focus && <span className="text-foreground-muted truncate">{p.focus}</span>}
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {Array.isArray(data?.sampleWeek) && data.sampleWeek.length > 0 && (
+                <div className="space-y-0.5 rounded bg-background-secondary/80 border border-line/70 p-2 font-mono text-[11px]">
+                    <div className="font-sans font-semibold text-foreground-secondary text-[10px] uppercase tracking-wider mb-1">Sample Week</div>
+                    {data.sampleWeek.map((line, i) => (
+                        <div key={i} className="text-foreground">{line}</div>
+                    ))}
+                </div>
+            )}
+
+            <div className="pt-0.5">
+                <Link
+                    href={href}
+                    className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90 transition-opacity"
+                >
+                    Open Plan Generator
+                    <ExternalLink className="w-3 h-3" />
+                </Link>
+            </div>
+        </div>
+    );
+}
+
 export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData[] }) {
     if (!cards || cards.length === 0) return null;
 
@@ -564,6 +688,9 @@ export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData
                 }
                 if (card.type === 'advanced_plan_editor') {
                     return <AdvancedPlanEditorCard key={`adv-${idx}`} data={card.data as unknown as AdvancedEditorPayload} />;
+                }
+                if (card.type === 'plan_draft_proposal') {
+                    return <PlanDraftProposalCard key={`draft-${idx}`} data={card.data as unknown as PlanDraftProposalPayload} />;
                 }
                 return null;
             })}

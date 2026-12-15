@@ -74,6 +74,7 @@ fun CoachVisualCards(
     onApplyPlanChange: suspend (goalId: String, operations: JsonArray, expectedPlanRevision: Int, proposalHash: String) -> PlanChangeActionResult,
     onUndoPlanChange: suspend (goalId: String, receiptId: String) -> PlanChangeActionResult,
     onPlanChanged: () -> Unit = {},
+    onCreatePlan: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val cards = remember(cardsJson) {
@@ -97,6 +98,7 @@ fun CoachVisualCards(
                     onPlanChanged = onPlanChanged,
                 )
                 "advanced_plan_editor" -> AdvancedPlanEditorCard(data, serverBaseUrl)
+                "plan_draft_proposal" -> PlanDraftProposalCard(data, onCreatePlan)
             }
         }
     }
@@ -685,6 +687,133 @@ private fun AdvancedPlanEditorCard(data: JsonObject, serverBaseUrl: String) {
                     Text("Open on Web")
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanDraftProposalCard(data: JsonObject, onCreatePlan: (() -> Unit)?) {
+    val name = data.str("name") ?: "New Training Plan Blueprint"
+    val sport = data.str("sport")
+    val raceType = data.str("raceType")
+    val raceDate = data.str("raceDate")
+    val weeks = data.int("weeks")
+    val volume = data.str("weeklyVolumeHint")
+    val method = data.str("method")
+    val rationale = data.str("rationale")
+    val phases = (data["phases"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    val sampleWeek = (data["sampleWeek"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        Icons.Outlined.EventNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (weeks != null) {
+                    Text(
+                        "${weeks}w",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            val meta = listOfNotNull(
+                sport,
+                raceType?.replace('_', ' '),
+                raceDate?.let { "Race $it" },
+                volume,
+                method,
+            )
+            if (meta.isNotEmpty()) {
+                Text(
+                    meta.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (!rationale.isNullOrBlank()) {
+                Text(
+                    rationale,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (phases.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "Phases",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    phases.forEach { p ->
+                        val pName = p.str("name") ?: return@forEach
+                        val pWeeks = p.int("weeks")?.let { " (${it}w)" }.orEmpty()
+                        val pFocus = p.str("focus")?.let { " — $it" }.orEmpty()
+                        Text(
+                            "• $pName$pWeeks$pFocus",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (sampleWeek.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "Sample Week",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    sampleWeek.forEach { line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            if (onCreatePlan != null) {
+                Button(onClick = onCreatePlan) {
+                    Text("Open Plan Wizard")
                 }
             }
         }

@@ -10,10 +10,11 @@ import { CalendarWeek } from './CalendarWeek';
 interface MiniCalendarProps {
     workouts: Array<{ scheduledDate: string | Date; workoutType: string }>;
     raceDate?: Date | null;
+    selectedDate?: Date | null;
     onDayClick?: (date: Date) => void;
 }
 
-export function MiniCalendar({ workouts, raceDate, onDayClick }: MiniCalendarProps) {
+export function MiniCalendar({ workouts, raceDate, selectedDate, onDayClick }: MiniCalendarProps) {
     const [currentMonth, setCurrentMonth] = useState<Date>(() => {
         const today = new Date();
         return startOfMonth(today);
@@ -80,6 +81,7 @@ export function MiniCalendar({ workouts, raceDate, onDayClick }: MiniCalendarPro
                                 weekStart={weekStart}
                                 workoutsByDate={workoutsByDate}
                                 raceDate={raceDate}
+                                selectedDate={selectedDate}
                                 onDayClick={onDayClick}
                             />
                         );

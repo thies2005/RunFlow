@@ -1,157 +1,202 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { MessageSquare, X } from 'lucide-react';
-import dynamic from 'next/dynamic';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { X, Sparkles, Minus, Maximize2 } from 'lucide-react';
+import AiChat from '@/components/AiChat';
 
-const AiChat = dynamic(() => import('@/components/AiChat'), { ssr: false });
-
-export type CoachContextType = 'readiness' | 'nutrition' | 'insight' | 'workout' | 'activity' | 'general';
-
-export interface OpenCoachOptions {
-    title?: string;
-    prompt?: string;
-    autoSend?: boolean;
+export interface CoachDrawerRequest {
     activityId?: string;
-    contextType?: CoachContextType;
+    initialPrompt?: string;
+    prompt?: string;
+    contextType?: string;
+    autoSend?: boolean;
+    title?: string;
 }
 
 interface CoachDrawerContextValue {
     isOpen: boolean;
-    openCoach: (_options?: OpenCoachOptions) => void;
+    isMinimized: boolean;
+    openCoach: (_req?: CoachDrawerRequest) => void;
     closeCoach: () => void;
+    minimizeCoach: () => void;
+    restoreCoach: () => void;
 }
-
-const noop = () => {};
 
 const CoachDrawerContext = createContext<CoachDrawerContextValue>({
     isOpen: false,
-    openCoach: noop,
-    closeCoach: noop,
+    isMinimized: false,
+    openCoach: () => {},
+    closeCoach: () => {},
+    minimizeCoach: () => {},
+    restoreCoach: () => {},
 });
 
-export function useCoachDrawer(): CoachDrawerContextValue {
+export function useCoachDrawer() {
     return useContext(CoachDrawerContext);
 }
 
-const CONTEXT_LABELS: Record<CoachContextType, string> = {
-    readiness: 'Readiness & recovery',
-    nutrition: 'Fueling & macros',
-    insight: 'Weekly insight',
-    workout: 'Today’s session',
-    activity: 'Activity review',
-    general: 'Training & nutrition',
-};
-
 export function CoachDrawerProvider({ children }: { children: React.ReactNode }) {
-    const router = useRouter();
-    const dialogRef = useRef<HTMLDialogElement>(null);
-    const closeButtonRef = useRef<HTMLButtonElement>(null);
-    const previousFocusRef = useRef<HTMLElement | null>(null);
     const [isOpen, setIsOpen] = useState(false);
+    const [isMinimized, setIsMinimized] = useState(false);
+    const [request, setRequest] = useState<CoachDrawerRequest>({});
     const [requestNonce, setRequestNonce] = useState(0);
-    const [options, setOptions] = useState<OpenCoachOptions>({});
 
-    const openCoach = useCallback((nextOptions?: OpenCoachOptions) => {
-        if (typeof document !== 'undefined') {
-            previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const openCoach = useCallback((req?: CoachDrawerRequest) => {
+        if (req && Object.keys(req).length > 0) {
+            setRequest(req);
+            setRequestNonce((n) => n + 1);
         }
-        setOptions(nextOptions ?? {});
-        setRequestNonce((n) => n + 1);
         setIsOpen(true);
+        setIsMinimized(false);
     }, []);
 
     const closeCoach = useCallback(() => {
         setIsOpen(false);
+        setRequest({});
+        setIsMinimized(false);
     }, []);
 
+    const minimizeCoach = useCallback(() => {
+        setIsMinimized(true);
+    }, []);
+
+    const restoreCoach = useCallback(() => {
+        setIsOpen(true);
+        setIsMinimized(false);
+    }, []);
+
+    // Close on Escape (only when expanded)
     useEffect(() => {
-        const dialog = dialogRef.current;
-        if (!dialog) return;
+        if (!isOpen || isMinimized) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (!e.defaultPrevented && !e.isComposing && e.key === 'Escape') closeCoach();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isOpen, isMinimized, closeCoach]);
 
-        if (isOpen) {
-            if (!dialog.open && typeof dialog.showModal === 'function') {
-                dialog.showModal();
-            }
-            closeButtonRef.current?.focus();
-        } else {
-            if (dialog.open && typeof dialog.close === 'function') {
-                dialog.close();
-            }
-            previousFocusRef.current?.focus?.();
-            previousFocusRef.current = null;
+    // Lock body scroll on mobile while drawer is expanded
+    useEffect(() => {
+        if (!isOpen || isMinimized) return;
+        const prev = document.body.style.overflow;
+        if (window.innerWidth < 768) {
+            document.body.style.overflow = 'hidden';
         }
-    }, [isOpen]);
+        return () => {
+            document.body.style.overflow = prev;
+        };
+    }, [isOpen, isMinimized]);
 
-    const handleDialogCancel = (e: React.SyntheticEvent<HTMLDialogElement>) => {
-        e.preventDefault();
-        closeCoach();
-    };
-
-    const handleBackdropClick = (e: React.MouseEvent<HTMLDialogElement>) => {
-        if (e.target === dialogRef.current) {
-            closeCoach();
-        }
-    };
-
-    const title = options.title || 'Coach';
-    const contextLabel = options.contextType ? CONTEXT_LABELS[options.contextType] : CONTEXT_LABELS.general;
+    const expanded = isOpen && !isMinimized;
 
     return (
-        <CoachDrawerContext.Provider value={{ isOpen, openCoach, closeCoach }}>
+        <CoachDrawerContext.Provider
+            value={{ isOpen, isMinimized, openCoach, closeCoach, minimizeCoach, restoreCoach }}
+        >
             {children}
-            <dialog
-                ref={dialogRef}
-                aria-labelledby="coach-drawer-title"
-                onCancel={handleDialogCancel}
-                onClick={handleBackdropClick}
-                {...({ closedby: 'any' } as Record<string, string>)}
-                className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-lg border-l border-line bg-background text-foreground p-0 open:flex open:flex-col backdrop:bg-black/50"
-            >
-                {isOpen && (
-                    <div className="flex flex-col h-full min-h-0">
-                        <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-line bg-background-secondary shrink-0">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <MessageSquare className="w-4 h-4 text-accent-orange shrink-0" aria-hidden="true" />
-                                <div className="min-w-0">
-                                    <h2 id="coach-drawer-title" className="text-sm font-semibold text-foreground truncate">
-                                        {title}
-                                    </h2>
-                                    <p className="text-[11px] font-mono text-foreground-muted truncate">
-                                        {contextLabel}
-                                    </p>
+
+            {isOpen && (
+                <>
+                    {/* Backdrop only when expanded */}
+                    {expanded && (
+                        <div
+                            className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] transition-opacity"
+                            onClick={minimizeCoach}
+                            aria-hidden="true"
+                        />
+                    )}
+
+                    {/* Slide-over drawer kept mounted when minimized so chat & streaming state persist */}
+                    <div
+                        className={expanded ? 'fixed inset-0 z-50 flex justify-end pointer-events-none' : 'hidden'}
+                        hidden={!expanded}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={request.title || 'AI Coach'}
+                    >
+                        <div
+                            className="pointer-events-auto relative z-10 flex flex-col w-full max-w-lg h-full bg-background border-l border-glass-border shadow-2xl animate-in slide-in-from-right duration-200"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            {/* Drawer Header */}
+                            <div className="flex items-center justify-between px-4 py-3 border-b border-glass-border bg-surface/80 backdrop-blur-md shrink-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-purple-500/20 to-indigo-500/20 border border-purple-500/30 flex items-center justify-center shrink-0">
+                                        <Sparkles className="w-4 h-4 text-purple-400" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <h2 className="text-sm font-semibold text-foreground truncate">
+                                            {request.title || 'AI Coach'}
+                                        </h2>
+                                        {request.activityId && (
+                                            <p className="text-[11px] text-foreground-muted truncate">
+                                                Focused on selected activity
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={minimizeCoach}
+                                        className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+                                        aria-label="Minimize AI Coach"
+                                        title="Minimize (keeps chat open)"
+                                    >
+                                        <Minus className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={closeCoach}
+                                        className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+                                        aria-label="Close AI Coach"
+                                        title="Close"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
                                 </div>
                             </div>
-                            <button
-                                ref={closeButtonRef}
-                                type="button"
-                                onClick={closeCoach}
-                                aria-label="Close coach"
-                                className="p-1.5 rounded-[3px] border border-line bg-background hover:bg-surface-hover text-foreground-muted hover:text-foreground transition-colors shrink-0"
-                            >
-                                <X className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                        </header>
 
-                        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                            <AiChat
-                                key={requestNonce}
-                                mode="drawer"
-                                activityId={options.activityId}
-                                initialPrompt={options.prompt}
-                                autoSend={options.autoSend}
-                                contextType={options.contextType}
-                                hideInputActions
-                                onOpenSettings={() => {
-                                    closeCoach();
-                                    router.push('/chat');
-                                }}
-                            />
+                            {/* Chat Body */}
+                            <div className="flex-1 min-h-0 overflow-hidden">
+                                <AiChat
+                                    key={requestNonce}
+                                    activityId={request.activityId}
+                                    initialPrompt={request.initialPrompt ?? request.prompt}
+                                    contextType={request.contextType}
+                                    autoSend={request.autoSend}
+                                    mode="drawer"
+                                />
+                            </div>
                         </div>
                     </div>
-                )}
-            </dialog>
+
+                    {/* Minimized floating pill */}
+                    {isMinimized && (
+                        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-1.5 rounded-full border border-purple-500/35 bg-surface/95 backdrop-blur-md shadow-xl px-3 py-2">
+                            <button
+                                type="button"
+                                onClick={restoreCoach}
+                                className="flex items-center gap-2 text-xs font-semibold text-foreground hover:text-purple-400 transition-colors"
+                                aria-label="Reopen AI Coach"
+                            >
+                                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                                <span>{request.title || 'AI Coach'}</span>
+                                <Maximize2 className="w-3 h-3 text-foreground-muted" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={closeCoach}
+                                className="ml-1 p-1 rounded-full text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+                                aria-label="Close AI Coach"
+                                title="Close"
+                            >
+                                <X className="w-3 h-3" />
+                            </button>
+                        </div>
+                    )}
+                </>
+            )}
         </CoachDrawerContext.Provider>
     );
 }

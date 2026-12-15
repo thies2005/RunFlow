@@ -86,7 +86,14 @@ describe('Phase 3 CoachDrawer & ReadinessCard Adaptation', () => {
         expect(chat.getAttribute('data-prompt')).toBe('How is my readiness?');
         expect(chat.getAttribute('data-autosend')).toBe('true');
 
-        fireEvent.click(screen.getByLabelText('Close coach'));
+        fireEvent.click(screen.getByRole('button', { name: 'Minimize AI Coach' }));
+        expect(chat).not.toBeVisible();
+        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.click(screen.getByRole('button', { name: 'Reopen AI Coach' }));
+        expect(screen.getByTestId('mock-aichat')).toBe(chat);
+        expect(chat).toBeVisible();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close AI Coach' }));
         expect(screen.getByTestId('drawer-state').textContent).toBe('closed');
     });
 

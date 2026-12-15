@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PlanPhase, WorkoutType } from '@/generated/prisma/enums';
+import { structuredWorkoutV2Schema } from './structured';
 
 /** The server rejects larger batches, so "Apply All" splits at this size. */
 export const MAX_AI_WORKOUT_ACTIONS = 100;
@@ -16,8 +17,32 @@ const MODIFY_FIELDS = [
     'targetDistance',
     'targetDuration',
     'targetFtpPercent',
+    'targetPaceMin',
+    'targetPaceMax',
+    'targetHrZone',
+    'structuredSteps',
     'notes',
 ] as const;
+
+/**
+ * Accepts either a full StructuredWorkoutV2 object or a bare array of StepNode
+ * items (wrapping the array into version 2 editor format). Returns null for null
+ * and undefined if invalid so a malformed step block doesn't break the card.
+ */
+export function normalizeStructuredStepsInput(value: unknown): unknown {
+    if (value === null || value === undefined) return value;
+    if (Array.isArray(value)) {
+        return { version: 2, source: 'editor', steps: value };
+    }
+    if (typeof value === 'object') {
+        const obj = value as Record<string, unknown>;
+        if (Array.isArray(obj.steps) && obj.version === undefined) {
+            return { version: 2, source: 'editor', ...obj };
+        }
+        return obj;
+    }
+    return undefined;
+}
 
 /**
  * Models drift in how they spell enums and dates ("Tempo", "LONG RIDE",
@@ -39,10 +64,28 @@ function normalizeWorkoutAction(value: unknown) {
         const match = trimmed.match(ISO_DATE_OR_TIMESTAMP);
         item.scheduledDate = match ? match[1] : trimmed;
     }
-    for (const field of ['targetDistance', 'targetDuration', 'targetFtpPercent']) {
+    for (const field of [
+        'targetDistance',
+        'targetDuration',
+        'targetFtpPercent',
+        'targetPaceMin',
+        'targetPaceMax',
+        'targetHrZone',
+    ]) {
         if (typeof item[field] === 'string') {
             const trimmed = (item[field] as string).trim();
             item[field] = trimmed === '' ? undefined : Number(trimmed);
+        }
+    }
+    if (item.structuredSteps !== undefined) {
+        const normalized = normalizeStructuredStepsInput(item.structuredSteps);
+        if (normalized === null) {
+            item.structuredSteps = null;
+        } else if (normalized !== undefined) {
+            const parsedSteps = structuredWorkoutV2Schema.safeParse(normalized);
+            item.structuredSteps = parsedSteps.success ? parsedSteps.data : undefined;
+        } else {
+            delete item.structuredSteps;
         }
     }
     return item;
@@ -57,10 +100,14 @@ export const aiWorkoutActionSchema = z.preprocess(
         workoutType: z.enum(WorkoutType).optional(),
         customName: z.string().trim().max(160).nullable().optional(),
         description: z.string().trim().max(1000).nullable().optional(),
-        // targetDuration and targetFtpPercent are Int columns.
+        // targetDuration, targetFtpPercent, and targetHrZone are Int columns.
         targetDistance: z.number().min(0).max(300000).nullable().optional(),
         targetDuration: z.number().min(0).max(86400).transform(Math.round).nullable().optional(),
         targetFtpPercent: z.number().min(20).max(250).transform(Math.round).nullable().optional(),
+        targetPaceMin: z.number().min(60).max(1800).nullable().optional(),
+        targetPaceMax: z.number().min(60).max(1800).nullable().optional(),
+        targetHrZone: z.number().min(1).max(6).transform(Math.round).nullable().optional(),
+        structuredSteps: structuredWorkoutV2Schema.nullable().optional(),
         phase: z.enum({ ...PlanPhase, OFF: 'OFF' }).optional(),
         notes: z.string().trim().max(1000).nullable().optional(),
     }).refine(

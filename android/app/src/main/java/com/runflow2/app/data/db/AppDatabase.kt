@@ -650,6 +650,13 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages WHERE activityId = :activityId ORDER BY createdAt DESC, id DESC LIMIT 1")
     suspend fun newestForActivity(activityId: String): ChatMessageEntity?
 
+    /** Newest message row of a goal-scoped Plan Studio session (base or branched). */
+    @Query(
+        "SELECT * FROM chat_messages WHERE sessionId = :baseId OR instr(sessionId, :baseId || '-') = 1 " +
+            "ORDER BY createdAt DESC, id DESC LIMIT 1"
+    )
+    suspend fun newestForPlanSession(baseId: String): ChatMessageEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: ChatMessageEntity)
 

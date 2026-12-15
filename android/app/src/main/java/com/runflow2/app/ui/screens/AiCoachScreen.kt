@@ -99,7 +99,10 @@ fun AiCoachScreen(
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onCreatePlan: () -> Unit = {},
     activityId: String? = null,
+    planGoalId: String? = null,
+    focusWorkoutId: String? = null,
 ) {
     val auth by container.authStore.state.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = com.runflow2.app.data.repo.AppSettings())
@@ -227,12 +230,20 @@ fun AiCoachScreen(
                 sessionId = id,
                 text = prompt,
                 activityId = target?.serverId,
+                goalId = planGoalId,
+                focusWorkoutId = focusWorkoutId,
+                planStudioMode = planGoalId != null,
                 onSessionReconciled = { sessionId = it },
             )
         } else {
+            val effectivePrompt = if (planGoalId != null && focusWorkoutId != null) {
+                "[Plan Studio · workoutId:$focusWorkoutId] $prompt"
+            } else {
+                prompt
+            }
             container.aiCoach.send(
                 sessionId = id,
-                text = prompt,
+                text = effectivePrompt,
                 activityId = target?.serverId,
                 mode = chatMode,
                 modelOverride = selectedModelId,
@@ -304,7 +315,12 @@ fun AiCoachScreen(
             TopAppBar(
                 title = {
                     Text(
-                        target?.name?.let { "Coach · $it" } ?: "AI Coach",
+                        when {
+                            target?.name != null -> "Coach · ${target.name}"
+                            planGoalId != null && focusWorkoutId != null -> "AI Plan Studio · Workout"
+                            planGoalId != null -> "AI Plan Studio"
+                            else -> "AI Coach"
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -439,6 +455,7 @@ fun AiCoachScreen(
                                         runCatching { container.syncManager.syncNow("ai_plan_change") }
                                     }
                                 },
+                                onCreatePlan = onCreatePlan,
                             )
                         }
                         if (streaming && (toolStatuses.isNotEmpty() || !thinkingText.isNullOrBlank())) {
@@ -843,6 +860,7 @@ private fun MessageBubble(
     onApplyPlanChange: suspend (goalId: String, operations: kotlinx.serialization.json.JsonArray, expectedPlanRevision: Int, proposalHash: String) -> com.runflow2.app.data.ai.PlanChangeActionResult,
     onUndoPlanChange: suspend (goalId: String, receiptId: String) -> com.runflow2.app.data.ai.PlanChangeActionResult,
     onPlanChanged: () -> Unit,
+    onCreatePlan: () -> Unit = {},
 ) {
     val isUser = m.role == "user"
     Row(
@@ -882,6 +900,7 @@ private fun MessageBubble(
                             onApplyPlanChange = onApplyPlanChange,
                             onUndoPlanChange = onUndoPlanChange,
                             onPlanChanged = onPlanChanged,
+                            onCreatePlan = onCreatePlan,
                         )
                     }
                     if (shown.isNotBlank()) {

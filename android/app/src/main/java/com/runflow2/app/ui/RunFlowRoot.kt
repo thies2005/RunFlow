@@ -101,6 +101,10 @@ object Routes {
     const val AI_COACH = "ai_coach"
     const val AI_COACH_ACTIVITY = "ai_coach/activity/{activityId}"
     fun aiCoachActivity(activityId: String) = "ai_coach/activity/$activityId"
+    const val AI_COACH_PLAN = "ai_coach/plan/{goalId}?workoutId={workoutId}"
+    fun aiCoachPlan(goalId: String, workoutId: String? = null) =
+        if (workoutId.isNullOrBlank()) "ai_coach/plan/$goalId"
+        else "ai_coach/plan/$goalId?workoutId=$workoutId"
     const val EDIT_PROFILE = "edit_profile"
     const val HR_ZONES = "hr_zones"
     const val ACTIVITY_DETAIL = "activity/{id}"
@@ -405,6 +409,9 @@ fun RunFlowRoot(container: AppContainer) {
                         onEditIntervals = { workoutId ->
                             navController.navigate(Routes.structuredEditor(workoutId))
                         },
+                        onOpenPlanCoach = { goalId, workoutId ->
+                            navController.navigate(Routes.aiCoachPlan(goalId, workoutId))
+                        },
                     )
                 }
 
@@ -492,6 +499,7 @@ fun RunFlowRoot(container: AppContainer) {
                         onBack = { navController.popBackStack() },
                         onLogin = { navController.navigate(Routes.LOGIN) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onCreatePlan = { navController.navigate(Routes.WIZARD) },
                     )
                 }
 
@@ -502,7 +510,32 @@ fun RunFlowRoot(container: AppContainer) {
                         onBack = { navController.popBackStack() },
                         onLogin = { navController.navigate(Routes.LOGIN) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onCreatePlan = { navController.navigate(Routes.WIZARD) },
                         activityId = id,
+                    )
+                }
+
+                composable(
+                    Routes.AI_COACH_PLAN,
+                    arguments = listOf(
+                        navArgument("goalId") { type = NavType.StringType },
+                        navArgument("workoutId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { entry ->
+                    val goalId = entry.arguments?.getString("goalId") ?: return@composable
+                    val workoutId = entry.arguments?.getString("workoutId")
+                    AiCoachScreen(
+                        container = container,
+                        onBack = { navController.popBackStack() },
+                        onLogin = { navController.navigate(Routes.LOGIN) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onCreatePlan = { navController.navigate(Routes.WIZARD) },
+                        planGoalId = goalId,
+                        focusWorkoutId = workoutId,
                     )
                 }
 

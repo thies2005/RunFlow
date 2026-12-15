@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { Pencil, Check, MessageSquare, ArrowLeft, Sliders } from 'lucide-react';
+import { Pencil, Check, MessageSquare, ArrowLeft, Sliders, Clipboard, X } from 'lucide-react';
 import { UndoRedoButtons } from '@/app/plan-advanced/[goalId]/components/Toolbar/UndoRedoButtons';
 import { ViewModeToggle } from '@/app/plan-advanced/[goalId]/components/Toolbar/ViewModeToggle';
 import { ModeToggle } from '@/app/plan-advanced/[goalId]/components/Toolbar/ModeToggle';
@@ -32,6 +32,8 @@ export interface ToolbarProps {
     raceDate?: Date | null;
     currentVdot?: number | null;
     workouts?: Workout[];
+    clipboardLabel?: string | null;
+    onClearClipboard?: () => void;
 }
 
 export function Toolbar({
@@ -54,6 +56,8 @@ export function Toolbar({
     raceDate,
     currentVdot,
     workouts,
+    clipboardLabel,
+    onClearClipboard,
 }: ToolbarProps) {
     const [isEditingName, setIsEditingName] = useState(false);
     const [editName, setEditName] = useState(planName);
@@ -198,6 +202,26 @@ export function Toolbar({
                     <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
                     <span className="hidden md:inline">Engine Generator</span>
                 </button>
+
+                {clipboardLabel && (
+                    <span
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium bg-accent-blue/15 text-accent-blue border border-accent-blue/30"
+                        title="Press Ctrl+V to paste (Ctrl+Shift+V to replace a week)"
+                    >
+                        <Clipboard className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span className="max-w-[140px] truncate">{clipboardLabel}</span>
+                        {onClearClipboard && (
+                            <button
+                                type="button"
+                                onClick={onClearClipboard}
+                                aria-label="Clear clipboard"
+                                className="hover:text-foreground transition-colors"
+                            >
+                                <X className="w-3 h-3" />
+                            </button>
+                        )}
+                    </span>
+                )}
 
                 {onToggleChat && (
                     <button

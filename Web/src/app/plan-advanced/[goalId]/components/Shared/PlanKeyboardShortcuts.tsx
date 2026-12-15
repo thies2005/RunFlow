@@ -8,9 +8,21 @@ interface PlanKeyboardShortcutsProps {
     goalId: string;
     workouts: { id: string }[];
     onClosePanel?: () => void;
+    onCopy?: () => void;
+    onPaste?: (overwrite: boolean) => void;
+    onToggleCalendar?: () => void;
+    onToggleChat?: () => void;
 }
 
-export function PlanKeyboardShortcuts({ goalId, workouts, onClosePanel }: PlanKeyboardShortcutsProps) {
+export function PlanKeyboardShortcuts({
+    goalId,
+    workouts,
+    onClosePanel,
+    onCopy,
+    onPaste,
+    onToggleCalendar,
+    onToggleChat,
+}: PlanKeyboardShortcutsProps) {
     const { selectedIds, clearSelection, selectAllInWeek } = useSelection();
     const queryClient = useQueryClient();
 
@@ -27,26 +39,60 @@ export function PlanKeyboardShortcuts({ goalId, workouts, onClosePanel }: PlanKe
 
     const handleKeyDown = useCallback(
         (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement;
-            const isInput =
-                target.tagName === 'INPUT' ||
-                target.tagName === 'TEXTAREA' ||
-                target.tagName === 'SELECT' ||
-                target.isContentEditable;
+            const target = e.target as HTMLElement | null;
+            const isInput = Boolean(
+                target && (
+                    target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable
+                ),
+            );
 
             if (isInput) return;
 
             const isMod = e.ctrlKey || e.metaKey;
+            const keyLower = e.key.toLowerCase();
 
-            if (isMod && e.key === 'z' && !e.shiftKey) {
+            if (isMod && keyLower === 'z' && !e.shiftKey) {
                 e.preventDefault();
                 undoMutation.mutate();
                 return;
             }
 
-            if (isMod && e.key === 'a') {
+            if (isMod && keyLower === 'a') {
                 e.preventDefault();
                 selectAllInWeek(workouts as any);
+                return;
+            }
+
+            if (isMod && keyLower === 'c' && !e.altKey) {
+                const selectedText = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
+                if (selectedText && selectedText.trim().length > 0) return;
+                if (onCopy) {
+                    e.preventDefault();
+                    onCopy();
+                }
+                return;
+            }
+
+            if (isMod && keyLower === 'v' && !e.altKey) {
+                if (onPaste) {
+                    e.preventDefault();
+                    onPaste(e.shiftKey);
+                }
+                return;
+            }
+
+            if (!isMod && !e.altKey && e.key === '[' && onToggleCalendar) {
+                e.preventDefault();
+                onToggleCalendar();
+                return;
+            }
+
+            if (!isMod && !e.altKey && e.key === ']' && onToggleChat) {
+                e.preventDefault();
+                onToggleChat();
                 return;
             }
 
@@ -72,7 +118,20 @@ export function PlanKeyboardShortcuts({ goalId, workouts, onClosePanel }: PlanKe
                 }
             }
         },
-        [goalId, selectedIds, clearSelection, selectAllInWeek, workouts, onClosePanel, undoMutation, queryClient],
+        [
+            goalId,
+            selectedIds,
+            clearSelection,
+            selectAllInWeek,
+            workouts,
+            onClosePanel,
+            onCopy,
+            onPaste,
+            onToggleCalendar,
+            onToggleChat,
+            undoMutation,
+            queryClient,
+        ],
     );
 
     useEffect(() => {

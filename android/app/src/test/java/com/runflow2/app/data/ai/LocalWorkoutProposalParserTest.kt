@@ -76,4 +76,31 @@ class LocalWorkoutProposalParserTest {
         assertEquals(270, ops[0].paceSecPerKm)
         assertEquals(2730, ops[1].targetDurationSec)
     }
+
+    @Test
+    fun parsesRichContentFieldsAndHigherPlanStudioCap() {
+        val entries = (1..20).joinToString(",") { i ->
+            """{"action":"add","scheduledDate":"2026-12-${"%02d".format(10 + (i % 15))}","workoutType":"TEMPO","name":"Cruise $i","description":"3x10m threshold","targetHrZone":4,"targetPaceMin":250,"targetPaceMax":265,"structuredSteps":[{"kind":"warmup","duration":{"type":"time","seconds":600}}]}"""
+        }
+        val md = "```workout\n[$entries]\n```"
+        val ops = LocalWorkoutProposalParser.parseOperations(md, LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS)
+        assertEquals(20, ops.size)
+        assertEquals("3x10m threshold", ops[0].description)
+        assertEquals(4, ops[0].targetHrZone)
+        assertEquals(250, ops[0].targetPaceMinSecPerKm)
+        assertEquals(265, ops[0].targetPaceMaxSecPerKm)
+        assert(ops[0].structuredStepsJson?.contains("\"version\":2") == true)
+    }
+
+    @Test
+    fun extractsPlanDraftCardWithoutActiveGoal() {
+        val md = """
+            Here is a 12-week blueprint:
+            ```plan-draft
+            {"name":"Autumn Half Marathon","sport":"RUN","raceType":"HALF_MARATHON","weeks":12,"weeklyVolumeHint":"45-60 km/wk","method":"80/20 Polarized","rationale":"Steady aerobic progression"}
+            ```
+        """.trimIndent()
+        val cardsJson = LocalWorkoutProposalParser.extractCardsJson(md, goalId = null)
+        assert(cardsJson != null && cardsJson.contains("plan_draft_proposal") && cardsJson.contains("Autumn Half Marathon"))
+    }
 }

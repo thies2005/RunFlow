@@ -10,6 +10,8 @@ function createDbMock() {
         workout: {
             findMany: jest.fn<Promise<unknown>, [{ where: { id: { in: string[] } } }]>(),
             update: jest.fn<Promise<unknown>, [{ where: { id: string }; data: Partial<ReturnType<typeof originalWorkout>> }]>(),
+            create: jest.fn<Promise<unknown>, [{ data: Record<string, unknown> }]>(),
+            delete: jest.fn<Promise<unknown>, [{ where: { id: string } }]>(),
         },
         planSnapshot: {
             findUnique: jest.fn(),
@@ -45,7 +47,8 @@ const originalDate = new Date('2026-12-06T15:40:00Z');
 function originalWorkout() {
     return {
         id: 'w1', revision: 7, isCompleted: false, workoutType: 'INTERVALS', sport: 'RUN',
-        description: 'Intervals', customName: null,
+        description: 'Intervals', customName: null, notes: null, phase: 'BASE',
+        targetFtpPercent: null, targetPaceMinSecondsPerKm: null, targetPaceMaxSecondsPerKm: null, targetHrZone: null,
         scheduledDate: originalDate, scheduledDateLocal: new Date('2026-12-06'),
         targetDuration: 480, targetDistance: 1200, plannedTss: 10, structuredSteps: originalTree as Prisma.JsonValue,
     };
@@ -75,6 +78,25 @@ beforeEach(() => {
         workout.revision++;
         revision++;
         return workout;
+    });
+    db.workout.create.mockImplementation(async ({ data }) => {
+        const created = {
+            ...originalWorkout(),
+            ...data,
+            id: (data.id as string) ?? `created-${workouts.length + 1}`,
+            revision: 1,
+            isCompleted: false,
+            scheduledDateLocal: new Date((data.scheduledDate as Date).toISOString().slice(0, 10)),
+        };
+        workouts.push(created);
+        revision++;
+        return created;
+    });
+    db.workout.delete.mockImplementation(async ({ where }) => {
+        const idx = workouts.findIndex(row => row.id === where.id);
+        const [removed] = workouts.splice(idx, 1);
+        revision++;
+        return removed;
     });
     db.planSnapshot.findUnique.mockImplementation(async () => receipt ?? null);
     db.planSnapshot.findFirst.mockImplementation(async ({ where }) => (
@@ -244,4 +266,41 @@ test('undo preserves an unrelated field edit on the same workout', async () => {
     });
     expect(workouts[0].scheduledDate).toEqual(originalWorkout().scheduledDate);
     expect(workouts[0].description).toBe('Added athlete notes');
+});
+
+test('supports ADD, MODIFY content, and DELETE with clean undo rollback', async () => {
+    const ops = [
+        {
+            type: 'ADD' as const,
+            scheduledDate: '2026-12-08',
+            workoutType: 'TEMPO' as const,
+            customName: 'Threshold Cruise',
+            description: '3x10m @ LT',
+            targetDuration: 3600,
+            targetDistance: 12000,
+            targetHrZone: 4,
+        },
+        {
+            type: 'MODIFY' as const,
+            workoutId: 'w1',
+            customName: '5x1000m VO2',
+            description: '5x1000m @ 3:55/km',
+            targetHrZone: 5,
+        },
+        {
+            type: 'DELETE' as const,
+            workoutId: 'unrelated',
+        },
+    ];
+    const applied = await applyPlanChange(await applyInput(ops));
+    expect(applied).toMatchObject({ status: 200, appliedCount: 3 });
+    expect(workouts.find(w => w.customName === 'Threshold Cruise')).toBeTruthy();
+    expect(workouts.find(w => w.id === 'w1')).toMatchObject({ customName: '5x1000m VO2', targetHrZone: 5 });
+    expect(workouts.find(w => w.id === 'unrelated')).toBeUndefined();
+
+    const undone = await undoPlanChange({ ...identity, receiptId: 'receipt' });
+    expect(undone).toMatchObject({ status: 200, undoneCount: 3 });
+    expect(workouts.find(w => w.customName === 'Threshold Cruise')).toBeUndefined();
+    expect(workouts.find(w => w.id === 'w1')).toMatchObject({ customName: null, description: 'Intervals', targetHrZone: null });
+    expect(workouts.find(w => w.id === 'unrelated')).toBeTruthy();
 });

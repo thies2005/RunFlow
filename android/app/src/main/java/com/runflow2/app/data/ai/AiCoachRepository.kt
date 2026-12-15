@@ -745,6 +745,9 @@ class AiCoachRepository(
         sessionId: String,
         text: String,
         activityId: String? = null,
+        goalId: String? = null,
+        focusWorkoutId: String? = null,
+        planStudioMode: Boolean = false,
         onSessionReconciled: ((String) -> Unit)? = null,
     ) {
         val trimmed = text.trim()
@@ -817,7 +820,13 @@ class AiCoachRepository(
                 insertedUserRow = true
 
                 val systemPrompt = repository?.let {
-                    LocalCoachContextBuilder.buildSystemPrompt(it, focusActivityId = activityId)
+                    LocalCoachContextBuilder.buildSystemPrompt(
+                        repository = it,
+                        focusActivityId = activityId,
+                        focusGoalId = goalId,
+                        focusWorkoutId = focusWorkoutId,
+                        planStudioMode = planStudioMode,
+                    )
                 } ?: "You are RunFlow AI Coach. Give concise, practical running and multi-sport coaching advice."
 
                 var lastFlushAt = 0L
@@ -846,8 +855,14 @@ class AiCoachRepository(
 
                 val finalText = reply.toString().trim()
                 if (finalText.isNotEmpty()) {
-                    val activeGoalId = runCatching { repository?.activeGoal?.first()?.takeIf { !it.isDemo }?.id }.getOrNull()
-                    val localCardsJson = LocalWorkoutProposalParser.extractCardsJson(finalText, activeGoalId)
+                    val targetGoalId = goalId
+                        ?: runCatching { repository?.activeGoal?.first()?.takeIf { !it.isDemo }?.id }.getOrNull()
+                    val maxOps = if (planStudioMode) {
+                        LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS
+                    } else {
+                        LocalWorkoutProposalParser.MAX_LOCAL_OPERATIONS
+                    }
+                    val localCardsJson = LocalWorkoutProposalParser.extractCardsJson(finalText, targetGoalId, maxOps)
                     db.chatDao().upsert(
                         ChatMessageEntity(
                             id = assistantId,
@@ -938,7 +953,7 @@ class AiCoachRepository(
         proposalHash: String,
     ): PlanChangeActionResult {
         val repo = repository ?: return PlanChangeActionResult.Error("Local plan repository unavailable.")
-        if (operations.isEmpty() || operations.size > LocalWorkoutProposalParser.MAX_LOCAL_OPERATIONS) {
+        if (operations.isEmpty() || operations.size > LocalWorkoutProposalParser.MAX_PLAN_STUDIO_OPERATIONS) {
             return PlanChangeActionResult.Error("Invalid number of workout operations.")
         }
         val expectedHash = LocalWorkoutProposalParser.computeLocalHash(goalId, operations)
@@ -975,7 +990,7 @@ class AiCoachRepository(
                 when (op.action) {
                     "add" -> {
                         val date = java.time.LocalDate.parse(op.scheduledDate!!)
-                        repo.createWorkoutInGoal(
+                        val createdId = repo.createWorkoutInGoal(
                             goalId = goalId,
                             date = date,
                             workoutType = op.workoutType ?: com.runflow2.app.domain.model.WorkoutType.EASY,
@@ -983,9 +998,24 @@ class AiCoachRepository(
                             distanceKm = op.distanceKm,
                             paceSecPerKm = op.paceSecPerKm,
                             phase = op.phase ?: com.runflow2.app.domain.model.PlanPhase.BASE,
+                            structuredStepsJson = op.structuredStepsJson,
                             targetDurationSec = op.targetDurationSec,
                             takeSnapshot = false,
                         )
+                        if (op.description != null || op.targetPaceMinSecPerKm != null || op.targetPaceMaxSecPerKm != null || op.targetHrZone != null) {
+                            db.workoutDao().byId(createdId)?.let { created ->
+                                repo.saveWorkout(
+                                    created.copy(
+                                        description = op.description ?: created.description,
+                                        targetPaceMinSecPerKm = op.targetPaceMinSecPerKm ?: created.targetPaceMinSecPerKm,
+                                        targetPaceMaxSecPerKm = op.targetPaceMaxSecPerKm ?: created.targetPaceMaxSecPerKm,
+                                        targetHrZone = op.targetHrZone ?: created.targetHrZone,
+                                    ),
+                                    changeSchedule = false,
+                                    takeSnapshot = false,
+                                )
+                            }
+                        }
                     }
                     "move" -> {
                         val existing = db.workoutDao().byId(op.workoutId!!)
@@ -1007,10 +1037,14 @@ class AiCoachRepository(
                             workoutType = op.workoutType?.name ?: existing.workoutType,
                             phase = op.phase?.name ?: existing.phase,
                             customName = op.name ?: existing.customName,
-                            description = op.name ?: existing.description,
+                            description = op.description ?: op.name ?: existing.description,
                             targetDistanceKm = op.distanceKm ?: existing.targetDistanceKm,
                             targetDurationSec = op.targetDurationSec ?: existing.targetDurationSec,
                             targetPaceSecPerKm = op.paceSecPerKm ?: existing.targetPaceSecPerKm,
+                            targetPaceMinSecPerKm = op.targetPaceMinSecPerKm ?: existing.targetPaceMinSecPerKm,
+                            targetPaceMaxSecPerKm = op.targetPaceMaxSecPerKm ?: existing.targetPaceMaxSecPerKm,
+                            targetHrZone = op.targetHrZone ?: existing.targetHrZone,
+                            structuredStepsJson = op.structuredStepsJson ?: existing.structuredStepsJson,
                         )
                         repo.saveWorkout(
                             updated,

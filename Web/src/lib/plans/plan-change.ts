@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma, type Workout } from '@/generated/prisma/client';
+import { PlanPhase, WorkoutType } from '@/generated/prisma/enums';
 import { dateLabel } from '@/lib/api/workoutSerializer';
 import { prisma } from '@/lib/db';
 import { evaluateWorkoutScheduleSafety } from '@/lib/mcp/safety';
 import { isConcurrentWrite, lockGoalForWorkoutWrite } from './revisioned-move';
+import { normalizeStructuredStepsInput } from './ai-workout-action';
 import {
     MAX_REPEAT_DEPTH, structuredWorkoutV2Schema, type Duration, type StepNode, type StructuredWorkoutV2,
 } from './structured';
@@ -12,30 +14,132 @@ import {
 const scope = 'plan_change';
 const id = z.string().min(1).max(128);
 const int = z.number().int().min(0).max(2_147_483_647);
+const isoDate = z.iso.date().refine(date => !date.startsWith('0000-'));
+
+const structuredStepsInput = z.preprocess(
+    normalizeStructuredStepsInput,
+    structuredWorkoutV2Schema.nullable().optional(),
+);
+
+const contentFieldsShape = {
+    workoutType: z.enum(WorkoutType).optional(),
+    customName: z.string().trim().max(160).nullable().optional(),
+    description: z.string().trim().max(1000).nullable().optional(),
+    notes: z.string().trim().max(1000).nullable().optional(),
+    phase: z.enum(PlanPhase).optional(),
+    targetDistance: z.number().min(0).max(300000).nullable().optional(),
+    targetDuration: int.max(86400).nullable().optional(),
+    targetFtpPercent: int.min(20).max(250).nullable().optional(),
+    targetPaceMin: z.number().min(60).max(1800).nullable().optional(),
+    targetPaceMax: z.number().min(60).max(1800).nullable().optional(),
+    targetHrZone: int.min(1).max(6).nullable().optional(),
+    structuredSteps: structuredStepsInput,
+};
+
+const CONTENT_FIELD_KEYS = [
+    'scheduledDate',
+    'workoutType',
+    'customName',
+    'description',
+    'notes',
+    'phase',
+    'targetDistance',
+    'targetDuration',
+    'targetFtpPercent',
+    'targetPaceMin',
+    'targetPaceMax',
+    'targetHrZone',
+    'structuredSteps',
+] as const;
+
 const operationSchema = z.discriminatedUnion('type', [
     z.strictObject({
         type: z.literal('MOVE'), workoutId: id,
-        scheduledDate: z.iso.date().refine(date => !date.startsWith('0000-')),
+        scheduledDate: isoDate,
     }),
     z.strictObject({
         type: z.literal('REDUCE'), workoutId: id, targetDurationSeconds: int.min(1),
     }),
+    z.strictObject({
+        type: z.literal('ADD'),
+        scheduledDate: isoDate,
+        workoutType: z.enum(WorkoutType),
+        customName: contentFieldsShape.customName,
+        description: contentFieldsShape.description,
+        notes: contentFieldsShape.notes,
+        phase: contentFieldsShape.phase,
+        targetDistance: contentFieldsShape.targetDistance,
+        targetDuration: contentFieldsShape.targetDuration,
+        targetFtpPercent: contentFieldsShape.targetFtpPercent,
+        targetPaceMin: contentFieldsShape.targetPaceMin,
+        targetPaceMax: contentFieldsShape.targetPaceMax,
+        targetHrZone: contentFieldsShape.targetHrZone,
+        structuredSteps: contentFieldsShape.structuredSteps,
+    }),
+    z.strictObject({
+        type: z.literal('MODIFY'),
+        workoutId: id,
+        scheduledDate: isoDate.optional(),
+        ...contentFieldsShape,
+    }),
+    z.strictObject({
+        type: z.literal('DELETE'),
+        workoutId: id,
+    }),
 ]);
-const operationsSchema = z.array(operationSchema).min(1).max(200).refine(
-    operations => new Set(operations.map(({ type, workoutId }) => JSON.stringify([workoutId, type]))).size === operations.length,
-);
+
+const operationsSchema = z.array(operationSchema).min(1).max(200).refine(operations => {
+    const seenExisting = new Set<string>();
+    const deletedIds = new Set<string>();
+    const touchedIds = new Set<string>();
+    for (const op of operations) {
+        if (op.type === 'ADD') continue;
+        if (op.type === 'MODIFY') {
+            const hasAnyField = CONTENT_FIELD_KEYS.some(key => op[key] !== undefined);
+            if (!hasAnyField) return false;
+        }
+        const key = JSON.stringify([op.workoutId, op.type]);
+        if (seenExisting.has(key)) return false;
+        seenExisting.add(key);
+        if (op.type === 'DELETE') deletedIds.add(op.workoutId);
+        else touchedIds.add(op.workoutId);
+    }
+    for (const deletedId of deletedIds) {
+        if (touchedIds.has(deletedId)) return false;
+    }
+    return true;
+});
+
 const identitySchema = z.object({ userId: id, goalId: id });
 
 type Identity = z.infer<typeof identitySchema>;
-type Operation = z.infer<typeof operationSchema>;
+export type PlanChangeOperation = z.infer<typeof operationSchema>;
+type Operation = PlanChangeOperation;
 type Proposal = Identity & { operations: unknown };
 type Fields = Pick<Workout, 'targetDuration' | 'targetDistance' | 'plannedTss' | 'structuredSteps'>;
 type State = Fields & { scheduledDate: string };
+type ContentSnapshot = {
+    workoutType: WorkoutType;
+    sport: string;
+    customName: string | null;
+    description: string;
+    notes: string | null;
+    phase: PlanPhase;
+    targetFtpPercent: number | null;
+    targetPaceMinSecondsPerKm: number | null;
+    targetPaceMaxSecondsPerKm: number | null;
+    targetHrZone: number | null;
+};
 type Change = {
     workoutId: string;
     workoutRevision: number;
+    action?: 'MOVE' | 'REDUCE' | 'ADD' | 'MODIFY' | 'DELETE';
     before: State;
     after: State;
+    contentBefore?: Partial<ContentSnapshot>;
+    contentAfter?: Partial<ContentSnapshot>;
+    addOperation?: Extract<Operation, { type: 'ADD' }>;
+    modifyOperation?: Extract<Operation, { type: 'MODIFY' }>;
     reduction?: { transformVersion: 1; originalStructuredHash: string; occurrencePaths: string[]; loadReason: string };
 };
 
@@ -51,9 +155,31 @@ function sortedJson(value: Prisma.JsonValue): Prisma.JsonValue {
     return value;
 }
 
+function resolveSportForWorkoutType(workoutType: WorkoutType, fallback = 'RUN'): string {
+    if (workoutType === WorkoutType.RIDE || workoutType === WorkoutType.LONG_RIDE || workoutType === WorkoutType.RIDE_INTERVALS) {
+        return 'BIKE';
+    }
+    if (workoutType === WorkoutType.SWIM) return 'SWIM';
+    if (workoutType === WorkoutType.STRENGTH) return 'STRENGTH';
+    if (workoutType === WorkoutType.CROSS_TRAIN || workoutType === WorkoutType.OTHER || workoutType === WorkoutType.REST) {
+        return fallback;
+    }
+    return 'RUN';
+}
+
+function operationSortKey(op: Operation): string {
+    if (op.type === 'ADD') {
+        return `~ADD|${op.scheduledDate}|${op.workoutType}|${JSON.stringify(sortedJson(op as unknown as Prisma.JsonValue))}`;
+    }
+    return `${op.workoutId}|${op.type}`;
+}
+
 function canonicalOperations(operations: Operation[]) {
-    return [...operations].sort((a, b) => a.workoutId < b.workoutId ? -1 : a.workoutId > b.workoutId ? 1 :
-        a.type < b.type ? -1 : a.type > b.type ? 1 : 0);
+    return [...operations].sort((a, b) => {
+        const ka = operationSortKey(a);
+        const kb = operationSortKey(b);
+        return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
 }
 
 function failure<T extends 404 | 409 | 422 | 503>(status: T, error: string) {
@@ -156,10 +282,28 @@ function state(workout: Workout): State {
     };
 }
 
+function contentSnapshot(workout: Workout): ContentSnapshot {
+    return {
+        workoutType: workout.workoutType,
+        sport: workout.sport,
+        customName: workout.customName ?? null,
+        description: workout.description,
+        notes: workout.notes ?? null,
+        phase: workout.phase,
+        targetFtpPercent: workout.targetFtpPercent ?? null,
+        targetPaceMinSecondsPerKm: workout.targetPaceMinSecondsPerKm ?? null,
+        targetPaceMaxSecondsPerKm: workout.targetPaceMaxSecondsPerKm ?? null,
+        targetHrZone: workout.targetHrZone ?? null,
+    };
+}
+
 function weeklyDeltas(changes: Change[]) {
     const weeks = new Map<string, { weekStart: string; distanceMetersDelta: number; durationSecondsDelta: number; distanceIncomplete: boolean }>();
-    for (const { before, after } of changes) {
-        for (const [value, sign] of [[before, -1], [after, 1]] as const) {
+    for (const change of changes) {
+        const pairs: Array<readonly [State, -1 | 1]> = [];
+        if (change.action !== 'ADD') pairs.push([change.before, -1]);
+        if (change.action !== 'DELETE') pairs.push([change.after, 1]);
+        for (const [value, sign] of pairs) {
             const monday = new Date(value.scheduledDate);
             monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
             const weekStart = dateLabel(monday);
@@ -178,17 +322,80 @@ function weeklyDeltas(changes: Change[]) {
 function computeChanges(workouts: Workout[], operations: Operation[]) {
     const byId = new Map(workouts.map(workout => [workout.id, workout]));
     const changes = new Map<string, Change>();
+    let addIndex = 0;
+
     for (const operation of operations) {
+        if (operation.type === 'ADD') {
+            const syntheticId = `new:${addIndex++}`;
+            const afterState: State = {
+                scheduledDate: operation.scheduledDate,
+                targetDuration: operation.targetDuration ?? null,
+                targetDistance: operation.targetDistance ?? null,
+                structuredSteps: (operation.structuredSteps ?? null) as Prisma.JsonValue,
+                plannedTss: null,
+            };
+            const desc = (operation.description && operation.description.trim())
+                || operation.customName
+                || operation.workoutType.replace(/_/g, ' ');
+            changes.set(syntheticId, {
+                workoutId: syntheticId,
+                workoutRevision: 0,
+                action: 'ADD',
+                before: {
+                    scheduledDate: operation.scheduledDate,
+                    targetDuration: 0,
+                    targetDistance: 0,
+                    structuredSteps: null,
+                    plannedTss: 0,
+                },
+                after: afterState,
+                contentAfter: {
+                    workoutType: operation.workoutType,
+                    sport: resolveSportForWorkoutType(operation.workoutType),
+                    customName: operation.customName ?? null,
+                    description: desc,
+                    notes: operation.notes ?? null,
+                    phase: operation.phase ?? PlanPhase.BASE,
+                    targetFtpPercent: operation.targetFtpPercent ?? null,
+                    targetPaceMinSecondsPerKm: operation.targetPaceMin ?? null,
+                    targetPaceMaxSecondsPerKm: operation.targetPaceMax ?? null,
+                    targetHrZone: operation.targetHrZone ?? null,
+                },
+                addOperation: operation,
+            });
+            continue;
+        }
+
         const workout = byId.get(operation.workoutId);
         if (!workout) return failure(404, 'WORKOUT_NOT_FOUND');
         if (workout.isCompleted !== false) return failure(422, 'WORKOUT_COMPLETED');
         const before = state(workout);
+
+        if (operation.type === 'DELETE') {
+            changes.set(workout.id, {
+                workoutId: workout.id,
+                workoutRevision: workout.revision,
+                action: 'DELETE',
+                before,
+                after: {
+                    scheduledDate: before.scheduledDate,
+                    targetDuration: 0,
+                    targetDistance: 0,
+                    structuredSteps: null,
+                    plannedTss: 0,
+                },
+                contentBefore: contentSnapshot(workout),
+            });
+            continue;
+        }
+
         const change = changes.get(workout.id) ?? {
             workoutId: workout.id, workoutRevision: workout.revision, before, after: { ...before },
         };
+
         if (operation.type === 'MOVE') {
             change.after.scheduledDate = operation.scheduledDate;
-        } else {
+        } else if (operation.type === 'REDUCE') {
             const reduced = reduceStructured(before.structuredSteps, operation.targetDurationSeconds);
             if (!reduced) return { ...failure(422, 'UNSUPPORTED_REDUCTION'), workoutId: workout.id };
             if (!reduced.unchanged) {
@@ -200,18 +407,60 @@ function computeChanges(workouts: Workout[], operations: Operation[]) {
             } else if (before.targetDuration !== operation.targetDurationSeconds) {
                 change.after.targetDuration = operation.targetDurationSeconds;
             }
+        } else if (operation.type === 'MODIFY') {
+            change.action = 'MODIFY';
+            change.modifyOperation = operation;
+            const prevContent = contentSnapshot(workout);
+            const nextContent: ContentSnapshot = { ...prevContent };
+            if (operation.scheduledDate !== undefined) change.after.scheduledDate = operation.scheduledDate;
+            if (operation.targetDistance !== undefined) change.after.targetDistance = operation.targetDistance;
+            if (operation.targetDuration !== undefined) change.after.targetDuration = operation.targetDuration;
+            if (operation.structuredSteps !== undefined) {
+                change.after.structuredSteps = (operation.structuredSteps ?? null) as Prisma.JsonValue;
+            }
+            if (operation.workoutType !== undefined) {
+                nextContent.workoutType = operation.workoutType;
+                nextContent.sport = resolveSportForWorkoutType(operation.workoutType, prevContent.sport);
+            }
+            if (operation.customName !== undefined) nextContent.customName = operation.customName;
+            if (operation.description !== undefined && operation.description !== null) {
+                nextContent.description = operation.description;
+            }
+            if (operation.notes !== undefined) nextContent.notes = operation.notes;
+            if (operation.phase !== undefined) nextContent.phase = operation.phase;
+            if (operation.targetFtpPercent !== undefined) nextContent.targetFtpPercent = operation.targetFtpPercent;
+            if (operation.targetPaceMin !== undefined) nextContent.targetPaceMinSecondsPerKm = operation.targetPaceMin;
+            if (operation.targetPaceMax !== undefined) nextContent.targetPaceMaxSecondsPerKm = operation.targetPaceMax;
+            if (operation.targetHrZone !== undefined) nextContent.targetHrZone = operation.targetHrZone;
+            change.contentBefore = prevContent;
+            change.contentAfter = nextContent;
         }
         changes.set(workout.id, change);
     }
-    return { status: 200 as const, changes: [...changes.values()].filter(
-        change => change.reduction ||
+
+    const filtered = [...changes.values()].filter(change => {
+        if (change.action === 'ADD' || change.action === 'DELETE') return true;
+        if (change.action === 'MODIFY') {
+            return (
+                change.before.scheduledDate !== change.after.scheduledDate ||
+                change.before.targetDuration !== change.after.targetDuration ||
+                change.before.targetDistance !== change.after.targetDistance ||
+                JSON.stringify(sortedJson(change.before.structuredSteps)) !== JSON.stringify(sortedJson(change.after.structuredSteps)) ||
+                JSON.stringify(change.contentBefore) !== JSON.stringify(change.contentAfter)
+            );
+        }
+        return Boolean(
+            change.reduction ||
             change.before.scheduledDate !== change.after.scheduledDate ||
             change.before.targetDuration !== change.after.targetDuration,
-    ) };
+        );
+    });
+
+    return { status: 200 as const, changes: filtered };
 }
 
 function proposalHash({ userId, goalId }: Identity, revision: number, operations: Operation[]) {
-    return hash([userId, goalId, revision, operations.map(operation => sortedJson(operation))]);
+    return hash([userId, goalId, revision, operations.map(operation => sortedJson(operation as unknown as Prisma.JsonValue))]);
 }
 
 export async function previewPlanChange(input: Proposal) {
@@ -226,11 +475,42 @@ export async function previewPlanChange(input: Proposal) {
         if (!goal) return failure(404, 'GOAL_NOT_FOUND');
         const result = computeChanges(goal.workouts, operations);
         if (result.status !== 200) return result;
-        const changes = new Map(result.changes.map(change => [change.workoutId, change.after]));
-        const proposed = goal.workouts.map(workout => {
-            const after = changes.get(workout.id) ?? state(workout);
-            return { ...workout, ...after, scheduledDate: new Date(after.scheduledDate) };
-        }).sort((a, b) => a.scheduledDate.getTime() - b.scheduledDate.getTime());
+        const deletedIds = new Set(result.changes.filter(c => c.action === 'DELETE').map(c => c.workoutId));
+        const changesById = new Map(
+            result.changes
+                .filter(c => c.action !== 'ADD' && c.action !== 'DELETE')
+                .map(change => [change.workoutId, change]),
+        );
+        const existingProposed = goal.workouts
+            .filter(w => !deletedIds.has(w.id))
+            .map(workout => {
+                const change = changesById.get(workout.id);
+                const after = change?.after ?? state(workout);
+                return {
+                    ...workout,
+                    ...after,
+                    ...(change?.contentAfter ?? {}),
+                    scheduledDate: new Date(after.scheduledDate),
+                };
+            });
+        const addedProposed = result.changes
+            .filter(c => c.action === 'ADD')
+            .map(c => ({
+                id: c.workoutId,
+                goalId: input.goalId,
+                scheduledDate: new Date(c.after.scheduledDate),
+                workoutType: c.contentAfter?.workoutType ?? WorkoutType.EASY,
+                sport: c.contentAfter?.sport ?? 'RUN',
+                description: c.contentAfter?.description ?? '',
+                customName: c.contentAfter?.customName ?? null,
+                targetDistance: c.after.targetDistance,
+                targetDuration: c.after.targetDuration,
+                plannedTss: c.after.plannedTss,
+                structuredSteps: c.after.structuredSteps,
+                isCompleted: false,
+            }));
+        const proposed = [...existingProposed, ...addedProposed]
+            .sort((a, b) => a.scheduledDate.getTime() - b.scheduledDate.getTime());
         const fitness = proposed.length ? await tx.dailyFitness.findFirst({
             where: { userId: input.userId }, orderBy: { date: 'desc' }, select: { ctl: true, atl: true },
         }) : null;
@@ -238,7 +518,7 @@ export async function previewPlanChange(input: Proposal) {
             ...result, operations, basePlanRevision: goal.planRevision,
             proposalHash: proposalHash(input, goal.planRevision, operations),
             weeklyDeltas: weeklyDeltas(result.changes),
-            safetyAdvisories: evaluateWorkoutScheduleSafety(proposed, fitness),
+            safetyAdvisories: evaluateWorkoutScheduleSafety(proposed as Parameters<typeof evaluateWorkoutScheduleSafety>[0], fitness),
         };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
@@ -246,7 +526,22 @@ export async function previewPlanChange(input: Proposal) {
 const receiptSchema = z.object({
     status: z.literal(200), receiptId: id, planRevision: int, appliedCount: int, changes: z.array(z.json()),
 });
+
+const contentSnapshotSchema = z.object({
+    workoutType: z.enum(WorkoutType),
+    sport: z.string(),
+    customName: z.string().nullable(),
+    description: z.string(),
+    notes: z.string().nullable(),
+    phase: z.enum(PlanPhase),
+    targetFtpPercent: int.nullable(),
+    targetPaceMinSecondsPerKm: z.number().nullable(),
+    targetPaceMaxSecondsPerKm: z.number().nullable(),
+    targetHrZone: int.nullable(),
+});
+
 const imagesSchema = z.array(z.object({
+    kind: z.enum(['MOVE_REDUCE', 'ADD', 'MODIFY', 'DELETE']).optional(),
     workoutId: id,
     postRevision: int,
     scheduledDate: z.iso.datetime().optional(),
@@ -258,6 +553,23 @@ const imagesSchema = z.array(z.object({
     afterReduction: z.object({
         targetDuration: int.nullable(), targetDistance: z.number().nullable(),
         plannedTss: z.number().nullable(), structuredStepsHash: z.string(),
+    }).optional(),
+    modifyBefore: z.object({
+        scheduledDate: z.iso.datetime().optional(),
+        targetDuration: int.nullable(),
+        targetDistance: z.number().nullable(),
+        plannedTss: z.number().nullable(),
+        structuredSteps: z.json(),
+        content: contentSnapshotSchema,
+    }).optional(),
+    deletedWorkout: z.object({
+        id: id,
+        scheduledDate: z.iso.datetime(),
+        targetDuration: int.nullable(),
+        targetDistance: z.number().nullable(),
+        plannedTss: z.number().nullable(),
+        structuredSteps: z.json(),
+        content: contentSnapshotSchema,
     }).optional(),
 }));
 
@@ -319,14 +631,112 @@ export async function applyPlanChange(input: Proposal & {
         };
         if (input.proposalHash !== expectedHash) return failure(409, 'PROPOSAL_HASH_MISMATCH');
 
-        const workouts = await tx.workout.findMany({
-            where: { goalId, id: { in: operations.map(operation => operation.workoutId) } },
-        });
+        const existingIds = operations
+            .filter((op): op is Exclude<Operation, { type: 'ADD' }> => op.type !== 'ADD')
+            .map(op => op.workoutId);
+        const workouts = existingIds.length > 0
+            ? await tx.workout.findMany({ where: { goalId, id: { in: existingIds } } })
+            : [];
         const result = computeChanges(workouts, operations);
         if (result.status !== 200) return result;
+
         const beforeDates = new Map(workouts.map(workout => [workout.id, workout.scheduledDate]));
         const images = [];
         for (const change of result.changes) {
+            if (change.action === 'ADD' && change.addOperation && change.contentAfter) {
+                const c = change.contentAfter;
+                const created = await tx.workout.create({
+                    data: {
+                        goalId,
+                        scheduledDate: new Date(change.after.scheduledDate),
+                        workoutType: c.workoutType ?? WorkoutType.EASY,
+                        sport: c.sport ?? 'RUN',
+                        description: c.description ?? '',
+                        customName: c.customName ?? null,
+                        notes: c.notes ?? null,
+                        phase: c.phase ?? PlanPhase.BASE,
+                        targetDistance: change.after.targetDistance,
+                        targetDuration: change.after.targetDuration,
+                        targetFtpPercent: c.targetFtpPercent ?? null,
+                        targetPaceMinSecondsPerKm: c.targetPaceMinSecondsPerKm ?? null,
+                        targetPaceMaxSecondsPerKm: c.targetPaceMaxSecondsPerKm ?? null,
+                        targetHrZone: c.targetHrZone ?? null,
+                        structuredSteps: change.after.structuredSteps
+                            ? (change.after.structuredSteps as Prisma.InputJsonValue)
+                            : undefined,
+                    },
+                    select: { id: true, revision: true },
+                });
+                images.push({ kind: 'ADD' as const, workoutId: created.id, postRevision: created.revision });
+                continue;
+            }
+
+            if (change.action === 'DELETE' && change.contentBefore) {
+                const beforeDate = beforeDates.get(change.workoutId)!;
+                const c = change.contentBefore as ContentSnapshot;
+                await tx.workout.delete({ where: { id: change.workoutId } });
+                images.push({
+                    kind: 'DELETE' as const,
+                    workoutId: change.workoutId,
+                    postRevision: change.workoutRevision,
+                    deletedWorkout: {
+                        id: change.workoutId,
+                        scheduledDate: beforeDate.toISOString(),
+                        targetDuration: change.before.targetDuration,
+                        targetDistance: change.before.targetDistance,
+                        plannedTss: change.before.plannedTss,
+                        structuredSteps: change.before.structuredSteps,
+                        content: c,
+                    },
+                });
+                continue;
+            }
+
+            if (change.action === 'MODIFY' && change.modifyOperation && change.contentBefore && change.contentAfter) {
+                const { workoutId, before, after } = change;
+                const moved = before.scheduledDate !== after.scheduledDate;
+                if (moved) await setRevisionedDateWrite(tx, workoutId);
+                const cAfter = change.contentAfter as ContentSnapshot;
+                const cBefore = change.contentBefore as ContentSnapshot;
+                const op = change.modifyOperation;
+                const updated = await tx.workout.update({
+                    where: { id: workoutId },
+                    data: {
+                        ...(moved && { scheduledDate: new Date(after.scheduledDate) }),
+                        ...(op.workoutType !== undefined && { workoutType: cAfter.workoutType, sport: cAfter.sport }),
+                        ...(op.customName !== undefined && { customName: cAfter.customName }),
+                        ...(op.description !== undefined && op.description !== null && { description: cAfter.description }),
+                        ...(op.notes !== undefined && { notes: cAfter.notes }),
+                        ...(op.phase !== undefined && { phase: cAfter.phase }),
+                        ...(op.targetDistance !== undefined && { targetDistance: after.targetDistance }),
+                        ...(op.targetDuration !== undefined && { targetDuration: after.targetDuration }),
+                        ...(op.targetFtpPercent !== undefined && { targetFtpPercent: cAfter.targetFtpPercent }),
+                        ...(op.targetPaceMin !== undefined && { targetPaceMinSecondsPerKm: cAfter.targetPaceMinSecondsPerKm }),
+                        ...(op.targetPaceMax !== undefined && { targetPaceMaxSecondsPerKm: cAfter.targetPaceMaxSecondsPerKm }),
+                        ...(op.targetHrZone !== undefined && { targetHrZone: cAfter.targetHrZone }),
+                        ...(op.structuredSteps !== undefined && {
+                            structuredSteps: after.structuredSteps ?? Prisma.DbNull,
+                        }),
+                    },
+                    select: { revision: true },
+                });
+                images.push({
+                    kind: 'MODIFY' as const,
+                    workoutId,
+                    postRevision: updated.revision,
+                    ...(moved && { scheduledDate: beforeDates.get(workoutId)!.toISOString(), afterDate: after.scheduledDate }),
+                    modifyBefore: {
+                        ...(moved && { scheduledDate: beforeDates.get(workoutId)!.toISOString() }),
+                        targetDuration: before.targetDuration,
+                        targetDistance: before.targetDistance,
+                        plannedTss: before.plannedTss,
+                        structuredSteps: before.structuredSteps,
+                        content: cBefore,
+                    },
+                });
+                continue;
+            }
+
             const { workoutId, before, after, reduction } = change;
             const moved = before.scheduledDate !== after.scheduledDate;
             const reducedFields = Boolean(reduction) || before.targetDuration !== after.targetDuration;
@@ -358,8 +768,8 @@ export async function applyPlanChange(input: Proposal & {
         const { id: receiptId } = await tx.planSnapshot.create({
             data: {
                 goalId, scope, actorId: userId, requestKey: idempotencyKey, requestHash,
-                operation: 'apply_plan_change', snapshot: images,
-                editMetadata: { basePlanRevision: planRevision, proposalHash: expectedHash, operations },
+                operation: 'apply_plan_change', snapshot: images as unknown as Prisma.InputJsonValue,
+                editMetadata: { basePlanRevision: planRevision, proposalHash: expectedHash, operations } as unknown as Prisma.InputJsonValue,
             },
             select: { id: true },
         });
@@ -368,7 +778,10 @@ export async function applyPlanChange(input: Proposal & {
             status: 200 as const, receiptId, planRevision: revision.planRevision,
             appliedCount: result.changes.length, changes: result.changes,
         };
-        await tx.planSnapshot.update({ where: { id: receiptId }, data: { result: receipt } });
+        await tx.planSnapshot.update({
+            where: { id: receiptId },
+            data: { result: receipt as unknown as Prisma.InputJsonValue },
+        });
         return receipt;
     });
 }
@@ -391,15 +804,19 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             return metadata.undoResult as { status: 200; receiptId: string; undoneCount: number; planRevision: number };
         }
         const images = imagesSchema.parse(snapshot.snapshot);
-        const workouts = await tx.workout.findMany({
-            where: { goalId, id: { in: images.map(image => image.workoutId) } },
-            select: {
-                id: true, revision: true, isCompleted: true, scheduledDate: true, scheduledDateLocal: true,
-                targetDuration: true, targetDistance: true, plannedTss: true, structuredSteps: true,
-            },
-        });
+        const lookupIds = images.filter(img => img.kind !== 'DELETE').map(img => img.workoutId);
+        const workouts = lookupIds.length > 0
+            ? await tx.workout.findMany({
+                where: { goalId, id: { in: lookupIds } },
+                select: {
+                    id: true, revision: true, isCompleted: true, scheduledDate: true, scheduledDateLocal: true,
+                    targetDuration: true, targetDistance: true, plannedTss: true, structuredSteps: true,
+                },
+            })
+            : [];
         const byId = new Map(workouts.map(workout => [workout.id, workout]));
         for (const image of images) {
+            if (image.kind === 'DELETE') continue;
             const current = byId.get(image.workoutId);
             const currentWorkoutRevision = current?.revision ?? null;
             if (!current) return {
@@ -410,6 +827,12 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
                 ...failure(409, 'WORKOUT_COMPLETED'), workoutId: image.workoutId,
             };
             if (currentWorkoutRevision !== image.postRevision) {
+                if (image.kind === 'ADD' || image.kind === 'MODIFY') {
+                    return {
+                        ...failure(409, 'REVISION_CONFLICT'), workoutId: image.workoutId,
+                        expectedWorkoutRevision: image.postRevision, currentWorkoutRevision,
+                    };
+                }
                 // Allow undo when only unrelated fields (e.g. notes) changed;
                 // reject if any field modified by this receipt has diverged.
                 const hasFieldEvidence = Boolean(image.afterDate || image.afterReduction);
@@ -428,6 +851,60 @@ export async function undoPlanChange(input: Identity & { receiptId: string }) {
             }
         }
         for (const image of images) {
+            if (image.kind === 'ADD') {
+                await tx.workout.delete({ where: { id: image.workoutId } });
+                continue;
+            }
+            if (image.kind === 'DELETE' && image.deletedWorkout) {
+                const dw = image.deletedWorkout;
+                await tx.workout.create({
+                    data: {
+                        id: dw.id,
+                        goalId,
+                        scheduledDate: new Date(dw.scheduledDate),
+                        workoutType: dw.content.workoutType,
+                        sport: dw.content.sport,
+                        customName: dw.content.customName,
+                        description: dw.content.description,
+                        notes: dw.content.notes,
+                        phase: dw.content.phase,
+                        targetDuration: dw.targetDuration,
+                        targetDistance: dw.targetDistance,
+                        plannedTss: dw.plannedTss,
+                        targetFtpPercent: dw.content.targetFtpPercent,
+                        targetPaceMinSecondsPerKm: dw.content.targetPaceMinSecondsPerKm,
+                        targetPaceMaxSecondsPerKm: dw.content.targetPaceMaxSecondsPerKm,
+                        targetHrZone: dw.content.targetHrZone,
+                        structuredSteps: dw.structuredSteps ?? Prisma.DbNull,
+                    },
+                });
+                continue;
+            }
+            if (image.kind === 'MODIFY' && image.modifyBefore) {
+                const mb = image.modifyBefore;
+                if (mb.scheduledDate) await setRevisionedDateWrite(tx, image.workoutId);
+                await tx.workout.update({
+                    where: { id: image.workoutId },
+                    data: {
+                        ...(mb.scheduledDate && { scheduledDate: new Date(mb.scheduledDate) }),
+                        workoutType: mb.content.workoutType,
+                        sport: mb.content.sport,
+                        customName: mb.content.customName,
+                        description: mb.content.description,
+                        notes: mb.content.notes,
+                        phase: mb.content.phase,
+                        targetDuration: mb.targetDuration,
+                        targetDistance: mb.targetDistance,
+                        plannedTss: mb.plannedTss,
+                        targetFtpPercent: mb.content.targetFtpPercent,
+                        targetPaceMinSecondsPerKm: mb.content.targetPaceMinSecondsPerKm,
+                        targetPaceMaxSecondsPerKm: mb.content.targetPaceMaxSecondsPerKm,
+                        targetHrZone: mb.content.targetHrZone,
+                        structuredSteps: mb.structuredSteps ?? Prisma.DbNull,
+                    },
+                });
+                continue;
+            }
             if (image.scheduledDate) await setRevisionedDateWrite(tx, image.workoutId);
             await tx.workout.update({
                 where: { id: image.workoutId },

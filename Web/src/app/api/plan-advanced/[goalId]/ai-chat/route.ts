@@ -87,6 +87,21 @@ When suggesting a workout to add or modify, embed a structured workout card in y
   "targetDistance": 8000,
   "targetDuration": 2700,
   "targetFtpPercent": 88,
+  "targetPaceMin": 255,
+  "targetPaceMax": 270,
+  "targetHrZone": 4,
+  "structuredSteps": {
+    "version": 2,
+    "source": "editor",
+    "steps": [
+      { "kind": "warmup", "duration": { "type": "time", "seconds": 900 }, "label": "Warmup" },
+      { "kind": "repeat", "times": 4, "steps": [
+        { "kind": "work", "duration": { "type": "distance", "meters": 1000 }, "target": { "type": "pace", "unit": "sec_per_km", "min": 250, "max": 260 } },
+        { "kind": "recovery", "duration": { "type": "time", "seconds": 120 } }
+      ]},
+      { "kind": "cooldown", "duration": { "type": "time", "seconds": 600 }, "label": "Cooldown" }
+    ]
+  },
   "phase": "BASE" | "BUILD" | "PEAK" | "TAPER" | "RACE_WEEK" | "RECOVERY" | "OFF",
   "notes": "Optional coaching notes"
 }
@@ -108,11 +123,39 @@ Distance is in meters, duration in seconds.
 - Consider the existing plan context (phases, volume progression, race date) when making suggestions.`;
 }
 
-function buildPlanContext(goal: Record<string, unknown>, workouts: Array<Record<string, unknown>>): string {
+function buildPlanContext(
+    goal: Record<string, unknown>,
+    workouts: Array<Record<string, unknown>>,
+    selectedWorkoutId?: string,
+): string {
     const workoutSummary = workouts.map(w => {
         const date = w.scheduledDate instanceof Date ? w.scheduledDate.toISOString().split('T')[0] : String(w.scheduledDate);
         return `  - ${date} | ${w.workoutType} | ${w.targetDistance != null ? `${w.targetDistance}m` : '-'} | ${w.targetDuration != null ? `${Math.round(Number(w.targetDuration) / 60)}min` : '-'} | phase:${w.phase || 'BASE'} | name:${fenceUntrusted(w.customName as string | undefined)} | ${fenceUntrusted(w.description as string | undefined)} | id:${w.id}`;
     }).join('\n');
+
+    const selected = selectedWorkoutId
+        ? workouts.find(w => String(w.id) === selectedWorkoutId)
+        : undefined;
+    let selectedBlock = '';
+    if (selected) {
+        const selDate = selected.scheduledDate instanceof Date
+            ? selected.scheduledDate.toISOString().split('T')[0]
+            : String(selected.scheduledDate);
+        const stepsPreview = selected.structuredSteps
+            ? JSON.stringify(selected.structuredSteps).slice(0, 1800)
+            : 'none';
+        selectedBlock = `
+
+### Currently Focused Workout (user has this workout open/selected in the editor)
+- id: ${selected.id}
+- date: ${selDate}
+- type: ${selected.workoutType} | phase: ${selected.phase || 'BASE'}
+- customName: ${fenceUntrusted(selected.customName as string | undefined)}
+- description: ${fenceUntrusted(selected.description as string | undefined)}
+- notes: ${fenceUntrusted(selected.notes as string | undefined)}
+- targets: distance=${selected.targetDistance ?? 'null'}m, duration=${selected.targetDuration ?? 'null'}s, ftp%=${selected.targetFtpPercent ?? 'null'}, paceMin=${selected.targetPaceMinSecondsPerKm ?? 'null'}s/km, paceMax=${selected.targetPaceMaxSecondsPerKm ?? 'null'}s/km, hrZone=${selected.targetHrZone ?? 'null'}
+- structuredSteps: ${fenceUntrusted(stepsPreview)}`;
+    }
 
     return `## Current Plan Context
 Plan: ${fenceUntrusted(goal.name as string | undefined)}
@@ -120,7 +163,7 @@ Sport: ${goal.sport}
 Race Type: ${goal.raceType || 'Not specified'}
 Race Date: ${goal.raceDate instanceof Date ? goal.raceDate.toISOString().split('T')[0] : String(goal.raceDate || 'Not set')}
 Plan Start: ${goal.planStartDate instanceof Date ? goal.planStartDate.toISOString().split('T')[0] : String(goal.planStartDate || 'Not set')}
-Total Workouts: ${workouts.length}
+Total Workouts: ${workouts.length}${selectedBlock}
 
 ### Workouts (date | type | distance | duration | phase | description | id):
 ${workoutSummary || '  (No workouts yet)'}`;
@@ -168,6 +211,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
             message?: string;
             history?: ChatMessage[];
             imageDataUrl?: string | null;
+            selectedWorkoutId?: string | null;
         };
         try {
             const rawBody = await readBodyWithLimit(req, 12 * 1024 * 1024);
@@ -185,7 +229,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
             });
         }
 
-        const { message, history, imageDataUrl } = body;
+        const { message, history, imageDataUrl, selectedWorkoutId } = body;
 
         const effectiveMessage = (typeof message === 'string' && message.trim())
             ? message.trim()
@@ -269,7 +313,7 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
         });
 
         const systemPrompt = buildPlanSystemPrompt();
-        const planContext = buildPlanContext(goal as Record<string, unknown>, workouts as unknown as Array<Record<string, unknown>>);
+        const planContext = buildPlanContext(goal as Record<string, unknown>, workouts as unknown as Array<Record<string, unknown>>, typeof selectedWorkoutId === 'string' && selectedWorkoutId.trim() ? selectedWorkoutId.trim() : undefined);
 
         const messages: ChatMessage[] = [
             { role: 'system', content: `${systemPrompt}\n\n${planContext}` },

@@ -10,6 +10,7 @@ jest.mock('@/lib/redis', () => ({ invalidateUserDashboardCache: jest.fn() }));
 jest.mock('@/lib/metrics/fitnessCache', () => ({ updateFitnessCache: jest.fn() }));
 jest.mock('@/lib/db', () => ({
     prisma: {
+        $executeRaw: jest.fn(),
         $transaction: jest.fn(work => work(prisma)),
         account: { findFirst: jest.fn(), deleteMany: jest.fn() },
         stravaWebhookJob: { deleteMany: jest.fn() },

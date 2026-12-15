@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { updateSyncStatus, saveActivitiesToDatabase } from './persistence';
+import { updateSyncStatus, saveActivitiesToDatabase, parseRunflowExternalId, upsertWebhookActivity } from './persistence';
 import { tryDecryptOrPlaintext } from './oauth';
 import { prisma } from '@/lib/db';
 import { getRedisClient } from '@/lib/redis';
@@ -96,5 +96,56 @@ describe('updateSyncStatus', () => {
 
     it('fails closed on decryption error in tryDecryptOrPlaintext (RF-32)', () => {
         expect(tryDecryptOrPlaintext('corrupted-ciphertext-or-plaintext', 'access', 'user-1')).toBeNull();
+    });
+
+    it('parses RunFlow external_id with or without .gpx suffix', () => {
+        expect(parseRunflowExternalId('runflow-act_123')).toBe('act_123');
+        expect(parseRunflowExternalId('runflow-clxyz987.gpx')).toBe('clxyz987');
+        expect(parseRunflowExternalId('garmin_12345.fit')).toBeNull();
+        expect(parseRunflowExternalId(null)).toBeNull();
+    });
+
+    it('links stravaId onto matching RUNFLOW row via external_id in upsertWebhookActivity without duplicating', async () => {
+        const tx = {
+            deletedStravaActivity: { findUnique: jest.fn().mockResolvedValue(null) },
+            activity: {
+                findUnique: jest.fn().mockResolvedValue(null),
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'rf-act-1',
+                    startDate: new Date('2026-12-14T08:00:00Z'),
+                    source: 'RUNFLOW',
+                    stravaId: null,
+                }),
+                update: jest.fn().mockResolvedValue({ id: 'rf-act-1' }),
+                create: jest.fn(),
+            },
+            stravaWebhookJob: {
+                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            },
+        } as any;
+
+        const res = await upsertWebhookActivity(
+            { userId: 'u1', activityId: BigInt(555123), version: 'v1', fitnessFrom: null },
+            {
+                name: 'Morning Run',
+                type: 'RUN',
+                startDate: new Date('2026-12-14T08:00:00Z'),
+                movingTime: 1200,
+                distance: 5000,
+            } as any,
+            null,
+            tx,
+            'runflow-rf-act-1.gpx',
+        );
+
+        expect(res).toMatchObject({ created: false, id: 'rf-act-1', skipped: true });
+        expect(tx.activity.create).not.toHaveBeenCalled();
+        expect(tx.activity.update).toHaveBeenCalledWith(expect.objectContaining({
+            where: { id: 'rf-act-1', userId: 'u1', source: 'RUNFLOW', AND: { stravaId: null } },
+            data: expect.objectContaining({
+                stravaId: BigInt(555123),
+                stravaUpload: null,
+            }),
+        }));
     });
 });

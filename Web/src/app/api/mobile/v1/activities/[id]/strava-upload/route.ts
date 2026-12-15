@@ -24,7 +24,9 @@ export async function POST(
             return errorResponses.unauthorized();
         }
 
-        const result = await uploadActivityToStrava(user.id, id);
+        const result = await uploadActivityToStrava(user.id, id, {
+            automatic: request.headers.get('X-RunFlow-Automatic') === 'true',
+        });
 
         return NextResponse.json(result, {
             status: result.status === 'processing' ? 202 : 200,
@@ -38,7 +40,10 @@ export async function POST(
                     code: error.code,
                     ...(error.retryAfterSec ? { retryAfter: error.retryAfterSec } : {}),
                 },
-                { status: error.httpStatus },
+                {
+                    status: error.httpStatus,
+                    headers: error.retryAfterSec ? { 'Retry-After': String(error.retryAfterSec) } : undefined,
+                },
             );
         }
         return handleApiError(error, { path: `/api/mobile/v1/activities/${id}/strava-upload` });

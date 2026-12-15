@@ -5,7 +5,7 @@ import { exchangeStravaCodeForTokens } from '@/lib/mobile/auth';
 
 const mockFindUser = jest.fn();
 const mockCreateAccount = jest.fn();
-const mockUpdateAccount = jest.fn();
+const mockUpdateAccount = jest.fn().mockResolvedValue({ count: 1 });
 
 jest.mock('jose', () => ({
     SignJWT: class {
@@ -20,6 +20,8 @@ jest.mock('jose', () => ({
 jest.mock('@/auth', () => ({ auth: jest.fn() }));
 jest.mock('@/lib/db', () => ({
     prisma: {
+        $transaction: jest.fn(work => work(jest.requireMock('@/lib/db').prisma)),
+        $executeRaw: jest.fn(),
         user: {
             findUnique: () => mockFindUser(),
             update: jest.fn(),
@@ -66,6 +68,35 @@ describe('mobile Strava scope persistence', () => {
         const persist = kind === 'new' ? mockCreateAccount : mockUpdateAccount;
         expect(persist).toHaveBeenLastCalledWith(expect.objectContaining({
             data: expect.objectContaining({ scope: expected }),
+        }));
+    });
+
+    it('recreates missing Strava Account row when updateMany affects 0 rows for an existing user', async () => {
+        process.env = {
+            ...originalEnv, STRAVA_CLIENT_ID: 'client', STRAVA_CLIENT_SECRET: 'secret',
+            ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'), ALLOW_SIGNUPS: 'true', JWT_SECRET: 'test',
+        };
+        mockCreateAccount.mockClear();
+        mockFindUser.mockResolvedValue({ id: 'user', tokenVersion: 0 });
+        mockUpdateAccount.mockResolvedValueOnce({ count: 0 });
+        jest.spyOn(global, 'fetch').mockResolvedValue(Response.json({
+            athlete: { id: 42 }, access_token: 'access', refresh_token: 'refresh',
+            expires_at: 1893456000, scope: 'read,activity:write',
+        }));
+        const verifier = 'y'.repeat(43);
+        const code = 'pkce1.' + encryptToken(JSON.stringify({
+            c: 'code', cc: createHash('sha256').update(verifier).digest('base64url'),
+            exp: Date.now() + 60000, scope: 'read,activity:write',
+        }));
+        const result = await exchangeStravaCodeForTokens(code, 'https://example.org/callback', verifier);
+        expect(result).toHaveProperty('accessToken');
+        expect(mockCreateAccount).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({
+                userId: 'user',
+                provider: 'strava',
+                providerAccountId: '42',
+                scope: 'read,activity:write',
+            }),
         }));
     });
 });

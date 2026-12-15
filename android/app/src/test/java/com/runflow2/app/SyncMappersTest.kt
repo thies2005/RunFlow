@@ -54,6 +54,14 @@ class SyncMappersTest {
     }
 
     @Test
+    fun `elapsed time uses valid stream duration and never undercuts moving time`() {
+        for (json in listOf("{oops", """{"time":[]}""", """{"time":[-5]}""", """{"time":[1e20]}""")) {
+            assertEquals(3000, localActivity().copy(streamsJson = json).toCreateRequest().elapsedTime)
+        }
+        assertEquals(3400, localActivity().copy(streamsJson = """{"time":[0,3400]}""").toCreateRequest().elapsedTime)
+    }
+
+    @Test
     fun `create request carries the wire contract`() {
         val req = localActivity().toCreateRequest()
         assertEquals("Morning Run", req.name)

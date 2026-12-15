@@ -122,6 +122,12 @@ export function canReplaceStravaDuplicate(row: { source: string; stravaId: bigin
     return row.source === 'HEALTH_CONNECT' && (row.stravaId === null || row.stravaId < 0n);
 }
 
+export function parseRunflowExternalId(externalId: string | null | undefined): string | null {
+    if (!externalId) return null;
+    const match = externalId.trim().match(/^runflow-([a-zA-Z0-9_-]+?)(?:\.gpx)?$/i);
+    return match ? match[1] : null;
+}
+
 export async function saveActivitiesToDatabase(
     userId: string,
     activities: Array<{ activityId: number; data: ActivityData; isNew: boolean }>
@@ -247,7 +253,8 @@ export async function upsertWebhookActivity(
     job: WebhookActivityJob,
     data: ActivityData,
     gearId: string | null,
-    tx: Prisma.TransactionClient
+    tx: Prisma.TransactionClient,
+    stravaExternalId?: string | null
 ): Promise<{ created: boolean; id: string; startDate: Date; skipped?: boolean } | null> {
     const { userId, activityId, version, fitnessFrom } = job;
     const type = validateActivityType(data.type);
@@ -267,6 +274,31 @@ export async function upsertWebhookActivity(
     if (existing && existing.userId !== userId) throw new Error('Strava activity belongs to another user');
 
     const activityTimestamp = data.startDate.getTime();
+    const runflowId = existing ? null : parseRunflowExternalId(stravaExternalId);
+    const runflowMatch = runflowId
+        ? await tx.activity.findFirst({
+            where: { id: runflowId, userId, source: 'RUNFLOW', OR: [{ stravaId: null }, { stravaId: { lt: 0n } }] },
+            select: { id: true, startDate: true, source: true, stravaId: true },
+        })
+        : null;
+    if (runflowMatch) {
+        const startDate = new Date(Math.min(activityTimestamp, +runflowMatch.startDate, +(fitnessFrom ?? data.startDate)));
+        const marked = await tx.stravaWebhookJob.updateMany({
+            where: { userId, activityId, version }, data: { fitnessFrom: startDate },
+        });
+        if (marked.count === 0) return null;
+        if (runflowMatch.stravaId === null || runflowMatch.stravaId < 0n) {
+            await tx.activity.update({
+                where: { id: runflowMatch.id, userId, source: 'RUNFLOW', AND: { stravaId: runflowMatch.stravaId } },
+                data: {
+                    stravaId: activityId,
+                    stravaUpload: null,
+                    updatedAt: new Date(),
+                },
+            });
+        }
+        return { created: false, id: runflowMatch.id, startDate, skipped: true };
+    }
     const dup = existing
         ? null
         : await findDuplicateActivity(tx, {

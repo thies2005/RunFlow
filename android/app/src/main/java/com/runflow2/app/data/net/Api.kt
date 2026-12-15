@@ -231,6 +231,7 @@ data class CreateActivityRequest(
     val name: String,
     val type: String,
     val startDate: String, // UTC ISO
+    val timezone: String? = null, // IANA timezone for local-time Strava fallback
     val distance: Double, // meters
     val movingTime: Int, // seconds
     val elapsedTime: Int, // seconds
@@ -1140,7 +1141,7 @@ interface RunFlowApi {
 
     /** Server-backed Strava upload (GPX when streams exist, manual Strava activity otherwise). */
     @POST("/api/mobile/v1/activities/{id}/strava-upload")
-    suspend fun uploadActivityToStrava(@Path("id") id: String): retrofit2.Response<StravaUploadResponse>
+    suspend fun uploadActivityToStrava(@Path("id") id: String, @Header("X-RunFlow-Automatic") automatic: Boolean? = null): retrofit2.Response<StravaUploadResponse>
 
     // profile
     @GET("/api/mobile/v1/user/profile")

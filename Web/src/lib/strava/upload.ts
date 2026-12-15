@@ -83,18 +83,30 @@ function extractDuplicateStravaId(errorText: string | null | undefined): string 
 }
 
 async function persistStravaId(activityId: string, userId: string, stravaId: string, expectedUpload: string): Promise<void> {
+    const stravaBigInt = BigInt(stravaId);
     try {
         await prisma.activity.update({
             where: { id: activityId, userId, stravaUpload: expectedUpload },
-            data: { stravaId: BigInt(stravaId), stravaUpload: null },
+            data: { stravaId: stravaBigInt, stravaUpload: null },
         });
     } catch (err) {
-        // P2002 means a concurrent Strava webhook already saved this stravaId on a row.
-        if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'P2002') {
-            throw new StravaUploadError('ALREADY_ON_STRAVA', 'This Strava activity is linked to another recording. Refresh your activities.', 409);
-        } else {
-            throw err;
+        const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: string }).code : undefined;
+        // A concurrent Strava webhook or sync may have already linked this exact stravaId
+        // onto this RunFlow row via external_id (`runflow-<id>`) and cleared stravaUpload.
+        if (code === 'P2025' || code === 'P2002') {
+            const alreadyLinked = await prisma.activity.findFirst({
+                where: { id: activityId, userId, stravaId: stravaBigInt },
+                select: { id: true },
+            });
+            if (alreadyLinked) {
+                await invalidateUserDashboardCache(userId).catch(() => undefined);
+                return;
+            }
+            if (code === 'P2002') {
+                throw new StravaUploadError('ALREADY_ON_STRAVA', 'This Strava activity is linked to another recording. Refresh your activities.', 409);
+            }
         }
+        throw err;
     }
     await invalidateUserDashboardCache(userId).catch(() => undefined);
 }
@@ -130,7 +142,7 @@ async function delay(ms: number): Promise<void> {
 export async function uploadActivityToStrava(
     userId: string,
     activityId: string,
-    options: { pollDelayMs?: number } = {},
+    options: { pollDelayMs?: number; automatic?: boolean } = {},
 ): Promise<StravaUploadResult> {
     const activity = await prisma.activity.findFirst({
         where: { id: activityId, userId },
@@ -215,7 +227,7 @@ export async function uploadActivityToStrava(
 
     // Atomically reserve the original row before sending a non-idempotent POST.
     // Once Strava accepts a file, retries only check the existing upload.
-    let activeReservation = 'submitting:' + Date.now() + ':' + crypto.randomUUID();
+    let activeReservation = (gpx ? 'submitting:' : 'manual:') + Date.now() + ':' + crypto.randomUUID();
     let release = false;
 
     async function createManualActivity(currentReservation: string): Promise<StravaUploadResult> {
@@ -235,7 +247,7 @@ export async function uploadActivityToStrava(
                 distance: String(Math.max(0, activity!.distance || 0)),
             }),
         });
-        release = !createRes.ok;
+        release = createRes.status >= 400 && createRes.status < 500 && createRes.status !== 408;
         checkRateLimit(createRes);
 
         if (createRes.status === 401 || createRes.status === 403) {
@@ -293,7 +305,7 @@ export async function uploadActivityToStrava(
                     return { status: 'uploaded', stravaId: dupId, uploadId, usedGpx: true };
                 }
                 if (EMPTY_GPX_ERROR_RE.test(statusData.error)) {
-                    const fallbackReservation = 'submitting:' + Date.now() + ':' + crypto.randomUUID();
+                    const fallbackReservation = 'manual:' + Date.now() + ':' + crypto.randomUUID();
                     const fallbackClaim = await prisma.activity.updateMany({
                         where: { id: activityId, userId, stravaUpload: String(uploadId) },
                         data: { stravaUpload: fallbackReservation },
@@ -327,6 +339,10 @@ export async function uploadActivityToStrava(
         }
         if (activity.stravaUpload && Date.now() - Number(activity.stravaUpload.split(':')[1]) < 300_000) {
             throw new StravaUploadError('UPLOAD_IN_PROGRESS', 'Upload in progress. Check again shortly.', 409);
+        }
+        // Manual POSTs have no external_id. A lost response requires explicit user retry.
+        if (options.automatic && activity.stravaUpload?.startsWith('manual:')) {
+            throw new StravaUploadError('UPLOAD_IN_PROGRESS', 'Check Strava before retrying this upload manually.', 409);
         }
         const claim = await prisma.activity.updateMany({
             where: { id: activityId, userId, stravaId: activity.stravaId, stravaUpload: activity.stravaUpload ?? null },

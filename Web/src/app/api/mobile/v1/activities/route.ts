@@ -105,6 +105,7 @@ const createActivitySchema = z.object({
         const now = Date.now();
         return t > now - 20 * 365 * 24 * 60 * 60 * 1000 && t < now + 24 * 60 * 60 * 1000;
     }, { message: 'startDate must be within the last 20 years and not more than 1 day in the future' }),
+    timezone: z.string().min(1).max(100).optional().nullable(),
     distance: z.number().min(0),
     movingTime: z.number().int().min(0),
     elapsedTime: z.number().int().min(0),
@@ -198,6 +199,7 @@ export async function POST(request: NextRequest) {
             name: data.name.trim().substring(0, 200),
             type: activityType,
             startDate,
+            timezone: data.timezone?.trim() || null,
             distance: data.distance,
             movingTime: data.movingTime,
             elapsedTime: data.elapsedTime,

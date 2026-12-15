@@ -676,7 +676,15 @@ fun ActivityDetailScreen(
         AlertDialog(
             onDismissRequest = { showDelete = false },
             title = { Text("Delete activity?") },
-            text = { Text("This removes the run and its data from this device.") },
+            text = {
+                Text(
+                    if (a.serverId != null && auth.loggedIn) {
+                        "This removes the activity from this device and your RunFlow account so it won't be re-imported from Strava."
+                    } else {
+                        "This removes the activity and its data from this device."
+                    }
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

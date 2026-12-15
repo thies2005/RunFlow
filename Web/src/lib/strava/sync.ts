@@ -22,7 +22,7 @@ import { refreshStravaToken } from './oauth';
 import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
-import { canReplaceStravaDuplicate, upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, fetchDeletedStravaIds, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
+import { canReplaceStravaDuplicate, parseRunflowExternalId, upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, fetchDeletedStravaIds, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
 import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
 import { findDuplicateActivity } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
@@ -316,6 +316,26 @@ export async function syncUserActivities(
                             });
                             if (tombstoned) return null;
                         }
+                        const runflowId = isNew ? parseRunflowExternalId(activity.external_id) : null;
+                        if (runflowId) {
+                            const runflowMatch = await tx.activity.findFirst({
+                                where: { id: runflowId, userId },
+                                select: { id: true, stravaId: true },
+                            });
+                            if (runflowMatch) {
+                                if (runflowMatch.stravaId === null || runflowMatch.stravaId < 0n) {
+                                    await tx.activity.update({
+                                        where: { id: runflowMatch.id },
+                                        data: {
+                                            stravaId: BigInt(activity.id),
+                                            stravaUpload: null,
+                                            updatedAt: new Date(),
+                                        },
+                                    });
+                                }
+                                return null;
+                            }
+                        }
                         const gearId = await resolveStravaGear(userId, activity, tx);
                         const safeType = validateActivityType(activityData.type);
                         const dup = isNew ? await findDuplicateActivity(tx, {
@@ -576,7 +596,7 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: Syn
         });
         if (!current.count) return null;
         const gearId = await resolveStravaGear(userId, activity, tx);
-        const saved = await upsertWebhookActivity(job, activityData, gearId, tx);
+        const saved = await upsertWebhookActivity(job, activityData, gearId, tx, activity.external_id);
         if (saved && !saved.skipped) {
             await persistActivityLaps(saved.id, activity.laps, activityData.startDate, tx);
             await saveEstimatedFtp(tx, userId, user, streams, activity);

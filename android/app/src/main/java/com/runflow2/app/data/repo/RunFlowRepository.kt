@@ -516,7 +516,8 @@ class RunFlowRepository(
             // Never leave a deleted recording queued for a later consent grant.
             syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_CREATE, id)
             syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_UPDATE, id)
-            val canDelete = authStore.state.value.loggedIn && settings?.settingsOnce()?.uploadActivitiesEnabled == true
+            syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_STRAVA_UPLOAD, id)
+            val canDelete = authStore.state.value.loggedIn
             if ((a.serverId != null && canDelete) || claimed != null) {
                 syncQueueDao.deletePendingFor(SyncManager.TYPE_ACTIVITY_DELETE, id)
                 syncQueueDao.insert(SyncQueueEntity(

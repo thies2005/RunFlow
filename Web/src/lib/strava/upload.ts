@@ -83,18 +83,30 @@ function extractDuplicateStravaId(errorText: string | null | undefined): string 
 }
 
 async function persistStravaId(activityId: string, userId: string, stravaId: string, expectedUpload: string): Promise<void> {
+    const stravaBigInt = BigInt(stravaId);
     try {
         await prisma.activity.update({
             where: { id: activityId, userId, stravaUpload: expectedUpload },
-            data: { stravaId: BigInt(stravaId), stravaUpload: null },
+            data: { stravaId: stravaBigInt, stravaUpload: null },
         });
     } catch (err) {
-        // P2002 means a concurrent Strava webhook already saved this stravaId on a row.
-        if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'P2002') {
-            throw new StravaUploadError('ALREADY_ON_STRAVA', 'This Strava activity is linked to another recording. Refresh your activities.', 409);
-        } else {
-            throw err;
+        const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: string }).code : undefined;
+        // A concurrent Strava webhook or sync may have already linked this exact stravaId
+        // onto this RunFlow row via external_id (`runflow-<id>`) and cleared stravaUpload.
+        if (code === 'P2025' || code === 'P2002') {
+            const alreadyLinked = await prisma.activity.findFirst({
+                where: { id: activityId, userId, stravaId: stravaBigInt },
+                select: { id: true },
+            });
+            if (alreadyLinked) {
+                await invalidateUserDashboardCache(userId).catch(() => undefined);
+                return;
+            }
+            if (code === 'P2002') {
+                throw new StravaUploadError('ALREADY_ON_STRAVA', 'This Strava activity is linked to another recording. Refresh your activities.', 409);
+            }
         }
+        throw err;
     }
     await invalidateUserDashboardCache(userId).catch(() => undefined);
 }

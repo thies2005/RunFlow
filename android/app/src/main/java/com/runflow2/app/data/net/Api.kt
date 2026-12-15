@@ -231,6 +231,7 @@ data class CreateActivityRequest(
     val name: String,
     val type: String,
     val startDate: String, // UTC ISO
+    val timezone: String? = null, // IANA timezone for local-time Strava fallback
     val distance: Double, // meters
     val movingTime: Int, // seconds
     val elapsedTime: Int, // seconds

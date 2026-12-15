@@ -47,16 +47,30 @@ export async function refreshStravaToken(userId: string): Promise<string | null>
         checkRateLimit(response);
         if (!response.ok) throw new Error(`Failed to refresh Strava token: ${response.status}`);
         const data = await response.json();
+        const encryptedAccess = encryptToken(data.access_token);
+        const encryptedRefresh = encryptToken(data.refresh_token);
         const saved = await tx.account.updateMany({
             where: { id: account.id, userId, provider: 'strava', refresh_token: account.refresh_token,
                 access_token: account.access_token, expires_at: account.expires_at },
             data: {
-                access_token: encryptToken(data.access_token),
-                refresh_token: encryptToken(data.refresh_token),
+                access_token: encryptedAccess,
+                refresh_token: encryptedRefresh,
                 expires_at: data.expires_at,
             },
         });
         if (!saved.count) throw new Error('Strava account changed during token refresh');
+        if (tx.user?.updateMany) {
+            await tx.user.updateMany({
+                where: { id: userId },
+                data: {
+                    stravaAccessToken: encryptedAccess,
+                    stravaRefreshToken: encryptedRefresh,
+                    ...(typeof data.expires_at === 'number'
+                        ? { stravaTokenExpiry: new Date(data.expires_at * 1000) }
+                        : {}),
+                },
+            });
+        }
         return data.access_token as string;
     }, { timeout: 25_000 });
 }

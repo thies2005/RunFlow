@@ -465,19 +465,36 @@ export async function exchangeStravaCodeForTokens(
                 }
             }
 
-            // Update Account record
-            await prisma.account.updateMany({
+            // Update or recreate Account record so Strava refresh/upload never fails silently
+            const encryptedAccess = encryptToken(access_token);
+            const encryptedRefresh = encryptToken(refresh_token);
+            const updatedAccount = await prisma.account.updateMany({
                 where: {
                     userId: user.id,
                     provider: 'strava'
                 },
                 data: {
-                    access_token: encryptToken(access_token),
-                    refresh_token: encryptToken(refresh_token),
+                    access_token: encryptedAccess,
+                    refresh_token: encryptedRefresh,
                     expires_at,
                     scope
                 }
             });
+            if (updatedAccount?.count === 0) {
+                await prisma.account.create({
+                    data: {
+                        userId: user.id,
+                        type: 'oauth',
+                        provider: 'strava',
+                        providerAccountId: stravaId,
+                        access_token: encryptedAccess,
+                        refresh_token: encryptedRefresh,
+                        expires_at,
+                        token_type: 'Bearer',
+                        scope,
+                    }
+                });
+            }
         }
 
         // Generate our JWT tokens

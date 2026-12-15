@@ -20,34 +20,42 @@ fun localTypeFromServer(serverType: String?): String = when (serverType?.upperca
     else -> "OTHER"
 }
 
-fun ActivityEntity.toCreateRequest(): CreateActivityRequest = CreateActivityRequest(
-    source = when {
-        !hcRecordId.isNullOrBlank() -> "HEALTH_CONNECT"
-        !intervalsActivityId.isNullOrBlank() -> "INTERVALS_ICU"
-        else -> "RUNFLOW"
-    },
-    name = name,
-    type = serverTypeFromLocal(type),
-    startDate = Api.formatUtcDate(startDate),
-    distance = distanceMeters,
-    movingTime = movingTimeSec,
-    elapsedTime = movingTimeSec,
-    averageHr = averageHr,
-    maxHr = maxHr,
-    averageCadence = averageCadence,
-    totalElevation = totalElevation,
-    hasHeartrate = averageHr != null,
-    // device-measured/-estimated burn rides along; the server keeps it when
-    // non-zero instead of recomputing from its own HR/MET model
-    calories = calories?.toDouble(),
-    averageWatts = averageWatts,
-    npWatts = npWatts,
-    trainingType = trainingType,
-    notes = notes,
-    // Streams ride along so the server (and web) can chart phone-recorded runs
-    // and recompute HR-zone times; the zod schema accepts the same shape.
-    streams = streams(),
-)
+fun ActivityEntity.toCreateRequest(): CreateActivityRequest {
+    val decodedStreams = streams()
+    val elapsedTimeSec = maxOf(
+        movingTimeSec,
+        decodedStreams?.time?.lastOrNull()?.toInt() ?: movingTimeSec,
+    )
+    return CreateActivityRequest(
+        source = when {
+            !hcRecordId.isNullOrBlank() -> "HEALTH_CONNECT"
+            !intervalsActivityId.isNullOrBlank() -> "INTERVALS_ICU"
+            else -> "RUNFLOW"
+        },
+        name = name,
+        type = serverTypeFromLocal(type),
+        startDate = Api.formatUtcDate(startDate),
+        timezone = ZoneId.systemDefault().id,
+        distance = distanceMeters,
+        movingTime = movingTimeSec,
+        elapsedTime = elapsedTimeSec,
+        averageHr = averageHr,
+        maxHr = maxHr,
+        averageCadence = averageCadence,
+        totalElevation = totalElevation,
+        hasHeartrate = averageHr != null,
+        // device-measured/-estimated burn rides along; the server keeps it when
+        // non-zero instead of recomputing from its own HR/MET model
+        calories = calories?.toDouble(),
+        averageWatts = averageWatts,
+        npWatts = npWatts,
+        trainingType = trainingType,
+        notes = notes,
+        // Streams ride along so the server (and web) can chart phone-recorded runs
+        // and recompute HR-zone times; the zod schema accepts the same shape.
+        streams = decodedStreams,
+    )
+}
 
 /** Decodes the cached streams JSON (server field names). Null when absent or corrupt. */
 fun ActivityEntity.streams(): ActivityStreamsDto? = streamsJson?.let { json ->

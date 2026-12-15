@@ -351,4 +351,43 @@ describe('Strava GPX builder & upload service', () => {
             expect.objectContaining({ method: 'POST' }),
         );
     });
+
+    it('treats P2025 as idempotent success when webhook already linked stravaId on the same row', async () => {
+        (prisma.activity.findFirst as jest.Mock)
+            .mockResolvedValueOnce({
+                id: 'act-race',
+                name: 'Race Condition Run',
+                type: 'RUN',
+                source: 'RUNFLOW',
+                stravaId: null,
+                stravaUpload: '7777',
+                startDate: new Date('2026-12-14T08:00:00.000Z'),
+                timezone: 'Europe/Bucharest',
+                distance: 5000,
+                movingTime: 1400,
+                elapsedTime: 1400,
+                streams: null,
+            })
+            .mockResolvedValueOnce({ id: 'act-race' });
+        (prisma.account.findFirst as jest.Mock).mockResolvedValueOnce({
+            id: 'acc-1',
+            scope: 'read,activity:read_all,activity:write,profile:read_all',
+        });
+        (refreshStravaToken as jest.Mock).mockResolvedValueOnce('strava-access-token');
+        (global.fetch as jest.Mock).mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: async () => ({ id: 7777, activity_id: 123456789 }),
+        });
+        (prisma.activity.update as jest.Mock).mockRejectedValueOnce({ code: 'P2025' });
+
+        const result = await uploadActivityToStrava('u1', 'act-race', { pollDelayMs: 0 });
+        expect(result).toEqual({
+            status: 'uploaded',
+            stravaId: '123456789',
+            uploadId: 7777,
+            usedGpx: true,
+        });
+    });
 });

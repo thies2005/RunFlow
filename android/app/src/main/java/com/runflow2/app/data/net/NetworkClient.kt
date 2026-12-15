@@ -177,7 +177,7 @@ class NetworkClient(
     internal fun requestAllowed(policy: com.runflow2.app.data.repo.AppSettings, method: String, path: String): Boolean {
         if (method == "GET" || method == "HEAD") return true
         return when {
-            path.startsWith("/api/mobile/v1/activities") -> policy.uploadActivitiesEnabled
+            path.startsWith("/api/mobile/v1/activities") -> method == "DELETE" || policy.uploadActivitiesEnabled
             path.startsWith("/api/mobile/v1/readiness") -> policy.healthMetricsSyncEnabled
             path.startsWith("/api/mobile/v1/user/profile") || path.startsWith("/api/mobile/v1/workouts") ||
                 path.startsWith("/api/mobile/v1/goals") || path.startsWith("/api/plans") ||

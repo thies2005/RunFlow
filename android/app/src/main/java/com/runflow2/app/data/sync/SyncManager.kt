@@ -55,9 +55,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import retrofit2.HttpException
 import java.io.IOException
 import java.time.LocalDate
@@ -117,6 +120,7 @@ class SyncManager(
         const val TYPE_ACTIVITY_CREATE = "activity_create"
         const val TYPE_ACTIVITY_UPDATE = "activity_update"
         const val TYPE_ACTIVITY_DELETE = "activity_delete"
+        const val TYPE_ACTIVITY_STRAVA_UPLOAD = "activity_strava_upload"
         const val TYPE_PROFILE_UPDATE = "profile_update"
         const val TYPE_WORKOUT_CREATE = "workout_create"
         const val TYPE_WORKOUT_UPDATE = "workout_update"
@@ -152,6 +156,7 @@ class SyncManager(
     private var revisionRequiredCount = 0
 
     private data class ActivityDependencyDeferred(val activityId: String) : Exception()
+    private class StravaUploadDeferred(message: String) : Exception(message)
 
     init {
         repository.onMutationCommitted = { triggerFastPush(it) }
@@ -610,8 +615,7 @@ class SyncManager(
                 if (!policy.connectionEnabled) break@drain
                 if (item.entityType.startsWith("activity_")) {
                     val deleting = item.entityType == TYPE_ACTIVITY_DELETE
-                    val cancellation = deleting && item.idempotencyKey != null
-                    if (!cancellation && !policy.uploadActivitiesEnabled) {
+                    if (!deleting && !policy.uploadActivitiesEnabled) {
                         heldByActivityConsent++
                         continue
                     }
@@ -620,10 +624,15 @@ class SyncManager(
                         db.syncQueueDao().markCompleted(item.id)
                         continue
                     }
+                    if (item.entityType == TYPE_ACTIVITY_STRAVA_UPLOAD &&
+                        (!policy.stravaAutoUploadEnabled || !activity?.stravaId.isNullOrBlank())) {
+                        db.syncQueueDao().markCompleted(item.id)
+                        continue
+                    }
                     val date = if (deleting) runCatching {
                         json.parseToJsonElement(item.payloadJson).jsonObject["startDate"]?.jsonPrimitive?.longOrNull
                     }.getOrNull() else activity?.startDate
-                    if (!deleting && !cancellation && !(date?.let { policy.mayUploadActivity(it) } ?: policy.uploadExistingActivitiesEnabled)) {
+                    if (!deleting && !(date?.let { policy.mayUploadActivity(it) } ?: policy.uploadExistingActivitiesEnabled)) {
                         heldByActivityConsent++
                         continue
                     }
@@ -693,11 +702,20 @@ class SyncManager(
                         else -> outboxDependencyMessage ?: "Linked workouts waiting for activity upload"
                     }
                     AppLog.w(TAG, "Workout update deferred until linked activity is uploaded")
+                } catch (e: StravaUploadDeferred) {
+                    if (item.retryCount + 1 >= item.maxRetries) {
+                        AppLog.w(TAG, "Strava auto-upload for ${item.localId} gave up after ${item.retryCount + 1} tries: ${e.message}")
+                        db.syncQueueDao().markCompleted(item.id)
+                    } else {
+                        db.syncQueueDao().incrementRetry(item.id, now)
+                        retryable = true
+                        AppLog.i(TAG, "Strava auto-upload for ${item.localId} deferred: ${e.message}")
+                    }
                 } catch (e: HttpException) {
                     if (e.code() == 401) throw e
                     failed++
                     if (e.code() == 429) {
-                        deferUploads(e, general = item.entityType !in setOf(TYPE_ACTIVITY_CREATE, TYPE_ACTIVITY_UPDATE, TYPE_ACTIVITY_DELETE))
+                        deferUploads(e, general = item.entityType !in setOf(TYPE_ACTIVITY_CREATE, TYPE_ACTIVITY_UPDATE, TYPE_ACTIVITY_DELETE, TYPE_ACTIVITY_STRAVA_UPLOAD))
                         AppLog.w(TAG, "outbox rate limited; queued items retained", e)
                         break@drain
                     } else if (moveQueue) {
@@ -969,29 +987,6 @@ class SyncManager(
         if (uploaded > 0) AppLog.i(TAG, "uploaded $uploaded local plan(s)")
     }
 
-    private suspend fun autoUploadToStrava(api: com.runflow2.app.data.net.RunFlowApi, localId: String, serverId: String) {
-        try {
-            val resp = api.uploadActivityToStrava(serverId)
-            if (resp.isSuccessful) {
-                val body = resp.body()
-                val stravaId = body?.stravaId?.takeIf { it.isNotBlank() }
-                if (stravaId != null) {
-                    db.activityDao().setStravaId(localId, stravaId)
-                    AppLog.i(TAG, "auto-uploaded activity $localId to Strava (stravaId=$stravaId)")
-                } else {
-                    AppLog.i(TAG, "Strava auto-upload queued for $localId (status=${body?.status ?: "processing"})")
-                }
-            } else {
-                AppLog.w(TAG, "Strava auto-upload skipped for $localId: HTTP ${resp.code()}")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Best-effort: never fail the RunFlow activity sync if Strava is disconnected or unavailable.
-            AppLog.w(TAG, "Strava auto-upload failed for $localId: ${e.message ?: e::class.simpleName}")
-        }
-    }
-
     private suspend fun handleOutboxItem(queueId: Long, type: String, localId: String, payloadJson: String, idempotencyKey: String? = null) {
         val api = client.api()
         when (type) {
@@ -1005,6 +1000,7 @@ class SyncManager(
                     source = db.activityDao().byId(localId)?.toCreateRequest()?.source,
                 )
                 val dto = api.createActivity(request, key).activity
+                val policy = settings.settingsOnce()
                 db.withTransaction {
                     val dao = db.activityDao()
                     val local = dao.byId(localId) ?: return@withTransaction
@@ -1022,22 +1018,59 @@ class SyncManager(
                         json.parseToJsonElement(it.payloadJson).jsonObject["activityId"] != null
                     } ?: duplicate.dirty)) duplicate.copy(id = localId, recordedLocally = local.recordedLocally) else local
                     val merged = dto.mergeInto(base, System.currentTimeMillis())
-                    dao.upsert(if (latest == null && duplicate?.dirty != true) merged else
-                        base.copy(serverId = dto.id, dirty = true))
+                    val upserted = if (latest == null && duplicate?.dirty != true) merged else
+                        base.copy(serverId = dto.id, dirty = true)
+                    dao.upsert(upserted)
                     queue.markCompleted(queueId)
+                    val shouldAutoUploadStrava =
+                        policy.stravaAutoUploadEnabled &&
+                            upserted.recordedLocally &&
+                            upserted.hcRecordId.isNullOrBlank() &&
+                            upserted.intervalsActivityId.isNullOrBlank() &&
+                            upserted.stravaId.isNullOrBlank() &&
+                            upserted.serverId != null &&
+                            upserted.startDate >= policy.uploadActivitiesConsentSince
+                    if (shouldAutoUploadStrava && queue.pendingFor(TYPE_ACTIVITY_STRAVA_UPLOAD, localId).isEmpty()) {
+                        queue.insert(SyncQueueEntity(
+                            entityType = TYPE_ACTIVITY_STRAVA_UPLOAD,
+                            localId = localId,
+                            payloadJson = buildJsonObject { put("serverId", dto.id) }.toString(),
+                        ))
+                    }
                 }
-                val policy = settings.settingsOnce()
-                val shouldAutoUploadStrava = db.activityDao().byId(localId)?.let { saved ->
-                    saved.recordedLocally &&
-                        saved.hcRecordId.isNullOrBlank() &&
-                        saved.intervalsActivityId.isNullOrBlank() &&
-                        saved.stravaId.isNullOrBlank() &&
-                        saved.serverId != null &&
-                        saved.startDate >= policy.uploadActivitiesConsentSince
-                } == true
-                if (shouldAutoUploadStrava && policy.stravaAutoUploadEnabled) {
-                    autoUploadToStrava(api, localId, dto.id)
+            }
+            TYPE_ACTIVITY_STRAVA_UPLOAD -> {
+                val activity = db.activityDao().byId(localId) ?: return
+                if (!activity.stravaId.isNullOrBlank()) return
+                val serverId = activity.serverId ?: runCatching {
+                    json.parseToJsonElement(payloadJson).jsonObject["serverId"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull() ?: return
+                val resp = api.uploadActivityToStrava(serverId)
+                if (resp.isSuccessful) {
+                    val body = resp.body()
+                    val stravaId = body?.stravaId?.takeIf { it.isNotBlank() }
+                    if (stravaId != null) {
+                        db.activityDao().setStravaId(localId, stravaId)
+                        AppLog.i(TAG, "auto-uploaded activity $localId to Strava (stravaId=$stravaId)")
+                    } else {
+                        throw StravaUploadDeferred("Strava still processing upload (status=${body?.status ?: "processing"})")
+                    }
+                    return
                 }
+                val code = resp.code()
+                if (code == 401 || code == 429 || code == 408 || code >= 500) {
+                    throw HttpException(resp)
+                }
+                val errorCode = runCatching {
+                    val raw = resp.errorBody()?.string().orEmpty()
+                    json.parseToJsonElement(raw).jsonObject["code"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+                if (code == 409 && errorCode == "UPLOAD_IN_PROGRESS") {
+                    throw StravaUploadDeferred("Strava upload already in progress")
+                }
+                // Permanent client/config rejection (e.g. STRAVA_NOT_CONNECTED, STRAVA_WRITE_SCOPE_REQUIRED,
+                // ALREADY_ON_STRAVA, EXTERNAL_SOURCE_BLOCKED): complete cleanly without blocking sync.
+                AppLog.w(TAG, "Strava auto-upload skipped for $localId: HTTP $code (code=${errorCode ?: "unknown"})")
             }
             TYPE_ACTIVITY_UPDATE -> {
                 val queue = db.syncQueueDao()

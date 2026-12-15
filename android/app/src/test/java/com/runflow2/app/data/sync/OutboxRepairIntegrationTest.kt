@@ -754,4 +754,50 @@ class OutboxRepairIntegrationTest {
         repo.saveWorkout(firstWorkout.copy(description = "Fixed locally"))
         assertFalse(created in settings.settingsOnce().rejectedLocalGoalIds)
     }
+
+    @Test fun `pull-only user deleting synced activity drains DELETE to server`() = runBlocking {
+        settings.setUploadActivitiesEnabled(false)
+        db.activityDao().upsert(activity().copy(id = "strava-act", serverId = "srv-strava", stravaId = "987654"))
+        repo.deleteActivity("strava-act")
+        assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_DELETE, "strava-act").size)
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        manager.pushPendingNow("pull-only delete")
+        val req = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", req.method)
+        assertEquals("/api/mobile/v1/activities/srv-strava", req.path)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
+    @Test fun `local recording queues retryable Strava auto-upload and polls processing response`() = runBlocking {
+        settings.setUploadActivitiesEnabled(true)
+        settings.setStravaAutoUploadEnabled(true)
+        val start = settings.settingsOnce().uploadActivitiesConsentSince + 1_000L
+        val local = activity().copy(id = "rec-1", serverId = null, startDate = start, recordedLocally = true)
+        db.activityDao().upsert(local)
+        queue(SyncManager.TYPE_ACTIVITY_CREATE, local.id,
+            Api.json.encodeToString(CreateActivityRequest.serializer(), local.toCreateRequest()))
+
+        // Attempt 1: create succeeds, Strava upload returns 202 processing (stravaId=null)
+        server.enqueue(MockResponse().setBody("""{"activity":{"id":"srv-rec-1"}}"""))
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"status":"processing","stravaId":null,"uploadId":42,"usedGpx":true}"""))
+        manager.pushPendingNow("create and initial strava upload")
+
+        val createReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", createReq.method)
+        assertTrue(createReq.body.readUtf8().contains("timezone"))
+        val firstUpload = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/api/mobile/v1/activities/srv-rec-1/strava-upload", firstUpload.path)
+        assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_STRAVA_UPLOAD, "rec-1").size)
+        assertNull(db.activityDao().byId("rec-1")!!.stravaId)
+
+        // Attempt 2: Strava upload finishes processing and returns stravaId
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"uploaded","stravaId":"555999","uploadId":42,"usedGpx":true}"""))
+        manager.pushPendingNow("retry strava upload poll")
+
+        val secondUpload = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/api/mobile/v1/activities/srv-rec-1/strava-upload", secondUpload.path)
+        assertEquals(0, db.syncQueueDao().pendingCount())
+        assertEquals("555999", db.activityDao().byId("rec-1")!!.stravaId)
+    }
 }

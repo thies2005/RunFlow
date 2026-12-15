@@ -24,6 +24,7 @@ const RATE_LIMIT_KEY = 'strava:rate_limit:requests';
 
 export interface StravaActivity {
     id: number;
+    external_id?: string | null;
     name: string;
     type: string;
     sport_type: string;

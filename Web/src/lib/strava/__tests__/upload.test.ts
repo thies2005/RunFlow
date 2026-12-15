@@ -238,6 +238,18 @@ describe('Strava GPX builder & upload service', () => {
         expect(global.fetch).toHaveBeenCalledWith('https://www.strava.com/api/v3/uploads/42', expect.objectContaining({ method: 'GET' }));
     });
 
+    it('does not automatically replay a manual submission after a lost response', async () => {
+        (prisma.activity.findFirst as jest.Mock).mockResolvedValueOnce({
+            id: 'run', source: 'RUNFLOW', stravaId: null, type: 'RUN', name: 'Test',
+            startDate: new Date(), movingTime: 30, elapsedTime: 30, stravaUpload: 'manual:1:unknown',
+        });
+        (prisma.account.findFirst as jest.Mock).mockResolvedValueOnce({ scope: 'activity:write' });
+        (refreshStravaToken as jest.Mock).mockResolvedValueOnce('token');
+        await expect(uploadActivityToStrava('u1', 'run', { automatic: true }))
+            .rejects.toMatchObject({ code: 'UPLOAD_IN_PROGRESS' });
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
     it('does not make a second POST when another request wins the reservation', async () => {
         (prisma.activity.findFirst as jest.Mock).mockResolvedValueOnce({
             id: 'run', source: 'RUNFLOW', stravaId: null, type: 'RUN', name: 'Test',
@@ -352,7 +364,9 @@ describe('Strava GPX builder & upload service', () => {
         );
     });
 
-    it('treats P2025 as idempotent success when webhook already linked stravaId on the same row', async () => {
+    it.each([
+        ['P2025', true], ['P2002', true], ['P2002', false], ['P2025', false],
+    ])('handles %s on upload completion with same-row match %s', async (code, sameRow) => {
         (prisma.activity.findFirst as jest.Mock)
             .mockResolvedValueOnce({
                 id: 'act-race',
@@ -368,7 +382,7 @@ describe('Strava GPX builder & upload service', () => {
                 elapsedTime: 1400,
                 streams: null,
             })
-            .mockResolvedValueOnce({ id: 'act-race' });
+            .mockResolvedValueOnce(sameRow ? { id: 'act-race' } : null);
         (prisma.account.findFirst as jest.Mock).mockResolvedValueOnce({
             id: 'acc-1',
             scope: 'read,activity:read_all,activity:write,profile:read_all',
@@ -380,9 +394,20 @@ describe('Strava GPX builder & upload service', () => {
             headers: new Headers(),
             json: async () => ({ id: 7777, activity_id: 123456789 }),
         });
-        (prisma.activity.update as jest.Mock).mockRejectedValueOnce({ code: 'P2025' });
+        (prisma.activity.update as jest.Mock).mockRejectedValueOnce({ code });
 
-        const result = await uploadActivityToStrava('u1', 'act-race', { pollDelayMs: 0 });
+        const completion = uploadActivityToStrava('u1', 'act-race', { pollDelayMs: 0 });
+        if (!sameRow) {
+            await expect(completion).rejects.toMatchObject({
+                code: code === 'P2002' ? 'ALREADY_ON_STRAVA' : 'STRAVA_UPLOAD_FAILED',
+            });
+            return;
+        }
+        const result = await completion;
+        expect(prisma.activity.findFirst).toHaveBeenLastCalledWith({
+            where: { id: 'act-race', userId: 'u1', stravaId: 123456789n },
+            select: { id: true },
+        });
         expect(result).toEqual({
             status: 'uploaded',
             stravaId: '123456789',

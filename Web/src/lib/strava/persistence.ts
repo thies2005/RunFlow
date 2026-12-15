@@ -277,7 +277,7 @@ export async function upsertWebhookActivity(
     const runflowId = existing ? null : parseRunflowExternalId(stravaExternalId);
     const runflowMatch = runflowId
         ? await tx.activity.findFirst({
-            where: { id: runflowId, userId },
+            where: { id: runflowId, userId, source: 'RUNFLOW', OR: [{ stravaId: null }, { stravaId: { lt: 0n } }] },
             select: { id: true, startDate: true, source: true, stravaId: true },
         })
         : null;
@@ -289,7 +289,7 @@ export async function upsertWebhookActivity(
         if (marked.count === 0) return null;
         if (runflowMatch.stravaId === null || runflowMatch.stravaId < 0n) {
             await tx.activity.update({
-                where: { id: runflowMatch.id },
+                where: { id: runflowMatch.id, userId, source: 'RUNFLOW', AND: { stravaId: runflowMatch.stravaId } },
                 data: {
                     stravaId: activityId,
                     stravaUpload: null,

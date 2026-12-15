@@ -755,6 +755,31 @@ class OutboxRepairIntegrationTest {
         assertFalse(created in settings.settingsOnce().rejectedLocalGoalIds)
     }
 
+    @Test fun `Strava upload respects cutoff and cooldown and completes on disconnect`() = runBlocking {
+        settings.setUploadActivitiesEnabled(true)
+        settings.setUploadExistingActivitiesEnabled(true)
+        settings.setStravaAutoUploadEnabled(true)
+        val start = settings.settingsOnce().uploadActivitiesConsentSince
+        val type = SyncManager.TYPE_ACTIVITY_STRAVA_UPLOAD
+        for ((id, date) in listOf("old" to start - 1, "new" to start + 1)) {
+            db.activityDao().upsert(activity().copy(id = id, serverId = id, recordedLocally = true, startDate = date))
+            queue(type, id, "{}")
+        }
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"UPLOAD_IN_PROGRESS"}"""))
+        manager.pushPendingNow("processing")
+        assertEquals("/api/mobile/v1/activities/new/strava-upload", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+        assertEquals(1, db.syncQueueDao().pendingFor(type, "new").single().retryCount)
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "90"))
+        manager.pushPendingNow("rate limit")
+        manager.pushPendingNow("cooldown")
+        assertEquals(2, server.requestCount)
+        assertEquals(1, db.syncQueueDao().pendingFor(type, "new").single().retryCount)
+        settings.setUploadCooldownUntil(0L)
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"code":"STRAVA_NOT_CONNECTED"}"""))
+        manager.pushPendingNow("disconnected")
+        assertEquals(0, db.syncQueueDao().pendingCount())
+    }
+
     @Test fun `pull-only user deleting synced activity drains DELETE to server`() = runBlocking {
         settings.setUploadActivitiesEnabled(false)
         db.activityDao().upsert(activity().copy(id = "strava-act", serverId = "srv-strava", stravaId = "987654"))

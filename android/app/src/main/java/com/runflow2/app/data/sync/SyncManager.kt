@@ -625,7 +625,8 @@ class SyncManager(
                         continue
                     }
                     if (item.entityType == TYPE_ACTIVITY_STRAVA_UPLOAD &&
-                        (!policy.stravaAutoUploadEnabled || !activity?.stravaId.isNullOrBlank())) {
+                        (!policy.stravaAutoUploadEnabled || !activity?.stravaId.isNullOrBlank() ||
+                            activity == null || activity.startDate < policy.uploadActivitiesConsentSince)) {
                         db.syncQueueDao().markCompleted(item.id)
                         continue
                     }
@@ -739,6 +740,7 @@ class SyncManager(
                         markOutboxDead(item.id, item.entityType, item.localId, now)
                     } else {
                         db.syncQueueDao().incrementRetry(item.id, now)
+                        if (item.entityType == TYPE_ACTIVITY_STRAVA_UPLOAD) retryable = true
                         AppLog.w(TAG, "outbox ${item.entityType}(${item.localId}) deferred: HTTP ${e.code()}", e)
                     }
                 } catch (e: InvalidMoveReceipt) {
@@ -1045,7 +1047,7 @@ class SyncManager(
                 val serverId = activity.serverId ?: runCatching {
                     json.parseToJsonElement(payloadJson).jsonObject["serverId"]?.jsonPrimitive?.contentOrNull
                 }.getOrNull() ?: return
-                val resp = api.uploadActivityToStrava(serverId)
+                val resp = api.uploadActivityToStrava(serverId, automatic = true)
                 if (resp.isSuccessful) {
                     val body = resp.body()
                     val stravaId = body?.stravaId?.takeIf { it.isNotBlank() }

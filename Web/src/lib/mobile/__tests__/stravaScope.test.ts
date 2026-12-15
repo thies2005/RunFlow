@@ -5,7 +5,7 @@ import { exchangeStravaCodeForTokens } from '@/lib/mobile/auth';
 
 const mockFindUser = jest.fn();
 const mockCreateAccount = jest.fn();
-const mockUpdateAccount = jest.fn();
+const mockUpdateAccount = jest.fn().mockResolvedValue({ count: 1 });
 
 jest.mock('jose', () => ({
     SignJWT: class {
@@ -20,6 +20,8 @@ jest.mock('jose', () => ({
 jest.mock('@/auth', () => ({ auth: jest.fn() }));
 jest.mock('@/lib/db', () => ({
     prisma: {
+        $transaction: jest.fn(work => work(jest.requireMock('@/lib/db').prisma)),
+        $executeRaw: jest.fn(),
         user: {
             findUnique: () => mockFindUser(),
             update: jest.fn(),

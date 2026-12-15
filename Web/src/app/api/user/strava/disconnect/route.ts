@@ -53,6 +53,7 @@ export async function POST(request: Request) {
         let deletedActivitiesCount = 0;
 
         await prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['strava-refresh', userId])}, 0))`;
             await tx.account.deleteMany({
                 where: {
                     userId,

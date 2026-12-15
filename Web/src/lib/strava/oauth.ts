@@ -59,18 +59,16 @@ export async function refreshStravaToken(userId: string): Promise<string | null>
             },
         });
         if (!saved.count) throw new Error('Strava account changed during token refresh');
-        if (tx.user?.updateMany) {
-            await tx.user.updateMany({
-                where: { id: userId },
-                data: {
-                    stravaAccessToken: encryptedAccess,
-                    stravaRefreshToken: encryptedRefresh,
-                    ...(typeof data.expires_at === 'number'
-                        ? { stravaTokenExpiry: new Date(data.expires_at * 1000) }
-                        : {}),
-                },
-            });
-        }
+        await tx.user.updateMany({
+            where: { id: userId },
+            data: {
+                stravaAccessToken: encryptedAccess,
+                stravaRefreshToken: encryptedRefresh,
+                ...(typeof data.expires_at === 'number'
+                    ? { stravaTokenExpiry: new Date(data.expires_at * 1000) }
+                    : {}),
+            },
+        });
         return data.access_token as string;
     }, { timeout: 25_000 });
 }

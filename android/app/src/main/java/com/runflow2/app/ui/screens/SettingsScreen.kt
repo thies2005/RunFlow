@@ -1415,7 +1415,9 @@ fun SettingsScreen(
                         onChecked = { if (settings.uploadActivitiesEnabled) scope.launch { container.settings.setUploadExistingActivitiesEnabled(it) } })
                     SwitchRow(
                         title = "Auto-upload recorded workouts to Strava",
-                        subtitle = if (settings.uploadActivitiesEnabled) {
+                        subtitle = if (settings.uploadActivitiesEnabled && settings.hcExportWorkoutsEnabled) {
+                            "If Strava also imports workouts from Health Connect, turn off one upload path to avoid duplicates."
+                        } else if (settings.uploadActivitiesEnabled) {
                             "Automatically push newly recorded workouts to Strava after syncing to RunFlow"
                         } else {
                             "Enable 'Upload new activities' above so recorded workouts can sync and upload to Strava"

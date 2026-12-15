@@ -24,7 +24,7 @@ fun ActivityEntity.toCreateRequest(): CreateActivityRequest {
     val decodedStreams = streams()
     val elapsedTimeSec = maxOf(
         movingTimeSec,
-        decodedStreams?.time?.lastOrNull()?.toInt() ?: movingTimeSec,
+        decodedStreams?.time?.lastOrNull()?.takeIf { it in 0.0..Int.MAX_VALUE.toDouble() }?.toInt() ?: movingTimeSec,
     )
     return CreateActivityRequest(
         source = when {

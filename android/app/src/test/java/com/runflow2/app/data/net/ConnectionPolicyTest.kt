@@ -56,6 +56,18 @@ class ConnectionPolicyTest {
         assertEquals(0, server.requestCount)
     }
 
+    @Test fun pullOnlyAllowsOnlyActivityDeletesWhileConnected() = runBlocking {
+        val path = "/api/mobile/v1/activities/recording"
+        try { client.okHttp.newCall(request(path, "DELETE")).execute(); fail("disabled") } catch (_: IOException) {}
+        settings.setConnectionEnabled(true)
+        for (method in listOf("POST", "PATCH")) {
+            try { client.okHttp.newCall(request(path, method)).execute(); fail(method) } catch (_: IOException) {}
+        }
+        assertEquals(0, server.requestCount)
+        server.enqueue(MockResponse().setResponseCode(204))
+        client.okHttp.newCall(request(path, "DELETE")).execute().use { assertEquals(204, it.code) }
+    }
+
     @Test fun directWritesRequireMatchingConsentEvenWhenConnected() = runBlocking {
         settings.setConnectionEnabled(true)
         val paths = listOf("/api/mobile/v1/activities", "/api/plans/import", "/api/mobile/v1/user/profile", "/api/mobile/v1/readiness/daily")

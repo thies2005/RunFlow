@@ -360,6 +360,7 @@ export async function exchangeStravaCodeForTokens(
             select: { id: true, name: true, email: true, image: true, emailVerified: true, tokenVersion: true }
         });
 
+        let backfill = false;
         // Second try: Find by Account.providerAccountId (web-created users via NextAuth)
         if (!user) {
             const existingAccount = await prisma.account.findFirst({
@@ -378,12 +379,7 @@ export async function exchangeStravaCodeForTokens(
             if (existingAccount) {
                 user = existingAccount.user;
 
-                // Backfill User.stravaId for future lookups
-                await prisma.user.update({
-                    where: { id: user.id },
-                    data: { stravaId }
-                });
-                logger.info(`[Mobile Auth] Linked existing user ${user.id} with stravaId ${stravaId}`);
+                backfill = true;
             }
         }
 
@@ -446,54 +442,36 @@ export async function exchangeStravaCodeForTokens(
                 image: athlete.profile || undefined,
                 name: (`${athlete.firstname || ''} ${athlete.lastname || ''}`.trim()) || undefined,
             };
-            try {
-                await prisma.user.update({
-                    where: { stravaId },
-                    data: {
-                        ...updateBaseData,
-                        ...(!user.email && athlete.email ? { email: athlete.email } : {})
-                    }
-                });
-            } catch (e) {
-                if (e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2002') {
-                    await prisma.user.update({
-                        where: { stravaId },
-                        data: updateBaseData
-                    });
-                } else {
-                    throw e;
+            const userId = user.id;
+            const email = !user.email && athlete.email ? athlete.email : undefined;
+            const saveLogin = (includeEmail: boolean) => prisma.$transaction(async tx => {
+                await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['strava-refresh', userId])}, 0))`;
+                const accountKey = { userId, provider: 'strava', providerAccountId: stravaId };
+                if (backfill && !await tx.account.findFirst({ where: accountKey, select: { id: true } })) {
+                    throw new Error('Strava account changed during login');
                 }
-            }
-
-            // Update or recreate Account record so Strava refresh/upload never fails silently
-            const encryptedAccess = encryptToken(access_token);
-            const encryptedRefresh = encryptToken(refresh_token);
-            const updatedAccount = await prisma.account.updateMany({
-                where: {
-                    userId: user.id,
-                    provider: 'strava'
-                },
-                data: {
-                    access_token: encryptedAccess,
-                    refresh_token: encryptedRefresh,
+                await tx.user.update({
+                    where: { id: userId, AND: { stravaId: backfill ? null : stravaId } },
+                    data: { ...updateBaseData, stravaId, ...(includeEmail && email ? { email } : {}) },
+                });
+                const credentials = {
+                    access_token: updateBaseData.stravaAccessToken,
+                    refresh_token: updateBaseData.stravaRefreshToken,
                     expires_at,
-                    scope
+                    scope,
+                };
+                const updated = await tx.account.updateMany({ where: accountKey, data: credentials });
+                if (updated.count === 0) {
+                    await tx.account.create({
+                        data: { ...accountKey, ...credentials, type: 'oauth', token_type: 'Bearer' },
+                    });
                 }
             });
-            if (updatedAccount?.count === 0) {
-                await prisma.account.create({
-                    data: {
-                        userId: user.id,
-                        type: 'oauth',
-                        provider: 'strava',
-                        providerAccountId: stravaId,
-                        access_token: encryptedAccess,
-                        refresh_token: encryptedRefresh,
-                        expires_at,
-                        token_type: 'Bearer',
-                        scope,
-                    }
-                });
+            try {
+                await saveLogin(true);
+            } catch (e) {
+                if (!email || !e || typeof e !== 'object' || !('code' in e) || e.code !== 'P2002') throw e;
+                await saveLogin(false);
             }
         }
 

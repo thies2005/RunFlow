@@ -319,13 +319,13 @@ export async function syncUserActivities(
                         const runflowId = isNew ? parseRunflowExternalId(activity.external_id) : null;
                         if (runflowId) {
                             const runflowMatch = await tx.activity.findFirst({
-                                where: { id: runflowId, userId },
+                                where: { id: runflowId, userId, source: 'RUNFLOW', OR: [{ stravaId: null }, { stravaId: { lt: 0n } }] },
                                 select: { id: true, stravaId: true },
                             });
                             if (runflowMatch) {
                                 if (runflowMatch.stravaId === null || runflowMatch.stravaId < 0n) {
                                     await tx.activity.update({
-                                        where: { id: runflowMatch.id },
+                                        where: { id: runflowMatch.id, userId, source: 'RUNFLOW', AND: { stravaId: runflowMatch.stravaId } },
                                         data: {
                                             stravaId: BigInt(activity.id),
                                             stravaUpload: null,

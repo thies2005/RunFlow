@@ -141,7 +141,7 @@ describe('updateSyncStatus', () => {
         expect(res).toMatchObject({ created: false, id: 'rf-act-1', skipped: true });
         expect(tx.activity.create).not.toHaveBeenCalled();
         expect(tx.activity.update).toHaveBeenCalledWith(expect.objectContaining({
-            where: { id: 'rf-act-1' },
+            where: { id: 'rf-act-1', userId: 'u1', source: 'RUNFLOW', AND: { stravaId: null } },
             data: expect.objectContaining({
                 stravaId: BigInt(555123),
                 stravaUpload: null,

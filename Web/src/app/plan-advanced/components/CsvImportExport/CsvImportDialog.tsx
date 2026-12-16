@@ -24,6 +24,7 @@ interface PreviewResponse {
     invalidRows: number;
     errors: Array<{ row: number; message: string }>;
     skipped: number;
+    planName?: string;
     sampleWorkouts: Array<Record<string, unknown>>;
 }
 
@@ -36,7 +37,7 @@ function stripLeadingMetadataTable(csvText: string): string {
     const lines = csvText.replace(/^\uFEFF/, '').split(/\r?\n/);
     if (lines.length === 0) return csvText;
 
-    const firstNorm = lines[0].trim().toLowerCase().replace(/["']/g, '');
+    const firstNorm = lines[0].trim().toLowerCase().replace(/["'\s]/g, '');
     if (firstNorm !== 'section,field,value') {
         return csvText;
     }
@@ -106,7 +107,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
             const res = await fetch(`/api/plan-advanced/${goalId}/csv/import`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ previewId: previewData.previewId, confirm: true, mode, plan: { name: file?.name.replace(/\.csv$/i, '') } }),
+                body: JSON.stringify({ previewId: previewData.previewId, confirm: true, mode, plan: { name: previewData.planName || file?.name.replace(/\.csv$/i, '') } }),
             });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
@@ -154,8 +155,8 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
                         const normalized = headers.map((h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
 
                         if (
-                            (normalized.includes('date') || normalized.includes('workoutday')) &&
-                            (normalized.includes('title') || normalized.includes('workouttype')) &&
+                            (normalized.includes('workoutday') ||
+                                (normalized.includes('date') && normalized.includes('title') && !normalized.includes('workouttype'))) &&
                             (normalized.includes('totaldistance') || normalized.includes('distance') || normalized.includes('planneddistanceinmeters'))
                         ) {
                             setAutoDetected('trainingpeaks');

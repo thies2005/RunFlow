@@ -93,21 +93,28 @@ function resolveCell(
 function formatCellDisplay(col: string, matchedKey: string, val: string): string {
     if (!val) return val;
 
-    if (col === 'distance_m' || matchedKey === 'distanceM' || matchedKey === 'distance_m') {
+    if (matchedKey === 'distanceM' || matchedKey === 'distance_m') {
         const num = Number(val);
         if (!Number.isNaN(num) && Number.isFinite(num)) {
             return `${(num / 1000).toFixed(1)} km`;
         }
     }
 
-    if (col === 'duration_s' || matchedKey === 'durationS' || matchedKey === 'duration_s') {
+    if (matchedKey === 'Distance (km)') {
+        const num = Number(val);
+        if (!Number.isNaN(num) && Number.isFinite(num)) {
+            return `${num.toFixed(1)} km`;
+        }
+    }
+
+    if (matchedKey === 'durationS' || matchedKey === 'duration_s') {
         const num = Number(val);
         if (!Number.isNaN(num) && Number.isFinite(num)) {
             return `${Math.round(num / 60)} min`;
         }
     }
 
-    if (col === 'pace_s_km' || matchedKey === 'paceSKm' || matchedKey === 'pace_s_km') {
+    if (matchedKey === 'paceSKm' || matchedKey === 'pace_s_km') {
         const num = Number(val);
         if (!Number.isNaN(num) && Number.isFinite(num) && num > 0) {
             const m = Math.floor(num / 60);
@@ -116,6 +123,7 @@ function formatCellDisplay(col: string, matchedKey: string, val: string): string
         }
     }
 
+    void col;
     return val;
 }
 

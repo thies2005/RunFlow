@@ -189,7 +189,7 @@ function normalizePhase(raw: string | undefined): string | undefined {
 
 function isBlankDash(raw: string): boolean {
     const t = raw.trim().toLowerCase();
-    return t === '' || t === '-' || t === "'-" || t === 'n/a';
+    return t === '' || t === '-' || t === "'-" || t === "'-'" || t === '—' || t === '–' || t === 'n/a';
 }
 
 function parseDuration(raw: string | undefined): number | undefined {
@@ -291,7 +291,7 @@ function parseRunWalkFromDescription(
     if (!description || !RUN_WALK_TYPES.has(workoutType)) return undefined;
 
     const match = description.match(
-        /(?:^|[\s:;-])(\d{1,2})\s*[x×]\s*\(?\s*(\d+(?:\.\d+)?)\s*(km|m)?\s*(?:[a-z\s]*?)(?:run|jog|work)?(?:\s*@\s*[\d:–\-/km\s]+)?\s*[\/+,]\s*(\d+(?:\.\d+)?)\s*(km|m)?\s*(?:[a-z\s]*?)(?:walk|rest|recovery)/i,
+        /(?:^|[\s:;-])(\d{1,2})\s*[x×]\s*\(?\s*(\d+(?:\.\d+)?)\s*(km|m)(?![a-z])\s*(?:[a-z\s]*?)(?:run|jog|work)?(?:\s*@\s*[\d:–\-/km\s]+)?\s*[\/+,]\s*(\d+(?:\.\d+)?)\s*(km|m)(?![a-z])\s*(?:[a-z\s]*?)(?:walk|rest|recovery)/i,
     );
     if (!match) return undefined;
 

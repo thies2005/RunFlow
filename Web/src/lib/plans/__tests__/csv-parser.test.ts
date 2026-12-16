@@ -240,4 +240,52 @@ describe('RunFlow human-export schema, metadata planName, human durations, and r
             ],
         });
     });
+
+    it('does not misparse time-based run-walk descriptions (e.g. 2min/1min) as meters', () => {
+        const csv = [
+            'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone',
+            '2026-12-20,EASY,BASE,"Timed Run/Walk","8x(2min run / 1min walk)",3200,1440,450,',
+        ].join('\n');
+
+        const result = parseCsv(csv, 'runflow');
+        expect(result.errors).toEqual([]);
+        expect(result.workouts).toHaveLength(1);
+        expect(result.workouts[0].structuredSteps).toBeUndefined();
+    });
+
+    it('auto-detects TrainingPeaks and FinalSurge CSVs without formatHint', () => {
+        const tpCsv = [
+            'Date,Title,Description,Type,Total Distance,Total Duration,Target Pace,Target Heart Rate,Notes',
+            '2026-12-21,Easy Run,8x(300m run / 100m walk),EASY,3.2,26min,7:30/km,2,',
+        ].join('\n');
+        const fsCsv = [
+            'Date,Activity Type,Workout Name,Description,Planned Distance,Planned Duration,Planned Pace,Planned HR Zone,Notes',
+            '2026-12-22,LONG_RUN,Long Run,Steady aerobic run,10,1:00:00,6:00/km,Zone 2,',
+        ].join('\n');
+
+        const tpResult = parseCsv(tpCsv);
+        expect(tpResult.errors).toEqual([]);
+        expect(tpResult.workouts[0]).toMatchObject({
+            date: '2026-12-21',
+            workoutType: 'EASY',
+            name: 'Easy Run',
+            distanceM: 3200,
+            durationS: 1560,
+            paceSKm: 450,
+            hrZone: 2,
+        });
+        expect(tpResult.workouts[0].structuredSteps).toBeDefined();
+
+        const fsResult = parseCsv(fsCsv);
+        expect(fsResult.errors).toEqual([]);
+        expect(fsResult.workouts[0]).toMatchObject({
+            date: '2026-12-22',
+            workoutType: 'LONG_RUN',
+            name: 'Long Run',
+            distanceM: 10000,
+            durationS: 3600,
+            paceSKm: 360,
+            hrZone: 2,
+        });
+    });
 });

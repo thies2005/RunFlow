@@ -98,7 +98,6 @@ export default function DirectPlanImportSection({
                         setMessage('');
                         try {
                             const targetGoalId = mode === 'new' ? 'new' : activeGoalId!;
-                            const plan = planDetails(file.name.replace(/\.csv$/i, '') || 'Imported Plan');
                             const formData = new FormData();
                             formData.append('file', file);
                             const previewRes = await fetch(`/api/plan-advanced/${encodeURIComponent(targetGoalId)}/csv/import`, {
@@ -114,6 +113,7 @@ export default function DirectPlanImportSection({
                                 throw new Error(previewData.errors?.[0]?.message || 'Fix invalid CSV rows before importing.');
                             }
                             if (mode === 'replace' && !confirmReplacement()) return;
+                            const plan = planDetails(previewData.planName || file.name.replace(/\.csv$/i, '') || 'Imported Plan');
                             const confirmRes = await fetch(`/api/plan-advanced/${encodeURIComponent(targetGoalId)}/csv/import`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },

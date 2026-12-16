@@ -134,6 +134,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 invalidRows,
                 errors,
                 skipped,
+                planName,
                 sampleWorkouts: validWorkouts.slice(0, 5),
             });
         }

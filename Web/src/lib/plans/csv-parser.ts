@@ -33,6 +33,7 @@ function normalizeHeader(h: string): string {
 const TRAININGPEAKS_SIGNATURE = ['date', 'title', 'type', 'totaldistance'];
 const FINALSURGE_SIGNATURE = ['date', 'activitytype', 'workoutname', 'planneddistance'];
 const RUNFLOW_SIGNATURE = ['date', 'workouttype', 'phase', 'distancem'];
+const RUNFLOW_EXPORT_SIGNATURE = ['date', 'type', 'description', 'distancekm'];
 
 function matchesFormat(normalizedHeaders: string[], signature: string[]): boolean {
     const headerSet = new Set(normalizedHeaders);
@@ -45,10 +46,13 @@ function detectKnownCsvFormat(headers: string[]): CsvFormat | null {
     if (matchesFormat(normalized, TRAININGPEAKS_SIGNATURE)) return 'trainingpeaks';
     if (matchesFormat(normalized, FINALSURGE_SIGNATURE)) return 'finalsurge';
     if (matchesFormat(normalized, RUNFLOW_SIGNATURE)) return 'runflow';
+    if (matchesFormat(normalized, RUNFLOW_EXPORT_SIGNATURE)) return 'runflow';
 
     if (normalized.includes('date') && normalized.includes('title')) return 'trainingpeaks';
     if (normalized.includes('date') && normalized.includes('activitytype')) return 'finalsurge';
-    if (normalized.includes('date') && normalized.includes('workouttype')) return 'runflow';
+    if (normalized.includes('date') && (normalized.includes('workouttype') || (normalized.includes('type') && normalized.includes('distancekm')))) {
+        return 'runflow';
+    }
 
     return null;
 }
@@ -161,8 +165,9 @@ function normalizeWorkoutType(raw: string): string {
 
 function normalizePhase(raw: string | undefined): string | undefined {
     if (!raw) return undefined;
-    const upper = raw.trim().toUpperCase();
-    if (VALID_PHASES.has(upper)) return upper;
+    const upper = raw.trim().toUpperCase().replace(/_/g, ' ');
+    const direct = raw.trim().toUpperCase();
+    if (VALID_PHASES.has(direct)) return direct;
 
     const map: Record<string, string> = {
         'BASE': 'BASE',
@@ -182,8 +187,13 @@ function normalizePhase(raw: string | undefined): string | undefined {
     return map[upper] || undefined;
 }
 
+function isBlankDash(raw: string): boolean {
+    const t = raw.trim().toLowerCase();
+    return t === '' || t === '-' || t === "'-" || t === 'n/a';
+}
+
 function parseDuration(raw: string | undefined): number | undefined {
-    if (!raw || !raw.trim()) return undefined;
+    if (!raw || isBlankDash(raw)) return undefined;
     const trimmed = raw.trim();
 
     const hmMatch = trimmed.match(/^(\d+):(\d{2}):?(\d{2})?$/);
@@ -202,6 +212,13 @@ function parseDuration(raw: string | undefined): number | undefined {
         return h * 3600 + m * 60 + s;
     }
 
+    const humanHoursMins = trimmed.match(/^(?:(\d+)\s*h)?\s*(?:(\d+(?:\.\d+)?)\s*(?:min|mins|m))?$/i);
+    if (humanHoursMins && (humanHoursMins[1] || humanHoursMins[2])) {
+        const h = humanHoursMins[1] ? parseInt(humanHoursMins[1], 10) : 0;
+        const m = humanHoursMins[2] ? parseFloat(humanHoursMins[2]) : 0;
+        return Math.round(h * 3600 + m * 60);
+    }
+
     if (/^\d+$/.test(trimmed)) {
         return parseInt(trimmed, 10);
     }
@@ -210,21 +227,21 @@ function parseDuration(raw: string | undefined): number | undefined {
 }
 
 function parseDistance(raw: string | undefined): number | undefined {
-    if (!raw || !raw.trim()) return undefined;
+    if (!raw || isBlankDash(raw)) return undefined;
     const val = parseFloat(raw.trim());
     if (isNaN(val)) return undefined;
-    return val * 1000;
+    return Math.round(val * 1000);
 }
 
 function parseMeters(raw: string | undefined): number | undefined {
-    if (!raw || !raw.trim()) return undefined;
+    if (!raw || isBlankDash(raw)) return undefined;
     const val = parseFloat(raw.trim());
     if (isNaN(val)) return undefined;
     return val;
 }
 
 function parsePace(raw: string | undefined): number | undefined {
-    if (!raw || !raw.trim()) return undefined;
+    if (!raw || isBlankDash(raw)) return undefined;
     const trimmed = raw.trim();
 
     const mmss = trimmed.match(/^(\d+):(\d{2})$/);
@@ -245,10 +262,10 @@ function parsePace(raw: string | undefined): number | undefined {
 }
 
 function parseHrZone(raw: string | undefined): number | undefined {
-    if (!raw || !raw.trim()) return undefined;
-    const val = parseInt(raw.trim(), 10);
-    if (isNaN(val) || val < 1 || val > 7) return undefined;
-    return val;
+    if (!raw || isBlankDash(raw)) return undefined;
+    const match = raw.trim().match(/^(?:zone\s*|z)?([1-7])$/i);
+    if (!match) return undefined;
+    return parseInt(match[1], 10);
 }
 
 function parseDate(raw: string): string | null {
@@ -256,6 +273,72 @@ function parseDate(raw: string): string | null {
     const d = new Date(raw.trim());
     if (isNaN(d.getTime())) return null;
     return d.toISOString().split('T')[0];
+}
+
+const RUN_WALK_TYPES = new Set(['EASY', 'INTERVALS', 'LONG_RUN', 'RECOVERY', 'FARTLEK', 'TEMPO']);
+
+/**
+ * Extracts explicit run-walk repeat intervals from free-text workout descriptions
+ * (e.g. "8x(300m run / 100m walk)" or "8 x 300m run + 100m walk") so imported
+ * TrainingPeaks/FinalSurge/human-export CSVs preserve interval structure instead of
+ * collapsing into a single continuous steady run.
+ */
+function parseRunWalkFromDescription(
+    description: string,
+    workoutType: string,
+    paceSKm?: number,
+): object | undefined {
+    if (!description || !RUN_WALK_TYPES.has(workoutType)) return undefined;
+
+    const match = description.match(
+        /(?:^|[\s:;-])(\d{1,2})\s*[x×]\s*\(?\s*(\d+(?:\.\d+)?)\s*(km|m)?\s*(?:[a-z\s]*?)(?:run|jog|work)?(?:\s*@\s*[\d:–\-/km\s]+)?\s*[\/+,]\s*(\d+(?:\.\d+)?)\s*(km|m)?\s*(?:[a-z\s]*?)(?:walk|rest|recovery)/i,
+    );
+    if (!match) return undefined;
+
+    const times = parseInt(match[1], 10);
+    const rawRun = parseFloat(match[2]);
+    const runUnit = (match[3] || 'm').toLowerCase();
+    const rawWalk = parseFloat(match[4]);
+    const walkUnit = (match[5] || 'm').toLowerCase();
+
+    const runMeters = Math.round(runUnit === 'km' ? rawRun * 1000 : rawRun);
+    const walkMeters = Math.round(walkUnit === 'km' ? rawWalk * 1000 : rawWalk);
+
+    if (times < 1 || times > 100 || runMeters < 1 || runMeters > 100000 || walkMeters < 1 || walkMeters > 100000) {
+        return undefined;
+    }
+
+    const minPace = paceSKm && paceSKm > 0 ? Math.min(paceSKm, 414) : 414;
+    const maxPace = paceSKm && paceSKm > 0 ? Math.max(paceSKm, 481) : 481;
+
+    const candidate = {
+        version: 2,
+        source: 'builder',
+        sport: 'RUN',
+        steps: [
+            {
+                kind: 'repeat',
+                times,
+                label: `${times}x(${runMeters}m run / ${walkMeters}m walk)`,
+                steps: [
+                    {
+                        kind: 'work',
+                        label: `Run ${runMeters}m`,
+                        duration: { type: 'distance', meters: runMeters },
+                        target: { type: 'pace', unit: 'sec_per_km', min: minPace, max: maxPace, zoneLabel: 'E' },
+                    },
+                    {
+                        kind: 'recovery',
+                        label: `Walk ${walkMeters}m`,
+                        duration: { type: 'distance', meters: walkMeters },
+                        target: { type: 'pace', unit: 'sec_per_km', min: 570, max: 660, zoneLabel: 'Walk' },
+                    },
+                ],
+            },
+        ],
+    };
+
+    return parseStructuredWorkout(candidate, workoutType) ?? undefined;
 }
 
 function buildHeaderMap(headers: string[]): Map<string, number> {
@@ -279,15 +362,21 @@ function getField(row: string[], headerMap: Map<string, number>, ...candidates: 
 function findHeaderRowIndex(rows: string[][], format?: CsvFormat): number {
     if (rows.length === 0) return 0;
 
-    const signatureByFormat: Record<CsvFormat, string[]> = {
-        trainingpeaks: TRAININGPEAKS_SIGNATURE,
-        finalsurge: FINALSURGE_SIGNATURE,
-        runflow: RUNFLOW_SIGNATURE,
-    };
-
-    if (format) {
-        const signature = signatureByFormat[format];
-        const idx = rows.findIndex(row => matchesFormat(row.map(normalizeHeader), signature));
+    if (format === 'trainingpeaks') {
+        const idx = rows.findIndex(row => matchesFormat(row.map(normalizeHeader), TRAININGPEAKS_SIGNATURE));
+        return idx >= 0 ? idx : 0;
+    }
+    if (format === 'finalsurge') {
+        const idx = rows.findIndex(row => matchesFormat(row.map(normalizeHeader), FINALSURGE_SIGNATURE));
+        return idx >= 0 ? idx : 0;
+    }
+    if (format === 'runflow') {
+        const idx = rows.findIndex(row => {
+            const norm = row.map(normalizeHeader);
+            return matchesFormat(norm, RUNFLOW_SIGNATURE)
+                || matchesFormat(norm, RUNFLOW_EXPORT_SIGNATURE)
+                || (norm.includes('date') && (norm.includes('workouttype') || norm.includes('type')));
+        });
         return idx >= 0 ? idx : 0;
     }
 
@@ -295,18 +384,58 @@ function findHeaderRowIndex(rows: string[][], format?: CsvFormat): number {
     return idx >= 0 ? idx : 0;
 }
 
+function extractMetadata(rows: string[][], headerRowIndex: number): {
+    metadata: Record<string, Record<string, string>>;
+    planName?: string;
+} {
+    const metadata: Record<string, Record<string, string>> = {};
+    let planName: string | undefined;
+
+    if (headerRowIndex <= 1) {
+        return { metadata, planName };
+    }
+
+    const firstRowNorm = rows[0].map(normalizeHeader);
+    if (firstRowNorm[0] !== 'section' || firstRowNorm[1] !== 'field' || firstRowNorm[2] !== 'value') {
+        return { metadata, planName };
+    }
+
+    for (let i = 1; i < headerRowIndex; i++) {
+        const row = rows[i];
+        if (row.length < 3) continue;
+        const section = row[0].trim();
+        const field = row[1].trim();
+        const value = row[2].trim();
+        if (!section || !field) continue;
+        if (!metadata[section]) metadata[section] = {};
+        metadata[section][field] = value;
+        if (section.toLowerCase() === 'plan' && field.toLowerCase() === 'plan name' && value) {
+            planName = value;
+        }
+    }
+
+    return { metadata, planName };
+}
+
 function parseRunflowRow(row: string[], headerMap: Map<string, number>): ParsedCsvWorkout | null {
     const date = parseDate(getField(row, headerMap, 'date') || '');
     if (!date) return null;
 
-    const workoutType = normalizeWorkoutType(getField(row, headerMap, 'workouttype') || 'OTHER');
+    const workoutType = normalizeWorkoutType(getField(row, headerMap, 'workouttype', 'type') || 'OTHER');
     const phase = normalizePhase(getField(row, headerMap, 'phase'));
-    const name = getField(row, headerMap, 'name') || getField(row, headerMap, 'workoutname') || workoutType;
     const description = getField(row, headerMap, 'description') || '';
+    const name = getField(row, headerMap, 'name', 'workoutname', 'title') || workoutType;
+
+    const distanceM = parseMeters(getField(row, headerMap, 'distancem'))
+        ?? parseDistance(getField(row, headerMap, 'distancekm'));
+    const durationS = parseDuration(getField(row, headerMap, 'durations', 'duration'));
+    const paceSKm = parsePace(getField(row, headerMap, 'paceskm', 'pace'));
 
     const rawSteps = getField(row, headerMap, 'structuredsteps');
-    const structuredSteps = rawSteps ? parseStructuredWorkout(JSON.parse(rawSteps), workoutType) : undefined;
-    if (rawSteps && !structuredSteps) throw new Error('Invalid structured steps');
+    const parsedSteps = rawSteps ? parseStructuredWorkout(JSON.parse(rawSteps), workoutType) : undefined;
+    if (rawSteps && !parsedSteps) throw new Error('Invalid structured steps');
+
+    const structuredSteps = parsedSteps ?? parseRunWalkFromDescription(description || name, workoutType, paceSKm);
 
     return {
         date,
@@ -314,10 +443,10 @@ function parseRunflowRow(row: string[], headerMap: Map<string, number>): ParsedC
         phase,
         name,
         description,
-        distanceM: parseMeters(getField(row, headerMap, 'distancem')),
-        durationS: parseDuration(getField(row, headerMap, 'durations')),
-        paceSKm: parsePace(getField(row, headerMap, 'paceskm')),
-        hrZone: parseHrZone(getField(row, headerMap, 'hrzone')),
+        distanceM,
+        durationS,
+        paceSKm,
+        hrZone: parseHrZone(getField(row, headerMap, 'hrzone', 'intensityzone')),
         structuredSteps: structuredSteps ?? undefined,
     };
 }
@@ -329,6 +458,7 @@ function parseTrainingPeaksRow(row: string[], headerMap: Map<string, number>): P
     const workoutType = normalizeWorkoutType(getField(row, headerMap, 'type') || 'OTHER');
     const name = getField(row, headerMap, 'title') || workoutType;
     const description = getField(row, headerMap, 'description') || getField(row, headerMap, 'notes') || '';
+    const paceSKm = parsePace(getField(row, headerMap, 'targetpace'));
 
     return {
         date,
@@ -337,9 +467,9 @@ function parseTrainingPeaksRow(row: string[], headerMap: Map<string, number>): P
         description,
         distanceM: parseDistance(getField(row, headerMap, 'totaldistance')),
         durationS: parseDuration(getField(row, headerMap, 'totalduration')),
-        paceSKm: parsePace(getField(row, headerMap, 'targetpace')),
+        paceSKm,
         hrZone: parseHrZone(getField(row, headerMap, 'targetheartrate')),
-        structuredSteps: undefined,
+        structuredSteps: parseRunWalkFromDescription(description || name, workoutType, paceSKm),
     };
 }
 
@@ -350,6 +480,7 @@ function parseFinalSurgeRow(row: string[], headerMap: Map<string, number>): Pars
     const workoutType = normalizeWorkoutType(getField(row, headerMap, 'activitytype') || 'OTHER');
     const name = getField(row, headerMap, 'workoutname') || workoutType;
     const description = getField(row, headerMap, 'description') || getField(row, headerMap, 'notes') || '';
+    const paceSKm = parsePace(getField(row, headerMap, 'plannedpace'));
 
     return {
         date,
@@ -358,9 +489,9 @@ function parseFinalSurgeRow(row: string[], headerMap: Map<string, number>): Pars
         description,
         distanceM: parseDistance(getField(row, headerMap, 'planneddistance')),
         durationS: parseDuration(getField(row, headerMap, 'plannedduration')),
-        paceSKm: parsePace(getField(row, headerMap, 'plannedpace')),
+        paceSKm,
         hrZone: parseHrZone(getField(row, headerMap, 'plannedhrzone')),
-        structuredSteps: undefined,
+        structuredSteps: parseRunWalkFromDescription(description || name, workoutType, paceSKm),
     };
 }
 
@@ -376,6 +507,8 @@ export function parseCsv(
      *  file, so callers can reject the upload instead of silently importing
      *  a truncated plan. */
     truncated: boolean;
+    metadata?: Record<string, Record<string, string>>;
+    planName?: string;
 } {
     const rows = parseCsvRows(csvText);
     if (!rows) {
@@ -389,6 +522,7 @@ export function parseCsv(
     const headers = rows[headerRowIndex];
     const detectedFormat = (format || detectCsvFormat(headers)) as CsvFormat;
     const headerMap = buildHeaderMap(headers);
+    const { metadata, planName } = extractMetadata(rows, headerRowIndex);
 
     const workouts: ParsedCsvWorkout[] = [];
     const errors: Array<{ row: number; message: string }> = [];
@@ -438,7 +572,7 @@ export function parseCsv(
         }
     }
 
-    return { workouts, errors, skipped, truncated };
+    return { workouts, errors, skipped, truncated, metadata, planName };
 }
 
 /** Shared escaping for every user-derived CSV cell: RFC-4180 quoting via

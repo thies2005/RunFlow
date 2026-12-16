@@ -23,6 +23,7 @@ type PreviewData = {
     workouts: ParsedCsvWorkout[];
     errors: Array<{ row: number; message: string }>;
     skipped: number;
+    planName?: string;
     createdAt: number;
 };
 
@@ -102,7 +103,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 }
                 format = normalizedHint;
             }
-            const { workouts, errors, skipped, truncated } = parseCsv(csvText, format, {
+            const { workouts, errors, skipped, truncated, planName } = parseCsv(csvText, format, {
                 maxRows: MAX_CSV_ROWS,
                 maxErrors: MAX_CSV_PARSE_ERRORS,
             });
@@ -122,6 +123,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 workouts: validWorkouts,
                 errors,
                 skipped: invalidRows,
+                planName,
                 createdAt: Date.now(),
             } satisfies PreviewData);
 
@@ -212,7 +214,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 const dates = previewData.workouts.map(w => Date.parse(w.date));
                 const start = Math.min(...dates);
                 const parsed = PlanCreateInputSchema.safeParse({
-                    name: body.plan?.name || 'Imported plan',
+                    name: body.plan?.name || previewData.planName || 'Imported plan',
                     sport: body.plan?.sport ?? goal?.sport ?? 'RUN',
                     raceType: body.plan?.raceType,
                     raceDate: body.plan?.raceDate,

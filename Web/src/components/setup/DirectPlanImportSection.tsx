@@ -98,10 +98,8 @@ export default function DirectPlanImportSection({
                         setMessage('');
                         try {
                             const targetGoalId = mode === 'new' ? 'new' : activeGoalId!;
-                            const plan = planDetails(file.name.replace(/\.csv$/i, '') || 'Imported Plan');
                             const formData = new FormData();
                             formData.append('file', file);
-                            formData.append('formatHint', 'runflow');
                             const previewRes = await fetch(`/api/plan-advanced/${encodeURIComponent(targetGoalId)}/csv/import`, {
                                 method: 'POST',
                                 body: formData,
@@ -115,6 +113,7 @@ export default function DirectPlanImportSection({
                                 throw new Error(previewData.errors?.[0]?.message || 'Fix invalid CSV rows before importing.');
                             }
                             if (mode === 'replace' && !confirmReplacement()) return;
+                            const plan = planDetails(previewData.planName || file.name.replace(/\.csv$/i, '') || 'Imported Plan');
                             const confirmRes = await fetch(`/api/plan-advanced/${encodeURIComponent(targetGoalId)}/csv/import`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -179,10 +178,10 @@ export default function DirectPlanImportSection({
                         type="button"
                         onClick={() => {
                             const sampleCsv = [
-                                'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone',
-                                '2026-10-26,RIDE_INTERVALS,BASE,Sweet Spot 3x10m,10m Warmup + 3x10m @ 90% FTP + 10m Cooldown,,3600,,3',
-                                '2026-10-28,EASY,BASE,Easy Aerobic Run,Easy Zone 2 run,8000,2640,330,2',
-                                '2026-10-31,LONG_RIDE,BASE,Endurance Ride 90m,Zone 2 sustained indoor/outdoor ride,,5400,,2',
+                                'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone,structured_steps',
+                                '2026-10-26,RIDE_INTERVALS,BASE,Sweet Spot 3x10m,10m Warmup + 3x10m @ 90% FTP + 10m Cooldown,,3600,,3,',
+                                '2026-10-28,EASY,BASE,Easy Aerobic Run,Easy Zone 2 run,8000,2640,330,2,',
+                                '2026-10-31,LONG_RIDE,BASE,Endurance Ride 90m,Zone 2 sustained indoor/outdoor ride,,5400,,2,',
                             ].join('\n');
                             const blob = new Blob([sampleCsv], { type: 'text/csv;charset=utf-8;' });
                             const url = URL.createObjectURL(blob);

@@ -149,3 +149,143 @@ describe('CSV formula-injection neutralization (export builders)', () => {
         expect(result.errors).toHaveLength(100);
     });
 });
+
+describe('RunFlow human-export schema, metadata planName, human durations, and run-walk structuredSteps', () => {
+    it('auto-detects and parses RunFlow human-export CSV with metadata table and dash placeholders', () => {
+        const csv = [
+            'section,field,value',
+            '"Plan","Plan Name","Cluj Marathon 4K"',
+            '"Plan","Target Race","4K"',
+            '',
+            'Date,Day,Type,Description,Distance (km),Duration,Pace,Phase,Intensity Zone',
+            '2026-12-20,Sun,EASY,"8x(300m run / 100m walk)",3.2,26min,7:30/km,BASE,"-"',
+            '2026-12-22,Tue,REST,"Rest Day",0,0min,"\'-\'",BASE,"-"',
+            '2026-12-27,Sun,LONG_RUN,"Long steady run",4.0,1h 30m,6:00/km,BUILD,Zone 2',
+        ].join('\n');
+
+        const result = parseCsv(csv);
+
+        expect(result.errors).toEqual([]);
+        expect(result.skipped).toBe(0);
+        expect(result.planName).toBe('Cluj Marathon 4K');
+        expect(result.metadata).toEqual({
+            Plan: {
+                'Plan Name': 'Cluj Marathon 4K',
+                'Target Race': '4K',
+            },
+        });
+        expect(result.workouts).toHaveLength(3);
+
+        expect(result.workouts[0]).toMatchObject({
+            date: '2026-12-20',
+            workoutType: 'EASY',
+            phase: 'BASE',
+            distanceM: 3200,
+            durationS: 1560,
+            paceSKm: 450,
+            hrZone: undefined,
+        });
+
+        expect(result.workouts[1]).toMatchObject({
+            date: '2026-12-22',
+            workoutType: 'REST',
+            distanceM: 0,
+            durationS: 0,
+            paceSKm: undefined,
+            hrZone: undefined,
+        });
+
+        expect(result.workouts[2]).toMatchObject({
+            date: '2026-12-27',
+            workoutType: 'LONG_RUN',
+            phase: 'BUILD',
+            distanceM: 4000,
+            durationS: 5400,
+            paceSKm: 360,
+            hrZone: 2,
+        });
+    });
+
+    it('synthesizes v2 RepeatGroup structuredSteps from run-walk descriptions when structured_steps is omitted', () => {
+        const csv = [
+            'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone',
+            '2026-12-20,EASY,BASE,"Run/Walk Progression","8x(300m run / 100m walk) @ 6:45/km",3200,1560,405,',
+        ].join('\n');
+
+        const result = parseCsv(csv, 'runflow');
+
+        expect(result.errors).toEqual([]);
+        expect(result.workouts).toHaveLength(1);
+        const steps = result.workouts[0].structuredSteps as {
+            version: number;
+            source: string;
+            sport: string;
+            steps: Array<{
+                kind: string;
+                times?: number;
+                steps?: Array<{ kind: string; duration: { type: string; meters?: number } }>;
+            }>;
+        };
+        expect(steps).toBeDefined();
+        expect(steps.version).toBe(2);
+        expect(steps.source).toBe('builder');
+        expect(steps.sport).toBe('RUN');
+        expect(steps.steps).toHaveLength(1);
+        expect(steps.steps[0]).toMatchObject({
+            kind: 'repeat',
+            times: 8,
+            steps: [
+                { kind: 'work', duration: { type: 'distance', meters: 300 } },
+                { kind: 'recovery', duration: { type: 'distance', meters: 100 } },
+            ],
+        });
+    });
+
+    it('does not misparse time-based run-walk descriptions (e.g. 2min/1min) as meters', () => {
+        const csv = [
+            'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone',
+            '2026-12-20,EASY,BASE,"Timed Run/Walk","8x(2min run / 1min walk)",3200,1440,450,',
+        ].join('\n');
+
+        const result = parseCsv(csv, 'runflow');
+        expect(result.errors).toEqual([]);
+        expect(result.workouts).toHaveLength(1);
+        expect(result.workouts[0].structuredSteps).toBeUndefined();
+    });
+
+    it('auto-detects TrainingPeaks and FinalSurge CSVs without formatHint', () => {
+        const tpCsv = [
+            'Date,Title,Description,Type,Total Distance,Total Duration,Target Pace,Target Heart Rate,Notes',
+            '2026-12-21,Easy Run,8x(300m run / 100m walk),EASY,3.2,26min,7:30/km,2,',
+        ].join('\n');
+        const fsCsv = [
+            'Date,Activity Type,Workout Name,Description,Planned Distance,Planned Duration,Planned Pace,Planned HR Zone,Notes',
+            '2026-12-22,LONG_RUN,Long Run,Steady aerobic run,10,1:00:00,6:00/km,Zone 2,',
+        ].join('\n');
+
+        const tpResult = parseCsv(tpCsv);
+        expect(tpResult.errors).toEqual([]);
+        expect(tpResult.workouts[0]).toMatchObject({
+            date: '2026-12-21',
+            workoutType: 'EASY',
+            name: 'Easy Run',
+            distanceM: 3200,
+            durationS: 1560,
+            paceSKm: 450,
+            hrZone: 2,
+        });
+        expect(tpResult.workouts[0].structuredSteps).toBeDefined();
+
+        const fsResult = parseCsv(fsCsv);
+        expect(fsResult.errors).toEqual([]);
+        expect(fsResult.workouts[0]).toMatchObject({
+            date: '2026-12-22',
+            workoutType: 'LONG_RUN',
+            name: 'Long Run',
+            distanceM: 10000,
+            durationS: 3600,
+            paceSKm: 360,
+            hrZone: 2,
+        });
+    });
+});

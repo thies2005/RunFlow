@@ -166,6 +166,34 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
     });
 
+    it('returns metadata planName in preview and uses it when creating a new plan without an explicit plan name', async () => {
+        const ctx = { params: Promise.resolve({ goalId: 'new' }) };
+        const csvWithMetadata = [
+            'section,field,value',
+            '"Plan","Plan Name","Cluj Marathon 4K"',
+            '',
+            'Date,Day,Type,Description,Distance (km),Duration,Pace,Phase,Intensity Zone',
+            '2026-12-20,Sun,EASY,"8x(300m run / 100m walk)",3.2,26min,7:30/km,BASE,"-"',
+            '2026-12-27,Sun,RACE,"4K Race",4.0,25min,6:15/km,RACE_WEEK,Zone 4',
+        ].join('\n');
+        const previewRes = await POST(
+            multipartRequest(new File([csvWithMetadata], 'Cluj_Marathon_4K_RunFlow.csv', { type: 'text/csv' }), ''),
+            ctx,
+        );
+        expect(previewRes.status).toBe(200);
+        const previewBody = await previewRes.json();
+        expect(previewBody.planName).toBe('Cluj Marathon 4K');
+        expect(previewBody.validRows).toBe(2);
+
+        const confirmRes = await POST(jsonRequest({ previewId: previewBody.previewId, confirm: true, mode: 'new' }), ctx);
+        expect(confirmRes.status).toBe(200);
+        expect(prisma.goal.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({ name: 'Cluj Marathon 4K' }),
+            }),
+        );
+    });
+
     it('replaces only uncompleted, unlinked workouts in this goal', async () => {
         const { previewId } = await (await upload(runflowCsv(1))).json();
         const result = await POST(jsonRequest({ previewId, confirm: true, mode: 'replace' }), CTX);

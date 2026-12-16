@@ -6,7 +6,7 @@ import { useState, useCallback, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import Papa from 'papaparse';
-import { X, Upload, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Upload, Loader2, CheckCircle2 } from 'lucide-react';
 import { FormatSelector, type CsvFormat } from './FormatSelector';
 import { CsvPreview } from './CsvPreview';
 
@@ -24,7 +24,42 @@ interface PreviewResponse {
     invalidRows: number;
     errors: Array<{ row: number; message: string }>;
     skipped: number;
-    sampleWorkouts: Array<Record<string, string>>;
+    planName?: string;
+    sampleWorkouts: Array<Record<string, unknown>>;
+}
+
+/**
+ * Strip a leading `section,field,value` metadata block (exported by RunFlow)
+ * so client-side PapaParse previews the actual workout table instead of
+ * treating the 3-column metadata table as the header row.
+ */
+function stripLeadingMetadataTable(csvText: string): string {
+    const lines = csvText.replace(/^\uFEFF/, '').split(/\r?\n/);
+    if (lines.length === 0) return csvText;
+
+    const firstNorm = lines[0].trim().toLowerCase().replace(/["'\s]/g, '');
+    if (firstNorm !== 'section,field,value') {
+        return csvText;
+    }
+
+    for (let i = 1; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (!trimmed) continue;
+        const normalized = trimmed
+            .split(',')
+            .map((col) => col.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+        if (
+            normalized.includes('date') &&
+            (normalized.includes('workouttype') ||
+                normalized.includes('type') ||
+                normalized.includes('activitytype') ||
+                normalized.includes('title'))
+        ) {
+            return lines.slice(i).join('\n');
+        }
+    }
+
+    return csvText;
 }
 
 export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImportDialogProps) {
@@ -32,7 +67,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
     const [format, setFormat] = useState<CsvFormat>('runflow');
     const [autoDetected, setAutoDetected] = useState<string | undefined>();
     const [file, setFile] = useState<File | null>(null);
-    const [parsedRows, setParsedRows] = useState<Array<Record<string, string>>>([]);
+    const [parsedRows, setParsedRows] = useState<Array<Record<string, unknown>>>([]);
     const [parseErrors, setParseErrors] = useState<Array<{ row: number; message: string }>>([]);
     const [isDragOver, setIsDragOver] = useState(false);
     const [step, setStep] = useState<'upload' | 'preview' | 'confirming'>('upload');
@@ -72,7 +107,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
             const res = await fetch(`/api/plan-advanced/${goalId}/csv/import`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ previewId: previewData.previewId, confirm: true, mode, plan: { name: file?.name.replace(/\.csv$/i, '') } }),
+                body: JSON.stringify({ previewId: previewData.previewId, confirm: true, mode, plan: { name: previewData.planName || file?.name.replace(/\.csv$/i, '') } }),
             });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
@@ -104,40 +139,53 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
 
         setFile(selectedFile);
 
-        Papa.parse(selectedFile, {
-            header: true,
-            skipEmptyLines: true,
-            preview: 10,
-            complete: (results: Papa.ParseResult<Record<string, string>>) => {
-                const rows = results.data as Array<Record<string, string>>;
-                setParsedRows(rows);
+        selectedFile.text().then((rawText) => {
+            const previewText = stripLeadingMetadataTable(rawText);
 
-                if (results.meta.fields && results.meta.fields.length > 0) {
-                    const headers = results.meta.fields;
-                    const normalized = headers.map((h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+            Papa.parse<Record<string, string>>(previewText, {
+                header: true,
+                skipEmptyLines: true,
+                preview: 10,
+                complete: (results: Papa.ParseResult<Record<string, string>>) => {
+                    const rows = results.data;
+                    setParsedRows(rows);
 
-                    if (normalized.includes('date') && normalized.includes('title') && normalized.includes('totaldistance')) {
-                        setAutoDetected('trainingpeaks');
-                        setFormat('trainingpeaks');
-                    } else if (normalized.includes('date') && normalized.includes('activitytype')) {
-                        setAutoDetected('finalsurge');
-                        setFormat('finalsurge');
-                    } else if (normalized.includes('date') && normalized.includes('workouttype')) {
-                        setAutoDetected('runflow');
-                        setFormat('runflow');
+                    if (results.meta.fields && results.meta.fields.length > 0) {
+                        const headers = results.meta.fields;
+                        const normalized = headers.map((h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+                        if (
+                            (normalized.includes('workoutday') ||
+                                (normalized.includes('date') && normalized.includes('title') && !normalized.includes('workouttype'))) &&
+                            (normalized.includes('totaldistance') || normalized.includes('distance') || normalized.includes('planneddistanceinmeters'))
+                        ) {
+                            setAutoDetected('trainingpeaks');
+                            setFormat('trainingpeaks');
+                        } else if (normalized.includes('date') && normalized.includes('activitytype')) {
+                            setAutoDetected('finalsurge');
+                            setFormat('finalsurge');
+                        } else if (
+                            (normalized.includes('date') && normalized.includes('workouttype')) ||
+                            (normalized.includes('date') && normalized.includes('type') && normalized.includes('distancekm'))
+                        ) {
+                            setAutoDetected('runflow');
+                            setFormat('runflow');
+                        }
                     }
-                }
 
-                const errors: Array<{ row: number; message: string }> = [];
-                results.errors.forEach((err: Papa.ParseError) => {
-                    errors.push({ row: err.row ?? 0, message: err.message });
-                });
-                setParseErrors(errors);
-                setStep('preview');
-            },
-            error: (err: Error) => {
-                toast.error(`Failed to parse CSV: ${err.message}`);
-            },
+                    const errors: Array<{ row: number; message: string }> = [];
+                    results.errors.forEach((err: Papa.ParseError) => {
+                        errors.push({ row: err.row ?? 0, message: err.message });
+                    });
+                    setParseErrors(errors);
+                    setStep('preview');
+                },
+                error: (err: Error) => {
+                    toast.error(`Failed to parse CSV: ${err.message}`);
+                },
+            });
+        }).catch((err: Error) => {
+            toast.error(`Failed to read CSV: ${err.message}`);
         });
     }, []);
 
@@ -220,10 +268,10 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         const sampleCsv = [
-                                            'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone',
-                                            '2026-10-26,RIDE_INTERVALS,BASE,Sweet Spot 3x10m,10m Warmup + 3x10m @ 90% FTP + 10m Cooldown,,3600,,3',
-                                            '2026-10-28,EASY,BASE,Easy Aerobic Run,Easy Zone 2 run,8000,2640,330,2',
-                                            '2026-10-31,LONG_RIDE,BASE,Endurance Ride 90m,Zone 2 sustained indoor/outdoor ride,,5400,,2',
+                                            'date,workout_type,phase,name,description,distance_m,duration_s,pace_s_km,hr_zone,structured_steps',
+                                            '2026-10-26,RIDE_INTERVALS,BASE,Sweet Spot 3x10m,10m Warmup + 3x10m @ 90% FTP + 10m Cooldown,,3600,,3,',
+                                            '2026-10-28,EASY,BASE,Easy Aerobic Run,Easy Zone 2 run,8000,2640,330,2,',
+                                            '2026-10-31,LONG_RIDE,BASE,Endurance Ride 90m,Zone 2 sustained indoor/outdoor ride,,5400,,2,',
                                         ].join('\n');
                                         const blob = new Blob([sampleCsv], { type: 'text/csv;charset=utf-8;' });
                                         const url = URL.createObjectURL(blob);
@@ -314,6 +362,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
                                         rows={previewData.sampleWorkouts}
                                         format={format}
                                         errors={previewData.errors}
+                                        isServerPreview
                                     />
                                 </>
                             )}

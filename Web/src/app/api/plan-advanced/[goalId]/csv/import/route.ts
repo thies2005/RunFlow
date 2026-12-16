@@ -57,11 +57,11 @@ export async function POST(req: Request, ctx: RouteContext) {
 
         const { goalId } = await ctx.params;
 
-        const goal = await prisma.goal.findFirst({
+        const goal = goalId === 'new' ? null : await prisma.goal.findFirst({
             where: { id: goalId, userId: session.user.id, deletedAt: null },
         });
 
-        if (!goal) {
+        if (!goal && goalId !== 'new') {
             return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
         }
 
@@ -111,7 +111,9 @@ export async function POST(req: Request, ctx: RouteContext) {
                 return NextResponse.json({ error: `CSV exceeds ${MAX_CSV_ROWS} workouts` }, { status: 413 });
             }
 
-            const validWorkouts = workouts.filter(w => VALID_WORKOUT_TYPES.has(w.workoutType as WorkoutType));
+            const validWorkouts = workouts.filter(w =>
+                VALID_WORKOUT_TYPES.has(w.workoutType as WorkoutType) && !isNaN(Date.parse(w.date)));
+            const invalidRows = skipped + workouts.length - validWorkouts.length;
 
             const previewId = randomUUID();
             storePreview(previewId, session.user.id, {
@@ -119,7 +121,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 userId: session.user.id,
                 workouts: validWorkouts,
                 errors,
-                skipped,
+                skipped: invalidRows,
                 createdAt: Date.now(),
             } satisfies PreviewData);
 
@@ -127,7 +129,7 @@ export async function POST(req: Request, ctx: RouteContext) {
                 previewId,
                 totalRows: workouts.length,
                 validRows: validWorkouts.length,
-                invalidRows: errors.length + skipped,
+                invalidRows,
                 errors,
                 skipped,
                 sampleWorkouts: validWorkouts.slice(0, 5),
@@ -153,6 +155,86 @@ export async function POST(req: Request, ctx: RouteContext) {
 
             const previewData = consumed.data;
 
+            const mode = body.mode ?? 'merge';
+            if (!['new', 'merge', 'replace'].includes(mode) || (!goal && mode !== 'new')) {
+                return NextResponse.json({ error: 'Invalid CSV import mode' }, { status: 400 });
+            }
+            if (!previewData.workouts.length || (mode !== 'merge' && (previewData.skipped || previewData.errors.length))) {
+                return NextResponse.json({ error: 'Upload a CSV with valid workouts and fix any skipped rows first.' }, { status: 400 });
+            }
+
+            const buildRow = (w: ParsedCsvWorkout, goalId: string, vdot: number, ftpWatts: number) => {
+                const scheduledDate = new Date(w.date);
+                const wt = w.workoutType as WorkoutType;
+                const resolvedSport = resolveWorkoutSport(wt);
+                const desc = w.description || w.name || wt;
+                const finalSteps = w.structuredSteps ?? buildStructuredStepsForWorkout(
+                    {
+                        type: wt,
+                        description: desc,
+                        totalDistance: w.distanceM ?? 0,
+                        targetDuration: w.durationS ?? (resolvedSport === 'BIKE' ? 3600 : null),
+                        targetPace: w.paceSKm ?? null,
+                        targetHrZone: w.hrZone ?? null,
+                    } as any,
+                    { vdot, ftpWatts },
+                );
+                const plannedTss = calculateWorkoutPlannedTss({
+                    workoutType: wt,
+                    sport: resolvedSport,
+                    targetDistance: w.distanceM || 0,
+                    targetDuration: w.durationS || null,
+                    targetPace: w.paceSKm || null,
+                    structuredSteps: finalSteps,
+                    ftpWatts,
+                });
+
+                return {
+                    goalId,
+                    scheduledDate,
+                    workoutType: wt,
+                    sport: resolvedSport,
+                    description: desc,
+                    phase: (w.phase as PlanPhase) || PlanPhase.BASE,
+                    order: 0,
+                    targetDistance: w.distanceM,
+                    targetDuration: w.durationS,
+                    targetPace: w.paceSKm,
+                    targetHrZone: w.hrZone,
+                    plannedTss,
+                    customName: w.name || null,
+                    structuredSteps: (finalSteps as any) ?? undefined,
+                };
+            };
+
+            if (mode === 'new') {
+                const { createPlanWithWorkouts, normalizePlanInput, PlanCreateInputSchema } = await import('@/lib/services/plan-creation');
+                const dates = previewData.workouts.map(w => Date.parse(w.date));
+                const start = Math.min(...dates);
+                const parsed = PlanCreateInputSchema.safeParse({
+                    name: body.plan?.name || 'Imported plan',
+                    sport: body.plan?.sport ?? goal?.sport ?? 'RUN',
+                    raceType: body.plan?.raceType,
+                    raceDate: body.plan?.raceDate,
+                    planStartDate: new Date(start).toISOString(),
+                    planWeeks: Math.floor((Math.max(...dates) - start) / 604800000) + 1,
+                    planSource: 'advanced',
+                    creationMode: 'EXPERT_MANUAL',
+                });
+                if (!parsed.success) {
+                    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+                }
+                const { goal: created } = await createPlanWithWorkouts({
+                    ...normalizePlanInput(parsed.data, session.user.id),
+                    skipGenerator: true,
+                    deactivateExisting: true,
+                    customWorkoutRows: previewData.workouts.map(w => (id, vdot, ftp) => buildRow(w, id, vdot, ftp)),
+                });
+                await invalidateUserDashboardCache(session.user.id).catch(() => {});
+                return NextResponse.json({ success: true, created: dates.length, goalId: created.id });
+            }
+
+            if (!goal) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
             if (goal.requireWorkoutRevisions) {
                 return NextResponse.json(revisionRequired, { status: 428 });
             }
@@ -174,52 +256,13 @@ export async function POST(req: Request, ctx: RouteContext) {
                     throw new WorkoutRevisionRequiredError();
                 }
                 await createSnapshot(goalId, 'Before CSV import', 'csv_import', tx);
+                if (mode === 'replace') {
+                    await tx.workout.deleteMany({
+                        where: { goalId, isCompleted: false, completedAt: null, linkedActivityId: null },
+                    });
+                }
                 for (const w of previewData.workouts) {
-                    const scheduledDate = new Date(w.date);
-                    if (isNaN(scheduledDate.getTime())) continue;
-
-                    const wt = w.workoutType as WorkoutType;
-                    const resolvedSport = resolveWorkoutSport(wt);
-                    const desc = w.description || w.name || wt;
-                    const finalSteps = w.structuredSteps ?? buildStructuredStepsForWorkout(
-                        {
-                            type: wt,
-                            description: desc,
-                            totalDistance: w.distanceM ?? 0,
-                            targetDuration: w.durationS ?? (resolvedSport === 'BIKE' ? 3600 : null),
-                            targetPace: w.paceSKm ?? null,
-                            targetHrZone: w.hrZone ?? null,
-                        } as any,
-                        { vdot, ftpWatts },
-                    );
-                    const plannedTss = calculateWorkoutPlannedTss({
-                        workoutType: wt,
-                        sport: resolvedSport,
-                        targetDistance: w.distanceM || 0,
-                        targetDuration: w.durationS || null,
-                        targetPace: w.paceSKm || null,
-                        structuredSteps: finalSteps,
-                        ftpWatts,
-                    });
-
-                    await tx.workout.create({
-                        data: {
-                            goalId,
-                            scheduledDate,
-                            workoutType: wt,
-                            sport: resolvedSport,
-                            description: desc,
-                            phase: (w.phase as PlanPhase) || PlanPhase.BASE,
-                            order: 0,
-                            targetDistance: w.distanceM,
-                            targetDuration: w.durationS,
-                            targetPace: w.paceSKm,
-                            targetHrZone: w.hrZone,
-                            plannedTss,
-                            customName: w.name || null,
-                            structuredSteps: (finalSteps as any) ?? undefined,
-                        },
-                    });
+                    await tx.workout.create({ data: buildRow(w, goalId, vdot, ftpWatts) });
                     createdCount++;
                 }
                 return true;

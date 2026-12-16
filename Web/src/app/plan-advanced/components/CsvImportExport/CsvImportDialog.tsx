@@ -1,5 +1,6 @@
 'use client';
 
+import { CsvImportMode, confirmReplacement, type CsvMode } from '@/components/CsvImportMode';
 import { useDialogA11y } from '@/app/plan-advanced/hooks/useDialogA11y';
 import { useState, useCallback, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -35,6 +36,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
     const [parseErrors, setParseErrors] = useState<Array<{ row: number; message: string }>>([]);
     const [isDragOver, setIsDragOver] = useState(false);
     const [step, setStep] = useState<'upload' | 'preview' | 'confirming'>('upload');
+    const [mode, setMode] = useState<CsvMode>('merge');
     const [previewData, setPreviewData] = useState<PreviewResponse | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -70,7 +72,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
             const res = await fetch(`/api/plan-advanced/${goalId}/csv/import`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ previewId: previewData.previewId, confirm: true }),
+                body: JSON.stringify({ previewId: previewData.previewId, confirm: true, mode, plan: { name: file?.name.replace(/\.csv$/i, '') } }),
             });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
@@ -80,11 +82,16 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
         },
         onSuccess: (data) => {
             toast.success(`Imported ${data.created} workouts`);
+            if (data.goalId) {
+                window.location.href = `/plan-advanced/${encodeURIComponent(data.goalId)}`;
+                return;
+            }
             onImported();
             handleClose();
         },
         onError: (err: Error) => {
             toast.error(err.message);
+            setPreviewData(null);
             setStep('preview');
         },
     });
@@ -155,6 +162,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
 
     const handleClose = () => {
         if (previewMutation.isPending || confirmMutation.isPending) return;
+        setMode('merge');
         setFile(null);
         setParsedRows([]);
         setParseErrors([]);
@@ -288,6 +296,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
 
                             {!previewMutation.isPending && previewData && (
                                 <>
+                                    <CsvImportMode value={mode} onChange={setMode} />
                                     <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-background-tertiary border border-glass-border">
                                         <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
                                         <div className="flex-1 min-w-0">
@@ -362,6 +371,7 @@ export function CsvImportDialog({ goalId, isOpen, onClose, onImported }: CsvImpo
                                 <button
                                     type="button"
                                     onClick={() => {
+                                        if (mode === 'replace' && !confirmReplacement()) return;
                                         setStep('confirming');
                                         confirmMutation.mutate();
                                     }}

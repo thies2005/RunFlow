@@ -77,7 +77,7 @@ describe('CalendarView advanced editor link', () => {
         expect(screen.getByRole('link', { name: /import plan/i })).toHaveAttribute('href', '/plan-advanced/goal-1?import=csv');
     });
 
-    it('hides the link when there is no goal', async () => {
+    it('offers plan setup for import without an active goal', async () => {
         fetchMock.mockImplementation(async (url: string) => {
             if (url.startsWith('/api/plans')) {
                 return jsonResponse({ goals: [] });
@@ -96,6 +96,7 @@ describe('CalendarView advanced editor link', () => {
         // Let the queries settle before asserting absence
         await waitFor(() => expect(fetchMock).toHaveBeenCalled());
         expect(screen.queryByRole('link', { name: /advanced editor/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /import plan/i })).toHaveAttribute('href', '/onboarding?step=4');
     });
 });
 

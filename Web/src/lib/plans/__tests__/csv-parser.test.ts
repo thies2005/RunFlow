@@ -1,6 +1,13 @@
 import { parseCsv, workoutsToFinalSurgeCsv, workoutsToRunFlowCsv, workoutsToTrainingPeaksCsv, type ParsedCsvWorkout } from '../csv-parser';
 
 describe('RunFlow CSV metadata', () => {
+    it('preserves structured workouts and rejects invalid steps', () => {
+        const structuredSteps = { version: 2, source: 'editor', steps: [{ kind: 'work', duration: { type: 'time', seconds: 120 } }] };
+        const csv = workoutsToRunFlowCsv([{ date: '2026-01-01', workoutType: 'EASY', name: 'Run', description: '', structuredSteps }]);
+        expect(parseCsv(csv).workouts[0].structuredSteps).toEqual(structuredSteps);
+        expect(parseCsv(csv.replace('editor', 'invalid')).skipped).toBe(1);
+    });
+
     it('exports a plan metadata table before workout rows', () => {
         const workouts: ParsedCsvWorkout[] = [{
             date: '2026-10-18',

@@ -1,4 +1,5 @@
 import { WorkoutType, PlanPhase } from '@/generated/prisma/client';
+import { parseStructuredWorkout } from './structured';
 import { csvCell } from '../export/csv-cell';
 
 export type CsvFormat = 'trainingpeaks' | 'finalsurge' | 'runflow';
@@ -66,12 +67,13 @@ export function isAllowedCsvFormat(value: unknown): value is CsvFormat {
 /**
  * Quote-aware RFC-4180 CSV parser supporting embedded newlines inside quoted cells.
  */
-function parseCsvRows(text: string): string[][] {
+function parseCsvRows(text: string): string[][] | null {
     const cleaned = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
     const rows: string[][] = [];
     let currentRow: string[] = [];
     let current = '';
     let inQuotes = false;
+    let closedQuote = false;
 
     for (let i = 0; i < cleaned.length; i++) {
         const ch = cleaned[i];
@@ -82,20 +84,24 @@ function parseCsvRows(text: string): string[][] {
                     i++;
                 } else {
                     inQuotes = false;
+                    closedQuote = true;
                 }
             } else {
                 current += ch;
             }
         } else {
             if (ch === '"') {
+                if (current.trim() || closedQuote) return null;
                 inQuotes = true;
             } else if (ch === ',') {
+                closedQuote = false;
                 currentRow.push(current.trim());
                 current = '';
             } else if (ch === '\r' || ch === '\n') {
                 if (ch === '\r' && i + 1 < cleaned.length && cleaned[i + 1] === '\n') {
                     i++;
                 }
+                closedQuote = false;
                 currentRow.push(current.trim());
                 if (currentRow.some(cell => cell.length > 0)) {
                     rows.push(currentRow);
@@ -103,11 +109,13 @@ function parseCsvRows(text: string): string[][] {
                 currentRow = [];
                 current = '';
             } else {
+                if (closedQuote && ch.trim()) return null;
                 current += ch;
             }
         }
     }
 
+    if (inQuotes) return null;
     if (current.length > 0 || currentRow.length > 0) {
         currentRow.push(current.trim());
         if (currentRow.some(cell => cell.length > 0)) {
@@ -296,6 +304,10 @@ function parseRunflowRow(row: string[], headerMap: Map<string, number>): ParsedC
     const name = getField(row, headerMap, 'name') || getField(row, headerMap, 'workoutname') || workoutType;
     const description = getField(row, headerMap, 'description') || '';
 
+    const rawSteps = getField(row, headerMap, 'structuredsteps');
+    const structuredSteps = rawSteps ? parseStructuredWorkout(JSON.parse(rawSteps), workoutType) : undefined;
+    if (rawSteps && !structuredSteps) throw new Error('Invalid structured steps');
+
     return {
         date,
         workoutType,
@@ -306,7 +318,7 @@ function parseRunflowRow(row: string[], headerMap: Map<string, number>): ParsedC
         durationS: parseDuration(getField(row, headerMap, 'durations')),
         paceSKm: parsePace(getField(row, headerMap, 'paceskm')),
         hrZone: parseHrZone(getField(row, headerMap, 'hrzone')),
-        structuredSteps: undefined,
+        structuredSteps: structuredSteps ?? undefined,
     };
 }
 
@@ -366,6 +378,9 @@ export function parseCsv(
     truncated: boolean;
 } {
     const rows = parseCsvRows(csvText);
+    if (!rows) {
+        return { workouts: [], errors: [{ row: 0, message: 'Malformed CSV quoting' }], skipped: 1, truncated: false };
+    }
     if (rows.length < 2) {
         return { workouts: [], errors: [], skipped: 0, truncated: false };
     }

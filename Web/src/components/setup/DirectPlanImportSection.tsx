@@ -1,5 +1,6 @@
 'use client';
 
+import { CsvImportMode, confirmReplacement, type CsvMode } from '@/components/CsvImportMode';
 import { useState, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Upload, ImagePlus, Download } from 'lucide-react';
@@ -30,27 +31,33 @@ export default function DirectPlanImportSection({
 }: DirectPlanImportSectionProps) {
     const queryClient = useQueryClient();
     const [isImportingSetupPlan, setIsImportingSetupPlan] = useState(false);
+    const [selection, setSelection] = useState<CsvMode>('new');
+    const mode = activeGoalId ? selection : 'new';
     const setupCsvInputRef = useRef<HTMLInputElement | null>(null);
+
+    const planDetails = (defaultName: string) => {
+        const isDurationBased = sport === 'NO_RACE' || sport === 'CYCLING';
+        const effectiveSport = sport === 'CYCLING' ? 'CYCLING' : TRIATHLON_RACE_TYPES.has(raceType) ? 'TRIATHLON' : sport;
+        return {
+            name: goalName && goalName !== 'My First Race' ? goalName : defaultName,
+            sport: effectiveSport,
+            raceType: isDurationBased ? null : raceType,
+            raceDate: isDurationBased ? null : (raceDate ? new Date(raceDate).toISOString() : null),
+            planStartDate: planStartDate ? new Date(planStartDate).toISOString() : new Date().toISOString(),
+            durationWeeks: parseInt(durationWeeks) || 8,
+            planSource: 'advanced',
+            creationMode: 'EXPERT_MANUAL',
+            matchToMyWhoosh: false,
+            mywhooshPlanId: null,
+        };
+    };
 
     const resolveOrCreateGoalId = async (defaultName: string, errorLabel: string): Promise<string> => {
         if (activeGoalId) return activeGoalId;
-        const isDurationBased = sport === 'NO_RACE' || sport === 'CYCLING';
-        const effectiveSport = sport === 'CYCLING' ? 'CYCLING' : TRIATHLON_RACE_TYPES.has(raceType) ? 'TRIATHLON' : sport;
         const createRes = await fetch('/api/plans', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                name: goalName && goalName !== 'My First Race' ? goalName : defaultName,
-                sport: effectiveSport,
-                raceType: isDurationBased ? null : raceType,
-                raceDate: isDurationBased ? null : (raceDate ? new Date(raceDate).toISOString() : null),
-                planStartDate: planStartDate ? new Date(planStartDate).toISOString() : new Date().toISOString(),
-                durationWeeks: parseInt(durationWeeks) || 8,
-                planSource: 'advanced',
-                creationMode: 'EXPERT_MANUAL',
-                matchToMyWhoosh: false,
-                mywhooshPlanId: null,
-            }),
+            body: JSON.stringify(planDetails(defaultName)),
         });
         if (!createRes.ok) throw new Error(errorLabel);
         const createData = await createRes.json();
@@ -77,6 +84,7 @@ export default function DirectPlanImportSection({
                     </a>.
                 </p>
 
+                <CsvImportMode value={mode} onChange={setSelection} hasPlan={!!activeGoalId} />
                 <input
                     ref={setupCsvInputRef}
                     type="file"
@@ -89,11 +97,8 @@ export default function DirectPlanImportSection({
                         setIsImportingSetupPlan(true);
                         setMessage('');
                         try {
-                            const targetGoalId = await resolveOrCreateGoalId(
-                                file.name.replace(/\.csv$/i, '') || 'Imported Plan',
-                                'Failed to initialize plan for CSV import',
-                            );
-
+                            const targetGoalId = mode === 'new' ? 'new' : activeGoalId!;
+                            const plan = planDetails(file.name.replace(/\.csv$/i, '') || 'Imported Plan');
                             const formData = new FormData();
                             formData.append('file', file);
                             formData.append('formatHint', 'runflow');
@@ -106,10 +111,14 @@ export default function DirectPlanImportSection({
                                 throw new Error(previewData.error || 'Failed to parse CSV file');
                             }
 
+                            if (mode !== 'merge' && previewData.invalidRows) {
+                                throw new Error(previewData.errors?.[0]?.message || 'Fix invalid CSV rows before importing.');
+                            }
+                            if (mode === 'replace' && !confirmReplacement()) return;
                             const confirmRes = await fetch(`/api/plan-advanced/${encodeURIComponent(targetGoalId)}/csv/import`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ previewId: previewData.previewId, confirm: true }),
+                                body: JSON.stringify({ previewId: previewData.previewId, confirm: true, mode, plan }),
                             });
                             const confirmData = await confirmRes.json().catch(() => ({}));
                             if (!confirmRes.ok) {
@@ -123,7 +132,7 @@ export default function DirectPlanImportSection({
                             queryClient.invalidateQueries({ queryKey: ['plan'] });
                             queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
                             setMessage(`Imported ${confirmData.created ?? previewData.validRows ?? 0} workouts from ${file.name}!`);
-                            window.location.href = `/plan-advanced/${encodeURIComponent(targetGoalId)}`;
+                            window.location.href = `/plan-advanced/${encodeURIComponent(confirmData.goalId ?? targetGoalId)}`;
                         } catch (err) {
                             setMessage(`Error: ${err instanceof Error ? err.message : 'CSV import failed'}`);
                         } finally {

@@ -540,11 +540,11 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                                 <CalendarRange className="w-3.5 h-3.5" />
                                 Status &amp; Rebalance
                             </button>
+                            <Link href={activeGoal ? `/plan-advanced/${activeGoal.id}?import=csv` : '/onboarding?step=4'} className="px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors">
+                                Import plan
+                            </Link>
                             {activeGoal && (
                                 <>
-                                    <Link href={`/plan-advanced/${activeGoal.id}?import=csv`} className="px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors">
-                                        Import plan
-                                    </Link>
                                     <Link
                                         href={`/plan-advanced/${activeGoal.id}`}
                                         className="flex items-center gap-1.5 ml-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-line text-foreground hover:border-[var(--accent-cobalt)]/50 hover:bg-[var(--accent-cobalt-soft)] transition-colors"

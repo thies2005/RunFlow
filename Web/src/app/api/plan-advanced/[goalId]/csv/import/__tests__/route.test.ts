@@ -57,14 +57,20 @@ jest.mock('@/lib/db', () => ({
     prisma: {
         goal: {
             findFirst: jest.fn(),
+            create: jest.fn().mockResolvedValue({ id: 'fresh' }),
+            updateMany: jest.fn(),
         },
+        user: { findUnique: jest.fn().mockResolvedValue(null) },
         workout: {
+            deleteMany: jest.fn(),
             create: jest.fn(),
         },
         $queryRaw: jest.fn().mockResolvedValue([{ requireWorkoutRevisions: false }]),
         $transaction: jest.fn(),
     },
 }));
+
+jest.mock('@/lib/redis', () => ({ invalidateUserDashboardCache: jest.fn().mockResolvedValue(undefined) }));
 
 jest.mock('@/lib/rateLimit', () => ({
     checkRateLimitAsync: jest.fn(),
@@ -146,6 +152,38 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         }));
     });
 
+    it('creates a plan with only CSV rows when no goal exists', async () => {
+        const ctx = { params: Promise.resolve({ goalId: 'new' }) };
+        const res = await POST(multipartRequest(new File([runflowCsv(2)], 'plan.csv')), ctx);
+        const { previewId } = await res.json();
+        expect(prisma.goal.create).not.toHaveBeenCalled();
+        const result = await POST(jsonRequest({ previewId, confirm: true, mode: 'new' }), ctx);
+        expect(await result.json()).toEqual({ success: true, created: 2, goalId: 'fresh' });
+        expect(prisma.workout.create).toHaveBeenCalledTimes(2);
+        expect(prisma.workout.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ goalId: 'fresh', customName: 'Run 1' }),
+        });
+        expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('replaces only uncompleted, unlinked workouts in this goal', async () => {
+        const { previewId } = await (await upload(runflowCsv(1))).json();
+        const result = await POST(jsonRequest({ previewId, confirm: true, mode: 'replace' }), CTX);
+        expect(result.status).toBe(200);
+        expect(prisma.workout.deleteMany).toHaveBeenCalledWith({
+            where: { goalId: 'goal-1', isCompleted: false, completedAt: null, linkedActivityId: null },
+        });
+        expect(prisma.workout.create).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([CSV_HEADER, runflowCsv(1) + '\n2026-01-02,EASY,BASE,"unclosed', runflowCsv(1) + '\ninvalid,EASY'])('refuses unsafe replacement', async csv => {
+        const { previewId } = await (await upload(csv)).json();
+        const result = await POST(jsonRequest({ previewId, confirm: true, mode: 'replace' }), CTX);
+        expect(result.status).toBe(400);
+        expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
+        expect(prisma.workout.create).not.toHaveBeenCalled();
+    });
+
     it('runs the normal upload → preview → confirm roundtrip unchanged', async () => {
         const uploadRes = await upload(runflowCsv(2));
         expect(uploadRes.status).toBe(200);
@@ -165,6 +203,8 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         expect(confirmed).toEqual({ success: true, created: 2 });
         expect(prisma.workout.create).toHaveBeenCalledTimes(2);
         expect(createSnapshot).toHaveBeenCalledWith('goal-1', 'Before CSV import', 'csv_import', prisma);
+
+        expect(prisma.workout.deleteMany).not.toHaveBeenCalled();
 
         // the preview is consumed on confirm
         expect(getPreview(preview.previewId)).toBeNull();

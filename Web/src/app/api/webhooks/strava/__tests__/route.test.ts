@@ -148,14 +148,14 @@ describe('Strava Webhook Route', () => {
       expect(scheduleStravaWebhookDrain).toHaveBeenCalledWith('user-1', false);
     });
 
-    it('accepts unsigned Strava webhook POSTs when subscription_id matches STRAVA_WEBHOOK_SUBSCRIPTION_ID', async () => {
+    it.each(['delete', 'update'])('rejects subscription-only %s notifications before enqueueing', async aspect_type => {
       process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
       jest.mocked(prisma.account.findFirst).mockResolvedValue({ userId: 'user-1' } as never);
       jest.mocked(enqueueStravaWebhook).mockResolvedValue(true);
 
-      const res = await POST(requestActivityUpdate('', {}, { subscription_id: 98765 }));
-      expect(res.status).toBe(200);
-      expect(enqueueStravaWebhook).toHaveBeenCalled();
+      const res = await POST(requestActivityUpdate('', {}, { subscription_id: 98765, aspect_type }));
+      expect(res.status).toBe(403);
+      expect(enqueueStravaWebhook).not.toHaveBeenCalled();
     });
 
     it('accepts unsigned Strava webhook POSTs when ?token= matches STRAVA_WEBHOOK_SECRET', async () => {
@@ -194,13 +194,14 @@ describe('Strava Webhook Route', () => {
 
       beforeEach(() => {
         process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
+        process.env.STRAVA_WEBHOOK_SECRET = 'test-token';
         jest.mocked(decryptToken).mockImplementation(value => 'dec:' + value);
         jest.mocked(prisma.account.findFirst).mockResolvedValue({ id: 'link', userId: 'user-1' } as never);
         mockTx.account.findFirst.mockReset().mockResolvedValue(account);
       });
 
       function deauthorize() {
-        return POST(requestActivityUpdate('', {}, {
+        return POST(requestActivityUpdate('?token=test-token', {}, {
           object_type: 'athlete', subscription_id: 98765, updates: { authorized: 'false' },
         }));
       }

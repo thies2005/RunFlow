@@ -131,6 +131,7 @@ export async function autoPairActivitiesToWorkouts(
                 },
                 select: {
                     id: true,
+                    revision: true,
                     scheduledDate: true,
                     scheduledDateLocal: true,
                     workoutType: true,
@@ -190,6 +191,8 @@ export async function autoPairActivitiesToWorkouts(
                 const updated = await prisma.workout.updateMany({
                     where: {
                         id: chosen.id,
+                        revision: chosen.revision,
+                        goal: { userId, isActive: true, deletedAt: null },
                         linkedActivityId: null,
                         isCompleted: false,
                     },

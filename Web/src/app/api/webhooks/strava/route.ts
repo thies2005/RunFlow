@@ -29,11 +29,8 @@ function timingSafeEqualsString(received: string, expected: string): boolean {
 function verifyHmacSignature(rawBody: string, signature: string): boolean {
     const clientSecret = process.env.STRAVA_CLIENT_SECRET;
     if (!clientSecret) {
-        if (process.env.NODE_ENV === 'production') {
-            logger.error('CRITICAL: STRAVA_CLIENT_SECRET not set in production!');
-            return false;
-        }
-        return true;
+        logger.error('STRAVA_CLIENT_SECRET not set for signature verification');
+        return false;
     }
 
     const expectedSignature = createHmac('sha256', clientSecret)
@@ -46,14 +43,9 @@ function verifyHmacSignature(rawBody: string, signature: string): boolean {
 /**
  * Authenticate incoming Strava webhook POSTs.
  *
- * Strava does not send an HMAC signature header on webhook POSTs; authenticity
- * is enforced via:
- * 1. Optional `x-hub-signature` (if present, it MUST be valid),
- * 2. Optional `STRAVA_WEBHOOK_SECRET` matched against `?token=` or `x-webhook-token`
- *    (recommended when registering the Strava callback URL),
- * 3. `STRAVA_WEBHOOK_SUBSCRIPTION_ID` matched against `body.subscription_id`.
- *
- * Fails closed whenever none of these authenticate the request.
+ * Native Strava delivery needs a shared secret in the registered callback
+ * URL. A trusted proxy can instead sign the body. A configured subscription
+ * ID is an additional routing check and cannot authenticate the sender.
  */
 function authenticateWebhookPost(
     req: NextRequest,
@@ -89,15 +81,10 @@ function authenticateWebhookPost(
         if (payloadSubId === undefined || !timingSafeEqualsString(String(payloadSubId), expectedSubId)) {
             return { ok: false, reason: 'Webhook subscription_id mismatch' };
         }
-        authenticated = true;
     }
 
     if (!authenticated) {
-        if (process.env.NODE_ENV !== 'production' && !process.env.STRAVA_CLIENT_SECRET) {
-            logger.warn('No webhook auth configured; allowing in non-production without STRAVA_CLIENT_SECRET');
-            return { ok: true };
-        }
-        return { ok: false, reason: 'No webhook authentication provided (configure STRAVA_WEBHOOK_SECRET and/or STRAVA_WEBHOOK_SUBSCRIPTION_ID)' };
+        return { ok: false, reason: 'Missing webhook secret or verified proxy signature' };
     }
 
     return { ok: true };

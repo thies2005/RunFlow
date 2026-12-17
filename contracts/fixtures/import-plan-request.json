@@ -1,0 +1,42 @@
+{
+  "name": "Offline Marathon Build",
+  "sport": "RUN",
+  "raceType": "MARATHON",
+  "raceDate": "2027-05-02",
+  "planStartDate": "2027-01-11",
+  "planWeeks": 16,
+  "currentVdot": 18.9,
+  "weeklyMileageGoal": 45000,
+  "runsPerWeek": 4,
+  "longRunDay": 0,
+  "workoutDay": 3,
+  "restDays": [1, 5],
+  "creationMode": "EXPERT_MANUAL",
+  "workouts": [
+    {
+      "localId": "local-strength-1",
+      "scheduledDate": "2027-01-12",
+      "workoutType": "STRENGTH",
+      "phase": "BASE",
+      "sport": "STRENGTH",
+      "description": "Core and mobility",
+      "targetDistance": 0,
+      "targetDuration": 1800,
+      "order": 0
+    },
+    {
+      "localId": "local-recovery-2",
+      "scheduledDate": "2027-01-13",
+      "workoutType": "RECOVERY",
+      "phase": "BASE",
+      "sport": "RUN",
+      "description": "Easy recovery jog",
+      "targetDistance": 6000,
+      "targetDuration": 2100,
+      "targetHrZone": 1,
+      "targetHrMinBpm": 0,
+      "targetHrMaxBpm": 132,
+      "order": 1
+    }
+  ]
+}

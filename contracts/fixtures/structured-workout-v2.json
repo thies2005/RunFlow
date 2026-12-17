@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "source": "engine",
+  "steps": [
+    {
+      "kind": "warmup",
+      "label": "Warmup",
+      "duration": { "type": "time", "seconds": 600 },
+      "target": { "type": "pace", "unit": "sec_per_km", "zoneLabel": "E" }
+    },
+    {
+      "kind": "repeat",
+      "times": 4,
+      "steps": [
+        {
+          "kind": "work",
+          "label": "400m Rep",
+          "duration": { "type": "distance", "meters": 400 },
+          "target": { "type": "pace", "unit": "sec_per_km", "zoneLabel": "R" }
+        },
+        {
+          "kind": "recovery",
+          "label": "Jog recovery",
+          "duration": { "type": "time", "seconds": 120 },
+          "target": { "type": "pace", "unit": "sec_per_km", "zoneLabel": "E" }
+        }
+      ]
+    },
+    {
+      "kind": "cooldown",
+      "label": "Cooldown",
+      "duration": { "type": "time", "seconds": 600 },
+      "target": { "type": "pace", "unit": "sec_per_km", "zoneLabel": "E" }
+    }
+  ]
+}

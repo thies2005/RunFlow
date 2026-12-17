@@ -1,0 +1,9 @@
+{
+  "category": "WORKOUT",
+  "start_date_local": "2027-01-14T07:00:00",
+  "type": "Ride",
+  "name": "Anaerobic Intervals",
+  "description": "- 2m Z6",
+  "target": "POWER",
+  "external_id": "runflow-contract-ride-1"
+}

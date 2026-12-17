@@ -76,6 +76,7 @@ jest.mock('@/lib/db', () => ({
         },
         workout: {
             create: jest.fn(),
+            createMany: jest.fn(),
         },
     },
 }));
@@ -167,12 +168,16 @@ describe('POST /api/plans/import', () => {
             id: `goal-server-${++goalSeq}`,
             ...data,
         }));
-        let workoutSeq = 0;
-        (prisma.workout.create as jest.Mock).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-            id: `workout-server-${++workoutSeq}`,
-            ...data,
+        (prisma.workout.createMany as jest.Mock).mockImplementation(async ({ data }: { data: Array<Record<string, unknown>> }) => ({
+            count: data.length,
         }));
     });
+
+    function insertedWorkouts(): Array<Record<string, unknown>> {
+        return (prisma.workout.createMany as jest.Mock).mock.calls.flatMap(
+            ([{ data }]: [{ data: Array<Record<string, unknown>> }]) => data,
+        );
+    }
 
     // Capture the actual write payload to model a committed import whose
     // response never reached the device. Further assertions cover retries only.
@@ -184,8 +189,8 @@ describe('POST /api/plans/import', () => {
         const goal = {
             ...(prisma.goal.create as jest.Mock).mock.calls[0][0].data,
             id: goalId, importIdMap: idMap, importRequests: [{ payloadHash }],
-            workouts: (prisma.workout.create as jest.Mock).mock.calls.map(([{ data }], i) => ({
-                ...data, id: `workout-server-${i + 1}`, structuredSteps: data.structuredSteps ?? null,
+            workouts: insertedWorkouts().map((data) => ({
+                ...data, structuredSteps: data.structuredSteps ?? null,
             })),
         };
         jest.clearAllMocks();
@@ -198,11 +203,16 @@ describe('POST /api/plans/import', () => {
         expect(invalidateUserDashboardCache).toHaveBeenCalledWith('user-1');
 
         const json = await res.json();
+        const rows = insertedWorkouts();
+        expect(rows).toHaveLength(2);
         expect(json.goalId).toBe('goal-server-1');
         expect(json.idMap).toEqual({
-            'local-w1': 'workout-server-1',
-            'local-w2': 'workout-server-2',
+            'local-w1': rows[0].id,
+            'local-w2': rows[1].id,
         });
+        expect(typeof rows[0].id).toBe('string');
+        expect(typeof rows[1].id).toBe('string');
+        expect(rows[0].id).not.toBe(rows[1].id);
 
         // goal scalars land in the prisma create data, owned by the caller
         const goalData = (prisma.goal.create as jest.Mock).mock.calls[0][0].data;
@@ -218,7 +228,7 @@ describe('POST /api/plans/import', () => {
         expect(goalData.planStartDate).toEqual(new Date('2026-06-01'));
 
         // workouts are created with the raw enum values preserved, order kept
-        const w1 = (prisma.workout.create as jest.Mock).mock.calls[0][0].data;
+        const w1 = rows[0];
         expect(w1.goalId).toBe('goal-server-1');
         expect(w1.workoutType).toBe('BRICK');
         expect(w1.phase).toBe('MENTAL_PREP');
@@ -227,7 +237,7 @@ describe('POST /api/plans/import', () => {
         expect(w1.targetDistance).toBe(50000);
         expect(w1.targetPace).toBe(245);
         expect(w1.targetDuration).toBe(6800);
-        const w2 = (prisma.workout.create as jest.Mock).mock.calls[1][0].data;
+        const w2 = rows[1];
         expect(w2.workoutType).toBe('TEMPO');
         expect(w2.phase).toBe('BUILD');
         expect(w2.structuredSteps).toEqual({
@@ -235,7 +245,7 @@ describe('POST /api/plans/import', () => {
             source: 'generated-plan',
             steps: [{ type: 'work', name: '3x1K' }],
         });
-        expect((prisma.workout.create as jest.Mock).mock.calls[1][0].data.order).toBe(1);
+        expect(w2.order).toBe(1);
 
         // initial snapshot mirrors the plan-advanced mutation routes
         expect(createSnapshot).toHaveBeenCalledWith(
@@ -262,7 +272,7 @@ describe('POST /api/plans/import', () => {
         const res = await POST(buildRequest(body));
         expect(res.status).toBe(400);
         expect(prisma.goal.create).not.toHaveBeenCalled();
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
         expect(createSnapshot).not.toHaveBeenCalled();
     });
 
@@ -296,7 +306,7 @@ describe('POST /api/plans/import', () => {
             expect(res.status).toBe(400);
             expect(prisma.goal.findFirst).not.toHaveBeenCalled();
             expect(prisma.goal.create).not.toHaveBeenCalled();
-            expect(prisma.workout.create).not.toHaveBeenCalled();
+            expect(prisma.workout.createMany).not.toHaveBeenCalled();
             expect(createSnapshot).not.toHaveBeenCalled();
         },
     );
@@ -312,10 +322,10 @@ describe('POST /api/plans/import', () => {
         }
         expect(prisma.goal.findFirst).not.toHaveBeenCalled();
         expect(prisma.goal.create).not.toHaveBeenCalled();
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
     });
 
-    it('returns 400 when the workout list exceeds the 500 cap', async () => {
+    it('accepts a 501-workout list across two batched createMany calls', async () => {
         const workouts = Array.from({ length: 501 }, (_, i) => ({
             localId: `w-${i}`,
             scheduledDate: '2026-06-01',
@@ -325,8 +335,8 @@ describe('POST /api/plans/import', () => {
             order: i,
         }));
         const res = await POST(buildRequest(validBody({ workouts })));
-        expect(res.status).toBe(400);
-        expect(prisma.goal.create).not.toHaveBeenCalled();
+        expect(res.status).toBe(201);
+        expect(prisma.workout.createMany).toHaveBeenCalledTimes(2);
     });
 
     it('returns 400 when the workout list is empty', async () => {
@@ -352,9 +362,10 @@ describe('POST /api/plans/import', () => {
         // the id map written back is the one returned to the client
         const updateCall = (prisma.goal.update as jest.Mock).mock.calls[0][0];
         expect(updateCall.where).toEqual({ id: 'goal-server-1' });
+        const rows = insertedWorkouts();
         expect(updateCall.data.importIdMap).toEqual({
-            'local-w1': 'workout-server-1',
-            'local-w2': 'workout-server-2',
+            'local-w1': rows[0].id,
+            'local-w2': rows[1].id,
         });
     });
 
@@ -373,7 +384,7 @@ describe('POST /api/plans/import', () => {
 
         // nothing was created — the whole point of the replay
         expect(prisma.goal.create).not.toHaveBeenCalled();
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
         expect(createSnapshot).not.toHaveBeenCalled();
     });
 
@@ -397,7 +408,7 @@ describe('POST /api/plans/import', () => {
         const json = await res.json();
         expect(json.goalId).toBe('goal-winner');
         expect(json.replayed).toBe(true);
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
     });
 
     it('imports a plan with different workout localIds as a fresh plan', async () => {
@@ -479,7 +490,7 @@ describe('POST /api/plans/import', () => {
         expect(await response.json()).toEqual({ code: 'PLAN_IMPORT_CONFLICT', error: expect.any(String) });
         expect(prisma.planImportRequest.create).not.toHaveBeenCalled();
         expect(prisma.goal.create).not.toHaveBeenCalled();
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
         expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
     });
 
@@ -494,7 +505,7 @@ describe('POST /api/plans/import', () => {
         expect(response.status).toBe(409);
         expect(prisma.$transaction).toHaveBeenCalledTimes(2);
         expect(prisma.planImportRequest.create).not.toHaveBeenCalled();
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
     });
 
     it('replays equivalent data with a different key but rejects a renamed plan', async () => {
@@ -539,7 +550,7 @@ describe('POST /api/plans/import', () => {
         expect(response.status).toBe(422);
         expect(prisma.goal.findFirst).toHaveBeenCalledTimes(1);
         expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
         expect(createSnapshot).not.toHaveBeenCalled();
     });
 
@@ -564,9 +575,9 @@ describe('POST /api/plans/import', () => {
         Object.assign(body.workouts[0], { workoutType: 'STRENGTH', targetDistance: 0, targetDuration: 1800 });
         Object.assign(body.workouts[1], { workoutType: 'RECOVERY', targetHrZone: 1, targetHrMinBpm: 0, targetHrMaxBpm: 120 });
         expect((await POST(buildRequest(body))).status).toBe(201);
-        const calls = (prisma.workout.create as jest.Mock).mock.calls;
-        expect(calls[0][0].data).toMatchObject({ targetDistance: null, targetDuration: 1800 });
-        expect(calls[1][0].data).toMatchObject({ targetHrZone: 1, targetHrMinBpm: 0, targetHrMaxBpm: 120 });
+        const rows = insertedWorkouts();
+        expect(rows[0]).toMatchObject({ targetDistance: null, targetDuration: 1800 });
+        expect(rows[1]).toMatchObject({ targetHrZone: 1, targetHrMinBpm: 0, targetHrMaxBpm: 120 });
     });
 
     it.each(['targetDistance', 'targetHrMinBpm'])('rejects a negative %s', async field => {
@@ -607,18 +618,49 @@ describe('POST /api/plans/import', () => {
                 weeklyMileageGoal: null,
             }),
         }));
-        expect(prisma.workout.create).toHaveBeenCalledWith(expect.objectContaining({
-            data: expect.objectContaining({
-                targetPowerWatts: 240,
-                targetPowerMinWatts: 225,
-                targetPowerMaxWatts: 255,
-                targetPowerZone: 4,
-                targetFtpPercent: 95,
-                targetCadenceRpm: 90,
-                targetRpe: 8,
-                plannedTss: 82.5,
-            }),
+        expect(insertedWorkouts()[0]).toMatchObject({
+            targetPowerWatts: 240,
+            targetPowerMinWatts: 225,
+            targetPowerMaxWatts: 255,
+            targetPowerZone: 4,
+            targetFtpPercent: 95,
+            targetCadenceRpm: 90,
+            targetRpe: 8,
+            plannedTss: 82.5,
+        });
+    });
+
+    it('imports multi-sport plans exceeding 500 workouts via batched createMany', async () => {
+        const workouts = Array.from({ length: 650 }, (_, i) => ({
+            localId: `local-bulk-${i}`,
+            scheduledDate: new Date(Date.UTC(2026, 5, 1 + Math.floor(i / 2))).toISOString().slice(0, 10),
+            workoutType: i % 2 === 0 ? 'EASY' : 'RIDE_INTERVALS',
+            phase: 'BASE',
+            sport: i % 2 === 0 ? 'RUN' : 'BIKE',
+            order: i,
         }));
+        const response = await POST(buildRequest(validBody({ sport: 'TRIATHLON', planWeeks: 52, workouts }), 'bulk-650-key'));
+        expect(response.status).toBe(201);
+        const json = await response.json();
+        expect(Object.keys(json.idMap)).toHaveLength(650);
+        expect(prisma.workout.createMany).toHaveBeenCalledTimes(2);
+        expect((prisma.workout.createMany as jest.Mock).mock.calls[0][0].data).toHaveLength(500);
+        expect((prisma.workout.createMany as jest.Mock).mock.calls[1][0].data).toHaveLength(150);
+        expect(json.idMap['local-bulk-0']).toBe(insertedWorkouts()[0].id);
+        expect(json.idMap['local-bulk-649']).toBe(insertedWorkouts()[649].id);
+    });
+
+    it('rejects imports exceeding MAX_PERSISTED_WORKOUTS without writing', async () => {
+        const workouts = Array.from({ length: 3329 }, (_, i) => ({
+            localId: `local-over-${i}`,
+            scheduledDate: '2026-06-01',
+            workoutType: 'EASY',
+            phase: 'BASE',
+        }));
+        const response = await POST(buildRequest(validBody({ workouts }), 'over-cap-key'));
+        expect(response.status).toBe(400);
+        expect(prisma.goal.create).not.toHaveBeenCalled();
+        expect(prisma.workout.createMany).not.toHaveBeenCalled();
     });
 
 });

@@ -81,6 +81,41 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
         expect(mockSafeFetch).not.toHaveBeenCalled();
     });
 
+    it('cleans up stale runflow-* events while preserving active and non-RunFlow events', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({ id: 'c', externalAthleteId: 'i1', encryptedApiKey: 'key' } as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+        mockWorkout.findMany.mockResolvedValueOnce([{
+            id: 'w-active',
+            description: 'Easy Ride',
+            customName: null,
+            workoutType: 'RIDE',
+            sport: 'BIKE',
+            scheduledDate: new Date('2026-12-18T10:00:00Z'),
+            scheduledDateLocal: new Date('2026-12-18T00:00:00Z'),
+            targetDuration: 2400,
+            targetDistance: null,
+            structuredSteps: null,
+        }] as never);
+        mockSafeFetch
+            // 1. Bulk push
+            .mockResolvedValueOnce(Response.json([{ id: 101, external_id: 'runflow-w-active' }]))
+            // 2. List events for stale cleanup
+            .mockResolvedValueOnce(Response.json([
+                { id: 101, external_id: 'runflow-w-active' },
+                { id: 202, external_id: 'runflow-w-old-plan' },
+                { id: 303, external_id: 'garmin-123' },
+                { id: 404 },
+            ]))
+            // 3. Delete stale event 202
+            .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+        const res = await pushUpcomingWorkoutsToIntervals('u', 14);
+        expect(res).toMatchObject({ pushed: 1, failed: 0, total: 1, cleanedUp: 1 });
+        expect(mockSafeFetch).toHaveBeenCalledTimes(3);
+        expect(mockSafeFetch.mock.calls[2][0]).toContain('/api/v1/athlete/i1/events/202');
+        expect(mockSafeFetch.mock.calls[2][1]).toMatchObject({ method: 'DELETE' });
+    });
+
     it('finalizes imported activities even when the wellness request throws', async () => {
         mockSyncConnection.findUnique.mockResolvedValue({ id: 'c', externalAthleteId: 'i1', encryptedApiKey: 'key', autoPullActivities: true } as never);
         mockSyncConnection.update.mockResolvedValue({} as never);
@@ -245,9 +280,11 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             total: 2,
             daysAhead: 14,
             pushedWorkoutIds: ['w_1', 'w_2'],
+            cleanedUp: 0,
         });
-        expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+        expect(mockSafeFetch).toHaveBeenCalledTimes(2);
         expect(mockSafeFetch.mock.calls[0][0]).toBe('https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true');
+        expect(mockSafeFetch.mock.calls[1][0]).toContain('https://intervals.icu/api/v1/athlete/i12345/events?oldest=');
         const sentBody = JSON.parse(String(mockSafeFetch.mock.calls[0][1]?.body));
         expect(Array.isArray(sentBody)).toBe(true);
         expect(sentBody).toHaveLength(2);

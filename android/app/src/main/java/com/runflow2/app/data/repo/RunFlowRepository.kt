@@ -70,6 +70,7 @@ import com.runflow2.app.domain.model.PlanPhase
 import com.runflow2.app.domain.model.RaceType
 import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.plan.PlanMath
+import com.runflow2.app.domain.plan.SmartScheduler
 import com.runflow2.app.domain.plan.PlanSpec
 import com.runflow2.app.domain.plan.WebPlanEngine
 import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
@@ -206,14 +207,27 @@ class RunFlowRepository(
     private suspend fun queueProfileUpdate(profile: ProfileEntity? = null): Boolean = db.withTransaction {
         val s = settings?.settingsOnce() ?: return@withTransaction false
         if (!authStore.state.value.loggedIn || !s.uploadPlansEnabled) return@withTransaction false
-        val updated = profile ?: profileOnce()
+        val previous = profileOnce()
+        val updated = profile ?: previous
+        // Room stores only a year. Never turn a full web birthday into January 1
+        // on an unrelated edit. Preserve an explicit year edit when coalescing.
+        val serializer = com.runflow2.app.data.net.UpdateProfileRequest.serializer()
+        val pendingBirthday = syncQueueDao.pendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
+            .lastOrNull { it.lastAttemptAt == null }?.let {
+                runCatching { Api.json.decodeFromString(serializer, it.payloadJson).birthDate }.getOrNull()
+            }
         val payload = Api.json.encodeToString(
-            com.runflow2.app.data.net.UpdateProfileRequest.serializer(),
+            serializer,
             updated.toUpdateRequest(
                 ftpWatts = s.ftpWatts,
                 autoEstimateFtp = s.autoEstimateFtp,
                 includeCrossTraining = s.includeCrossTraining,
-            ).copy(primaryLoadMetric = s.primaryLoadMetric),
+            ).let { patch ->
+                patch.copy(
+                    primaryLoadMetric = s.primaryLoadMetric,
+                    birthDate = if (updated.birthYear != previous.birthYear) patch.birthDate else pendingBirthday,
+                )
+            },
         )
         profileDao.upsert(updated.copy(dirty = true))
         syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
@@ -1011,8 +1025,19 @@ class RunFlowRepository(
      * Applies a workout adaptation (REDUCE or RESCHEDULE) triggered by readiness < 65
      * or athlete selection (Decision U3). Writes a PlanSnapshot first for 1-tap undo.
      */
-    suspend fun applyWorkoutAdaptation(workoutId: String, mode: AdaptationMode) {
-        val w = workoutDao.byId(workoutId) ?: return
+    suspend fun applyWorkoutAdaptation(
+        workoutId: String,
+        mode: AdaptationMode,
+        recommendedDate: LocalDate? = null,
+        today: LocalDate = LocalDate.now(),
+    ): Boolean = db.withTransaction {
+        val w = workoutDao.byId(workoutId) ?: return@withTransaction false
+        if (mode == AdaptationMode.RESCHEDULE) {
+            if (recommendedDate == null || w.scheduledDay() != today || w.isCompleted ||
+                workoutMoves.hasActiveEdit(w.id) ||
+                SmartScheduler.findSmartRescheduleDay(w, workoutDao.forGoal(w.goalId), today) != recommendedDate
+            ) return@withTransaction false
+        }
         snapshotGoal(w.goalId)
         when (mode) {
             AdaptationMode.REDUCE -> {
@@ -1043,8 +1068,7 @@ class RunFlowRepository(
                 persistWorkoutEdit(adapted)
             }
             AdaptationMode.RESCHEDULE -> {
-                val allWorkouts = workoutDao.forGoal(w.goalId)
-                val newDate = findRescheduleDate(w, allWorkouts)
+                val newDate = Format.epochMillis(requireNotNull(recommendedDate))
                 val updatedDesc = if (w.description.startsWith("[Rescheduled]")) w.description else "[Rescheduled] ${w.description}"
                 val adapted = w.copy(
                     scheduledDate = newDate,
@@ -1052,30 +1076,10 @@ class RunFlowRepository(
                     adaptationType = "RESCHEDULE",
                 )
                 persistWorkoutEdit(adapted, changeSchedule = true)
+                return@withTransaction workoutDao.byId(w.id)?.scheduledDay() == recommendedDate
             }
         }
-    }
-
-    private fun findRescheduleDate(workout: WorkoutEntity, allWorkouts: List<WorkoutEntity>): Long {
-        val currDate = Format.localDate(workout.scheduledDate)
-        val hardTypes = setOf(
-            "INTERVALS", "REPETITIONS", "TEMPO", "FARTLEK", "LONG_RUN", "RACE",
-            "RIDE_INTERVALS", "LONG_RIDE",
-        )
-        val hardDates = allWorkouts
-            .filter { it.id != workout.id && it.workoutType.uppercase() in hardTypes }
-            .map { Format.localDate(it.scheduledDate) }
-            .toSet()
-
-        val candidateOffsets = listOf(1L, 2L, 3L, -1L, -2L)
-        for (offset in candidateOffsets) {
-            val candidateDate = currDate.plusDays(offset)
-            val hasConflict = (-1L..1L).any { diff -> candidateDate.plusDays(diff) in hardDates }
-            if (!hasConflict) {
-                return Format.epochMillis(candidateDate)
-            }
-        }
-        return Format.epochMillis(currDate.plusDays(2))
+        true
     }
 
     /**
@@ -1282,6 +1286,17 @@ class RunFlowRepository(
         onMutationCommitted?.invoke("complete_goal")
     }
 
+    /** Never generate a second plan after an ambiguous POST (e.g. lost response). */
+    suspend fun createPlan(spec: PlanSpec): String {
+        val policy = settings?.settingsOnce()
+        if (!authStore.state.value.loggedIn || policy?.connectionEnabled != true ||
+            !policy.uploadPlansEnabled || policy.serverUrl.isBlank()
+        ) return createPlanOffline(spec)
+
+        network.awaitReady()
+        return createPlanViaServer(spec)
+    }
+
     /**
      * Offline plan creation with the on-device port of the web generator
      * ([WebPlanEngine]): the workouts are identical to what the server would
@@ -1376,38 +1391,40 @@ class RunFlowRepository(
     }
 
     /** Serializes the ported generator's steps in the canonical v2 JSON shape. */
+    private val structuredJson = Json(Api.json) { encodeDefaults = true }
+
     private fun structuredStepsJson(plan: StructuredWorkoutV2): String {
-        return Json.encodeToString(StructuredWorkoutV2.serializer(), plan)
+        return structuredJson.encodeToString(StructuredWorkoutV2.serializer(), plan)
     }
 
-    /**
-     * Creates a plan through the web engine (POST /api/plans): the server runs
-     * its full generation pipeline and returns the goal with all workouts, so
-     * the plan is identical on web and app from the first second. Requires a
-     * signed-in session; fails with an exception when unreachable so the
-     * caller can fall back to [createPlanOffline].
-     */
-    suspend fun createPlanViaServer(spec: PlanSpec): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            check(authStore.state.value.loggedIn) { "not signed in" }
-            val api = network.api()
-            var dto = api.createPlan(spec.toCreatePlanRequest()).goal
-            if (dto.workouts.isEmpty()) {
-                // Defensive: some deployments answer without embedded workouts.
-                dto = api.plans().goals.firstOrNull { it.id == dto.id } ?: dto
+    private suspend fun createPlanViaServer(spec: PlanSpec): String = withContext(Dispatchers.IO) {
+        val generation = network.connectionGeneration()
+        val api = network.api()
+        var dto = try {
+            api.createPlan(spec.toCreatePlanRequest()).goal
+        } catch (error: IOException) {
+            when (error) {
+                is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+                    return@withContext createPlanOffline(spec)
+                else -> throw error
             }
-            val (goal, workouts) = dto.toEntities() ?: error("server returned an unusable plan")
-            db.withTransaction {
-                goalDao.observeAll().first()
-                    .filter { it.isActive && it.id != goal.id }
-                    .forEach { goalDao.upsert(it.copy(isActive = false)) }
-                workoutDao.deleteForGoal(goal.id)
-                goalDao.upsert(goal)
-                workoutDao.upsertAll(workouts)
-            }
-            AppLog.i("Plan", "plan '${goal.name}' created via web engine (${workouts.size} workouts)")
-            goal.id
         }
+        if (dto.workouts.isEmpty()) {
+            // Defensive: some deployments answer without embedded workouts.
+            dto = api.plans().goals.firstOrNull { it.id == dto.id } ?: dto
+        }
+        val (goal, workouts) = dto.toEntities() ?: error("server returned an unusable plan")
+        check(workouts.isNotEmpty() && workouts.size == dto.workouts.size) { "Incomplete generated plan" }
+        network.withConnectionFence(generation) { db.withTransaction {
+            goalDao.observeAll().first()
+                .filter { it.isActive && it.id != goal.id }
+                .forEach { goalDao.upsert(it.copy(isActive = false)) }
+            workoutDao.deleteForGoal(goal.id)
+            goalDao.upsert(goal)
+            workoutDao.upsertAll(workouts)
+        } }
+        AppLog.i("Plan", "plan '${goal.name}' created via web engine (${workouts.size} workouts)")
+        goal.id
     }
 
     /**
@@ -1584,6 +1601,21 @@ class RunFlowRepository(
         if (merged == current) return@withTransaction false
         dailyEntryDao.upsert(merged.copy(score = null, state = null, confidence = null, componentScoresJson = null))
         true
+    }
+
+    /** Proxy pushes read the server copy by ID. Do not send an older prescription. */
+    internal suspend fun requireSyncedIntervalsWorkout(workout: WorkoutEntity) = db.withTransaction {
+        val goal = goalDao.byId(workout.goalId)
+        check(goal?.isLocalOnly == false && !workout.dirty && workoutDao.byId(workout.id) == workout &&
+            !workoutMoves.hasActiveEdit(workout.id)) {
+            "Sync this workout with RunFlow before pushing it to Intervals.icu."
+        }
+    }
+
+    internal suspend fun requireSyncedIntervalsSchedule() = db.withTransaction {
+        check(goalDao.observeActive().first()?.isLocalOnly != true && !syncQueueDao.hasPendingPlanChanges()) {
+            "Sync your plan with RunFlow before pushing upcoming workouts to Intervals.icu."
+        }
     }
 
     suspend fun upcomingWorkoutsForActiveGoal(daysAhead: Int): List<WorkoutEntity> {

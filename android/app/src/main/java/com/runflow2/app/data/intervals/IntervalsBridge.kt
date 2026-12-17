@@ -175,6 +175,7 @@ class IntervalsBridge(
     suspend fun pushUpcoming(daysAhead: Int = 14): PushIntervalsResponse = syncMutex.withLock {
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
+                repository.requireSyncedIntervalsSchedule()
                 val previouslyPushed = credentialStore.pushedWorkoutIds()
                 val resp = network.api().pushIntervalsWorkouts(
                     PushIntervalsRequest(mode = "upcoming", daysAhead = daysAhead)
@@ -197,6 +198,7 @@ class IntervalsBridge(
         val wasPushed = credentialStore.isWorkoutPushed(workout.id)
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
+                repository.requireSyncedIntervalsWorkout(workout)
                 val resp = network.api().pushIntervalsWorkouts(
                     PushIntervalsRequest(workoutId = workout.id)
                 )
@@ -382,13 +384,6 @@ class IntervalsBridge(
         val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
 
         val activities = directApi.listActivities(authHeader, athleteId, oldest.toString(), newest.toString())
-        val wellness = try {
-            directApi.listWellness(authHeader, athleteId, oldest.toString(), newest.toString())
-        } catch (e: HttpException) {
-            credentialStore.recordError("Intervals.icu wellness fetch failed (HTTP ${e.code()}).")
-            throw e
-        }
-
         val weightKg = repository.profileOnce()?.weightKg ?: 72.0
         var imported = 0
         var deduped = 0
@@ -398,6 +393,19 @@ class IntervalsBridge(
             val startMs = IntervalsMapping.parseStartEpochMs(dto, zone) ?: continue
             val entity = IntervalsMapping.toActivityEntity(dto, startMs, weightKg = weightKg)
             if (repository.importActivityIfNew(entity)) imported++ else deduped++
+        }
+
+        val paired = if (imported > 0) {
+            repository.refreshBodyFromData()
+            repository.invalidateAnalyticsCache()
+            repository.matchWorkoutsWithActivities()
+        } else 0
+
+        val wellness = try {
+            directApi.listWellness(authHeader, athleteId, oldest.toString(), newest.toString())
+        } catch (e: HttpException) {
+            credentialStore.recordError("Intervals.icu wellness fetch failed (HTTP ${e.code()}).")
+            throw e
         }
 
         var wellnessUpdated = 0
@@ -416,11 +424,6 @@ class IntervalsBridge(
             }
         }
 
-        val paired = if (imported > 0) {
-            repository.refreshBodyFromData()
-            repository.invalidateAnalyticsCache()
-            repository.matchWorkoutsWithActivities()
-        } else 0
         for (day in changedDays) {
             repository.recomputeDailyReadiness(day)
         }

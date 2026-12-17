@@ -468,11 +468,13 @@ fun PlanWizardScreen(
                                     mywhooshPlanId = data.mywhooshPlanId,
                                 )
 
-                                val created = runCatching { container.repository.createPlanOffline(spec) }.isSuccess
+                                val created = runCatching { container.repository.createPlan(spec) }
+                                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                                    .isSuccess
                                 if (!created) {
                                     Toast.makeText(
                                         container.appContext,
-                                        "Couldn't create the plan — please try again.",
+                                        "Couldn't confirm plan creation. Sync and check your plans before retrying.",
                                         Toast.LENGTH_LONG,
                                     ).show()
                                 }

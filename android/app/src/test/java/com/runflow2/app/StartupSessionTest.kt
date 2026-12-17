@@ -154,6 +154,26 @@ class StartupSessionTest {
         } }
     }
 
+    @Test fun `refresh succeeds when the expired request occupies the last host slot`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(MockResponse().setBody("""{"accessToken":"new","refreshToken":"rotated"}"""))
+            server.enqueue(MockResponse().setBody("""{"goals":[]}"""))
+            val client = NetworkClient(Tokens(), initialBaseUrl = server.url("/").toString())
+            val dispatcher = client.okHttp.dispatcher
+            dispatcher.maxRequestsPerHost = 1
+            try {
+                withTimeout(5000) { client.api().plans() }
+                assertEquals("Bearer old", server.takeRequest().getHeader("Authorization"))
+                assertEquals("/api/mobile/v1/auth/refresh", server.takeRequest().path)
+                assertEquals("Bearer new", server.takeRequest().getHeader("Authorization"))
+            } finally {
+                dispatcher.maxRequestsPerHost = 5
+                client.invalidateConnection()
+            }
+        }
+    }
+
     @Test fun `refresh 401 terminates without clearing tokens`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401))

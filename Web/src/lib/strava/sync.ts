@@ -67,7 +67,7 @@ export class StravaFitnessRebuildError extends Error {
 
 export async function syncUserActivities(
     userId: string, range: string | undefined, assertLease: SyncLease, recovering = false,
-    onInterrupted?: (ids: string[]) => Promise<void>,
+    onInterrupted?: (_ids: string[]) => Promise<void>,
 ): Promise<{
     synced: number;
     skipped: number;

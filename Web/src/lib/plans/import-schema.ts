@@ -1,5 +1,6 @@
 import { RaceType, WorkoutType, PlanPhase, PlanCreationMode } from '@/generated/prisma/client';
 import { MAX_PERSISTED_WORKOUTS } from '@/lib/services/plan-creation';
+import { MAX_FLATTENED_STEPS, MAX_REPEAT_DEPTH, MAX_REPEAT_TIMES } from './structured';
 import { z } from 'zod';
 
 /** Mirrors PlanCreateInputSchema's date refinement. */
@@ -7,8 +8,28 @@ const dateStringSchema = z.string().refine((value) => !Number.isNaN(new Date(val
     message: 'Invalid date',
 });
 
+// v2 groups, legacy templates and progression sets have different repeat keys.
+function expandedCount(nodes: unknown[], depth = 0): number {
+    if (depth > MAX_REPEAT_DEPTH) return Infinity;
+    let count = 0;
+    for (const node of nodes) {
+        const step = node as Record<string, unknown> | null;
+        const raw = step?.times ?? step?.repeat ?? step?.reps ?? 1;
+        if (typeof raw !== 'number' && typeof raw !== 'string') return Infinity;
+        const repeats = Number(raw);
+        if (!Number.isInteger(repeats) || repeats < 1 || repeats > MAX_REPEAT_TIMES) return Infinity;
+        const children = Array.isArray(step?.steps) ? expandedCount(step.steps, depth + 1) : 1;
+        count += repeats * children + (step?.setRest || step?.restSeconds ? repeats - 1 : 0);
+        if (count > MAX_FLATTENED_STEPS) return count;
+    }
+    return count;
+}
+
 /** Prisma Json accepts a plain object or an array (both shapes of structuredSteps). */
-const jsonValueSchema = z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]);
+const jsonValueSchema = z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).refine(value => {
+    const steps = Array.isArray(value) ? value : value.steps ?? value.main;
+    return !Array.isArray(steps) || expandedCount(steps) <= MAX_FLATTENED_STEPS;
+}, 'Structured workout exceeds repeat or expanded step limits');
 
 export const ImportWorkoutSchema = z.object({
     // Client-minted id, echoed back in the response's idMap so the device

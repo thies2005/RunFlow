@@ -10,6 +10,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { z } from 'zod';
 import { createHash, randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { ImportPlanSchema, ImportWorkoutSchema } from '@/lib/plans/import-schema';
 
 const IMPORT_WORKOUT_BATCH_SIZE = 500;
@@ -33,6 +34,22 @@ const replayGoalSelect = {
 
 function matchesImportFields(row: Record<string, unknown>, data: Record<string, unknown>) {
     return Object.entries(data).every(([key, value]) => isDeepStrictEqual(row[key], value ?? null));
+}
+
+// Bound recursion and sorting work even for unknown fields discarded by Zod.
+function withinImportLimits(root: unknown): boolean {
+    let remaining = 1_000_000;
+    function visit(value: unknown, depth: number): boolean {
+        if (depth > 32 || --remaining < 0) return false;
+        if (Array.isArray(value)) return value.length <= remaining && value.every(child => visit(child, depth + 1));
+        if (value && typeof value === 'object') {
+            for (const key in value) {
+                if (!visit((value as Record<string, unknown>)[key], depth + 1)) return false;
+            }
+        }
+        return true;
+    }
+    return visit(root, 0);
 }
 
 function canonicalJson(value: unknown): string {
@@ -66,7 +83,15 @@ export async function POST(request: NextRequest) {
         if (requestKey !== null && !/^[a-zA-Z0-9._:-]{1,128}$/.test(requestKey)) {
             return errorResponses.badRequest('Invalid Idempotency-Key');
         }
-        const body = await request.json();
+        const raw = await readBodyWithLimit(request, 16 * 1024 * 1024);
+        if (raw === null) return NextResponse.json({ error: 'Import exceeds 16 MiB' }, { status: 413 });
+        let body: unknown;
+        try {
+            body = JSON.parse(raw);
+        } catch {
+            return errorResponses.badRequest('Invalid JSON');
+        }
+        if (!withinImportLimits(body)) return errorResponses.badRequest('Import too complex');
         const payloadHash = createHash('sha256').update(canonicalJson(body)).digest('hex');
         const binding = requestKey === null ? null : {
             userId: user.id,

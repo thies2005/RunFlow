@@ -10,6 +10,8 @@ import com.runflow2.app.domain.plan.structured.RepeatGroup
 import com.runflow2.app.domain.plan.structured.StructuredStep
 import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
 import com.runflow2.app.domain.plan.structured.Target
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -21,6 +23,52 @@ import java.time.LocalDate
 class IntervalsBridgeTest {
 
     @Test
+    fun `DIRECT preserves legacy timing and targets ahead of scalar hints`() {
+        val workout = WorkoutEntity(
+            id = "legacy", goalId = "g", scheduledDate = 0L, workoutType = "INTERVALS", phase = "BASE",
+            description = "Session", targetDistanceKm = null, targetPaceSecPerKm = null,
+            targetDurationSec = 90, targetHrZone = 2,
+        )
+        fun event(raw: String) = IntervalsMapping.buildEventPayload(workout.copy(structuredStepsJson = raw))
+        val flat = event("""{"version":1,"steps":[{"type":"work","durationSeconds":75,"paceSecondsPerKm":300}]}""")
+        assertEquals("PACE", flat.target)
+        assertEquals("- Work 1m15s 5:00/km Pace", flat.description)
+        val nested = event("""{"main":[{"reps":2,"distance":400,"pace":"T","restSeconds":45}]}""")
+        assertEquals("PACE", nested.target)
+        assertEquals(2, nested.description.lines().count { it.contains("400mtr Z4 Pace") })
+        assertEquals(1, nested.description.lines().count { it.contains("45s") })
+        val template = event("""[{"type":"steady","durationM":3,"targetPace":320}]""")
+        assertEquals("- Steady 3m 5:20/km Pace", template.description)
+        val hr = event("""{"version":1,"steps":[{"type":"steady","distanceMeters":800,"hrZone":4}]}""")
+        assertEquals("- Steady 800mtr Z4 HR", hr.description)
+    }
+
+    @Test
+    fun `DIRECT uses scalar intensity and exact timing when steps are unusable`() {
+        val workout = WorkoutEntity(
+            id = "scalar", goalId = "g", scheduledDate = 0L, workoutType = "EASY", phase = "BASE",
+            description = "Session", targetDistanceKm = null, targetPaceSecPerKm = null, targetDurationSec = 90,
+            structuredStepsJson = """{"version":2,"steps":[{"kind":"repeat","times":2,"steps":[]}]}""",
+        )
+        val ride = workout.copy(sport = "BIKE", targetPowerMinWatts = 210, targetPowerMaxWatts = 180, targetCadenceRpm = 90)
+        val power = IntervalsMapping.buildEventPayload(ride)
+        assertEquals("POWER", power.target)
+        assertEquals("- Session 1m30s 180-210w 90rpm", power.description)
+        val hr = IntervalsMapping.buildEventPayload(workout.copy(sport = "BIKE", targetHrMinBpm = 140, targetHrMaxBpm = 150))
+        assertEquals("HR", hr.target)
+        assertEquals("- Session 1m30s 140-150bpm HR", hr.description)
+        val swim = IntervalsMapping.buildEventPayload(workout.copy(
+            sport = "SWIM", targetPaceSecPerKm = 105, targetDurationSec = null,
+            targetDistanceKm = 0.4, structuredStepsJson = "invalid",
+        ))
+        assertEquals("PACE", swim.target)
+        assertEquals("- Session 400mtr 1:45/100m Pace", swim.description)
+        val notes = IntervalsMapping.buildEventPayload(workout.copy(targetDurationSec = null, targetRpe = 8))
+        assertNull(notes.target)
+        assertEquals("Session RPE 8 Z4 HR", notes.description)
+    }
+
+    @Test
     fun `bulk acknowledgements require distinct requested external IDs`() {
         val requested = listOf("a", "b")
         val previous = setOf("a")
@@ -30,20 +78,85 @@ class IntervalsBridgeTest {
             IntervalsEventResponse(3, "runflow-other"),
             IntervalsEventResponse(4),
         ), 14)
-        assertEquals(listOf("b"), result.pushedWorkoutIds)
-        assertEquals(1, result.pushed)
-        assertEquals(1, result.failed)
-        assertEquals(0, result.updated)
-
-        val unchanged = reconcileIntervalsPush(requested, previous, emptyList(), 14)
-        assertEquals(listOf("a"), unchanged.pushedWorkoutIds)
-        assertEquals(1, unchanged.failed)
-        val verified = reconcileIntervalsPush(requested, requested.toSet(), emptyList(), 14)
-        assertTrue(verified.alreadyPushed)
-        assertEquals(0, verified.failed)
-        assertEquals(0, verified.pushed)
+        assertTrue(result.pushedWorkoutIds.isEmpty())
+        assertEquals(2, result.failed)
+        val partial = reconcileIntervalsPush(requested, previous, listOf(IntervalsEventResponse(1, "runflow-b")), 14)
+        assertEquals(listOf("b"), partial.pushedWorkoutIds)
+        assertEquals(1, partial.failed)
+        val empty = reconcileIntervalsPush(requested, requested.toSet(), emptyList(), 14)
+        assertFalse(empty.alreadyPushed)
+        assertEquals(2, empty.failed)
+        assertTrue(empty.pushedWorkoutIds.isEmpty())
+        val invalid = listOf(IntervalsEventResponse(null, "runflow-a"), IntervalsEventResponse(0, "runflow-b"))
+        assertEquals(2, reconcileIntervalsPush(requested, previous, invalid, 14).failed)
     }
 
+    private val today = LocalDate.parse("2026-12-10")
+    private val event = DirectConfirmation("i1", "g1", "a", 42, today.toString())
+
+    @Test
+    fun `only durable current athlete confirmations survive decoding`() {
+        val rows = setOf(
+            Json.encodeToString(event), "a", "runflow-a", "{",
+            Json.encodeToString(event.copy(athleteId = "i2")),
+            Json.encodeToString(event.copy(date = "2026-12-09")),
+            Json.encodeToString(event.copy(eventId = -1)),
+        )
+        assertEquals(listOf(event), decodeConfirmations(rows, "i1", today))
+    }
+
+    @Test
+    fun `empty schedules reconcile only the active goal and window while partial pushes never clean up`() {
+        val known = listOf(event, event.copy(goalId = "g2"), event.copy(date = "2026-12-11"))
+        val empty = reconcileIntervalsPush(emptyList(), emptySet(), emptyList(), 1)
+        assertEquals(listOf(event), cleanupCandidates(known, "g1", today, today, empty, 0))
+        assertTrue(cleanupCandidates(known, null, today, today, empty, 0).isEmpty())
+        val ack = listOf(IntervalsEventResponse(42, "runflow-a"))
+        val complete = reconcileIntervalsPush(listOf("a"), emptySet(), ack, 1)
+        assertTrue(cleanupCandidates(known, "g1", today, today, complete, 1).isEmpty())
+        val partial = reconcileIntervalsPush(listOf("b", "c"), emptySet(), listOf(IntervalsEventResponse(2, "runflow-b")), 1)
+        assertTrue(cleanupCandidates(known, "g1", today, today, partial, 1).isEmpty())
+        val failed = reconcileIntervalsPush(listOf("b"), setOf("b"), emptyList(), 1)
+        assertTrue(cleanupCandidates(known, "g1", today, today, failed, 0).isEmpty())
+    }
+
+    @Test
+    fun `remote identity date and category must match and local moves are preserved`() {
+        val remote = IntervalsEventResponse(42, "runflow-a", "WORKOUT", "2026-12-10T07:00:00")
+        assertTrue(event.matchesRemote(listOf(remote)))
+        assertFalse(event.matchesRemote(listOf(remote.copy(id = 43))))
+        assertFalse(event.matchesRemote(listOf(remote.copy(externalId = "runflow-b"))))
+        assertFalse(event.matchesRemote(listOf(remote.copy(category = "NOTE"))))
+        assertFalse(event.matchesRemote(listOf(remote.copy(startDateLocal = "2026-12-11T07:00:00"))))
+        val workout = WorkoutEntity(
+            id = "a", goalId = "g1", scheduledDate = 0, scheduledDateLocal = today.toString(),
+            workoutType = "EASY", phase = "BUILD", description = "Easy",
+            targetDistanceKm = null, targetPaceSecPerKm = null, targetDurationSec = 1800,
+        )
+        assertTrue(event.isStale(null, today, today))
+        assertFalse(event.isStale(workout, today, today))
+        assertTrue(event.isStale(workout.copy(isCompleted = true), today, today))
+        val rest = workout.copy(workoutType = "REST")
+        assertTrue(event.isStale(rest, today, today))
+        assertFalse(event.isStale(rest.copy(goalId = "g2"), today, today))
+        assertFalse(event.isStale(rest.copy(scheduledDateLocal = "2026-12-11"), today, today))
+    }
+
+    @Test
+    fun `badges are bounded and failed reconfirmations lose their badge`() {
+        val badges = boundedBadges((1..600).map { it.toString() }.toSet(), listOf("600"), listOf("new"))
+        assertEquals(512, badges.size)
+        assertFalse("600" in badges)
+        assertTrue("new" in badges)
+    }
+
+    @Test
+    fun `proxy requires a known nonnegative revision`() {
+        assertTrue(runCatching { requireIntervalsRevision(null) }.isFailure)
+        assertTrue(runCatching { requireIntervalsRevision(-1) }.isFailure)
+        assertEquals(0, requireIntervalsRevision(0))
+        assertEquals(8, requireIntervalsRevision(8))
+    }
 
     @Test
     fun `validateAthleteId accepts valid forms and rejects invalid input`() {
@@ -61,6 +174,15 @@ class IntervalsBridgeTest {
         assertEquals("RIDE", IntervalsMapping.mapIntervalsSport("GravelRide"))
         assertEquals("SWIM", IntervalsMapping.mapIntervalsSport("OpenWaterSwim"))
         assertEquals("WORKOUT", IntervalsMapping.mapIntervalsSport("WeightTraining"))
+    }
+
+    @Test
+    fun `local starts use provider timezone and elapsed-only sessions import`() {
+        val dto = IntervalsActivityDto(id = "e", startDate = "invalid", elapsedTime = 300,
+            startDateLocal = "2026-07-01T00:15:00", timezone = "Europe/Bucharest")
+        assertTrue(IntervalsMapping.isImportableActivity(dto))
+        assertEquals(java.time.Instant.parse("2026-06-30T21:15:00Z").toEpochMilli(),
+            IntervalsMapping.parseStartEpochMs(dto, java.time.ZoneId.of("UTC")))
     }
 
     @Test
@@ -389,7 +511,7 @@ class IntervalsBridgeTest {
             targetDistanceKm = 8.0,
         )
         val fallbackDesc = IntervalsMapping.formatWorkoutForIntervals(fallbackWorkout)
-        assertEquals("- Easy Strides 8km Z2 HR", fallbackDesc)
+        assertEquals("- Easy Strides 8km", fallbackDesc)
         assertFalse(Regex("\\b100m\\b").containsMatchIn(fallbackDesc))
     }
 
@@ -484,7 +606,7 @@ class IntervalsBridgeTest {
             IntervalsMapping.sanitizeIntervalsLabel("Ramp Warmup 70-80% FTP 140-155 bpm 200-220w 85-95 rpm press lap intensity=rest", "Warmup"),
         )
 
-        // Fallback pace zone labels without TrainingPaces + LapPress + fallback rounding parity
+        // Fallback pace zone labels without TrainingPaces + LapPress + exact fallback timing
         val noVdot = StructuredWorkoutV2(
             steps = listOf(
                 StructuredStep(kind = "warmup", label = "Open WU", duration = Duration.LapPress),
@@ -513,12 +635,12 @@ class IntervalsBridgeTest {
             targetDurationSec = 90,
             targetDistanceKm = null,
         )
-        assertEquals("- Quick Shakeout 2m Z2 HR", IntervalsMapping.formatWorkoutForIntervals(fallback90s))
+        assertEquals("- Quick Shakeout 1m30s", IntervalsMapping.formatWorkoutForIntervals(fallback90s))
 
         // Event payload sets explicit Intervals.icu `target` enum ("PACE" | "HR" | "POWER" | null)
         assertEquals("PACE", IntervalsMapping.buildEventPayload(baseWorkout, trainingPaces = TrainingPaces(45.0)).target)
-        assertEquals("HR", IntervalsMapping.buildEventPayload(fallback90s).target)
-        assertEquals("POWER", IntervalsMapping.buildEventPayload(fallback90s.copy(sport = "BIKE", workoutType = "RIDE")).target)
+        assertNull(IntervalsMapping.buildEventPayload(fallback90s).target)
+        assertEquals("POWER", IntervalsMapping.buildEventPayload(fallback90s.copy(sport = "BIKE", workoutType = "RIDE", targetPowerWatts = 200)).target)
         assertEquals(null, IntervalsMapping.buildEventPayload(strengthWorkout).target)
     }
 

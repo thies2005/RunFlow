@@ -1711,7 +1711,7 @@ object WebPlanEngine {
             targetTime = spec.targetTimeSec?.toDouble(),
             raceType = if (spec.raceType == RaceType.NONE) null else spec.raceType.name,
             raceDate = spec.raceDate,
-            startDate = spec.startDate,
+            startDate = if (spec.raceType == RaceType.NONE) PlanMath.startMonday(spec) else spec.startDate,
             sport = spec.sport ?: if (isTriathlon) "TRIATHLON" else null,
             runsPerWeek = spec.runsPerWeek,
             ridesPerWeek = spec.ridesPerWeek ?: if (isTriathlon) 2 else 0,

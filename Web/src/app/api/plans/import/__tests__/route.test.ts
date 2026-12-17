@@ -639,8 +639,29 @@ describe('POST /api/plans/import', () => {
         });
     });
 
+    it('bounds streamed bodies and rejects malformed or deeply nested inputs before opening a transaction', async () => {
+        for (const [body, status] of [
+            [' '.repeat(16 * 1024 * 1024 + 1), 413],
+            ['{', 400],
+            ['['.repeat(5000) + ']'.repeat(5000), 400],
+        ] as const) {
+            const response = await POST(new NextRequest('http://localhost/api/plans/import', { method: 'POST', body }));
+            expect(response.status).toBe(status);
+        }
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('bounds expanded steps in legacy and versioned repeats', async () => {
+        for (const group of [{ times: 30, kind: 'repeat' }, { repeat: 30, type: 'repeat' }]) {
+            const structuredSteps = { steps: [{ ...group, steps: [{ ...group, steps: [{}] }] }] };
+            const workouts = [{ ...validBody().workouts[0], structuredSteps }];
+            expect((await POST(buildRequest(validBody({ workouts })))).status).toBe(400);
+        }
+        expect(prisma.goal.create).not.toHaveBeenCalled();
+    });
+
     it('imports multi-sport plans exceeding 500 workouts via batched createMany', async () => {
-        const workouts = Array.from({ length: 650 }, (_, i) => ({
+        const workouts = Array.from({ length: 3328 }, (_, i) => ({
             localId: `local-bulk-${i}`,
             scheduledDate: new Date(Date.UTC(2026, 5, 1 + Math.floor(i / 2))).toISOString().slice(0, 10),
             workoutType: i % 2 === 0 ? 'EASY' : 'RIDE_INTERVALS',
@@ -648,15 +669,15 @@ describe('POST /api/plans/import', () => {
             sport: i % 2 === 0 ? 'RUN' : 'BIKE',
             order: i,
         }));
-        const response = await POST(buildRequest(validBody({ sport: 'TRIATHLON', planWeeks: 52, workouts }), 'bulk-650-key'));
+        const response = await POST(buildRequest(validBody({ sport: 'TRIATHLON', planWeeks: 52, workouts }), 'bulk-3328-key'));
         expect(response.status).toBe(201);
         const json = await response.json();
-        expect(Object.keys(json.idMap)).toHaveLength(650);
-        expect(prisma.workout.createMany).toHaveBeenCalledTimes(2);
+        expect(Object.keys(json.idMap)).toHaveLength(3328);
+        expect(prisma.workout.createMany).toHaveBeenCalledTimes(7);
         expect((prisma.workout.createMany as jest.Mock).mock.calls[0][0].data).toHaveLength(500);
-        expect((prisma.workout.createMany as jest.Mock).mock.calls[1][0].data).toHaveLength(150);
+        expect((prisma.workout.createMany as jest.Mock).mock.calls[6][0].data).toHaveLength(328);
         expect(json.idMap['local-bulk-0']).toBe(insertedWorkouts()[0].id);
-        expect(json.idMap['local-bulk-649']).toBe(insertedWorkouts()[649].id);
+        expect(json.idMap['local-bulk-3327']).toBe(insertedWorkouts()[3327].id);
     });
 
     it('rejects imports exceeding MAX_PERSISTED_WORKOUTS without writing', async () => {

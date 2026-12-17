@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -176,6 +177,7 @@ export async function POST(request: NextRequest) {
         }
 
         const data = parsed.data;
+        const payloadHash = createHash('sha256').update(JSON.stringify(data)).digest('hex');
         const startDate = new Date(data.startDate);
         const activityType = data.type as ActivityType;
 
@@ -233,9 +235,12 @@ export async function POST(request: NextRequest) {
                 const receipt = await tx.mobileActivityReceipt.findUnique({
                     where: { userId_key: { userId: user.id, key } }, include: { activity: true },
                 });
-                if (receipt) return receipt.activity?.userId === user.id
-                    ? { status: 200, activity: receipt.activity, previousStartDate: undefined } as const
-                    : { status: 410 } as const;
+                if (receipt) {
+                    if (receipt.activity?.userId !== user.id) return { status: 410 } as const;
+                    // Legacy receipts predate hashes. Their original body cannot be reconstructed after edits.
+                    if (receipt.payloadHash && receipt.payloadHash !== payloadHash) return { status: 422 } as const;
+                    return { status: 200, activity: receipt.activity, previousStartDate: undefined } as const;
+                }
             }
             // Distinct keyed recordings are separate even when a runner ends a
             // short interval and immediately starts another one.
@@ -260,11 +265,14 @@ export async function POST(request: NextRequest) {
                 : null;
             const activity = promoted ?? duplicate ?? await tx.activity.create({ data: createData });
             if (key) await tx.mobileActivityReceipt.create({
-                data: { userId: user.id, key, activityId: activity.id, createdHere: !duplicate },
+                data: { userId: user.id, key, payloadHash, activityId: activity.id, createdHere: !duplicate },
             });
             return { status: duplicate ? 200 : 201, activity, previousStartDate: promoted ? duplicate?.startDate : undefined } as const;
         });
         if (result.status === 403) return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
+        if (result.status === 422) return NextResponse.json({
+            error: 'Recording key already used with different data', code: 'IDEMPOTENCY_KEY_REUSED',
+        }, { status: 422 });
         if (result.status === 410) return NextResponse.json({ error: 'Recording deleted' }, { status: 410 });
         const activity = result.activity;
         if (result.status === 200 && !result.previousStartDate) return NextResponse.json({

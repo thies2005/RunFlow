@@ -889,6 +889,23 @@ class OutboxRepairIntegrationTest {
         assertEquals(0, db.syncQueueDao().pendingCount())
     }
 
+    @Test fun `valid suggestions survive repeat matching and disappear when the activity is removed`() = runBlocking {
+        val now = System.currentTimeMillis()
+        db.goalDao().upsert(goal().copy(isActive = true))
+        val candidate = activity().copy(startDate = now, serverId = "remote")
+        db.activityDao().upsert(candidate)
+        val owner = workout("owner").copy(scheduledDate = now, suggestedActivityId = "remote")
+        db.workoutDao().upsert(workout("other").copy(scheduledDate = now))
+        db.workoutDao().upsert(owner)
+        repo.matchWorkoutsWithActivities()
+        assertEquals(candidate.id, db.workoutDao().byId(owner.id)!!.suggestedActivityId)
+        assertNull(db.workoutDao().byId("other")!!.suggestedActivityId)
+        assertEquals(0, repo.matchWorkoutsWithActivities())
+        db.activityDao().upsert(candidate.copy(startDate = 1000))
+        repo.matchWorkoutsWithActivities()
+        assertNull(db.workoutDao().byId(owner.id)!!.suggestedActivityId)
+    }
+
     @Test fun `local recording queues retryable Strava auto-upload and polls processing response`() = runBlocking {
         settings.setUploadActivitiesEnabled(true)
         settings.setStravaAutoUploadEnabled(true)
@@ -911,7 +928,14 @@ class OutboxRepairIntegrationTest {
         assertEquals(1, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_STRAVA_UPLOAD, "rec-1").size)
         assertNull(db.activityDao().byId("rec-1")!!.stravaId)
 
-        // Attempt 2: Strava upload finishes processing and returns stravaId
+        repeat(10) { index ->
+            server.enqueue(if (index % 2 == 0) MockResponse().setResponseCode(409).setBody("""{"code":"UPLOAD_IN_PROGRESS"}""")
+                else MockResponse().setResponseCode(202).setBody("""{"status":"processing","uploadId":42}"""))
+            assertTrue(manager.pushPendingNow("still processing").retryable)
+            assertEquals(firstUpload.path, server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+            assertEquals(0, db.syncQueueDao().pendingFor(SyncManager.TYPE_ACTIVITY_STRAVA_UPLOAD, "rec-1").single().retryCount)
+        }
+        // Strava eventually finishes processing and returns stravaId
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"uploaded","stravaId":"555999","uploadId":42,"usedGpx":true}"""))
         manager.pushPendingNow("retry strava upload poll")
 

@@ -435,7 +435,7 @@ class RunFlowRepository(
             val claimedActivityIds = mutableSetOf<String>()
             for (w in allGoalWorkouts) {
                 w.activityId?.let { claimedActivityIds.add(it) }
-                w.suggestedActivityId?.let { claimedActivityIds.add(it) }
+                if (w.id !in pendingIds) w.suggestedActivityId?.let { claimedActivityIds.add(it) }
             }
             val acts = activityDao.betweenStart(dayStart - 86_400_000L, dayEnd + 86_400_000L)
             for (act in acts) {
@@ -1093,14 +1093,14 @@ class RunFlowRepository(
         val pending = workoutDao.pendingBetween(windowStart, windowEnd)
         if (pending.isEmpty()) return 0
         val activities = activityDao.betweenStart(windowStart - 86_400_000L, windowEnd + 86_400_000L)
-        if (activities.isEmpty()) return 0
+        val pendingIds = pending.mapTo(mutableSetOf()) { it.id }
 
         val activeGoal = goalDao.observeActive().first()
         val allGoalWorkouts = if (activeGoal != null) workoutDao.forGoal(activeGoal.id) else emptyList()
         val claimedActivityIds = mutableSetOf<String>()
         for (w in allGoalWorkouts) {
             w.activityId?.let { claimedActivityIds.add(it) }
-            w.suggestedActivityId?.let { claimedActivityIds.add(it) }
+            if (w.id !in pendingIds) w.suggestedActivityId?.let { claimedActivityIds.add(it) }
         }
         val actsById = activities.associateBy { it.id }
         val actsByServerId = activities.filter { it.serverId != null }.associateBy { it.serverId!! }
@@ -1306,7 +1306,7 @@ class RunFlowRepository(
     suspend fun createPlanOffline(spec: PlanSpec): String = withContext(Dispatchers.IO) {
         val goalId = UUID.randomUUID().toString()
         val weeks = PlanMath.planWeeks(spec)
-        val startMonday = spec.startDate.with(java.time.DayOfWeek.MONDAY)
+        val startMonday = PlanMath.startMonday(spec)
         val goal = GoalEntity(
             id = goalId,
             name = spec.name,

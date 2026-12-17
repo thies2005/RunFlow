@@ -9,8 +9,32 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.runflow2.app.data.net.TokenCipher
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.LocalDate
 
 private val Context.intervalsCredDataStore by preferencesDataStore(name = "runflow_intervals_creds")
+
+@Serializable
+internal data class DirectConfirmation(
+    val athleteId: String,
+    val goalId: String,
+    val workoutId: String,
+    val eventId: Long,
+    val date: String,
+)
+
+internal fun decodeConfirmations(rows: Set<String>, athleteId: String, today: LocalDate) =
+    rows.mapNotNull { row ->
+        runCatching { Json.decodeFromString<DirectConfirmation>(row) }.getOrNull()
+    }.filter {
+        it.athleteId == athleteId && it.eventId > 0 && it.goalId.isNotBlank() && it.workoutId.isNotBlank() &&
+            runCatching { LocalDate.parse(it.date) >= today }.getOrDefault(false)
+    }
+
+internal fun boundedBadges(previous: Set<String>, requested: Collection<String>, confirmed: Collection<String>) =
+    ((previous - requested.toSet()) + confirmed.filter { it.isNotBlank() }).toList().takeLast(512).toSet()
 
 data class DirectIntervalsState(
     val connected: Boolean = false,
@@ -46,7 +70,10 @@ class IntervalsCredentialStore(
     private val kLastSyncStatus = stringPreferencesKey("${prefix}last_sync_status")
     private val kPushError = stringPreferencesKey("${prefix}push_error")
     private val kLastError = stringPreferencesKey("${prefix}last_error")
-    private val kPushedWorkoutIds = stringSetPreferencesKey("${prefix}pushed_workout_ids")
+    private val kDirectEvents = stringSetPreferencesKey("${prefix}direct_events")
+    private val kDirectBadges = stringSetPreferencesKey("${prefix}direct_badges")
+    private val kLegacyBadges = stringSetPreferencesKey("${prefix}pushed_workout_ids")
+    private val kPushedWorkoutIds = stringSetPreferencesKey("${prefix}proxy_badges")
 
     suspend fun state(): DirectIntervalsState {
         val prefs = context.intervalsCredDataStore.data.first()
@@ -124,7 +151,10 @@ class IntervalsCredentialStore(
         context.intervalsCredDataStore.edit { p ->
             // The "0" alias may refer to a different athlete after a key change.
             if (athleteId == "0" || p[kAthleteId] != athleteId) {
+                p.remove(kLegacyBadges)
                 p.remove(kPushedWorkoutIds)
+                p.remove(kDirectEvents)
+                p.remove(kDirectBadges)
                 p.remove(kLastAutoPushAt)
                 p.remove(kLastSyncAt)
                 p.remove(kLastSyncStatus)
@@ -180,24 +210,60 @@ class IntervalsCredentialStore(
         }
     }
 
-    suspend fun pushedWorkoutIds(): Set<String> {
-        val prefs = context.intervalsCredDataStore.data.first()
-        return prefs[kPushedWorkoutIds] ?: emptySet()
+    suspend fun pushedWorkoutIds(mode: IntervalsMode): Set<String> {
+        val key = if (mode == IntervalsMode.DIRECT) kDirectBadges else kPushedWorkoutIds
+        return context.intervalsCredDataStore.data.first()[key].orEmpty()
     }
-
-    suspend fun isWorkoutPushed(workoutId: String): Boolean =
-        workoutId in pushedWorkoutIds()
 
     suspend fun clearPushedWorkoutIds() {
-        context.intervalsCredDataStore.edit { it.remove(kPushedWorkoutIds) }
+        context.intervalsCredDataStore.edit {
+            it.remove(kLegacyBadges)
+            it.remove(kPushedWorkoutIds)
+        }
     }
 
-    suspend fun markWorkoutsPushed(workoutIds: Collection<String>) {
-        val clean = workoutIds.filter { it.isNotBlank() }
-        if (clean.isEmpty()) return
+    suspend fun updateProxyBadges(requested: Collection<String>, confirmed: Collection<String>) {
         context.intervalsCredDataStore.edit { p ->
-            val current = p[kPushedWorkoutIds] ?: emptySet()
-            p[kPushedWorkoutIds] = current + clean
+            p.remove(kLegacyBadges)
+            p[kPushedWorkoutIds] = boundedBadges(p[kPushedWorkoutIds].orEmpty(), requested, confirmed)
+            // A proxy upsert may have reused the same external ID and remote event.
+            val athleteId = p[kAthleteId] ?: return@edit
+            val known = decodeConfirmations(p[kDirectEvents].orEmpty(), athleteId, LocalDate.now())
+            val replaced = confirmed.toSet()
+            p[kDirectEvents] = known.filterNot { it.workoutId in replaced }
+                .mapTo(mutableSetOf()) { Json.encodeToString(it) }
+            p[kDirectBadges] = p[kDirectBadges].orEmpty() - replaced
+        }
+    }
+
+    // Only an acknowledged DIRECT upsert can establish ownership. Legacy badges never qualify.
+    internal suspend fun updateDirectEvents(
+        athleteId: String,
+        requested: List<String>,
+        confirmed: List<DirectConfirmation>,
+        today: LocalDate,
+    ): List<DirectConfirmation> {
+        val prefs = context.intervalsCredDataStore.edit { p ->
+            check(p[kAthleteId] == athleteId)
+            p.remove(kLegacyBadges)
+            val previous = decodeConfirmations(p[kDirectEvents].orEmpty(), athleteId, today)
+            val retained = previous.filterNot { old ->
+                confirmed.any { it.workoutId == old.workoutId || it.eventId == old.eventId }
+            }
+            p[kDirectEvents] = (retained + confirmed.filter { it.date >= today.toString() })
+                .mapTo(mutableSetOf()) { Json.encodeToString(it) }
+            p[kDirectBadges] = boundedBadges(
+                p[kDirectBadges].orEmpty().intersect(retained.map { it.workoutId }.toSet()),
+                requested, confirmed.map { it.workoutId },
+            )
+        }
+        return decodeConfirmations(prefs[kDirectEvents].orEmpty(), athleteId, today)
+    }
+
+    internal suspend fun forgetDirectEvent(event: DirectConfirmation) {
+        context.intervalsCredDataStore.edit { p ->
+            p[kDirectEvents] = p[kDirectEvents].orEmpty() - Json.encodeToString(event)
+            p[kDirectBadges] = p[kDirectBadges].orEmpty() - event.workoutId
         }
     }
 
@@ -213,7 +279,10 @@ class IntervalsCredentialStore(
             p.remove(kLastSyncStatus)
             p.remove(kLastError)
             p.remove(kPushError)
+            p.remove(kLegacyBadges)
             p.remove(kPushedWorkoutIds)
+            p.remove(kDirectEvents)
+            p.remove(kDirectBadges)
         }
     }
 }

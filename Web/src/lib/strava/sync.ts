@@ -19,7 +19,7 @@ import { StravaRateLimitError } from './rateLimit';
 import { prisma } from '@/lib/db';
 import { Prisma } from '@/generated/prisma/client';
 import { refreshStravaToken } from './oauth';
-import { fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
+import { StravaTransientFetchError, type StravaActivity, fetchStravaActivities, fetchSingleActivity, fetchActivityStreams, fetchAthleteProfile, shouldFetchActivityStreams, MAX_PER_PAGE } from './fetch';
 import { DAY_MS } from '@/lib/constants';
 import { enrichActivityMetrics, transformActivityData, type MetricsInput } from './transform';
 import { canReplaceStravaDuplicate, parseRunflowExternalId, upsertWebhookActivity, createNewActivityNotification, updateUserProfile, fetchExistingActivities, fetchDeletedStravaIds, resolveStravaGear, persistActivityLaps, validateActivityType, type WebhookActivityJob } from './persistence';
@@ -48,6 +48,15 @@ function getRangeStartTimestamp(range?: string): number | undefined {
         case '2_YEARS': return Math.floor((now - 730 * day) / 1000);
         default: return undefined;
     }
+}
+
+// Compare fields shared by list and detail responses. Detail-only fields
+// (e.g. laps and description) can be absent on an unchanged summary.
+function summaryChanged(activity: StravaActivity, previous: Partial<StravaActivity> | null) {
+    const keys = ['name', 'sport_type', 'type', 'start_date', 'distance', 'moving_time',
+        'elapsed_time', 'total_elevation_gain', 'has_heartrate', 'average_heartrate',
+        'max_heartrate', 'average_watts', 'gear_id', 'workout_type', 'description'] as const;
+    return keys.some(key => activity[key] !== undefined && activity[key] !== previous?.[key]);
 }
 
 export class StravaFitnessRebuildError extends Error {
@@ -164,6 +173,20 @@ export async function syncUserActivities(
                 : undefined;
         }
 
+        // Keep a fixed upper bound across daily pages so new uploads don't
+        // continuously push older rows out of reach. Restart after a short page.
+        const connection = { userId, provider: 'STRAVA' };
+        const history = range === 'SINCE_LAST_ACTIVITY' && after !== undefined
+            ? await prisma.syncConnection.findUnique({
+                where: { userId_provider: connection }, select: { lastSyncAt: true, lastSyncStatus: true },
+            }) : null;
+        const historyDue = range === 'SINCE_LAST_ACTIVITY' && after !== undefined &&
+            (!history?.lastSyncAt || +syncStartedAt - +history.lastSyncAt >= DAY_MS);
+        const cursor = /^history:(\d+):(\d+)$/.exec(history?.lastSyncStatus ?? '');
+        let historyPage = false;
+        let historyStatus: string | undefined;
+        let before = Math.floor(+syncStartedAt / 1000) + 1;
+
         let synced = 0;
         let skipped = 0;
         let errors = 0;
@@ -174,14 +197,28 @@ export async function syncUserActivities(
         let earliestRecoveredActivity: Date | undefined;
         let currentHrMax = user?.hrMax || null;
 
+        function beginHistory(bound: number) {
+            historyPage = true;
+            before = cursor ? Number(cursor[1]) : bound + 1;
+            page = cursor ? Number(cursor[2]) : 1;
+            previousPage = undefined;
+        }
+
         while (true) {
             assertLease();
-            const activities = await fetchStravaActivities(accessToken, page, after, Math.floor(+syncStartedAt / 1000) + 1);
+            const activities = await fetchStravaActivities(accessToken, page, historyPage ? undefined : after, before);
             assertLease();
 
             logger.info('Sync page fetched', { page, activityCount: activities.length, after });
 
-            if (activities.length === 0) {
+            if (historyPage) {
+                historyStatus = activities.length < MAX_PER_PAGE ? 'complete' : `history:${before}:${page + 1}`;
+            }
+            if (!activities.length) {
+                if (!historyPage && historyDue && after !== undefined) {
+                    beginHistory(after);
+                    continue;
+                }
                 break;
             }
 
@@ -257,7 +294,7 @@ export async function syncUserActivities(
                         });
                     }
 
-                    if (!isNew && !needsUpdate) {
+                    if (!isNew && !needsUpdate && !summaryChanged(activity, existing.rawJson)) {
                         return { status: 'skipped' as const };
                     }
 
@@ -307,6 +344,7 @@ export async function syncUserActivities(
                     const metrics = enrichActivityMetrics(metricsInput);
                     const activityData = transformActivityData(activity, metrics);
                     activityData.streams = streams ?? undefined;
+                    if (existing && activity.description === undefined) activityData.description = existing.description;
 
                     const savedId = await healthWrite(userId, assertLease, async tx => {
                         if (tx.deletedStravaActivity) {
@@ -376,6 +414,8 @@ export async function syncUserActivities(
                     }
                     if (err instanceof ConsentWithdrawnError || err instanceof LeaseExpiredError) {
                         aborted = err;
+                    } else if (err instanceof StravaTransientFetchError && !aborted) {
+                        aborted = err;
                     } else if (err instanceof StravaRateLimitError && !(aborted instanceof ConsentWithdrawnError || aborted instanceof LeaseExpiredError)) {
                         aborted = err;
                     }
@@ -398,7 +438,11 @@ export async function syncUserActivities(
                 }
             }
 
-            if (activities.length < MAX_PER_PAGE) break;
+            if (!historyPage && activities.length < MAX_PER_PAGE && historyDue && after !== undefined) {
+                beginHistory(after);
+                continue;
+            }
+            if (historyPage || activities.length < MAX_PER_PAGE) break;
             page++;
         }
 
@@ -432,9 +476,19 @@ export async function syncUserActivities(
         // Publish completion after dependent metrics are ready. Failed pages
         // retain the previous successful catch-up timestamp.
         if (errors === 0) {
-            await healthWrite(userId, assertLease, tx => tx.user.update({
-                where: { id: userId, fitnessDirtyFrom: null }, data: { lastSyncAt: syncStartedAt },
-            }));
+            await healthWrite(userId, assertLease, async tx => {
+                await tx.user.update({
+                    where: { id: userId, fitnessDirtyFrom: null }, data: { lastSyncAt: syncStartedAt },
+                });
+                if (historyStatus) {
+                    const state = { lastSyncAt: syncStartedAt, lastSyncStatus: historyStatus };
+                    await tx.syncConnection.upsert({
+                        where: { userId_provider: connection },
+                        create: { ...connection, ...state, autoPushWorkouts: false },
+                        update: state,
+                    });
+                }
+            });
         } else {
             logger.warn('Sync completed with errors; not advancing lastSyncAt', { userId, errors });
         }

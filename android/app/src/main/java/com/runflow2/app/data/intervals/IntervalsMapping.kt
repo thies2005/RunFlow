@@ -14,6 +14,11 @@ import com.runflow2.app.domain.plan.structured.StructuredStep
 import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
 import com.runflow2.app.domain.plan.structured.Target
 import com.runflow2.app.data.net.Api
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -68,11 +73,13 @@ object IntervalsMapping {
     }
 
     fun parseStartEpochMs(dto: IntervalsActivityDto, zone: ZoneId = ZoneId.systemDefault()): Long? {
-        for (raw in listOf(dto.startDate, dto.startDateUtc, dto.startDateLocal)) {
+        for ((index, raw) in listOf(dto.startDate, dto.startDateUtc, dto.startDateLocal).withIndex()) {
             if (raw.isNullOrBlank()) continue
             runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()?.let { return it }
             runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
-            runCatching { LocalDateTime.parse(raw).atZone(zone).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+            val effectiveZone = if (index < 2) ZoneId.of("UTC") else
+                dto.timezone?.let { runCatching { ZoneId.of(it.trim()) }.getOrNull() } ?: zone
+            runCatching { LocalDateTime.parse(raw).atZone(effectiveZone).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
         }
         return null
     }
@@ -272,24 +279,115 @@ object IntervalsMapping {
     private val RPE_IN_LABEL_REGEX = Regex("\\bRPE\\s+\\d", RegexOption.IGNORE_CASE)
     private val VALID_ZONE_KEY_REGEX = Regex("^Z[1-6]$")
 
-    fun resolveIntervalsEventTarget(workout: WorkoutEntity): String? {
-        val intervalsType = intervalsWorkoutType(workout)
-        val structured = workout.structuredStepsJson?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { Api.json.decodeFromString(StructuredWorkoutV2.serializer(), raw) }.getOrNull()
+    private fun JsonObject.number(key: String) =
+        (get(key) as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it > 0 }
+
+    private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+
+    private fun legacyStep(item: JsonObject, builderKind: String? = null): StructuredStep? {
+        val kind = builderKind ?: when (val type = item.text("type")?.lowercase()) {
+            "warmup", "cooldown", "steady", "recovery", "transition" -> type
+            else -> "work"
         }
-        if (structured != null && structured.steps.isNotEmpty()) {
-            return when (resolveWorkoutTargetMode(structured.steps, intervalsType)) {
-                IntervalsTargetMode.PACE -> "PACE"
-                IntervalsTargetMode.HR -> "HR"
-                IntervalsTargetMode.POWER -> "POWER"
-                IntervalsTargetMode.NOTES -> null
+        val meters = item.number("distanceMeters") ?: item.number("distanceM") ?: item.number("distance")
+        val seconds = item.number("durationSeconds") ?: item.number("durationS") ?: item.number("durationM")?.times(60)
+        val duration = when {
+            meters != null -> Duration.Distance(meters)
+            seconds != null -> Duration.Time(seconds.roundToInt().coerceAtLeast(1))
+            else -> return null
+        }
+        val pace = item.number("paceSecondsPerKm") ?: item.number("targetPace")
+        val letter = item.text("pace")?.uppercase()?.takeIf { it in setOf("E", "M", "T", "I", "R") }
+        val zone = item.number("hrZone")?.toInt()?.takeIf { it in 1..6 }
+        return StructuredStep(
+            kind = kind, label = item.text("name") ?: item.text("description"), duration = duration,
+            target = if (pace != null || letter != null) Target.Pace(min = pace, zoneLabel = letter) else null,
+            hrZone = zone,
+        )
+    }
+
+    private fun legacyNodes(items: JsonArray, depth: Int = 0): List<StepNode> {
+        if (depth > 4) return emptyList()
+        return items.mapNotNull { raw ->
+            val item = raw as? JsonObject ?: return@mapNotNull null
+            if (item.text("type") != "repeat") return@mapNotNull legacyStep(item)
+            val children = item["steps"] as? JsonArray ?: return@mapNotNull null
+            val steps = legacyNodes(children, depth + 1)
+            if (steps.isEmpty()) return@mapNotNull null
+            RepeatGroup(times = (item.number("repeat") ?: 1.0).roundToInt().coerceIn(1, 100), steps = steps)
+        }
+    }
+
+    private fun builderNodes(root: JsonObject, main: JsonArray): List<StepNode> = buildList {
+        (root["warmup"] as? JsonObject)?.let { legacyStep(it, "warmup") }?.let { add(it) }
+        for (raw in main) {
+            val item = raw as? JsonObject ?: continue
+            val work = legacyStep(item, "work") ?: continue
+            val reps = (item.number("reps") ?: 1.0).roundToInt().coerceIn(1, 100)
+            val rest = item.number("restSeconds")?.let { Duration.Time(it.roundToInt().coerceAtLeast(1)) }
+            add(RepeatGroup(times = reps, steps = listOf(work), setRest = rest))
+        }
+        (root["cooldown"] as? JsonObject)?.let { legacyStep(it, "cooldown") }?.let { add(it) }
+    }
+
+    private fun exportSteps(raw: String?): List<StepNode> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val input = Api.json.parseToJsonElement(raw)
+            val root = if (input is JsonArray) JsonObject(mapOf("steps" to input)) else input as? JsonObject
+                ?: return emptyList()
+            val main = root["main"] as? JsonArray
+            if (main != null && "steps" !in root) return builderNodes(root, main)
+            val structured = runCatching { Api.json.decodeFromJsonElement(StructuredWorkoutV2.serializer(), root) }.getOrNull()
+            if (structured != null) {
+                val leaves = collectAllSteps(structured.steps)
+                return structured.steps.takeIf { leaves.isNotEmpty() && leaves.all { step ->
+                    when (val d = step.duration) {
+                        is Duration.Time -> d.seconds > 0
+                        is Duration.Distance -> d.meters.isFinite() && d.meters > 0
+                        Duration.LapPress -> true
+                    }
+                } }.orEmpty()
             }
+            if (root.number("version") == 2.0) return emptyList()
+            legacyNodes(root["steps"] as? JsonArray ?: return emptyList())
+        }.getOrDefault(emptyList())
+    }
+
+    private fun Int?.positive() = this?.takeIf { it > 0 }
+
+    private fun scalarDuration(w: WorkoutEntity): String? =
+        w.targetDurationSec.positive()?.let { formatSeconds(it) }
+            ?: w.targetDistanceKm?.takeIf { it.isFinite() && it > 0 }?.let { formatDistanceForIntervals(it * 1000) }
+
+    private fun scalarTarget(w: WorkoutEntity, type: String): Pair<String, String>? {
+        fun range(min: Int?, max: Int?, exact: Int? = null): String? {
+            val a = min.positive() ?: max.positive() ?: exact.positive() ?: return null
+            val b = max.positive() ?: a
+            return if (a == b) "$a" else "${minOf(a, b)}-${maxOf(a, b)}"
         }
-        return when (intervalsType) {
-            "WeightTraining" -> null
-            "Ride" -> "POWER"
-            else -> "HR"
+        if (type == "Ride") {
+            w.targetFtpPercent.positive()?.let { return "POWER" to "$it%" }
+            range(w.targetPowerMinWatts, w.targetPowerMaxWatts, w.targetPowerWatts)?.let { return "POWER" to "${it}w" }
+            w.targetPowerZone?.takeIf { it in 1..7 }?.let { return "POWER" to "Z$it" }
+        } else {
+            val min = w.targetPaceMinSecPerKm?.takeIf { it.isFinite() && it > 0 }
+            val max = w.targetPaceMaxSecPerKm?.takeIf { it.isFinite() && it > 0 }
+            val pace = min ?: max ?: w.targetPaceSecPerKm.positive()?.toDouble()
+            if (pace != null) return "PACE" to formatPaceRange(pace, max ?: pace, type == "Swim")
         }
+        range(w.targetHrMinBpm, w.targetHrMaxBpm)?.let { return "HR" to "${it}bpm HR" }
+        w.targetHrZone?.takeIf { it in 1..6 }?.let { return "HR" to "Z$it HR" }
+        w.targetRpe?.takeIf { it in 1..10 }?.let { return "HR" to "Z${rpeToHrZone(it.toDouble())} HR" }
+        return null
+    }
+
+    fun resolveIntervalsEventTarget(workout: WorkoutEntity): String? {
+        val type = intervalsWorkoutType(workout)
+        if (type == "WeightTraining") return null
+        val steps = exportSteps(workout.structuredStepsJson)
+        if (steps.isNotEmpty()) return resolveWorkoutTargetMode(steps, type).name
+        return scalarDuration(workout)?.let { scalarTarget(workout, type)?.first }
     }
 
     fun buildEventPayload(
@@ -323,12 +421,10 @@ object IntervalsMapping {
         trainingPaces: TrainingPaces? = null,
     ): String {
         val intervalsType = intervalsWorkoutType(workout)
-        val structured = workout.structuredStepsJson?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { Api.json.decodeFromString(StructuredWorkoutV2.serializer(), raw) }.getOrNull()
-        }
-        if (structured != null && structured.steps.isNotEmpty()) {
+        val steps = exportSteps(workout.structuredStepsJson)
+        if (steps.isNotEmpty()) {
             return renderStepsToIntervalsText(
-                steps = structured.steps,
+                steps = steps,
                 intervalsType = intervalsType,
                 trainingPaces = trainingPaces,
                 fallbackDescription = workout.description.takeIf { it.isNotBlank() }
@@ -348,17 +444,13 @@ object IntervalsMapping {
             workout.description.takeIf { it.isNotBlank() } ?: workout.customName?.takeIf { it.isNotBlank() },
             workout.workoutType.ifBlank { "Workout" },
         ).take(80)
-        val defaultTarget = if (intervalsType == "Ride") "65%" else "Z2 HR"
-        val durSec = workout.targetDurationSec ?: 0
-        if (durSec > 0) {
-            val mins = (durSec / 60.0).roundToInt().coerceAtLeast(1)
-            return "- $label ${mins}m $defaultTarget"
-        }
-        val distKm = workout.targetDistanceKm ?: 0.0
-        if (distKm > 0.0) {
-            return "- $label ${formatDistanceForIntervals(distKm * 1000.0)} $defaultTarget"
-        }
-        return "- $label 45m $defaultTarget"
+        val duration = scalarDuration(workout)
+        val rpe = workout.targetRpe?.takeIf { it in 1..10 }
+        val cadence = workout.targetCadenceRpm.positive()?.takeIf { intervalsType == "Ride" }
+        return listOfNotNull(
+            duration?.let { "-" }, label, rpe?.let { "RPE $it" }, duration,
+            scalarTarget(workout, intervalsType)?.second, cadence?.let { "${it}rpm" },
+        ).joinToString(" ")
     }
 
     /**

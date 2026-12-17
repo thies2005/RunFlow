@@ -1,3 +1,4 @@
+import { StravaTransientFetchError } from './fetch';
 import { StravaRateLimitError } from './rateLimit';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
 import { prisma } from '@/lib/db';
@@ -59,7 +60,11 @@ async function runSyncRequest(userId: string, range: string, token: string, atte
                 logger.error('Failed to enqueue feedback after Strava sync', { userId, error: String(error) });
             }
         }
-    }, error => attempts < 7 && (error instanceof StravaFitnessRebuildError || error instanceof StravaRateLimitError));
+    }, error => {
+        if (attempts >= 7) return false;
+        if (error instanceof StravaTransientFetchError) return new Date(Date.now() + 60_000 * 2 ** attempts);
+        return error instanceof StravaFitnessRebuildError || error instanceof StravaRateLimitError;
+    });
 }
 
 // The cron worker replays requests interrupted by a restart or left with an

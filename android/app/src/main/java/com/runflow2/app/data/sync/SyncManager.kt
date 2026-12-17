@@ -704,14 +704,9 @@ class SyncManager(
                     }
                     AppLog.w(TAG, "Workout update deferred until linked activity is uploaded")
                 } catch (e: StravaUploadDeferred) {
-                    if (item.retryCount + 1 >= item.maxRetries) {
-                        AppLog.w(TAG, "Strava auto-upload for ${item.localId} gave up after ${item.retryCount + 1} tries: ${e.message}")
-                        db.syncQueueDao().markCompleted(item.id)
-                    } else {
-                        db.syncQueueDao().incrementRetry(item.id, now)
-                        retryable = true
-                        AppLog.i(TAG, "Strava auto-upload for ${item.localId} deferred: ${e.message}")
-                    }
+                    // Processing is a successful poll. Leave the failure budget for transport errors.
+                    retryable = true
+                    AppLog.i(TAG, "Strava auto-upload for ${item.localId} deferred: ${e.message}")
                 } catch (e: HttpException) {
                     if (e.code() == 401) throw e
                     failed++

@@ -220,6 +220,23 @@ describe('syncUserActivities Performance', () => {
         expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
+    it('forwards committed rows for feedback when the next page fails', async () => {
+        mockRunScan();
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, lastSyncAt: new Date() });
+        (prisma.syncConnection.findUnique as jest.Mock).mockResolvedValueOnce(null);
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([]);
+        (prisma.activity.create as jest.Mock).mockResolvedValueOnce({ id: 'committed' });
+        (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+            if (url.includes('/athlete/activities') && !url.includes('after=')) throw new TypeError('closed');
+            return { ok: true, json: async () => url.includes('/athlete/activities') ? [remoteRun] : {} };
+        });
+        const queueFeedback = jest.fn();
+        await expect(syncUserActivities('runner', 'SINCE_LAST_ACTIVITY', lease, false, queueFeedback))
+            .rejects.toBeInstanceOf(StravaTransientFetchError);
+        expect(queueFeedback).toHaveBeenCalledWith(['committed']);
+        expect(prisma.syncConnection.upsert).not.toHaveBeenCalled();
+    });
+
     it('checkpoints a full history page without fetching a second one', async () => {
         mockRunScan();
         const lastSyncAt = new Date('2026-12-10T00:00:00Z');
@@ -244,7 +261,7 @@ describe('syncUserActivities Performance', () => {
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE', lastSyncAt: new Date() });
         (prisma.syncConnection.findUnique as jest.Mock).mockResolvedValue({ lastSyncStatus: 'history:1800000000:3' });
         const row = { id: 'existing', source: 'STRAVA', stravaId: 1000n, type: 'RUN', calories: 500,
-            startDate: new Date(remoteRun.start_date), rawJson: { ...remoteRun, name: 'Old' } };
+            startDate: new Date(remoteRun.start_date), rawJson: { ...remoteRun, name: 'Old', gear_id: 'g1' } };
         (prisma.activity.findMany as jest.Mock).mockResolvedValue([]).mockResolvedValueOnce([row]);
         (prisma.activity.findUnique as jest.Mock).mockResolvedValueOnce(row);
         (prisma.activity.update as jest.Mock).mockResolvedValueOnce(row);
@@ -253,13 +270,13 @@ describe('syncUserActivities Performance', () => {
         (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
             if (!url.includes('/athlete/activities')) return { ok: true, json: async () => ({}) };
             pages.push(url);
-            return { ok: true, json: async () => url.includes('after=') ? [] : [remoteRun, { ...remoteRun, id: 1001 }] };
+            return { ok: true, json: async () => url.includes('after=') ? [] : [{ ...remoteRun, gear_id: null }, { ...remoteRun, id: 1001 }] };
         });
         await expect(syncUserActivities('runner', 'SINCE_LAST_ACTIVITY', lease)).resolves.toMatchObject({ synced: 2 });
         expect(pages).toHaveLength(2);
         expect(pages[1]).toContain('page=3&per_page=200&before=1800000000');
         expect(prisma.activity.update).toHaveBeenCalledWith(expect.objectContaining({
-            data: expect.objectContaining({ name: 'Run' }),
+            data: expect.objectContaining({ name: 'Run', gearId: null }),
         }));
         expect(prisma.syncConnection.upsert).toHaveBeenCalledWith(expect.objectContaining({
             update: { lastSyncAt: expect.any(Date), lastSyncStatus: 'complete' },

@@ -67,12 +67,27 @@ export class StravaFitnessRebuildError extends Error {
 
 export async function syncUserActivities(
     userId: string, range: string | undefined, assertLease: SyncLease, recovering = false,
+    onInterrupted?: (ids: string[]) => Promise<void>,
 ): Promise<{
     synced: number;
     skipped: number;
     errors: number;
     syncedActivityIds: string[];
 }> {
+    const syncedActivityIds: string[] = [];
+    async function pairSavedActivities() {
+        if (syncedActivityIds.length > 0) {
+            try {
+                const pairable = await prisma.activity.findMany({
+                    where: { id: { in: syncedActivityIds }, userId },
+                    select: { id: true, type: true, startDate: true, distance: true, movingTime: true },
+                });
+                await autoPairActivitiesToWorkouts(userId, pairable);
+            } catch (err) {
+                logger.warn('Auto-pair after Strava sync failed', { userId, error: err instanceof Error ? err.message : String(err) });
+            }
+        }
+    }
     const syncStartedAt = new Date();
     try {
         let user = await healthWrite(userId, assertLease, tx => tx.user.findUnique({
@@ -190,7 +205,6 @@ export async function syncUserActivities(
         let synced = 0;
         let skipped = 0;
         let errors = 0;
-        const syncedActivityIds: string[] = [];
         let page = 1;
         let previousPage: string | undefined;
         const modifiedActivities: ModifiedActivity[] = [];
@@ -392,7 +406,9 @@ export async function syncUserActivities(
                         const previous = current ?? dup;
                         const data = {
                             ...activityData, type: safeType, stravaId, source: 'STRAVA' as const,
-                            externalId: String(activity.id), ...(gearId ? { gearId } : {}),
+                            externalId: String(activity.id),
+                            // A missing summary field says nothing about gear. Only clear a previously imported assignment.
+                            ...(gearId || (activity.gear_id === null && existing?.rawJson?.gear_id) ? { gearId } : {}),
                         };
                         const saved = previous
                             ? await tx.activity.update({ where: { id: previous.id }, data })
@@ -455,17 +471,7 @@ export async function syncUserActivities(
 
         assertLease();
         if (earliestRecoveredActivity) modifiedActivities.push({ startDate: earliestRecoveredActivity });
-        if (syncedActivityIds.length > 0) {
-            try {
-                const pairable = await prisma.activity.findMany({
-                    where: { id: { in: syncedActivityIds }, userId },
-                    select: { id: true, type: true, startDate: true, distance: true, movingTime: true },
-                });
-                await autoPairActivitiesToWorkouts(userId, pairable);
-            } catch (err) {
-                logger.warn('Auto-pair after Strava sync failed', { userId, error: err instanceof Error ? err.message : String(err) });
-            }
-        }
+        await pairSavedActivities();
         try {
             await recomputeStravaFitness(userId, modifiedActivities, true, assertLease);
         } catch (error) {
@@ -494,6 +500,12 @@ export async function syncUserActivities(
         }
         return { synced, skipped, errors, syncedActivityIds };
     } catch (error) {
+        // A retry skips already committed rows. Finish their downstream work before deferring the scan.
+        if (syncedActivityIds.length && (error instanceof StravaTransientFetchError || error instanceof StravaRateLimitError)) {
+            assertLease();
+            await pairSavedActivities();
+            await onInterrupted?.(syncedActivityIds);
+        }
         logger.error('Strava activity scan failed', { userId, error: error instanceof Error ? error.message : String(error) });
         throw error;
     }

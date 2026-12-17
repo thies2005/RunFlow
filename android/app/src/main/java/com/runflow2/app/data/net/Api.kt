@@ -582,6 +582,8 @@ data class ImportPlanResponse(
 @Serializable
 data class CreatePlanRequest(
     val name: String,
+    val baselineVdot: Double? = null,
+    val baselineFtpWatts: Int? = null,
     val sport: String? = null, // RUN | TRIATHLON | NO_RACE
     val raceType: String? = null,
     val raceDate: String? = null, // YYYY-MM-DD (parses as UTC midnight server-side)
@@ -908,6 +910,9 @@ data class UpdateIntervalsSettingsRequest(
 
 @Serializable
 data class PushIntervalsRequest(
+    val goalId: String? = null,
+    val expectedPlanRevision: Int? = null,
+    val expectedWorkoutRevision: Int? = null,
     val mode: String? = null,
     val daysAhead: Int? = null,
     val workoutId: String? = null,

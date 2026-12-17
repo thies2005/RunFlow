@@ -55,6 +55,20 @@ describe('cross-source activity deduplication', () => {
         expect(shouldEnrichExisting('MANUAL', 'FIT_UPLOAD')).toBe(true);
     });
 
+    it('continues past another positive ID to the only eligible local match', async () => {
+        const fp = {
+            userId: 'runner', type: 'RUN' as const, startDate: new Date('2026-02-10T10:00:00Z'),
+            movingTime: 1500, distance: 5000,
+        };
+        const linked = { ...fp, id: 'linked', source: 'STRAVA', stravaId: 123n };
+        const local = { ...fp, id: 'local', source: 'HEALTH_CONNECT', stravaId: -456n };
+        const findMany = jest.fn().mockResolvedValue([linked, local]);
+        const tx = { activity: { findMany } } as unknown as Parameters<typeof findDuplicateActivity>[0];
+        await expect(findDuplicateActivity(tx, { ...fp, stravaId: 789n })).resolves.toEqual(local);
+        await expect(findDuplicateActivity(tx, { ...fp, stravaId: 789n }, { requireUnique: true })).resolves.toEqual(local);
+        await expect(findDuplicateActivity(tx, fp, { requireUnique: true })).resolves.toBeNull();
+    });
+
     it('returns null without querying when startDate is invalid', async () => {
         const findMany = jest.fn();
         const mockTx = { activity: { findMany } } as unknown as Parameters<typeof findDuplicateActivity>[0];

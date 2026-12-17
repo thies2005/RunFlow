@@ -8,6 +8,7 @@
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        $transaction: jest.fn(),
         goal: {
             updateMany: jest.fn(),
             create: jest.fn(),
@@ -70,6 +71,7 @@ import {
 import { PLAN_CONSTANTS } from '@/lib/plans';
 
 const mockedPrisma = prisma as unknown as {
+    $transaction: jest.Mock;
     goal: { updateMany: jest.Mock; create: jest.Mock; findUnique: jest.Mock };
     workout: { createMany: jest.Mock };
     activity: { findFirst: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock };
@@ -80,6 +82,7 @@ const FAR_FUTURE = '9999-12-31T00:00:00.000Z';
 
 function setupDbMocks() {
     jest.clearAllMocks();
+    mockedPrisma.$transaction.mockImplementation(callback => callback(mockedPrisma));
     mockedPrisma.goal.updateMany.mockResolvedValue({ count: 0 });
     mockedPrisma.goal.create.mockImplementation(({ data }: { data: { id?: string } }) =>
         Promise.resolve({ id: data.id ?? 'goal-1', ...data }));
@@ -133,6 +136,58 @@ describe('normalizePlanInput derived-weeks clamp', () => {
             'user-1',
         );
         expect(normalized.planWeeks).toBe(MAX_PLAN_WEEKS);
+    });
+});
+
+describe('createPlanWithWorkouts atomic replacement', () => {
+    beforeEach(setupDbMocks);
+
+    const input = { userId: 'user-1', name: 'New plan', raceType: null, hrMax: 185 };
+
+    it('uses the mobile wizard baseline even when the server has no activity history', async () => {
+        const raw = { name: 'Local baseline', sport: 'NO_RACE', baselineVdot: 44.5, baselineFtpWatts: 242 };
+        const plan = normalizePlanInput(PlanCreateInputSchema.parse(raw), 'user-1');
+        await createPlanWithWorkouts(plan);
+        expect(mockedPrisma.goal.create).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({ currentVdot: 44.5, ftpAtCreation: 242 }),
+        }));
+        expect(PlanCreateInputSchema.safeParse({ ...raw, baselineVdot: -1 }).success).toBe(false);
+        expect(PlanCreateInputSchema.safeParse({ ...raw, baselineFtpWatts: 5000 }).success).toBe(false);
+    });
+
+    it('does not retire the previous plan or update the profile when generation yields no workouts', async () => {
+        await expect(createPlanWithWorkouts({ ...input, runsPerWeek: 0 })).rejects.toThrow('0 workouts');
+        expect(mockedPrisma.$transaction).not.toHaveBeenCalled();
+        expect(mockedPrisma.goal.updateMany).not.toHaveBeenCalled();
+        expect(mockedPrisma.goal.create).not.toHaveBeenCalled();
+    });
+
+    it.each(['parent', 'sub-goal'])('propagates a failed %s workout write through the replacement transaction', async (batch) => {
+        const tx = {
+            user: { update: jest.fn() },
+            goal: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'new-goal' }) },
+            workout: { createMany: jest.fn() },
+        };
+        if (batch === 'sub-goal') tx.workout.createMany.mockResolvedValueOnce({ count: 1 });
+        tx.workout.createMany.mockRejectedValueOnce(new Error('workout write failed'));
+        mockedPrisma.$transaction.mockImplementationOnce(callback => callback(tx));
+
+        await expect(createPlanWithWorkouts({
+            ...input,
+            subGoals: [{ name: 'Race', raceType: 'TEN_K', raceDate: FAR_FUTURE }],
+        })).rejects.toThrow('workout write failed');
+
+        expect(mockedPrisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(tx.user.update).toHaveBeenCalledWith({ where: { id: input.userId }, data: { hrMax: 185 } });
+        expect(tx.goal.updateMany).toHaveBeenCalledWith({
+            where: { userId: input.userId, isActive: true },
+            data: { isActive: false, completedAt: expect.any(Date) },
+        });
+        expect(tx.goal.create).toHaveBeenCalledTimes(batch === 'parent' ? 1 : 2);
+        expect(tx.workout.createMany).toHaveBeenCalledTimes(batch === 'parent' ? 1 : 2);
+        expect(mockedPrisma.goal.updateMany).not.toHaveBeenCalled();
+        expect(mockedPrisma.goal.create).not.toHaveBeenCalled();
+        expect(mockedPrisma.workout.createMany).not.toHaveBeenCalled();
     });
 });
 

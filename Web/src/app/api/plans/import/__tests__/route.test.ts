@@ -71,6 +71,7 @@ jest.mock('@/lib/db', () => ({
         goal: {
             create: jest.fn(),
             findFirst: jest.fn(),
+            findUnique: jest.fn(),
             update: jest.fn(),
         },
         workout: {
@@ -172,6 +173,24 @@ describe('POST /api/plans/import', () => {
             ...data,
         }));
     });
+
+    // Capture the actual write payload to model a committed import whose
+    // response never reached the device. Further assertions cover retries only.
+    async function committedImport(key?: string) {
+        const response = await POST(buildRequest(validBody(), key));
+        expect(response.status).toBe(201);
+        const { goalId, idMap } = await response.json();
+        const { payloadHash } = (prisma.planImportRequest.create as jest.Mock).mock.calls[0][0].data;
+        const goal = {
+            ...(prisma.goal.create as jest.Mock).mock.calls[0][0].data,
+            id: goalId, importIdMap: idMap, importRequests: [{ payloadHash }],
+            workouts: (prisma.workout.create as jest.Mock).mock.calls.map(([{ data }], i) => ({
+                ...data, id: `workout-server-${i + 1}`, structuredSteps: data.structuredSteps ?? null,
+            })),
+        };
+        jest.clearAllMocks();
+        return goal;
+    }
 
     it('creates the goal + workouts verbatim and returns the id map', async () => {
         const res = await POST(buildRequest(validBody()));
@@ -339,18 +358,17 @@ describe('POST /api/plans/import', () => {
         });
     });
 
-    it('replays a retry of the same plan instead of duplicating it', async () => {
-        (prisma.goal.findFirst as jest.Mock).mockResolvedValue({
-            id: 'goal-existing',
-            importIdMap: { 'local-w1': 'workout-a', 'local-w2': 'workout-b' },
-        });
+    it('replays a keyless retry of the same plan instead of duplicating it', async () => {
+        const goal = await committedImport();
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue(goal);
 
         const res = await POST(buildRequest(validBody()));
         expect(res.status).toBe(200);
 
         const json = await res.json();
-        expect(json.goalId).toBe('goal-existing');
-        expect(json.idMap).toEqual({ 'local-w1': 'workout-a', 'local-w2': 'workout-b' });
+        expect(json.goalId).toBe(goal.id);
+        expect(json.idMap).toEqual(goal.importIdMap);
+        expect(prisma.planImportRequest.create).not.toHaveBeenCalled();
         expect(json.replayed).toBe(true);
 
         // nothing was created — the whole point of the replay
@@ -360,6 +378,7 @@ describe('POST /api/plans/import', () => {
     });
 
     it('replays when a concurrent import wins the unique-key race (P2002)', async () => {
+        const winner = await committedImport();
         // pre-check sees nothing…
         (prisma.goal.findFirst as jest.Mock).mockResolvedValueOnce(null);
         // …but the insert collides with a concurrent winner…
@@ -368,7 +387,7 @@ describe('POST /api/plans/import', () => {
         );
         // …whose row is found in the catch path.
         (prisma.goal.findFirst as jest.Mock).mockResolvedValueOnce({
-            id: 'goal-winner',
+            ...winner, id: 'goal-winner',
             importIdMap: { 'local-w1': 'workout-x', 'local-w2': 'workout-y' },
         });
 
@@ -413,7 +432,7 @@ describe('POST /api/plans/import', () => {
         expect(createBinding).toMatchObject({ userId: 'user-1', key, goalId: 'goal-server-1', payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
         (prisma.planImportRequest.findUnique as jest.Mock).mockResolvedValue({
             payloadHash: createBinding.payloadHash,
-            goal: { id: 'goal-server-1', userId: 'user-1', importIdMap: { 'local-w1': 'workout-server-1' } },
+            goal: { id: 'goal-server-1', userId: 'user-1', importRequests: [createBinding], importIdMap: { 'local-w1': 'workout-server-1' } },
         });
         const reordered = {
             workouts: body.workouts.map(workout => Object.fromEntries(Object.entries(workout).reverse())),
@@ -430,18 +449,81 @@ describe('POST /api/plans/import', () => {
     });
 
     it('binds a different explicit key to the existing legacy source-ID mapping', async () => {
-        (prisma.goal.findFirst as jest.Mock).mockResolvedValue({
-            id: 'legacy-goal', userId: 'user-1', importIdMap: { 'local-w1': 'old-w1', 'local-w2': 'old-w2' },
-        });
+        const goal = await committedImport();
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue({ ...goal, importRequests: [] });
+        (prisma.goal.findUnique as jest.Mock).mockResolvedValue(goal);
         const replay = await POST(buildRequest(validBody(), 'different-key'));
         expect(replay.status).toBe(200);
         expect(await replay.json()).toEqual({
-            goalId: 'legacy-goal', idMap: { 'local-w1': 'old-w1', 'local-w2': 'old-w2' }, replayed: true,
+            goalId: goal.id, idMap: goal.importIdMap, replayed: true,
         });
         expect(prisma.planImportRequest.create).toHaveBeenCalledWith({
-            data: { userId: 'user-1', key: 'different-key', goalId: 'legacy-goal', payloadHash: expect.any(String) },
+            data: { userId: 'user-1', key: 'different-key', goalId: goal.id, payloadHash: expect.any(String) },
         });
         expect(prisma.goal.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['original-key', 'edited-key'],
+        ['original-key', undefined],
+        [undefined, 'edited-key'],
+        [undefined, undefined],
+    ])('rejects edited workouts with unchanged IDs after a lost response (%s → %s)', async (before, after) => {
+        const goal = await committedImport(before);
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue(goal);
+        const edited = validBody();
+        edited.workouts[0].targetDuration = 3600;
+        const response = await POST(buildRequest(edited, after));
+
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ code: 'PLAN_IMPORT_CONFLICT', error: expect.any(String) });
+        expect(prisma.planImportRequest.create).not.toHaveBeenCalled();
+        expect(prisma.goal.create).not.toHaveBeenCalled();
+        expect(prisma.workout.create).not.toHaveBeenCalled();
+        expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
+    });
+
+    it('rejects a conflicting source-ID winner on the unique-key retry', async () => {
+        const winner = await committedImport('first');
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce(winner);
+        (prisma.goal.create as jest.Mock).mockRejectedValueOnce(
+            Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+        );
+
+        const response = await POST(buildRequest(validBody({ name: 'Edited' }), 'edited'));
+        expect(response.status).toBe(409);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+        expect(prisma.planImportRequest.create).not.toHaveBeenCalled();
+        expect(prisma.workout.create).not.toHaveBeenCalled();
+    });
+
+    it('replays equivalent data with a different key but rejects a renamed plan', async () => {
+        const goal = await committedImport('first');
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue(goal);
+        const reordered = Object.fromEntries(Object.entries(validBody()).reverse());
+        const response = await POST(buildRequest(reordered, 'equivalent'));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ replayed: true, idMap: goal.importIdMap });
+        expect((await POST(buildRequest(validBody({ name: 'Edited' }), 'edited'))).status).toBe(409);
+        expect(prisma.planImportRequest.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects edits to legacy imports without a saved hash', async () => {
+        const goal = await committedImport();
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue({ ...goal, importRequests: [] });
+        (prisma.goal.findUnique as jest.Mock).mockResolvedValue(goal);
+        const edited = validBody();
+        edited.workouts[1].scheduledDate = '2026-07-14';
+        expect((await POST(buildRequest(edited, 'edited'))).status).toBe(409);
+        expect(prisma.planImportRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects ambiguous historical bindings even when the explicit key matches', async () => {
+        const goal = await committedImport('original');
+        const { payloadHash } = goal.importRequests[0];
+        goal.importRequests.push({ payloadHash: 'different' });
+        (prisma.planImportRequest.findUnique as jest.Mock).mockResolvedValue({ goal, payloadHash });
+        expect((await POST(buildRequest(validBody(), 'original'))).status).toBe(409);
     });
 
     it('checks a concurrent explicit-key winner before looking up the source IDs again', async () => {
@@ -469,6 +551,29 @@ describe('POST /api/plans/import', () => {
         expect(prisma.$transaction).toHaveBeenCalledTimes(1);
         expect(createSnapshot).toHaveBeenCalledWith('goal-server-1', expect.any(String), 'plan_import', prisma);
         expect(invalidateUserDashboardCache).not.toHaveBeenCalled();
+    });
+
+    it('preserves Android race calibrations below VDOT 20 and rejects non-positive values', async () => {
+        expect((await POST(buildRequest(validBody({ currentVdot: 18.9 })))).status).toBe(201);
+        expect((prisma.goal.create as jest.Mock).mock.calls[0][0].data.currentVdot).toBe(18.9);
+        expect((await POST(buildRequest(validBody({ currentVdot: 0 })))).status).toBe(400);
+    });
+
+    it('accepts Android duration-only workouts and the zero lower bound of heart-rate zone 1', async () => {
+        const body = validBody();
+        Object.assign(body.workouts[0], { workoutType: 'STRENGTH', targetDistance: 0, targetDuration: 1800 });
+        Object.assign(body.workouts[1], { workoutType: 'RECOVERY', targetHrZone: 1, targetHrMinBpm: 0, targetHrMaxBpm: 120 });
+        expect((await POST(buildRequest(body))).status).toBe(201);
+        const calls = (prisma.workout.create as jest.Mock).mock.calls;
+        expect(calls[0][0].data).toMatchObject({ targetDistance: null, targetDuration: 1800 });
+        expect(calls[1][0].data).toMatchObject({ targetHrZone: 1, targetHrMinBpm: 0, targetHrMaxBpm: 120 });
+    });
+
+    it.each(['targetDistance', 'targetHrMinBpm'])('rejects a negative %s', async field => {
+        const body = validBody();
+        Object.assign(body.workouts[0], { [field]: -1 });
+        expect((await POST(buildRequest(body))).status).toBe(400);
+        expect(prisma.goal.create).not.toHaveBeenCalled();
     });
 
     it('preserves cycling power, cadence, RPE, TSS fields and accepts weeklyMileageGoal: 0', async () => {

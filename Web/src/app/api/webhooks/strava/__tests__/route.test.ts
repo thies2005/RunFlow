@@ -7,37 +7,22 @@ import { enqueueStravaWebhook, scheduleStravaWebhookDrain } from '@/lib/strava/w
 import { decryptToken } from '@/lib/crypto';
 
 const mockTx = {
-  account: { deleteMany: jest.fn() },
+  $executeRaw: jest.fn(),
+  account: { findFirst: jest.fn(), delete: jest.fn(), update: jest.fn() },
   stravaWebhookJob: { deleteMany: jest.fn() },
   user: { update: jest.fn(), delete: jest.fn() },
   activity: { updateMany: jest.fn(), deleteMany: jest.fn() },
+  apiRouteMetric: { deleteMany: jest.fn() },
+  errorLog: { deleteMany: jest.fn() },
+  sessionReplay: { deleteMany: jest.fn() },
 };
 
-// Mock dependencies
 jest.mock('@/lib/db', () => ({
   prisma: {
-    $transaction: jest.fn((work: unknown) => {
-      if (typeof work === 'function') return (work as (tx: typeof mockTx) => unknown)(mockTx);
-      return Promise.all(work as Promise<unknown>[]);
-    }),
-    account: {
-      findFirst: jest.fn(),
-      updateMany: jest.fn(),
-    },
-    user: {
-      delete: jest.fn(),
-      update: jest.fn(),
-    },
-    activity: {
-      findFirst: jest.fn(),
-      deleteMany: jest.fn(),
-    },
-    dailyFitness: {
-      deleteMany: jest.fn(),
-    },
-    apiRouteMetric: { deleteMany: jest.fn() },
-    errorLog: { deleteMany: jest.fn() },
-    sessionReplay: { deleteMany: jest.fn() },
+    $transaction: jest.fn(work => work(mockTx)),
+    account: { findFirst: jest.fn() },
+    activity: { findFirst: jest.fn() },
+    dailyFitness: { deleteMany: jest.fn() },
   },
 }));
 
@@ -199,116 +184,157 @@ describe('Strava Webhook Route', () => {
       expect(scheduleStravaWebhookDrain).not.toHaveBeenCalled();
     });
 
-    it('ignores forged deauthorization webhook if Strava confirms token is still active', async () => {
-      process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
-      jest.mocked(prisma.account.findFirst).mockResolvedValue({
-        userId: 'user-1',
-        access_token: 'enc-token',
-        user: { id: 'user-1', passwordHash: 'hashed', stravaAccessToken: 'enc-token' },
-      } as never);
-      jest.mocked(global.fetch as jest.Mock).mockResolvedValueOnce({ status: 200, ok: true });
+    describe('deauthorization', () => {
+      const account = {
+        access_token: 'expired-access', refresh_token: 'valid-refresh', expires_at: 1234,
+        user: { stravaId: '200', stravaAccessToken: 'access-copy', stravaRefreshToken: 'refresh-copy', stravaTokenExpiry: null },
+      };
+      const rejected = { errors: [{ resource: 'RefreshToken', field: 'refresh_token', code: 'invalid' }] };
+      const rotated = { access_token: 'new-a', refresh_token: 'new-r', expires_at: 2000000000 };
 
-      const req = new NextRequest('http://localhost/api/webhooks/strava', {
-        method: 'POST',
-        body: JSON.stringify({
-          object_type: 'athlete',
-          owner_id: 200,
-          subscription_id: 98765,
-          updates: { authorized: 'false' },
-        }),
+      beforeEach(() => {
+        process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
+        jest.mocked(decryptToken).mockImplementation(value => 'dec:' + value);
+        jest.mocked(prisma.account.findFirst).mockResolvedValue({ id: 'link', userId: 'user-1' } as never);
+        mockTx.account.findFirst.mockReset().mockResolvedValue(account);
       });
 
-      const res = await POST(req);
-      expect(res.status).toBe(200);
-      expect(decryptToken).toHaveBeenCalledWith('enc-token');
-      expect(mockTx.account.deleteMany).not.toHaveBeenCalled();
-      expect(mockTx.activity.deleteMany).not.toHaveBeenCalled();
-    });
+      function deauthorize() {
+        return POST(requestActivityUpdate('', {}, {
+          object_type: 'athlete', subscription_id: 98765, updates: { authorized: 'false' },
+        }));
+      }
 
-    it('purges Strava-sourced activities and webhook jobs for email users on confirmed deauthorization', async () => {
-      process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
-      jest.mocked(prisma.account.findFirst).mockResolvedValue({
-        userId: 'user-1',
-        access_token: 'enc-token',
-        user: { id: 'user-1', passwordHash: 'hashed', stravaAccessToken: 'enc-token' },
-      } as never);
-      jest.mocked(global.fetch as jest.Mock).mockResolvedValueOnce({ status: 401, ok: false });
+      function refresh(status: number, body: unknown) {
+        jest.mocked(global.fetch)
+          .mockResolvedValueOnce(new Response(null, { status: 401 }))
+          .mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+      }
 
-      const req = new NextRequest('http://localhost/api/webhooks/strava', {
-        method: 'POST',
-        body: JSON.stringify({
-          object_type: 'athlete',
-          owner_id: 200,
-          subscription_id: 98765,
-          updates: { authorized: 'false' },
-        }),
+      function expectNoWrites() {
+        expect(mockTx.account.delete).not.toHaveBeenCalled();
+        expect(mockTx.account.update).not.toHaveBeenCalled();
+        expect(mockTx.user.delete).not.toHaveBeenCalled();
+        expect(mockTx.user.update).not.toHaveBeenCalled();
+        expect(mockTx.activity.deleteMany).not.toHaveBeenCalled();
+        expect(mockTx.stravaWebhookJob.deleteMany).not.toHaveBeenCalled();
+        expect(mockTx.apiRouteMetric.deleteMany).not.toHaveBeenCalled();
+      }
+
+      it('reads credentials under the refresh lock and ignores an active token', async () => {
+        jest.mocked(global.fetch).mockResolvedValueOnce(new Response());
+        expect((await deauthorize()).status).toBe(200);
+        expect(mockTx.$executeRaw).toHaveBeenCalledWith(expect.anything(), JSON.stringify(['strava-refresh', 'user-1']));
+        expect(mockTx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mockTx.account.findFirst.mock.invocationCallOrder[0]);
+        expect(decryptToken).toHaveBeenCalledWith('expired-access');
+        expectNoWrites();
       });
 
-      const res = await POST(req);
-      expect(res.status).toBe(200);
-      expect(mockTx.account.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', provider: 'strava' } });
-      expect(mockTx.stravaWebhookJob.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
-      expect(mockTx.activity.deleteMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1', source: 'STRAVA', stravaId: { gt: BigInt(0) } },
-      });
-    });
-
-    it('does not purge data when 6-hour access token is expired but refresh_token still succeeds', async () => {
-      process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
-      jest.mocked(prisma.account.findFirst).mockResolvedValue({
-        userId: 'user-1',
-        access_token: 'expired-access',
-        refresh_token: 'valid-refresh',
-        user: { id: 'user-1', passwordHash: 'hashed', stravaAccessToken: 'expired-access', stravaRefreshToken: 'valid-refresh' },
-      } as never);
-      jest.mocked(global.fetch as jest.Mock)
-        .mockResolvedValueOnce({ status: 401, ok: false })
-        .mockResolvedValueOnce({ status: 200, ok: true });
-
-      const req = new NextRequest('http://localhost/api/webhooks/strava', {
-        method: 'POST',
-        body: JSON.stringify({
-          object_type: 'athlete',
-          owner_id: 200,
-          subscription_id: 98765,
-          updates: { authorized: 'false' },
-        }),
+      it.each([
+        [400, {}],
+        [401, { message: 'Authorization Error' }],
+        [401, { error: 'invalid_client' }],
+        [400, { errors: [{ resource: 'Application', field: 'client_id', code: 'invalid' }] }],
+        [400, { errors: [...rejected.errors, { field: 'client_secret', code: 'invalid' }] }],
+        [500, rejected],
+        [200, { access_token: 'incomplete' }],
+      ] as const)('leaves data intact for ambiguous response %i %p', async (status, body) => {
+        refresh(status, body);
+        expect((await deauthorize()).status).toBe(503);
+        expectNoWrites();
       });
 
-      const res = await POST(req);
-      expect(res.status).toBe(200);
-      expect(mockTx.account.deleteMany).not.toHaveBeenCalled();
-      expect(mockTx.activity.deleteMany).not.toHaveBeenCalled();
-    });
-
-    it('persists rotated Strava tokens when the refresh grant used for verification succeeds', async () => {
-      process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID = '98765';
-      jest.mocked(prisma.account.findFirst).mockResolvedValue({
-        userId: 'user-1',
-        access_token: 'expired-access',
-        refresh_token: 'valid-refresh',
-        user: { id: 'user-1', passwordHash: 'hashed', stravaAccessToken: 'expired-access', stravaRefreshToken: 'valid-refresh' },
-      } as never);
-      jest.mocked(global.fetch as jest.Mock)
-        .mockResolvedValueOnce({ status: 401, ok: false })
-        .mockResolvedValueOnce({
-          status: 200,
-          ok: true,
-          json: async () => ({ access_token: 'new-a', refresh_token: 'new-r', expires_at: 2000000000 }),
+      it.each(['expired-access', 'valid-refresh'])('fails closed on decryption failure for %s', async corrupt => {
+        jest.mocked(decryptToken).mockImplementation(value => {
+          if (value === corrupt) throw new Error('Bad ciphertext');
+          return 'dec:' + value;
         });
-
-      const req = new NextRequest('http://localhost/api/webhooks/strava', {
-        method: 'POST',
-        body: JSON.stringify({
-          object_type: 'athlete', owner_id: 200, subscription_id: 98765, updates: { authorized: 'false' },
-        }),
+        refresh(400, rejected);
+        expect((await deauthorize()).status).toBe(503);
+        expect(global.fetch).toHaveBeenCalledTimes(corrupt === 'expired-access' ? 0 : 1);
+        expectNoWrites();
       });
-      const res = await POST(req);
-      expect(res.status).toBe(200);
-      expect(prisma.account.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ access_token: 'enc:new-a', refresh_token: 'enc:new-r' }),
-      }));
-      expect(mockTx.account.deleteMany).not.toHaveBeenCalled();
+
+      it.each(['refresh token', 'STRAVA_CLIENT_ID', 'STRAVA_CLIENT_SECRET'])('cannot verify without %s', async missing => {
+        if (missing === 'refresh token') {
+          mockTx.account.findFirst.mockResolvedValueOnce({
+            ...account, refresh_token: null, user: { ...account.user, stravaRefreshToken: null },
+          });
+        } else {
+          delete process.env[missing];
+        }
+        refresh(401, rejected);
+        expect((await deauthorize()).status).toBe(503);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expectNoWrites();
+      });
+
+      it('ignores a link that disappeared while waiting for the lock', async () => {
+        mockTx.account.findFirst.mockResolvedValueOnce(null);
+        expect((await deauthorize()).status).toBe(200);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expectNoWrites();
+      });
+
+      it.each([[400, rejected], [200, rotated]] as const)('ignores stale verification after relink for %i', async (status, body) => {
+        mockTx.account.findFirst.mockResolvedValueOnce(account).mockResolvedValueOnce(null);
+        refresh(status, body);
+        expect((await deauthorize()).status).toBe(200);
+        expect(mockTx.account.findFirst).toHaveBeenLastCalledWith({
+          where: {
+            ...account, id: 'link', provider: 'strava', providerAccountId: '200', userId: 'user-1',
+            user: expect.objectContaining(account.user),
+          },
+          select: { user: { select: { passwordHash: true } } },
+        });
+        expectNoWrites();
+      });
+
+      it('preserves the user if a password was set during verification', async () => {
+        mockTx.account.findFirst.mockResolvedValueOnce(account).mockResolvedValueOnce({ user: { passwordHash: 'hashed' } });
+        refresh(400, rejected);
+        expect((await deauthorize()).status).toBe(200);
+        expect(mockTx.user.delete).not.toHaveBeenCalled();
+        expect(mockTx.account.delete).toHaveBeenCalledWith({ where: { id: 'link' } });
+        expect(mockTx.stravaWebhookJob.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+        expect(mockTx.activity.deleteMany).toHaveBeenCalledWith({
+          where: { userId: 'user-1', source: 'STRAVA', stravaId: { gt: BigInt(0) } },
+        });
+      });
+
+      it('removes a Strava-only user and telemetry on explicit revocation', async () => {
+        mockTx.account.findFirst.mockResolvedValueOnce(account).mockResolvedValueOnce({ user: { passwordHash: null } });
+        refresh(401, rejected);
+        expect((await deauthorize()).status).toBe(200);
+        expect(mockTx.user.delete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
+        for (const model of [mockTx.apiRouteMetric, mockTx.sessionReplay, mockTx.errorLog]) {
+          expect(model.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+        }
+      });
+
+      it('persists both encrypted copies of a rotated pair in one transaction', async () => {
+        refresh(200, rotated);
+        expect((await deauthorize()).status).toBe(200);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(mockTx.account.update).toHaveBeenCalledWith({
+          where: { id: 'link' },
+          data: { access_token: 'enc:new-a', refresh_token: 'enc:new-r', expires_at: rotated.expires_at },
+        });
+        expect(mockTx.user.update).toHaveBeenCalledWith({
+          where: { id: 'user-1' },
+          data: { stravaAccessToken: 'enc:new-a', stravaRefreshToken: 'enc:new-r', stravaTokenExpiry: new Date(rotated.expires_at * 1000) },
+        });
+        expect(mockTx.user.delete).not.toHaveBeenCalled();
+        expect(mockTx.account.delete).not.toHaveBeenCalled();
+      });
+
+      it('propagates rotation write failures so the transaction rolls back', async () => {
+        refresh(200, rotated);
+        mockTx.user.update.mockRejectedValueOnce(new Error('Write failed'));
+        expect((await deauthorize()).status).toBe(500);
+        expect(mockTx.account.update).toHaveBeenCalledTimes(1);
+        expect(mockTx.user.delete).not.toHaveBeenCalled();
+      });
     });
   });
 });

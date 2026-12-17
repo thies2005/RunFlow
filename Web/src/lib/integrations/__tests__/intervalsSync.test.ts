@@ -2,6 +2,12 @@
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        $transaction: jest.fn(work => work(prisma)),
+        $executeRaw: jest.fn(),
+        activity: {
+            findUnique: jest.fn(), findMany: jest.fn(async () => []),
+            create: jest.fn(async ({ data }) => ({ ...data, id: 'imported' })),
+        },
         syncConnection: {
             findUnique: jest.fn(),
             findMany: jest.fn(),
@@ -10,6 +16,7 @@ jest.mock('@/lib/db', () => ({
         user: {
             findUnique: jest.fn(),
         },
+        goal: { findFirst: jest.fn(async () => null) },
         workout: {
             findMany: jest.fn(),
             findFirst: jest.fn(),
@@ -28,10 +35,17 @@ jest.mock('@/lib/ai/safeFetch', () => ({
     safeFetch: jest.fn(),
 }));
 
+jest.mock('@/lib/plans/autoPair', () => ({ autoPairActivitiesToWorkouts: jest.fn(async () => ({ pairedCount: 1 })) }));
+jest.mock('@/lib/metrics/fitnessCache', () => ({ updateFitnessCache: jest.fn(async () => {}) }));
+jest.mock('@/lib/redis', () => ({ invalidateUserDashboardCache: jest.fn(async () => {}) }));
+
+import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
+import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { prisma } from '@/lib/db';
 import { safeFetch } from '@/lib/ai/safeFetch';
 import {
     buildIntervalsEventPayload,
+    syncIntervalsForUser,
     ensureIntervalsRunPaceSettings,
     pushUpcomingWorkoutsToIntervals,
     pushWorkoutToIntervals,
@@ -49,6 +63,57 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockUser.findUnique.mockResolvedValue({ trainingTimezone: 'Europe/Bucharest' } as never);
+    });
+
+    it('checks the mobile revisions before pushing a stale workout or another active goal', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({ id: 'c', externalAthleteId: 'i1', encryptedApiKey: 'key' } as never);
+        mockWorkout.findFirst.mockResolvedValueOnce(null);
+        await expect(pushWorkoutToIntervals('u', 'w', 3)).rejects.toThrow('schedule changed');
+        expect(mockWorkout.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+            where: expect.objectContaining({ id: 'w', revision: 3, goal: { userId: 'u', deletedAt: null } }),
+        }));
+        mockWorkout.findMany.mockResolvedValueOnce([]);
+        await expect(pushUpcomingWorkoutsToIntervals('u', 14, { goalId: 'g', expectedPlanRevision: 7 }))
+            .rejects.toThrow('schedule changed');
+        expect(mockWorkout.findMany).toHaveBeenCalledWith(expect.objectContaining({
+            where: expect.objectContaining({ goal: { id: 'g', planRevision: 7, userId: 'u', isActive: true, deletedAt: null } }),
+        }));
+        expect(mockSafeFetch).not.toHaveBeenCalled();
+    });
+
+    it('finalizes imported activities even when the wellness request throws', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({ id: 'c', externalAthleteId: 'i1', encryptedApiKey: 'key', autoPullActivities: true } as never);
+        mockSyncConnection.update.mockResolvedValue({} as never);
+        mockSafeFetch.mockResolvedValueOnce(Response.json([{
+            id: 'i99', type: 'Run', start_date: '2026-12-10T07:00:00Z', moving_time: 3000, distance: 10000,
+        }])).mockRejectedValueOnce(new Error('timeout'));
+        await expect(syncIntervalsForUser('u')).rejects.toThrow('timeout');
+        expect(autoPairActivitiesToWorkouts).toHaveBeenCalledWith('u', [expect.objectContaining({ id: 'imported' })]);
+        expect(updateFitnessCache).toHaveBeenCalledTimes(1);
+    });
+
+    it('recovers older Android repeat and pace defaults before proxy export', () => {
+        const payload = buildIntervalsEventPayload({
+            id: 'w1', description: 'Repeats', workoutType: 'INTERVALS', sport: 'RUN', scheduledDate: new Date(),
+            scheduledDateLocal: null, targetDuration: null,
+            structuredSteps: { steps: [{ times: 3, steps: [
+                { kind: 'work', label: 'Rep', duration: { type: 'distance', meters: 400 }, target: { type: 'pace', zoneLabel: 'R' } },
+            ] }] },
+        });
+        expect(payload.target).toBe('PACE');
+        expect(payload.description.match(/400mtr Z6 Pace/g)).toHaveLength(3);
+    });
+
+    it('keeps a zone-only anaerobic ride in power mode', () => {
+        const payload = buildIntervalsEventPayload({
+            id: 'w2', description: 'Ride', workoutType: 'RIDE', sport: 'BIKE', scheduledDate: new Date(),
+            scheduledDateLocal: null, targetDuration: null,
+            structuredSteps: { version: 2, source: 'builder', steps: [
+                { kind: 'work', duration: { type: 'time', seconds: 120 }, target: { type: 'power', zoneLabel: 'Anaerobic' } },
+            ] },
+        });
+        expect(payload.target).toBe('POWER');
+        expect(payload.description).toContain('2m Z6');
     });
 
     it('builds a Ride event payload with %FTP description and runflow external_id', () => {

@@ -310,6 +310,20 @@ export function normalizeRawV2TargetBounds(input: Record<string, unknown>): Reco
     };
 }
 
+// Older Android engine rows omitted Kotlin defaults. Restore only that shape,
+// then run the same validation and expansion limits as an explicit v2 workout.
+function restoreEngineDefaults(node: unknown, depth = 0): unknown {
+    if (!node || typeof node !== 'object' || depth > 3) return node;
+    if ('times' in node && 'steps' in node && Array.isArray(node.steps)) {
+        return { kind: 'repeat', ...node, steps: node.steps.map(child => restoreEngineDefaults(child, depth + 1)) };
+    }
+    if ('target' in node && node.target && typeof node.target === 'object' &&
+        'type' in node.target && node.target.type === 'pace') {
+        return { ...node, target: { unit: 'sec_per_km', ...node.target } };
+    }
+    return node;
+}
+
 export function parseStructuredWorkout(
     input: unknown,
     workoutTypeOrSport?: string | null,
@@ -321,6 +335,12 @@ export function parseStructuredWorkout(
     }
 
     const resolvedSport = resolveWorkoutSport(workoutTypeOrSport, workoutTypeOrSport);
+
+    if (!('version' in input) && !('source' in input) && 'steps' in input && Array.isArray(input.steps)) {
+        const candidate = { ...input, version: 2, source: 'engine', steps: input.steps.map(step => restoreEngineDefaults(step)) };
+        const parsed = structuredWorkoutV2Schema.safeParse(normalizeRawV2TargetBounds(candidate));
+        if (parsed.success) return parsed.data;
+    }
 
     // Shape 1: Canonical v2 (version === 2)
     if (typeof input === 'object' && input !== null && 'version' in input && (input as { version: unknown }).version === 2) {

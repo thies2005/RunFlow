@@ -74,6 +74,10 @@ const mockUserUpdate = jest.fn();
 const mockMobileRefreshCreate = jest.fn();
 const mockMobileRefreshFindUnique = jest.fn();
 const mockMobileRefreshUpdateMany = jest.fn();
+const mockRotation = {
+    $executeRaw: jest.fn(),
+    mobileRefreshToken: { updateMany: jest.fn(), create: jest.fn() },
+};
 
 jest.mock('@/lib/db', () => ({
     prisma: {
@@ -86,7 +90,8 @@ jest.mock('@/lib/db', () => ({
             findUnique: (...args: unknown[]) => mockMobileRefreshFindUnique(...args),
             updateMany: (...args: unknown[]) => mockMobileRefreshUpdateMany(...args),
         },
-        $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+        $transaction: jest.fn((ops: Promise<unknown>[] | ((tx: typeof mockRotation) => unknown)) =>
+            typeof ops === 'function' ? ops(mockRotation) : Promise.all(ops)),
     },
 }));
 
@@ -133,8 +138,8 @@ describe('RF-19 & HN-4 Mobile Refresh Token Rotation, Replay Revocation, & JWT H
             consumedAt: null,
             revokedAt: null,
         });
-        mockMobileRefreshUpdateMany.mockResolvedValue({ count: 1 });
-        mockMobileRefreshCreate.mockResolvedValue({ id: 'mrt-2' });
+        mockRotation.mobileRefreshToken.updateMany.mockResolvedValue({ count: 1 });
+        mockRotation.mobileRefreshToken.create.mockResolvedValue({ id: 'mrt-2' });
 
         const req = new NextRequest('http://localhost/api/mobile/v1/auth/refresh', {
             method: 'POST',
@@ -146,19 +151,23 @@ describe('RF-19 & HN-4 Mobile Refresh Token Rotation, Replay Revocation, & JWT H
         expect(body.refreshToken).toBeDefined();
         expect(body.refreshToken).not.toBe(initial.refreshToken);
 
-        expect(mockMobileRefreshUpdateMany).toHaveBeenCalledWith(
+        expect(mockRotation.$executeRaw).toHaveBeenCalledWith(expect.anything(), JSON.stringify(['mobile-refresh', 'fam-1']));
+        expect(mockRotation.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+            mockRotation.mobileRefreshToken.updateMany.mock.invocationCallOrder[0]
+        );
+        expect(mockRotation.mobileRefreshToken.updateMany).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: expect.objectContaining({ id: 'mrt-1', consumedAt: null, revokedAt: null }),
             })
         );
-        expect(mockMobileRefreshCreate).toHaveBeenLastCalledWith(
+        expect(mockRotation.mobileRefreshToken.create).toHaveBeenCalledWith(
             expect.objectContaining({
                 data: expect.objectContaining({ familyId: 'fam-1', userId: 'user-1' }),
             })
         );
     });
 
-    it('revokes entire token family when an already-consumed refresh token is replayed', async () => {
+    it.each([null, new Date()])('revokes the family if the atomic claim loses, even with a stale read (%s)', async consumedAt => {
         mockMobileRefreshCreate.mockResolvedValue({ id: 'mrt-1' });
         const initial = await generateTokenPair('user-1', 0);
 
@@ -169,10 +178,10 @@ describe('RF-19 & HN-4 Mobile Refresh Token Rotation, Replay Revocation, & JWT H
             familyId: 'fam-compromised',
             userId: 'user-1',
             expiresAt: new Date(Date.now() + 86400_000),
-            consumedAt: new Date(Date.now() - 5000),
+            consumedAt,
             revokedAt: null,
         });
-        mockMobileRefreshUpdateMany.mockResolvedValue({ count: 2 });
+        mockRotation.mobileRefreshToken.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 2 });
 
         const req = new NextRequest('http://localhost/api/mobile/v1/auth/refresh', {
             method: 'POST',
@@ -180,7 +189,9 @@ describe('RF-19 & HN-4 Mobile Refresh Token Rotation, Replay Revocation, & JWT H
         });
         const res = await refreshPost(req);
         expect(res.status).toBe(401);
-        expect(mockMobileRefreshUpdateMany).toHaveBeenCalledWith(
+        expect(mockRotation.$executeRaw).toHaveBeenCalledWith(expect.anything(), JSON.stringify(['mobile-refresh', 'fam-compromised']));
+        expect(mockRotation.mobileRefreshToken.create).not.toHaveBeenCalled();
+        expect(mockRotation.mobileRefreshToken.updateMany).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: { familyId: 'fam-compromised', revokedAt: null },
             })

@@ -233,24 +233,41 @@ export async function POST(request: NextRequest) {
                 const receipt = await tx.mobileActivityReceipt.findUnique({
                     where: { userId_key: { userId: user.id, key } }, include: { activity: true },
                 });
-                if (receipt) return receipt.activity
-                    ? { status: 200, activity: receipt.activity } as const
+                if (receipt) return receipt.activity?.userId === user.id
+                    ? { status: 200, activity: receipt.activity, previousStartDate: undefined } as const
                     : { status: 410 } as const;
             }
             // Distinct keyed recordings are separate even when a runner ends a
             // short interval and immediately starts another one.
-            const match = await findDuplicateActivity(tx, createData, { excludeMobileCreates: !!key, requireUnique: true });
+            const match = await findDuplicateActivity(tx, createData, {
+                excludeMobileCreates: !!key,
+                excludeClaimedRecordings: !!key && data.source === 'RUNFLOW',
+                requireUnique: true,
+            });
             const duplicate = match && await tx.activity.findFirst({ where: { id: match.id, userId: user.id } });
-            const activity = duplicate ?? await tx.activity.create({ data: createData });
+            // A keyed phone recording is an original. Keep the remote link, but
+            // let a subsequent Strava deletion detach it instead of deleting it.
+            const promoted = key && data.source === 'RUNFLOW' && duplicate?.source === 'STRAVA' &&
+                duplicate.stravaId !== null && duplicate.stravaId > 0n
+                ? await tx.activity.update({
+                    where: { id: duplicate.id, userId: user.id, source: 'STRAVA', stravaId: duplicate.stravaId },
+                    data: {
+                        ...createData, stravaId: duplicate.stravaId, externalId: null,
+                        description: createData.description ?? duplicate.description,
+                        trainingType: createData.trainingType ?? duplicate.trainingType,
+                    },
+                })
+                : null;
+            const activity = promoted ?? duplicate ?? await tx.activity.create({ data: createData });
             if (key) await tx.mobileActivityReceipt.create({
                 data: { userId: user.id, key, activityId: activity.id, createdHere: !duplicate },
             });
-            return { status: duplicate ? 200 : 201, activity } as const;
+            return { status: duplicate ? 200 : 201, activity, previousStartDate: promoted ? duplicate?.startDate : undefined } as const;
         });
         if (result.status === 403) return NextResponse.json({ error: HEALTH_DATA_WITHDRAWN_MESSAGE }, { status: 403 });
         if (result.status === 410) return NextResponse.json({ error: 'Recording deleted' }, { status: 410 });
         const activity = result.activity;
-        if (result.status === 200) return NextResponse.json({
+        if (result.status === 200 && !result.previousStartDate) return NextResponse.json({
             activity: { ...activity, stravaId: activity.stravaId?.toString() ?? null, startDate: activity.startDate.toISOString() },
             duplicate: true,
         });
@@ -329,7 +346,7 @@ export async function POST(request: NextRequest) {
                 const metrics = enrichActivityMetrics(metricsInput);
 
                 await prisma.activity.update({
-                    where: { id: activity.id },
+                    where: { id: activity.id, userId: user.id, source: activity.source },
                     data: {
                         trimp: metrics.trimp,
                         runningTss: metrics.runningTss,
@@ -374,7 +391,9 @@ export async function POST(request: NextRequest) {
         // Refresh the DailyFitness cache so CTL/ATL/TSB reflect the uploaded
         // activity (after enrichment so stored trimp/runningTss are preferred).
         try {
-            await updateFitnessCache(user.id, [{ startDate: activity.startDate }]);
+            const from = result.previousStartDate && result.previousStartDate < activity.startDate
+                ? result.previousStartDate : activity.startDate;
+            await updateFitnessCache(user.id, [{ startDate: from }]);
         } catch {
             // cache refresh is best-effort; the upload itself already succeeded
         }
@@ -385,7 +404,7 @@ export async function POST(request: NextRequest) {
             ? { ...enriched, stravaId: (enriched.stravaId?.toString() ?? null), startDate: enriched.startDate.toISOString() }
             : { ...activity, stravaId: (activity.stravaId?.toString() ?? null), startDate: activity.startDate.toISOString() };
 
-        return NextResponse.json({ activity: serialized }, { status: 201 });
+        return NextResponse.json({ activity: serialized, ...(result.status === 200 && { duplicate: true }) }, { status: result.status });
 
     } catch (error) {
         return handleApiError(error, { path: '/api/mobile/v1/activities' });

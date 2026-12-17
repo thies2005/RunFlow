@@ -316,6 +316,14 @@ export async function syncUserActivities(
                             });
                             if (tombstoned) return null;
                         }
+                        // The page snapshot predates the stream fetch. A file or phone
+                        // upload may have taken ownership before we acquired the lock.
+                        const stravaId = BigInt(activity.id);
+                        const current = existing ? await tx.activity.findUnique({
+                            where: { id: existing.id, userId, source: 'STRAVA', stravaId },
+                            select: { id: true, startDate: true },
+                        }) : null;
+                        if (existing && !current) return null;
                         const runflowId = isNew ? parseRunflowExternalId(activity.external_id) : null;
                         if (runflowId) {
                             const runflowMatch = await tx.activity.findFirst({
@@ -339,19 +347,20 @@ export async function syncUserActivities(
                         const gearId = await resolveStravaGear(userId, activity, tx);
                         const safeType = validateActivityType(activityData.type);
                         const dup = isNew ? await findDuplicateActivity(tx, {
-                            userId, type: safeType, startDate: activityData.startDate,
+                            userId, stravaId, type: safeType, startDate: activityData.startDate,
                             movingTime: activityData.movingTime, distance: activityData.distance,
-                        }) : existing;
-                        if (isNew && dup && !canReplaceStravaDuplicate(dup)) return null;
+                        }) : null;
+                        if (dup && !canReplaceStravaDuplicate(dup)) return null;
+                        const previous = current ?? dup;
                         const data = {
-                            ...activityData, type: safeType, stravaId: BigInt(activity.id), source: 'STRAVA' as const,
+                            ...activityData, type: safeType, stravaId, source: 'STRAVA' as const,
                             externalId: String(activity.id), ...(gearId ? { gearId } : {}),
                         };
-                        const saved = dup
-                            ? await tx.activity.update({ where: { id: dup.id }, data })
+                        const saved = previous
+                            ? await tx.activity.update({ where: { id: previous.id }, data })
                             : await tx.activity.create({ data: { ...data, userId } });
                         await persistActivityLaps(saved.id, activity.laps, activityData.startDate, tx);
-                        const from = new Date(Math.min(+activityData.startDate, +(dup?.startDate ?? activityData.startDate)));
+                        const from = new Date(Math.min(+activityData.startDate, +(previous?.startDate ?? activityData.startDate)));
                         await markFitnessDirty(tx, userId, from);
                         await saveEstimatedFtp(tx, userId, user, streams, activity);
                         return saved.id;

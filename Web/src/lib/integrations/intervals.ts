@@ -283,7 +283,16 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
             }
         }
 
-        let wellnessFailure: Error | undefined;
+        // A retry skips already imported IDs. Finalize them before the independent wellness request.
+        const pairRes = pairable.length > 0
+            ? await autoPairActivitiesToWorkouts(userId, pairable).catch(() => ({ pairedCount: 0, pairs: [] }))
+            : { pairedCount: 0, pairs: [] };
+
+        if (pairable.length > 0) {
+            await updateFitnessCache(userId, pairable.map((a) => ({ startDate: a.startDate }))).catch(() => {});
+            await invalidateUserDashboardCache(userId).catch(() => {});
+        }
+
         // 2. Pull wellness (only if health data consent is not withdrawn)
         if (!(await healthDataConsentWithdrawn(userId))) {
             const wellUrl = `${INTERVALS_BASE}/api/v1/athlete/${athleteId}/wellness?oldest=${oldest}&newest=${newest}`;
@@ -294,7 +303,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
             });
             if (!wellRes.ok) {
                 await wellRes.body?.cancel().catch(() => {});
-                wellnessFailure = new Error(`Intervals.icu wellness fetch failed (HTTP ${wellRes.status}).`);
+                throw new Error(`Intervals.icu wellness fetch failed (HTTP ${wellRes.status}).`);
             } else {
                 const wellList = await wellRes.json();
                 if (Array.isArray(wellList)) {
@@ -446,19 +455,7 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
             }
         }
 
-        const pairRes = pairable.length > 0
-            ? await autoPairActivitiesToWorkouts(userId, pairable).catch(() => ({ pairedCount: 0, pairs: [] }))
-            : { pairedCount: 0, pairs: [] };
-
-        if (pairable.length > 0) {
-            await updateFitnessCache(userId, pairable.map((a) => ({ startDate: a.startDate }))).catch(() => {});
-        }
-        if (pairable.length > 0 || wellnessSynced > 0) {
-            await invalidateUserDashboardCache(userId).catch(() => {});
-        }
-
-        // Finish pairing and cache invalidation for activities already written.
-        if (wellnessFailure) throw wellnessFailure;
+        if (wellnessSynced > 0) await invalidateUserDashboardCache(userId).catch(() => {});
 
         await prisma.syncConnection.update({
             where: { id: conn.id },
@@ -712,7 +709,11 @@ export function buildIntervalsEventPayload(
     };
 }
 
-export async function pushWorkoutToIntervals(userId: string, workoutId: string): Promise<{
+export class IntervalsScheduleConflict extends Error {
+    constructor() { super('The RunFlow schedule changed. Sync before pushing to Intervals.icu.'); }
+}
+
+export async function pushWorkoutToIntervals(userId: string, workoutId: string, expectedRevision?: number): Promise<{
     externalEventId: string | null;
     pushed: number;
     updated: number;
@@ -729,7 +730,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
     }
 
     const workout = await prisma.workout.findFirst({
-        where: { id: workoutId, goal: { userId, deletedAt: null } },
+        where: { id: workoutId, revision: expectedRevision, goal: { userId, deletedAt: null } },
         select: {
             id: true,
             description: true,
@@ -744,6 +745,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
         },
     });
     if (!workout) {
+        if (expectedRevision !== undefined) throw new IntervalsScheduleConflict();
         throw new Error('Workout not found.');
     }
 
@@ -815,7 +817,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string):
 export async function pushUpcomingWorkoutsToIntervals(
     userId: string,
     daysAhead = 14,
-    options?: { requireAutoPush?: boolean; pullFailure?: string }
+    options?: { requireAutoPush?: boolean; pullFailure?: string; goalId?: string; expectedPlanRevision?: number }
 ): Promise<{ pushed: number; failed: number; total: number; daysAhead: number; pushedWorkoutIds: string[] }> {
     const conn = await prisma.syncConnection.findUnique({
         where: { userId_provider: { userId, provider: 'INTERVALS_ICU' } },
@@ -839,9 +841,13 @@ export async function pushUpcomingWorkoutsToIntervals(
     const startUtc = new Date(`${todayIso}T00:00:00.000Z`);
     const endUtc = new Date(startUtc.getTime() + boundedDays * 86_400_000 - 1);
 
+    const goal = {
+        userId, isActive: true, deletedAt: null,
+        ...(options?.goalId && { id: options.goalId, planRevision: options.expectedPlanRevision }),
+    };
     const workouts = await prisma.workout.findMany({
         where: {
-            goal: { userId, isActive: true, deletedAt: null },
+            goal,
             isCompleted: false,
             workoutType: { not: 'REST' },
             OR: [
@@ -868,6 +874,9 @@ export async function pushUpcomingWorkoutsToIntervals(
     const pullError = options?.pullFailure ? `${options.pullFailure}; ` : '';
     const successStatus = pullError ? `ERROR: ${pullError}push succeeded` : 'OK';
     if (workouts.length === 0) {
+        if (options?.goalId && !await prisma.goal.findFirst({ where: goal, select: { id: true } })) {
+            throw new IntervalsScheduleConflict();
+        }
         await prisma.syncConnection.update({
             where: { id: conn.id },
             data: { lastSyncAt: new Date(), lastSyncStatus: successStatus },

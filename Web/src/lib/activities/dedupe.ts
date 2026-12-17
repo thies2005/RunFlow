@@ -48,6 +48,7 @@ export function lockActivityImportUser(db: Prisma.TransactionClient, userId: str
 
 export interface DedupeFingerprint {
     userId: string;
+    stravaId?: bigint | null;
     type: ActivityType;
     startDate: Date;
     movingTime: number;
@@ -91,7 +92,7 @@ export function isSameActivityFingerprint(
 export async function findDuplicateActivity(
     tx: Prisma.TransactionClient,
     fp: DedupeFingerprint,
-    options: { excludeMobileCreates?: boolean; requireUnique?: boolean } = {},
+    options: { excludeMobileCreates?: boolean; excludeClaimedRecordings?: boolean; requireUnique?: boolean } = {},
 ): Promise<DuplicateMatch | null> {
     const startMs = fp.startDate.getTime();
     if (!Number.isFinite(startMs)) {
@@ -110,6 +111,11 @@ export async function findDuplicateActivity(
             ...(options.excludeMobileCreates && {
                 NOT: { mobileReceipts: { some: { createdHere: true } } },
             }),
+            // A phone recording merged into a pre-existing Strava row has a
+            // non-creating receipt, but still belongs to a distinct recording key.
+            ...(options.excludeClaimedRecordings && {
+                OR: [{ source: { not: 'RUNFLOW' } }, { mobileReceipts: { none: {} } }],
+            }),
             startDate: {
                 gte: new Date(startMs - FIVE_MINUTES_MS),
                 lte: new Date(startMs + FIVE_MINUTES_MS),
@@ -125,14 +131,15 @@ export async function findDuplicateActivity(
         },
     });
 
+    const matchesFingerprint = (candidate: DuplicateMatch) => {
+        // Distinct remote activities can have identical timestamps and metrics.
+        if (fp.stravaId != null && fp.stravaId > 0n && candidate.stravaId !== null &&
+            candidate.stravaId > 0n && candidate.stravaId !== fp.stravaId) return false;
+        return isSameActivityFingerprint(fp, candidate);
+    };
     if (options.requireUnique) {
-        const matches = candidates.filter(candidate => isSameActivityFingerprint(fp, candidate));
+        const matches = candidates.filter(matchesFingerprint);
         return matches.length === 1 ? matches[0] : null;
     }
-    for (const candidate of candidates) {
-        if (isSameActivityFingerprint(fp, candidate)) {
-            return candidate;
-        }
-    }
-    return null;
+    return candidates.find(matchesFingerprint) ?? null;
 }

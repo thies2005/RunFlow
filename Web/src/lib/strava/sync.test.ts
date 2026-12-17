@@ -188,6 +188,69 @@ describe('syncUserActivities Performance', () => {
         expect(prisma.activity.create).not.toHaveBeenCalled();
     });
 
+    const remoteRun = {
+        id: 1000, name: 'Run', type: 'Run', start_date: '2026-11-23T10:00:00Z',
+        distance: 5000, moving_time: 1500, elapsed_time: 1500, total_elevation_gain: 50,
+        has_heartrate: false, laps: [{ elapsed_time: 90 }],
+    };
+
+    function mockRunScan() {
+        (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE' });
+        (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
+        (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+            ok: true, status: 200, json: async () => url.includes('/athlete/activities') ? [remoteRun] : {},
+        }));
+    }
+
+    it('imports a separate Strava ID despite an identical fingerprint on a linked original', async () => {
+        mockRunScan();
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([])
+            .mockResolvedValueOnce([]).mockResolvedValueOnce([{
+                id: 'other', source: 'RUNFLOW', stravaId: 999n,
+                startDate: new Date(remoteRun.start_date), distance: 5000, movingTime: 1500,
+            }]);
+        (prisma.activity.create as jest.Mock).mockResolvedValue({ id: 'new' });
+        await expect(syncUserActivities('runner', 'ALL', lease)).resolves.toMatchObject({ synced: 1, errors: 0 });
+        expect(prisma.activity.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ userId: 'runner', source: 'STRAVA', stravaId: 1000n }),
+        });
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
+
+    it('still refreshes metrics and laps when the same Strava row is confirmed under lock', async () => {
+        mockRunScan();
+        const row = {
+            id: 'existing', userId: 'runner', source: 'STRAVA', stravaId: 1000n, type: 'RUN', calories: null,
+            startDate: new Date(remoteRun.start_date),
+        };
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([]).mockResolvedValueOnce([row]);
+        (prisma.activity.findUnique as jest.Mock).mockResolvedValueOnce(row);
+        (prisma.activity.update as jest.Mock).mockResolvedValueOnce(row);
+        await expect(syncUserActivities('runner', 'ALL', lease)).resolves.toMatchObject({ synced: 1, errors: 0 });
+        expect(prisma.activity.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: row.id } }));
+        expect(prisma.lap.createMany).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['FIT_UPLOAD', 1000n], ['RUNFLOW', 1000n], ['STRAVA', 1001n]] as const)(
+        'skips a stale scan when the row now belongs to %s with ID %s', async (source, stravaId) => {
+            mockRunScan();
+            const snapshot = {
+                id: 'existing', userId: 'runner', source: 'STRAVA', stravaId: 1000n, type: 'RUN', calories: null,
+            };
+            const current = { ...snapshot, source, stravaId };
+            (prisma.activity.findMany as jest.Mock).mockResolvedValueOnce([snapshot]);
+            (prisma.activity.findUnique as jest.Mock).mockImplementationOnce(async ({ where }) =>
+                where.source === current.source && where.stravaId === current.stravaId ? current : null);
+            await expect(syncUserActivities('runner', 'ALL', lease)).resolves.toMatchObject({ skipped: 1, errors: 0 });
+            expect(prisma.activity.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+                where: { id: 'existing', userId: 'runner', source: 'STRAVA', stravaId: 1000n },
+            }));
+            expect(prisma.activity.update).not.toHaveBeenCalled();
+            expect(prisma.activity.create).not.toHaveBeenCalled();
+            expect(prisma.lap.deleteMany).not.toHaveBeenCalled();
+        },
+    );
+
     it('does not refresh missing metrics on an exported original', async () => {
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({ hrMax: 190, sex: 'MALE' });
         (refreshStravaToken as jest.Mock).mockResolvedValue('mock-token');
@@ -328,6 +391,20 @@ describe('single-activity webhook import', () => {
         expect(prisma.activity.update).not.toHaveBeenCalled();
         expect(prisma.lap.deleteMany).not.toHaveBeenCalled();
         expect(prisma.activity.create).not.toHaveBeenCalled();
+    });
+
+    it('creates a separate webhook activity for a different positive ID with the same fingerprint', async () => {
+        (prisma.activity.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.activity.findMany as jest.Mock).mockResolvedValueOnce([{
+            id: 'other', source: 'STRAVA', stravaId: 999n,
+            startDate: changedDate, movingTime: 1500, distance: 5000,
+        }]);
+        (prisma.activity.create as jest.Mock).mockResolvedValueOnce({ id: 'new' });
+        await expect(syncActivityById(job, lease)).resolves.toMatchObject({ id: 'new' });
+        expect(prisma.activity.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ userId, source: 'STRAVA', stravaId: job.activityId }),
+        });
+        expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 
     it('preserves a matching recording when a webhook arrives before the upload response', async () => {

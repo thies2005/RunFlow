@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
-import { pushUpcomingWorkoutsToIntervals, pushWorkoutToIntervals } from '@/lib/integrations/intervals';
+import { IntervalsScheduleConflict, pushUpcomingWorkoutsToIntervals, pushWorkoutToIntervals } from '@/lib/integrations/intervals';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
 
@@ -31,11 +31,22 @@ export async function POST(request: NextRequest) {
         }
 
         const record = body as Record<string, unknown>;
+        const { expectedPlanRevision, expectedWorkoutRevision, goalId } = record;
+        const validRevision = (value: unknown) => value === undefined ||
+            (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2147483647);
+        if (!validRevision(expectedPlanRevision) || !validRevision(expectedWorkoutRevision) ||
+            (goalId !== undefined && (typeof goalId !== 'string' || !goalId.trim())) ||
+            (expectedPlanRevision !== undefined && !goalId)) {
+            return NextResponse.json({ error: 'Invalid plan or workout revision.' }, { status: 400 });
+        }
         if (record.mode === 'upcoming') {
             const daysAhead = typeof record.daysAhead === 'number' && Number.isFinite(record.daysAhead)
                 ? record.daysAhead
                 : 14;
-            const result = await pushUpcomingWorkoutsToIntervals(user.id, daysAhead);
+            const result = await pushUpcomingWorkoutsToIntervals(user.id, daysAhead, {
+                goalId: typeof goalId === 'string' ? goalId : undefined,
+                expectedPlanRevision: typeof expectedPlanRevision === 'number' ? expectedPlanRevision : undefined,
+            });
             return NextResponse.json(result);
         }
 
@@ -45,9 +56,13 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'workoutId is required.' }, { status: 400 });
         }
 
-        const result = await pushWorkoutToIntervals(user.id, workoutId);
+        const result = await pushWorkoutToIntervals(user.id, workoutId,
+            typeof expectedWorkoutRevision === 'number' ? expectedWorkoutRevision : undefined);
         return NextResponse.json(result);
     } catch (error) {
+        if (error instanceof IntervalsScheduleConflict) {
+            return NextResponse.json({ error: error.message }, { status: 409 });
+        }
         if (error instanceof Error && error.message.includes('Workout not found')) {
             return NextResponse.json({ error: error.message }, { status: 404 });
         }

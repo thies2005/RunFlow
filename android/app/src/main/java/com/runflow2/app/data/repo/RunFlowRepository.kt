@@ -1613,9 +1613,11 @@ class RunFlowRepository(
     }
 
     internal suspend fun requireSyncedIntervalsSchedule() = db.withTransaction {
-        check(goalDao.observeActive().first()?.isLocalOnly != true && !syncQueueDao.hasPendingPlanChanges()) {
+        val goal = goalDao.observeActive().first()
+        check(goal != null && !goal.isLocalOnly && !syncQueueDao.hasPendingPlanChanges()) {
             "Sync your plan with RunFlow before pushing upcoming workouts to Intervals.icu."
         }
+        goal
     }
 
     suspend fun upcomingWorkoutsForActiveGoal(daysAhead: Int): List<WorkoutEntity> {

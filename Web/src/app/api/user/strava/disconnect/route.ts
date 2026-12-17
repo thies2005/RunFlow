@@ -17,43 +17,33 @@ export async function POST(request: Request) {
 
         const userId = authUser.id;
 
-        // Best-effort upstream Strava deauthorization before deleting local Account
-        try {
-            const stravaAccount = await prisma.account.findFirst({
+        const deletedActivitiesCount = await prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['strava-refresh', userId])}, 0))`;
+            // Keep the alternative login available through upstream and local disconnect.
+            const [login] = await tx.$queryRaw<{ email: string | null; passwordHash: string | null }[]>`
+                SELECT "email", "passwordHash" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+            if (!login?.email?.trim() || !login.passwordHash?.trim()) return null;
+
+            const stravaAccount = await tx.account.findFirst({
                 where: { userId, provider: 'strava' },
                 select: { access_token: true },
             });
-            const rawToken = stravaAccount?.access_token;
-            if (rawToken) {
-                let accessToken: string | null = null;
+            if (stravaAccount?.access_token) {
                 try {
-                    accessToken = decryptToken(rawToken);
-                } catch {
-                    accessToken = null;
-                }
-                if (accessToken) {
-                    const controller = new AbortController();
-                    const timer = setTimeout(() => controller.abort(), 5000);
-                    try {
+                    const accessToken = decryptToken(stravaAccount.access_token);
+                    if (accessToken) {
                         await fetch('https://www.strava.com/oauth/deauthorize', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                             body: new URLSearchParams({ access_token: accessToken }).toString(),
-                            signal: controller.signal,
+                            signal: AbortSignal.timeout(5000),
                         });
-                    } finally {
-                        clearTimeout(timer);
                     }
+                } catch {
+                    // Best-effort deauthorize; continue local cleanup
                 }
             }
-        } catch {
-            // Best-effort deauthorize; continue local cleanup
-        }
 
-        let deletedActivitiesCount = 0;
-
-        await prisma.$transaction(async (tx) => {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['strava-refresh', userId])}, 0))`;
             await tx.account.deleteMany({
                 where: {
                     userId,
@@ -91,9 +81,14 @@ export async function POST(request: Request) {
                         stravaId: { gt: BigInt(0) }
                     }
                 });
-                deletedActivitiesCount = deleteResult.count;
+                return deleteResult.count;
             }
-        });
+            return 0;
+        }, { timeout: 25_000 });
+
+        if (deletedActivitiesCount === null) {
+            return NextResponse.json({ error: 'Set up an email and password before disconnecting Strava.' }, { status: 409 });
+        }
 
         if (deleteActivities) {
             try {

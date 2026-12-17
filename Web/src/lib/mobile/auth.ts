@@ -215,7 +215,7 @@ export async function getAuthenticatedUser(
 export async function generateTokenPair(
     userId: string,
     tokenVersion: number,
-    options?: { familyId?: string }
+    options?: { familyId?: string; db?: Pick<typeof prisma, 'mobileRefreshToken'> }
 ): Promise<{
     accessToken: string;
     refreshToken: string;
@@ -228,7 +228,7 @@ export async function generateTokenPair(
     ]);
 
     const refreshExpiresAt = new Date(Date.now() + parseExpiryToSeconds(REFRESH_TOKEN_EXPIRY) * 1000);
-    await prisma.mobileRefreshToken.create({
+    await (options?.db ?? prisma).mobileRefreshToken.create({
         data: {
             tokenHash: hashMobileRefreshToken(refreshToken),
             familyId,

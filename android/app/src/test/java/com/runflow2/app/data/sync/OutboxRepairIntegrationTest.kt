@@ -370,8 +370,12 @@ class OutboxRepairIntegrationTest {
     @Test fun `connected plan creation stores the server prescription and never duplicates an uncertain POST`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"goal":{"id":"web","isActive":true,"workouts":[
             {"id":"web-run","scheduledDate":"2027-01-05","workoutType":"TEMPO","targetDistance":6000}]}}"""))
-        assertEquals("web", repo.createPlan(spec()))
-        assertEquals("/api/plans", server.takeRequest().path)
+        assertEquals("web", repo.createPlan(spec().copy(ftpWatts = 242, ridesPerWeek = 1)))
+        val request = server.takeRequest()
+        assertEquals("/api/plans", request.path)
+        val sent = Api.json.decodeFromString(CreatePlanRequest.serializer(), request.body.readUtf8())
+        assertEquals(45.0, sent.baselineVdot!!, 0.001)
+        assertEquals(242, sent.baselineFtpWatts)
         assertFalse(repo.goal("web")!!.isLocalOnly)
         assertEquals(6.0, repo.workout("web-run")!!.targetDistanceKm!!, 0.001)
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
@@ -417,7 +421,8 @@ class OutboxRepairIntegrationTest {
 
     @Test fun `proxy rejects unsynced or local prescriptions before sending an ID`() = runBlocking {
         val bridge = IntervalsBridge(auth, settings, client, repo, IntervalsCredentialStore(context, "proxy"))
-        val w = workout()
+        assertTrue(runCatching { bridge.pushUpcoming() }.exceptionOrNull() is IllegalStateException)
+        val w = workout().copy(revision = 8)
         db.goalDao().upsert(goal())
         db.workoutDao().upsert(w)
         assertTrue(runCatching { bridge.pushSingleWorkout(w) }.exceptionOrNull() is IllegalStateException)
@@ -430,6 +435,13 @@ class OutboxRepairIntegrationTest {
         db.goalDao().upsert(goal())
         server.enqueue(MockResponse().setBody("""{"pushed":1,"externalEventId":"event"}"""))
         assertEquals(1, bridge.pushSingleWorkout(clean).pushed)
+        assertEquals(8, Api.json.decodeFromString(PushIntervalsRequest.serializer(), server.takeRequest().body.readUtf8()).expectedWorkoutRevision)
+        db.goalDao().upsert(goal().copy(planRevision = 10))
+        server.enqueue(MockResponse().setBody("""{"pushed":1}"""))
+        assertEquals(1, bridge.pushUpcoming().pushed)
+        val bulk = Api.json.decodeFromString(PushIntervalsRequest.serializer(), server.takeRequest().body.readUtf8())
+        assertEquals("goal", bulk.goalId)
+        assertEquals(10, bulk.expectedPlanRevision)
     }
 
     @Test fun `direct wellness outage does not lose successful activity pull`() = runBlocking {

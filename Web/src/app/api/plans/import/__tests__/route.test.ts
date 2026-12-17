@@ -44,6 +44,7 @@ jest.mock('@/generated/prisma/client', () => ({
         MAINTAIN: 'MAINTAIN',
     },
     RaceType: {
+        CUSTOM_DISTANCE: 'CUSTOM_DISTANCE',
         FIVE_K: 'FIVE_K',
         TEN_K: 'TEN_K',
         HALF_MARATHON: 'HALF_MARATHON',
@@ -409,6 +410,14 @@ describe('POST /api/plans/import', () => {
         expect(json.goalId).toBe('goal-winner');
         expect(json.replayed).toBe(true);
         expect(prisma.workout.createMany).not.toHaveBeenCalled();
+    });
+
+    it('persists custom race distance from offline plans in meters', async () => {
+        const res = await POST(buildRequest(validBody({ raceType: 'CUSTOM_DISTANCE', customDistanceM: 60500 })));
+        expect(res.status).toBe(201);
+        expect(prisma.goal.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ raceType: 'CUSTOM_DISTANCE', customDistanceM: 60500 }),
+        });
     });
 
     it('imports a plan with different workout localIds as a fresh plan', async () => {

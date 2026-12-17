@@ -27,6 +27,15 @@ class PlanConfigParityTest {
 
     private val start = LocalDate.of(2026, 9, 10)
 
+    @Test
+    fun `no race takes precedence over triathlon sport as on the server`() {
+        val base = specs().first { it.second.raceType == RaceType.NONE }.second
+        val config = WebPlanEngine.configFromSpec(base.copy(sport = "TRIATHLON", ridesPerWeek = 2))
+        val workouts = WebPlanEngine.generateTrainingPlan(config)
+        assertEquals(true, workouts.isNotEmpty())
+        assertEquals(false, workouts.any { it.type == "RACE" })
+    }
+
     private fun specs(): List<Pair<String, PlanSpec>> = listOf(
         "road marathon" to PlanSpec(
             name = "Berlin Marathon",

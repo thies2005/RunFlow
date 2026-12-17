@@ -36,6 +36,24 @@ import java.util.TimeZone
  */
 class PlanUploadTest {
 
+    @Test
+    fun `custom race distance survives offline upload in meters`() {
+        val request = goal().copy(raceType = "CUSTOM_DISTANCE", customDistanceKm = 60.5).toImportPlanRequest(emptyList())
+        assertEquals(60500.0, request.customDistanceM!!, 0.001)
+    }
+
+    @Test
+    fun `partial or ambiguous import receipts cannot remap local workouts`() {
+        val ids = setOf("a", "b")
+        fun valid(vararg pairs: Pair<String, String>) =
+            com.runflow2.app.data.net.ImportPlanResponse("g", mapOf(*pairs)).covers(ids)
+        assertFalse(valid("a" to "1"))
+        assertFalse(valid("a" to "1", "b" to "1"))
+        assertFalse(valid("a" to "1", "b" to ""))
+        assertFalse(valid("a" to "1", "c" to "2"))
+        assertTrue(valid("a" to "1", "b" to "2"))
+    }
+
     private fun localDate(date: String): Long =
         LocalDate.parse(date).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 

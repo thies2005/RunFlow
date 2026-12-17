@@ -456,6 +456,7 @@ internal class WorkoutMoves(
         } ?: return false
         val (receipt, api) = start
         val serverGoal = api.plans().goals.firstOrNull { it.id == intent.goalId }
+        if (serverGoal != null && !serverGoal.hasCompleteWorkoutList) throw IOException("Incomplete plan during undo")
         val server = serverGoal?.workouts?.firstOrNull { it.id == item.localId }
         val planRevision = serverGoal?.planRevision
         val workoutRevision = server?.revision

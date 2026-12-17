@@ -367,7 +367,7 @@ data class UserWrapper(val user: UserDto)
 // {"warmup":…,"main":[…],"cooldown":…}) and is captured as a raw JsonElement,
 // stringified only when persisted. The builder's HR/pace ranges are captured
 // too (ints for bpm, seconds-per-km doubles for pace); zone *label* strings
-// and other web-only fields (_count, color, …) are still dropped via
+// and other web-only fields (color, …) are still dropped via
 // ignoreUnknownKeys. adaptationType is the second exception: whether the key
 // was on the wire matters as much as its value (see [AdaptationTypeWire]).
 
@@ -491,16 +491,32 @@ data class PlanGoalDto(
     val ftpAtCreation: Int? = null,
     val swimCssAtCreation: Int? = null,
     val phaseBlocks: JsonElement? = null,
-    val workouts: List<PlanWorkoutDto> = emptyList(),
+    val workouts: List<PlanWorkoutDto>? = null,
+    val workoutCoverage: WorkoutCoverage? = null,
+    @SerialName("_count") val counts: PlanCounts? = null,
     val planRevision: Int? = null,
     val raceDateLocal: String? = null,
     val planStartDateLocal: String? = null,
     val requireWorkoutRevisions: Boolean = false,
     val revisionedMoveAvailable: Boolean = false,
-)
+) {
+    // Older servers omit coverage. Only an explicit array can authorize pruning.
+    val hasCompleteWorkoutList: Boolean
+        get() {
+            val rows = workouts ?: return false
+            if (counts?.workouts != null && counts.workouts != rows.size) return false
+            return workoutCoverage?.let { it.complete && it.returned == rows.size && it.total == rows.size } ?: true
+        }
+}
 
 @Serializable
-data class PlansResponse(val goals: List<PlanGoalDto> = emptyList())
+data class WorkoutCoverage(val complete: Boolean, val returned: Int, val total: Int)
+
+@Serializable
+data class PlanCounts(val workouts: Int? = null)
+
+@Serializable
+data class PlansResponse(val goals: List<PlanGoalDto>)
 
 @Serializable
 data class CreatePlanResponse(val goal: PlanGoalDto, val plan: PlanGoalDto? = null)
@@ -518,6 +534,7 @@ data class ImportPlanRequest(
     val name: String,
     val sport: String? = null, // RUN | TRIATHLON
     val raceType: String? = null, // null for no-race plans
+    val customDistanceM: Double? = null,
     val raceDate: String? = null, // YYYY-MM-DD
     val planStartDate: String? = null, // YYYY-MM-DD
     val targetTime: Int? = null, // seconds
@@ -576,7 +593,10 @@ data class ImportWorkoutRequest(
 data class ImportPlanResponse(
     val goalId: String,
     val idMap: Map<String, String> = emptyMap(),
-)
+) {
+    fun covers(localIds: Set<String>): Boolean = goalId.isNotBlank() && idMap.keys == localIds &&
+        idMap.values.none { it.isBlank() } && idMap.values.toSet().size == localIds.size
+}
 
 /** Body for POST /api/plans — the web's PlanCreateInputSchema (distances in meters, days 0..6). */
 @Serializable

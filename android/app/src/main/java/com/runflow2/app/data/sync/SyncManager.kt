@@ -1300,12 +1300,12 @@ class SyncManager(
             db.workoutDao().upsertAll(mergeServerWorkouts(protectedWorkouts, serverWorkouts, g.adaptationTypePresence()))
             val serverIds = serverWorkouts.map { it.id }.toSet()
             // An unmappable workout means this goal was only partially pulled.
-            if (rawServerWorkouts.size == g.workouts.size) {
+            if (g.hasCompleteWorkoutList && rawServerWorkouts.size == g.workouts.orEmpty().size) {
                 protectedWorkouts.filter { it.id !in serverIds && !it.dirty }.forEach {
                     db.workoutDao().delete(it.id)
                 }
             } else {
-                AppLog.w(TAG, "plan ${g.id} contains unmappable workouts; pruning skipped")
+                AppLog.w(TAG, "plan ${g.id} has incomplete workout data; pruning skipped")
             }
             pulled++
         }

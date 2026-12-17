@@ -11,6 +11,7 @@ import com.runflow2.app.data.net.GenerateFeedbackRequest
 import com.runflow2.app.data.net.ImportPlanRequest
 import com.runflow2.app.data.net.NetworkClient
 import com.runflow2.app.data.net.PatchWorkoutRequest
+import com.runflow2.app.data.net.PlansResponse
 import com.runflow2.app.data.net.RefreshRequest
 import com.runflow2.app.data.net.RunFlowApi
 import com.runflow2.app.data.net.UpdateGoalRequest
@@ -150,6 +151,19 @@ class ApiContractTest {
         assertEquals("rt2", resp.refreshToken)
     }
 
+    @Test
+    fun `only explicit complete plan lists authorize pruning`() {
+        fun decode(body: String) = Api.json.decodeFromString(PlansResponse.serializer(), body)
+        assertTrue(runCatching { decode("{}") }.isFailure)
+        assertTrue(decode("""{"goals":[]}""").goals.isEmpty())
+        fun complete(goal: String) = decode("""{"goals":[$goal]}""").goals.single().hasCompleteWorkoutList
+        assertTrue(!complete("""{"id":"g"}"""))
+        assertTrue(!complete("""{"id":"g","workouts":[],"_count":{"workouts":1}}"""))
+        assertTrue(!complete("""{"id":"g","workouts":[],"workoutCoverage":{"complete":false,"returned":0,"total":0}}"""))
+        assertTrue(!complete("""{"id":"g","workouts":[],"workoutCoverage":{"complete":true,"returned":0,"total":1}}"""))
+        assertTrue(complete("""{"id":"g","workouts":[]}"""))
+    }
+
     // ---- plans (web contract; JWT-authenticated) ----
 
     @Test
@@ -178,7 +192,7 @@ class ApiContractTest {
         assertEquals("MARATHON", g.raceType)
         assertEquals(listOf(1, 5), g.restDays)
         assertEquals(58000.0, g.weeklyMileageGoal!!, 0.001)
-        val w = g.workouts.single()
+        val w = g.workouts.orEmpty().single()
         assertEquals("TEMPO", w.workoutType)
         assertEquals(12000.0, w.targetDistance!!, 0.001)
         assertEquals(245.0, w.targetPace!!, 0.001)
@@ -233,7 +247,7 @@ class ApiContractTest {
         assertTrue(!body.contains("targetLaps"))
         assertTrue(!body.contains("customSwimDistM"))
         assertEquals("g9", resp.goal.id)
-        assertEquals(1, resp.goal.workouts.size)
+        assertEquals(1, resp.goal.workouts.orEmpty().size)
     }
 
     @Test

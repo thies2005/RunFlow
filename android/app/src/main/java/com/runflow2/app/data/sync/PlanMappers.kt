@@ -172,7 +172,7 @@ val PlanWorkoutDto.adaptationTypeProvided: Boolean
 
 /** Per server workout id: did the payload state an `adaptationType`? Feed for [mergeServerWorkouts]. */
 fun PlanGoalDto.adaptationTypePresence(): Map<String, Boolean> =
-    workouts.associate { it.id to it.adaptationTypeProvided }
+    workouts.orEmpty().associate { it.id to it.adaptationTypeProvided }
 
 /**
  * Maps a server goal (+ workouts) into local rows. Returns null when the plan
@@ -180,7 +180,7 @@ fun PlanGoalDto.adaptationTypePresence(): Map<String, Boolean> =
  * to the last scheduled workout or the canonical start date for an empty plan.
  */
 fun PlanGoalDto.toEntities(): Pair<GoalEntity, List<WorkoutEntity>>? {
-    val workoutEntities = workouts.mapNotNull { it.toWorkoutEntity(id) }
+    val workoutEntities = workouts.orEmpty().mapNotNull { it.toWorkoutEntity(id) }
     val canonicalRaceDate = parsePlanDate(raceDateLocal)?.toString()
     val canonicalStartDate = parsePlanDate(planStartDateLocal)?.toString()
     val raceDateMs = serverDateToEpochMillis(raceDate)
@@ -487,6 +487,7 @@ fun GoalEntity.toImportPlanRequest(workouts: List<ImportWorkoutRequest>): Import
             else -> "RUN"
         },
         raceType = if (noRace) null else race.name,
+        customDistanceM = customDistanceKm?.let { it * 1000.0 },
         raceDate = if (noRace) null else planDayOnTheWire(raceDateLocal, raceDate),
         planStartDate = planStartDate?.let { planDayOnTheWire(planStartDateLocal, it) },
         targetTime = targetTimeSec,

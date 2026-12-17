@@ -51,6 +51,7 @@ export const ImportPlanSchema = z.object({
     name: z.string().min(1).max(255),
     sport: z.enum(['RUN', 'TRIATHLON']).nullable().optional(),
     raceType: z.nativeEnum(RaceType).nullable().optional(),
+    customDistanceM: z.number().positive().nullable().optional(),
     raceDate: dateStringSchema.nullable().optional(),
     planStartDate: dateStringSchema.nullable().optional(),
     targetTime: z.number().int().positive().nullable().optional(),

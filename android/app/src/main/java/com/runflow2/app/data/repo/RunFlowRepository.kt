@@ -1409,12 +1409,12 @@ class RunFlowRepository(
                 else -> throw error
             }
         }
-        if (dto.workouts.isEmpty()) {
+        if (dto.workouts.isNullOrEmpty() || !dto.hasCompleteWorkoutList) {
             // Defensive: some deployments answer without embedded workouts.
             dto = api.plans().goals.firstOrNull { it.id == dto.id } ?: dto
         }
         val (goal, workouts) = dto.toEntities() ?: error("server returned an unusable plan")
-        check(workouts.isNotEmpty() && workouts.size == dto.workouts.size) { "Incomplete generated plan" }
+        check(dto.hasCompleteWorkoutList && workouts.isNotEmpty() && workouts.size == dto.workouts.orEmpty().size) { "Incomplete generated plan" }
         network.withConnectionFence(generation) { db.withTransaction {
             goalDao.observeAll().first()
                 .filter { it.isActive && it.id != goal.id }
@@ -1484,6 +1484,10 @@ class RunFlowRepository(
             AppLog.w("Plan", "plan upload failed: HTTP ${e.code()} — retried next sync", e)
             return@withContext UploadResult.Retryable
         }
+
+        // Only rows added AFTER the request may lack a mapping. Retry an
+        // incomplete receipt with the same key before replacing any local IDs.
+        if (!response.covers(uploadedDates.keys)) return@withContext UploadResult.Retryable
 
         // Pending outbox items that reference the local ids: workout-scoped
         // items (localId = workout id) and goal-scoped ones (localId = goal

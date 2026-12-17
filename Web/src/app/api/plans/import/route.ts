@@ -153,6 +153,7 @@ export async function POST(request: NextRequest) {
                 name: input.name.trim(),
                 sport: input.sport ?? 'RUN',
                 raceType: input.raceType ?? null,
+                customDistanceM: input.customDistanceM ?? null,
                 raceDate: input.raceDate ? new Date(input.raceDate) : null,
                 planStartDate: input.planStartDate ? new Date(input.planStartDate) : null,
                 targetTime: input.targetTime ?? null,

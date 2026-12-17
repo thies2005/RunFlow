@@ -65,7 +65,7 @@ class PlanMappersTest {
         assertTrue(goal.revisionedMoveAvailable)
         assertEquals("server", workout.scheduledDateSource)
         assertEquals(serverDateToEpochMillis(dto.raceDate), goal.raceDate)
-        assertEquals(serverDateToEpochMillis(dto.workouts.single().scheduledDate), workout.scheduledDate)
+        assertEquals(serverDateToEpochMillis(dto.workouts.orEmpty().single().scheduledDate), workout.scheduledDate)
         assertEquals(Instant.parse("2026-11-29T00:00:00Z").toEpochMilli(), goal.createdAt)
         assertEquals(Instant.parse("2026-12-08T00:00:00Z").toEpochMilli(), workout.completedAt)
         for (zone in listOf(ZoneId.of("Etc/GMT+12"), ZoneId.of("Pacific/Kiritimati"))) {
@@ -73,7 +73,7 @@ class PlanMappersTest {
             assertEquals(LocalDate.of(2026, 11, 29), goal.planStartDay(zone))
             assertEquals(LocalDate.of(2026, 12, 6), workout.scheduledDay(zone))
         }
-        val canonicalOnly = dto.workouts.single().copy(scheduledDate = null).toWorkoutEntity("g")!!
+        val canonicalOnly = dto.workouts.orEmpty().single().copy(scheduledDate = null).toWorkoutEntity("g")!!
         assertEquals(serverDateToEpochMillis("2026-12-06"), canonicalOnly.scheduledDate)
         val emptyPlan = PlanGoalDto(id = "empty", planStartDateLocal = "2026-11-29").toEntities()!!.first
         assertNull(emptyPlan.raceDateLocal)

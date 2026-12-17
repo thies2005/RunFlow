@@ -77,7 +77,6 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const now = new Date();
         const tokenHash = hashMobileRefreshToken(refreshToken);
         const storedToken = await prisma.mobileRefreshToken.findUnique({
             where: { tokenHash },
@@ -90,45 +89,34 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Replay or reuse of an already-consumed/revoked/expired refresh token
-        // revokes the entire token family immediately.
-        if (storedToken.revokedAt || storedToken.consumedAt || storedToken.expiresAt <= now) {
-            await prisma.mobileRefreshToken.updateMany({
-                where: { familyId: storedToken.familyId, revokedAt: null },
-                data: { revokedAt: now },
+        const tokens = await prisma.$transaction(async tx => {
+            // Serialize replay revocation with rotation of *any* member of this family.
+            // A failed successor insert must also roll back consumption of its parent.
+            const familyId = storedToken.familyId;
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['mobile-refresh', familyId])}, 0))`;
+            const now = new Date();
+            const consumed = await tx.mobileRefreshToken.updateMany({
+                where: {
+                    id: storedToken.id,
+                    consumedAt: null,
+                    revokedAt: null,
+                    expiresAt: { gt: now },
+                },
+                data: { consumedAt: now },
             });
-            return NextResponse.json(
-                { error: 'Token has been revoked' },
-                { status: 401 }
-            );
-        }
-
-        // Atomically consume this refresh token so concurrent requests cannot reuse it
-        const consumed = await prisma.mobileRefreshToken.updateMany({
-            where: {
-                id: storedToken.id,
-                consumedAt: null,
-                revokedAt: null,
-                expiresAt: { gt: now },
-            },
-            data: { consumedAt: now },
+            if (consumed.count !== 1) {
+                await tx.mobileRefreshToken.updateMany({
+                    where: { familyId, revokedAt: null },
+                    data: { revokedAt: now },
+                });
+                return null;
+            }
+            return generateTokenPair(user.id, user.tokenVersion, { familyId, db: tx });
         });
 
-        if (consumed.count !== 1) {
-            await prisma.mobileRefreshToken.updateMany({
-                where: { familyId: storedToken.familyId, revokedAt: null },
-                data: { revokedAt: now },
-            });
-            return NextResponse.json(
-                { error: 'Token has been revoked' },
-                { status: 401 }
-            );
+        if (!tokens) {
+            return NextResponse.json({ error: 'Token has been revoked' }, { status: 401 });
         }
-
-        // Generate rotated token pair within the same family
-        const tokens = await generateTokenPair(user.id, user.tokenVersion, {
-            familyId: storedToken.familyId,
-        });
 
         return NextResponse.json({
             accessToken: tokens.accessToken,

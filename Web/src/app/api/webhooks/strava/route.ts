@@ -103,108 +103,167 @@ function authenticateWebhookPost(
     return { ok: true };
 }
 
-/**
- * Confirm with Strava that an athlete's token is actually revoked before
- * performing destructive deauthorization cleanup on an unsigned webhook.
- *
- * Returns:
- * - 'revoked': Strava returned 401 (or no token stored) — safe to clean up.
- * - 'active': Strava returned 200 — token is still valid, ignore forged/stale event.
- * - 'error': Upstream error/timeout — return 500 so Strava retries.
- */
+type RotatedTokens = { access_token: string; refresh_token: string; expires_at: number };
+
+// An access-token 401 can just mean expiry. Only Strava's specific refresh-token
+// rejection establishes revocation, never a client error or a local failure.
 async function confirmStravaDeauthorization(
-    encryptedAccessToken: string | null | undefined,
-    encryptedRefreshToken?: string | null,
-    onRefreshed?: (tokens: { access_token: string; refresh_token: string; expires_at: number }) => Promise<void>,
-): Promise<'revoked' | 'active' | 'error'> {
-    const tryDecrypt = (raw: string | null | undefined): string | null => {
-        if (!raw) return null;
-        try {
-            return decryptToken(raw) || null;
-        } catch {
-            return null;
-        }
-    };
-
-    const accessToken = tryDecrypt(encryptedAccessToken);
-    const refreshToken = tryDecrypt(encryptedRefreshToken);
-
-    const checkRefreshGrant = async (): Promise<'revoked' | 'active' | 'error'> => {
-        if (!refreshToken || !process.env.STRAVA_CLIENT_ID || !process.env.STRAVA_CLIENT_SECRET) {
-            return 'revoked';
-        }
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        try {
-            const res = await fetch('https://www.strava.com/oauth/token', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    client_id: process.env.STRAVA_CLIENT_ID,
-                    client_secret: process.env.STRAVA_CLIENT_SECRET,
-                    grant_type: 'refresh_token',
-                    refresh_token: refreshToken,
-                }),
-                signal: controller.signal,
-            });
-            if (res.ok) {
-                // Strava rotates refresh tokens: persist the new pair or the user's link would break.
-                try {
-                    const data = await res.json?.();
-                    if (onRefreshed && data?.access_token && data?.refresh_token) {
-                        await onRefreshed(data);
-                    }
-                } catch (err) {
-                    logger.warn('[Strava Webhook] Failed to persist rotated tokens after deauth verification', {
-                        error: err instanceof Error ? err.message : String(err),
-                    });
-                }
-                return 'active';
-            }
-            if (res.status === 400 || res.status === 401) {
-                return 'revoked';
-            }
-            logger.warn('[Strava Webhook] Unexpected status while verifying refresh token on deauth', { status: res.status });
-            return 'error';
-        } catch (err) {
-            logger.warn('[Strava Webhook] Failed to verify refresh token with Strava on deauth', {
-                error: err instanceof Error ? err.message : String(err),
-            });
-            return 'error';
-        } finally {
-            clearTimeout(timer);
-        }
-    };
-
-    if (!accessToken) {
-        return checkRefreshGrant();
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    encryptedAccessToken: string | null,
+    encryptedRefreshToken: string | null,
+): Promise<'revoked' | 'active' | 'error' | RotatedTokens> {
     try {
-        const res = await fetch('https://www.strava.com/api/v3/athlete', {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${accessToken}` },
-            signal: controller.signal,
-        });
-        if (res.status === 401) {
-            // A 6-hour access token may simply be expired; confirm via refresh_token before deleting data.
-            return await checkRefreshGrant();
+        if (encryptedAccessToken !== null) {
+            const accessToken = decryptToken(encryptedAccessToken);
+            if (!accessToken.trim()) return 'error';
+            const athlete = await fetch('https://www.strava.com/api/v3/athlete', {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(5000),
+            });
+            if (athlete.ok) return 'active';
+            if (athlete.status !== 401) return 'error';
         }
-        if (res.ok) {
+
+        const { STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET } = process.env;
+        if (!encryptedRefreshToken || !STRAVA_CLIENT_ID?.trim() || !STRAVA_CLIENT_SECRET?.trim()) return 'error';
+        const refreshToken = decryptToken(encryptedRefreshToken);
+        if (!refreshToken.trim()) return 'error';
+        const res = await fetch('https://www.strava.com/oauth/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                client_id: STRAVA_CLIENT_ID,
+                client_secret: STRAVA_CLIENT_SECRET,
+                grant_type: 'refresh_token',
+                refresh_token: refreshToken,
+            }),
+            signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok && res.status !== 400 && res.status !== 401) return 'error';
+        const data = await res.json();
+        if (!res.ok) {
+            const errors = data?.errors;
+            return !data?.error && Array.isArray(errors) && errors.length === 1 &&
+                errors[0]?.resource === 'RefreshToken' && errors[0].field === 'refresh_token' &&
+                errors[0].code === 'invalid' ? 'revoked' : 'error';
+        }
+        if (typeof data?.access_token !== 'string' || !data.access_token.trim() ||
+            typeof data.refresh_token !== 'string' || !data.refresh_token.trim() ||
+            !Number.isSafeInteger(data.expires_at) || data.expires_at <= 0) return 'error';
+        return data;
+    } catch {
+        logger.warn('[Strava Webhook] Could not verify Strava deauthorization');
+        return 'error';
+    }
+}
+
+async function handleDeauthorization(stravaId: string) {
+    const identity = { provider: 'strava', providerAccountId: stravaId };
+    const link = await prisma.account.findFirst({
+        where: identity,
+        select: { id: true, userId: true },
+    });
+    if (!link) return;
+    const { userId } = link;
+    const result = await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(['strava-refresh', userId])}, 0))`;
+        const key = { ...identity, id: link.id, userId };
+        const onlyLink = { accounts: { none: { provider: 'strava', id: { not: link.id } } } };
+        const account = await tx.account.findFirst({
+            where: { ...key, user: onlyLink },
+            select: {
+                access_token: true, refresh_token: true, expires_at: true,
+                user: { select: { stravaId: true, stravaAccessToken: true, stravaRefreshToken: true, stravaTokenExpiry: true } },
+            },
+        });
+        if (!account || (account.user.stravaId !== null && account.user.stravaId !== stravaId)) return;
+        const status = await confirmStravaDeauthorization(
+            account.access_token ?? account.user.stravaAccessToken,
+            account.refresh_token ?? account.user.stravaRefreshToken,
+        );
+        if (status === 'active' || status === 'error') return status;
+
+        // Some sign-in paths can replace credentials without taking the refresh
+        // lock. Pin both rows and recheck the exact grant before either write.
+        await tx.$executeRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+        await tx.$executeRaw`SELECT "id" FROM "Account" WHERE "id" = ${link.id} FOR UPDATE`;
+        const current = await tx.account.findFirst({
+            where: {
+                ...key, access_token: account.access_token, refresh_token: account.refresh_token, expires_at: account.expires_at,
+                user: { ...account.user, ...onlyLink },
+            },
+            select: { user: { select: { passwordHash: true } } },
+        });
+        if (!current) return;
+
+        if (status !== 'revoked') {
+            const access = encryptToken(status.access_token);
+            const refresh = encryptToken(status.refresh_token);
+            await tx.account.update({
+                where: { id: link.id },
+                data: { access_token: access, refresh_token: refresh, expires_at: status.expires_at },
+            });
+            await tx.user.update({
+                where: { id: userId },
+                data: { stravaAccessToken: access, stravaRefreshToken: refresh, stravaTokenExpiry: new Date(status.expires_at * 1000) },
+            });
             return 'active';
         }
-        logger.warn('[Strava Webhook] Unexpected status while confirming deauthorization', { status: res.status });
-        return 'error';
-    } catch (err) {
-        logger.warn('[Strava Webhook] Failed to confirm deauthorization with Strava', {
-            error: err instanceof Error ? err.message : String(err),
+
+        if (current.user.passwordHash === null) {
+            await tx.apiRouteMetric.deleteMany({ where: { userId } });
+            await tx.errorLog.deleteMany({ where: { userId } });
+            await tx.sessionReplay.deleteMany({ where: { userId } });
+            await tx.user.delete({ where: { id: userId } });
+            return 'deleted';
+        }
+
+        await tx.account.delete({ where: { id: link.id } });
+        await tx.stravaWebhookJob.deleteMany({ where: { userId } });
+        await tx.user.update({
+            where: { id: userId },
+            data: {
+                stravaId: null,
+                stravaAccessToken: null,
+                stravaRefreshToken: null,
+                stravaTokenExpiry: null,
+                syncInProgress: false,
+                stravaSyncToken: null,
+                stravaSyncExpiresAt: null,
+                stravaSyncRange: null,
+            },
         });
-        return 'error';
-    } finally {
-        clearTimeout(timer);
+        await tx.activity.updateMany({
+            where: {
+                userId,
+                source: { not: 'STRAVA' },
+                OR: [{ stravaId: { gt: 0n } }, { stravaUpload: { not: null } }],
+            },
+            data: { stravaId: null, stravaUpload: null },
+        });
+        await tx.activity.deleteMany({
+            where: { userId, source: 'STRAVA', stravaId: { gt: 0n } },
+        });
+        return 'disconnected';
+    }, { timeout: 25_000 });
+
+    if (result === 'disconnected') {
+        try {
+            const remainingFirst = await prisma.activity.findFirst({
+                where: { userId },
+                orderBy: { startDate: 'asc' },
+                select: { startDate: true },
+            });
+            await prisma.dailyFitness.deleteMany({ where: { userId } });
+            if (remainingFirst) await updateFitnessCache(userId, [remainingFirst]);
+        } catch {
+            // Best-effort fitness cache rebuild
+        }
     }
+    if (result === 'disconnected' || result === 'deleted') {
+        await invalidateUserDashboardCache(userId).catch(() => {});
+        logger.info(`Strava deauthorization completed for user ${userId}`, { result });
+    }
+    return result;
 }
 
 /**
@@ -317,102 +376,8 @@ export async function POST(req: NextRequest) {
         if (object_type === 'athlete' && updates?.authorized === 'false') {
             logger.info(`Deauthorization received for Strava Athlete ${owner_id}`);
 
-            const stravaId = owner_id.toString();
-
-            // Find user connected to this Strava ID
-            const account = await prisma.account.findFirst({
-                where: {
-                    provider: 'strava',
-                    providerAccountId: stravaId
-                },
-                include: { user: true }
-            });
-
-            if (account) {
-                // Verify with Strava before executing destructive deauth cleanup
-                const status = await confirmStravaDeauthorization(account.access_token ?? account.user.stravaAccessToken, account.refresh_token ?? account.user.stravaRefreshToken, async (t) => {
-                    const encAccess = encryptToken(t.access_token);
-                    const encRefresh = encryptToken(t.refresh_token);
-                    await prisma.account.updateMany({
-                        where: { userId: account.userId, provider: 'strava' },
-                        data: { access_token: encAccess, refresh_token: encRefresh, expires_at: t.expires_at },
-                    });
-                    await prisma.user.update({
-                        where: { id: account.userId },
-                        data: { stravaAccessToken: encAccess, stravaRefreshToken: encRefresh, stravaTokenExpiry: new Date(t.expires_at * 1000) },
-                    });
-                });
-                if (status === 'active') {
-                    logger.warn(`Ignoring unverified deauthorization webhook for user ${account.userId}: Strava token is still active`);
-                    return new NextResponse('EVENT_RECEIVED', { status: 200 });
-                }
-                if (status === 'error') {
-                    return new NextResponse('Upstream Verification Unavailable', { status: 503 });
-                }
-
-                if (account.user.passwordHash !== null) {
-                    await prisma.$transaction(async (tx) => {
-                        await tx.account.deleteMany({
-                            where: { userId: account.userId, provider: 'strava' }
-                        });
-                        await tx.stravaWebhookJob.deleteMany({
-                            where: { userId: account.userId }
-                        });
-                        await tx.user.update({
-                            where: { id: account.userId },
-                            data: {
-                                stravaId: null,
-                                stravaAccessToken: null,
-                                stravaRefreshToken: null,
-                                stravaTokenExpiry: null,
-                                syncInProgress: false,
-                                stravaSyncToken: null,
-                                stravaSyncExpiresAt: null,
-                                stravaSyncRange: null,
-                            }
-                        });
-                        await tx.activity.updateMany({
-                            where: {
-                                userId: account.userId,
-                                source: { not: 'STRAVA' },
-                                OR: [{ stravaId: { gt: 0n } }, { stravaUpload: { not: null } }],
-                            },
-                            data: { stravaId: null, stravaUpload: null },
-                        });
-                        await tx.activity.deleteMany({
-                            where: {
-                                userId: account.userId,
-                                source: 'STRAVA',
-                                stravaId: { gt: BigInt(0) },
-                            }
-                        });
-                    });
-
-                    try {
-                        const remainingFirst = await prisma.activity.findFirst({
-                            where: { userId: account.userId },
-                            orderBy: { startDate: 'asc' },
-                            select: { startDate: true },
-                        });
-                        await prisma.dailyFitness.deleteMany({ where: { userId: account.userId } });
-                        if (remainingFirst) {
-                            await updateFitnessCache(account.userId, [remainingFirst]);
-                        }
-                    } catch {
-                        // Best-effort fitness cache rebuild
-                    }
-                    await invalidateUserDashboardCache(account.userId).catch(() => {});
-                    logger.info(`Disconnected Strava and purged Strava-sourced activities for user ${account.userId} due to Strava deauthorization.`);
-                } else {
-                    await prisma.$transaction([
-                        prisma.apiRouteMetric.deleteMany({ where: { userId: account.userId } }),
-                        prisma.errorLog.deleteMany({ where: { userId: account.userId } }),
-                        prisma.sessionReplay.deleteMany({ where: { userId: account.userId } }),
-                        prisma.user.delete({ where: { id: account.userId } })
-                    ]);
-                    await invalidateUserDashboardCache(account.userId).catch(() => {});
-                    logger.info(`Deleted user ${account.userId} and telemetry due to Strava deauthorization.`);
-                }
+            if (await handleDeauthorization(owner_id.toString()) === 'error') {
+                return new NextResponse('Upstream Verification Unavailable', { status: 503 });
             }
         }
 

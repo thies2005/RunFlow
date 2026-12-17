@@ -25,7 +25,9 @@ sealed interface StepNode
 object StepNodeSerializer : JsonContentPolymorphicSerializer<StepNode>(StepNode::class) {
     override fun selectDeserializer(element: JsonElement): DeserializationStrategy<StepNode> {
         val kind = element.jsonObject["kind"]?.jsonPrimitive?.content
-        return if (kind == "repeat") {
+        // Older offline plans omitted the default discriminator on repeat groups.
+        val legacyRepeat = kind == null && "times" in element.jsonObject && "steps" in element.jsonObject
+        return if (kind == "repeat" || legacyRepeat) {
             RepeatGroup.serializer()
         } else {
             StructuredStep.serializer()

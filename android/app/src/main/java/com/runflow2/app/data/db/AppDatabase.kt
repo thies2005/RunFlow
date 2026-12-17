@@ -542,6 +542,11 @@ interface ProfileDao {
 
 @Dao
 interface SyncQueueDao {
+    @Query("""SELECT EXISTS(SELECT 1 FROM sync_queue WHERE entityType = 'revision_required'
+        OR (dead = 0 AND (entityType GLOB 'workout_*' OR entityType GLOB 'goal_*')))
+        OR EXISTS(SELECT 1 FROM workouts w JOIN goals g ON g.id = w.goalId WHERE g.isActive = 1 AND w.dirty = 1)""")
+    suspend fun hasPendingPlanChanges(): Boolean
+
     @Query("UPDATE sync_queue SET lastAttemptAt = :now, idempotencyKey = :key WHERE id = :id AND dead = 0")
     suspend fun claimActivityCreate(id: Long, now: Long, key: String): Int
 

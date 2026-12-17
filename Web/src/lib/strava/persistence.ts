@@ -303,6 +303,7 @@ export async function upsertWebhookActivity(
         ? null
         : await findDuplicateActivity(tx, {
             userId,
+            stravaId: activityId,
             type,
             startDate: data.startDate,
             movingTime: data.movingTime,

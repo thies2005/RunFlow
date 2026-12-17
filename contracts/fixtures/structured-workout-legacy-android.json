@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "times": 3,
+      "steps": [
+        {
+          "kind": "work",
+          "label": "400m Rep",
+          "duration": { "type": "distance", "meters": 400 },
+          "target": { "type": "pace", "zoneLabel": "R" }
+        }
+      ]
+    }
+  ]
+}

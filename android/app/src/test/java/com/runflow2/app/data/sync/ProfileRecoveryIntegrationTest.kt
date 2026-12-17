@@ -86,6 +86,13 @@ class ProfileRecoveryIntegrationTest {
     }
     private fun assertNoExtraRequest() { assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS)) }
 
+    @Test fun unrelatedProfileEditPreservesFullWebBirthday() = runBlocking {
+        db.profileDao().upsert(original)
+        repo.saveProfile(original.copy(name = "New name"))
+        val payload = db.syncQueueDao().pendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1").single().payloadJson
+        assertFalse(payload.contains("birthDate"))
+    }
+
     @Test fun profileSettingsEditsPreserveQueuedProfileFields() = runBlocking {
         repo.saveProfile(original)
         // The API can be unreachable while local settings are changed.
@@ -98,6 +105,7 @@ class ProfileRecoveryIntegrationTest {
             com.runflow2.app.data.net.UpdateProfileRequest.serializer(), queued.single().payloadJson,
         )
         assertEquals("Local", patch.name)
+        assertTrue(patch.birthDate!!.startsWith("1984-"))
         assertEquals("DUAL", patch.primaryLoadMetric)
         assertEquals(270, patch.ftpWatts)
         assertEquals(false, patch.autoEstimateFtp)

@@ -827,6 +827,9 @@ export function startBackupScheduler(): NodeJS.Timeout | null {
       logger.error('[Backup] Scheduled backup failed', { error: error instanceof Error ? error.message : String(error) })
     }
   }, daily)
+  if (typeof scheduler === 'object' && typeof scheduler.unref === 'function') {
+    scheduler.unref()
+  }
 
   // setSchedulerRunning updates status file asynchronously.
   // We don't necessarily need to await it here since this returns the scheduler handle immediately.

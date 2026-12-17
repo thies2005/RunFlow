@@ -283,6 +283,8 @@ fun PlanSpec.toCreatePlanRequest(): CreatePlanRequest {
     val noRace = raceType == RaceType.NONE
     val startMonday = startDate.with(DayOfWeek.MONDAY)
     return CreatePlanRequest(
+        baselineVdot = vdot?.takeIf { it > 0 && it <= 100 },
+        baselineFtpWatts = ftpWatts?.takeIf { it in 40..1000 && (raceType.tri || (ridesPerWeek ?: 0) > 0) },
         name = name,
         sport = sport ?: when {
             noRace -> "NO_RACE"

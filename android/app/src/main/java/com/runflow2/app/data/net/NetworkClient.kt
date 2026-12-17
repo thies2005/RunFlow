@@ -111,7 +111,12 @@ class NetworkClient(
     fun connectionGeneration(): Long = generation.get()
     fun invalidateConnection() {
         generation.incrementAndGet()
+        cancelRequests()
+    }
+
+    private fun cancelRequests() {
         okHttp.dispatcher.cancelAll()
+        refreshDispatcher.cancelAll()
         if (streamingOkHttpInitialized) streamingOkHttp.dispatcher.cancelAll()
     }
     suspend fun <T> withConnectionFence(expected: Long, block: suspend () -> T): T = lifecycleMutex.withLock {
@@ -253,7 +258,7 @@ class NetworkClient(
             val origin = requestOrigin.toString().removeSuffix("/")
             if (!matchesWorkspace(origin)) return null
             // Bind refresh to the server which issued the 401, never a later setting.
-            val originalApi = createApi(requestOrigin.toString())
+            val originalApi = createApi(requestOrigin.toString(), refreshClient)
             AppLog.i("Net", "401 on ${requestUrl.encodedPath} — refreshing session")
             val refreshGeneration = response.request.tag(RequestGeneration::class.java)?.value ?: return null
             val newToken = runBlocking {
@@ -310,6 +315,11 @@ class NetworkClient(
         .authenticator(tokenAuthenticator)
         .build() }
 
+    // Authenticators block the calling dispatcher slot until refresh completes.
+    // Even when every per-host slot is occupied, rotation must be able to run.
+    private val refreshDispatcher = okhttp3.Dispatcher()
+    private val refreshClient by lazy { okHttp.newBuilder().dispatcher(refreshDispatcher).build() }
+
     @Volatile private var streamingOkHttpInitialized = false
 
     /**
@@ -330,7 +340,7 @@ class NetworkClient(
             originReady.complete(Unit)
         }
         else observeServerUrl(serverUrlFlow, scope)
-        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) { okHttp.dispatcher.cancelAll(); if (streamingOkHttpInitialized) streamingOkHttp.dispatcher.cancelAll() } } } }
+        settings?.let { store -> scope.launch { store.settings.collect { if (!it.connectionEnabled || it.serverUrl.isBlank()) cancelRequests() } } }
     }
 
     fun api(): RunFlowApi {
@@ -343,9 +353,9 @@ class NetworkClient(
         }
     }
 
-    private fun createApi(origin: String): RunFlowApi = Retrofit.Builder()
+    private fun createApi(origin: String, client: OkHttpClient = okHttp): RunFlowApi = Retrofit.Builder()
         .baseUrl(if (origin.endsWith("/")) origin else "$origin/")
-        .client(okHttp)
+        .client(client)
         .addConverterFactory(Api.json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(RunFlowApi::class.java)

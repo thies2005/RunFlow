@@ -85,6 +85,10 @@ export const PlanCreateInputSchema = z.object({
     // Goal time
     targetTime: z.number().int().positive().optional(),
 
+    // Plan-specific baselines do not change the stored athlete profile.
+    baselineVdot: z.number().positive().max(100).optional(),
+    baselineFtpWatts: z.number().int().min(40).max(1000).optional(),
+
     // Calibration
     calibrationTime: z.number().int().positive().optional(),
     calibrationDistance: z.enum(['5K', 'FIVE_K', '10K', 'TEN_K', 'HALF', 'HALF_MARATHON', 'MARATHON']).optional(),
@@ -235,6 +239,8 @@ export function normalizePlanInput(
         calibrationTime: calibrationTime ?? null,
         calibrationDistance: calibrationDistance ?? null,
         calibrationFactor: calibrationFactor ?? null,
+        baselineVdot: raw.baselineVdot,
+        baselineFtpWatts: raw.baselineFtpWatts,
         matchToMyWhoosh: isCyclingOnly ? true : (matchToMyWhoosh ?? false),
         mywhooshPlanId: mywhooshPlanId ?? (isCyclingOnly ? 'mw-plan-ftp-builder' : null),
         deactivateExisting: planSource !== 'advanced',
@@ -730,6 +736,8 @@ export interface CreatePlanInput {
     calibrationTime?: number | null;
     calibrationDistance?: string | null;
     calibrationFactor?: number | null;
+    baselineVdot?: number;
+    baselineFtpWatts?: number;
     matchToMyWhoosh?: boolean;
     mywhooshPlanId?: string | null;
     planStartDate?: string | null;
@@ -935,13 +943,6 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
         };
     }
 
-    if (deactivateExisting) {
-        await prisma.goal.updateMany({
-            where: { userId, isActive: true },
-            data: { isActive: false, completedAt: new Date() },
-        });
-    }
-
     const userUpdateData: Parameters<typeof prisma.user.update>[0]['data'] = {};
     const resolvedHrMaxForProfile = hrMax ?? maxHeartRate ?? null;
     const resolvedHrRestForProfile = hrRest ?? restingHeartRate ?? null;
@@ -969,14 +970,6 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
     if (hrZone5Max != null) userUpdateData.hrZone5Max = hrZone5Max;
     if (hrZone6Max != null) userUpdateData.hrZone6Max = hrZone6Max;
 
-    const userUpdatePromise = Object.keys(userUpdateData).length > 0
-        ? prisma.user.update({
-            where: { id: userId },
-            data: userUpdateData,
-        }).then(res => ({ result: res, error: null }))
-            .catch(err => ({ result: null, error: err }))
-        : Promise.resolve({ result: null, error: null });
-
     const now = new Date();
     const pStartDate = planStartDate ? new Date(planStartDate) : now;
     const startDate = pStartDate > now ? pStartDate : now;
@@ -1001,17 +994,19 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
         isTriathlon: effectiveSport === 'TRIATHLON',
     });
 
-    const { currentVdot, vdotFromActivities } = await resolveVdot({
-        userId,
-        raceType: raceType ?? null,
-        calibrationTime,
-        calibrationDistance,
-        calibrationFactor,
-        targetTime,
-        useActivityVdot: true,
-        maxHeartRate: hrMax ?? maxHeartRate ?? null,
-        vdotCorrectionFactor: calibrationFactor ?? null,
-    });
+    const { currentVdot, vdotFromActivities } = input.baselineVdot !== undefined
+        ? { currentVdot: input.baselineVdot, vdotFromActivities: false }
+        : await resolveVdot({
+            userId,
+            raceType: raceType ?? null,
+            calibrationTime,
+            calibrationDistance,
+            calibrationFactor,
+            targetTime,
+            useActivityVdot: true,
+            maxHeartRate: hrMax ?? maxHeartRate ?? null,
+            vdotCorrectionFactor: calibrationFactor ?? null,
+        });
 
     const effectiveVdot = currentVdot;
 
@@ -1021,14 +1016,14 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
         where: { id: userId },
         select: { ftpWatts: true, swimCssSecPer100m: true, weight: true },
     });
-    const ftpAtCreation = userThresholds?.ftpWatts ?? estimateBikeFtpFromVdot(effectiveVdot, userThresholds?.weight ?? 70);
+    const ftpAtCreation = input.baselineFtpWatts ?? userThresholds?.ftpWatts ?? estimateBikeFtpFromVdot(effectiveVdot, userThresholds?.weight ?? 70);
     const swimCssAtCreation = userThresholds?.swimCssSecPer100m ?? estimateSwimPaceFromVdot(effectiveVdot);
 
     const trainingVdotResult = resolveTrainingVdotForGoal({
         currentVdot: effectiveVdot,
         targetTime,
         raceType: raceType ?? null,
-        hasFitnessBaseline: Boolean(vdotFromActivities || calibrationTime),
+        hasFitnessBaseline: Boolean(input.baselineVdot || vdotFromActivities || calibrationTime),
     });
     const trainingVdot = trainingVdotResult.trainingVdot;
     if (trainingVdotResult.wasCapped) {
@@ -1183,40 +1178,12 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
     const weeklyGoals = computePlanWeeklyVolumeGoals(planConfig, workouts);
 
     const resolvedPhaseBlocks = input.phaseBlocks !== undefined ? (input.phaseBlocks ?? []) : phaseBlocks;
-    const goal = await prisma.goal.create({
-        data: {
-            ...goalData,
-            ftpAtCreation,
-            swimCssAtCreation,
-            weeklyBikeTssGoal: input.weeklyBikeTssGoal !== undefined ? input.weeklyBikeTssGoal : weeklyGoals.bikeTss,
-            weeklySwimMetersGoal: input.weeklySwimMetersGoal !== undefined ? input.weeklySwimMetersGoal : weeklyGoals.swimMeters,
-            targetWeeklyTss: input.targetWeeklyTss !== undefined ? input.targetWeeklyTss : weeklyGoals.totalTss,
-            ...(resolvedPhaseBlocks.length > 0 && { phaseBlocks: resolvedPhaseBlocks as unknown as Prisma.InputJsonValue }),
-        },
-    });
-
-    if (workouts.length > 0) {
-        // Hard backstop on rows per createMany: the clamped horizon bounds
-        // generation, and this cap guarantees no caller can persist more
-        // than MAX_PERSISTED_WORKOUTS rows in one request.
-        const boundedWorkouts = workouts.length > MAX_PERSISTED_WORKOUTS
-            ? workouts.slice(0, MAX_PERSISTED_WORKOUTS)
-            : workouts;
-        await prisma.workout.createMany({
-            data: mapWorkoutsForDb(boundedWorkouts, { goalId: goal.id, ftpWatts: ftpAtCreation }),
-        });
-    } else {
-        logger.warn('Plan generation returned 0 workouts', {
-            userId,
-            goalId: goal.id,
-            vdot: effectiveVdot,
-            raceType,
-            planWeeks: phases.planWeeks,
-        });
+    if (!workouts.length && deactivateExisting) {
+        throw new Error('Plan generation returned 0 workouts');
     }
 
-    const createdSubGoals: Awaited<ReturnType<typeof prisma.goal.create>>[] = [];
-
+    // Finish generation before taking locks on the athlete's active plans.
+    const pendingSubGoals: Array<{ sg: SubGoalInput; subGoalSport: PlanSport; workouts: GeneratedWorkout[] }> = [];
     if (subGoals && Array.isArray(subGoals) && subGoals.length > 0) {
         for (const sg of subGoals) {
             if (!sg.name || typeof sg.name !== 'string' || !sg.name.trim()) continue;
@@ -1227,24 +1194,7 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
                 sg.raceType,
             );
 
-            const subGoal = await prisma.goal.create({
-                data: {
-                    userId,
-                    name: sg.name.trim(),
-                    parentGoalId: goal.id,
-                    sport: subGoalSport,
-                    raceType: sg.raceType || null,
-                    raceDate: sg.raceDate ? new Date(sg.raceDate) : null,
-                    priority: sg.priority || 'SECONDARY',
-                    planSource: planSource || 'advanced',
-                    creationMode: creationMode || 'EXPERT_MANUAL',
-                    currentVdot: effectiveVdot,
-                    targetTime: sg.targetTime ?? null,
-                },
-            });
-
-            createdSubGoals.push(subGoal);
-
+            let subGoalWorkouts: GeneratedWorkout[] = [];
             if (sg.raceType && sg.raceDate) {
                 const subRaceDate = new Date(sg.raceDate);
                 if (subRaceDate > now) {
@@ -1293,49 +1243,110 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
                     });
 
                     const parentRaceDate = raceDate ? new Date(raceDate) : null;
-                    const filteredWorkouts = parentRaceDate
+                    subGoalWorkouts = parentRaceDate
                         ? subWorkouts.filter(w => w.date <= parentRaceDate)
                         : subWorkouts;
-
-                    if (filteredWorkouts.length > 0) {
-                        const boundedSubWorkouts = filteredWorkouts.length > MAX_PERSISTED_WORKOUTS
-                            ? filteredWorkouts.slice(0, MAX_PERSISTED_WORKOUTS)
-                            : filteredWorkouts;
-                        await prisma.workout.createMany({
-                            data: mapWorkoutsForDb(boundedSubWorkouts, {
-                                goalId: goal.id,
-                                subGoalId: subGoal.id,
-                                descriptionPrefix: `[${sg.name.trim()}] `,
-                                ftpWatts: ftpAtCreation,
-                            }),
-                        });
-                    }
                 }
             }
+            pendingSubGoals.push({ sg, subGoalSport, workouts: subGoalWorkouts });
         }
     }
 
-    const finalUpdateResult = await userUpdatePromise;
-    if (finalUpdateResult.error) throw finalUpdateResult.error;
+    return prisma.$transaction(async (tx) => {
+        if (Object.keys(userUpdateData).length > 0) {
+            await tx.user.update({ where: { id: userId }, data: userUpdateData });
+        }
+        if (deactivateExisting) {
+            await tx.goal.updateMany({
+                where: { userId, isActive: true },
+                data: { isActive: false, completedAt: new Date() },
+            });
+        }
 
-    const goalWithWorkouts = await prisma.goal.findUnique({
-        where: { id: goal.id },
-        include: {
-            // Bounded response: never serialize more workouts than the
-            // creation path can persist, so the HTTP payload stays bounded
-            // no matter what the inputs claimed.
-            workouts: { orderBy: { scheduledDate: 'asc' }, take: MAX_PERSISTED_WORKOUTS },
-            ...(createdSubGoals.length > 0 && {
-                subGoals: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' } },
-            }),
-        },
-    });
+        const goal = await tx.goal.create({
+            data: {
+                ...goalData,
+                ftpAtCreation,
+                swimCssAtCreation,
+                weeklyBikeTssGoal: input.weeklyBikeTssGoal !== undefined ? input.weeklyBikeTssGoal : weeklyGoals.bikeTss,
+                weeklySwimMetersGoal: input.weeklySwimMetersGoal !== undefined ? input.weeklySwimMetersGoal : weeklyGoals.swimMeters,
+                targetWeeklyTss: input.targetWeeklyTss !== undefined ? input.targetWeeklyTss : weeklyGoals.totalTss,
+                ...(resolvedPhaseBlocks.length > 0 && { phaseBlocks: resolvedPhaseBlocks as unknown as Prisma.InputJsonValue }),
+            },
+        });
 
-    return {
-        goal: goalWithWorkouts ?? goal,
-        subGoals: createdSubGoals.length > 0 ? createdSubGoals : undefined,
-        vdot: effectiveVdot,
-    };
+        if (workouts.length > 0) {
+            // Hard backstop on rows per createMany: the clamped horizon bounds
+            // generation, and this cap guarantees no caller can persist more
+            // than MAX_PERSISTED_WORKOUTS rows in one request.
+            const boundedWorkouts = workouts.length > MAX_PERSISTED_WORKOUTS
+                ? workouts.slice(0, MAX_PERSISTED_WORKOUTS)
+                : workouts;
+            await tx.workout.createMany({
+                data: mapWorkoutsForDb(boundedWorkouts, { goalId: goal.id, ftpWatts: ftpAtCreation }),
+            });
+        } else {
+            logger.warn('Plan generation returned 0 workouts', {
+                userId,
+                goalId: goal.id,
+                vdot: effectiveVdot,
+                raceType,
+                planWeeks: phases.planWeeks,
+            });
+        }
+
+        const createdSubGoals: Awaited<ReturnType<typeof tx.goal.create>>[] = [];
+
+        for (const { sg, subGoalSport, workouts: subGoalWorkouts } of pendingSubGoals) {
+            const subGoal = await tx.goal.create({
+                data: {
+                    userId,
+                    name: sg.name.trim(),
+                    parentGoalId: goal.id,
+                    sport: subGoalSport,
+                    raceType: sg.raceType || null,
+                    raceDate: sg.raceDate ? new Date(sg.raceDate) : null,
+                    priority: sg.priority || 'SECONDARY',
+                    planSource: planSource || 'advanced',
+                    creationMode: creationMode || 'EXPERT_MANUAL',
+                    currentVdot: effectiveVdot,
+                    targetTime: sg.targetTime ?? null,
+                },
+            });
+
+            createdSubGoals.push(subGoal);
+
+            if (subGoalWorkouts.length > 0) {
+                await tx.workout.createMany({
+                    data: mapWorkoutsForDb(subGoalWorkouts.slice(0, MAX_PERSISTED_WORKOUTS), {
+                        goalId: goal.id,
+                        subGoalId: subGoal.id,
+                        descriptionPrefix: `[${sg.name.trim()}] `,
+                        ftpWatts: ftpAtCreation,
+                    }),
+                });
+            }
+        }
+
+        const goalWithWorkouts = await tx.goal.findUnique({
+            where: { id: goal.id },
+            include: {
+                // Bounded response: never serialize more workouts than the
+                // creation path can persist, so the HTTP payload stays bounded
+                // no matter what the inputs claimed.
+                workouts: { orderBy: { scheduledDate: 'asc' }, take: MAX_PERSISTED_WORKOUTS },
+                ...(createdSubGoals.length > 0 && {
+                    subGoals: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' } },
+                }),
+            },
+        });
+
+        return {
+            goal: goalWithWorkouts ?? goal,
+            subGoals: createdSubGoals.length > 0 ? createdSubGoals : undefined,
+            vdot: effectiveVdot,
+        };
+    }, { timeout: 30_000 });
 }
 
 export interface RegenerateGoalPlanParams {

@@ -175,9 +175,11 @@ class IntervalsBridge(
     suspend fun pushUpcoming(daysAhead: Int = 14): PushIntervalsResponse = syncMutex.withLock {
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
+                val goal = repository.requireSyncedIntervalsSchedule()
                 val previouslyPushed = credentialStore.pushedWorkoutIds()
                 val resp = network.api().pushIntervalsWorkouts(
-                    PushIntervalsRequest(mode = "upcoming", daysAhead = daysAhead)
+                    PushIntervalsRequest(mode = "upcoming", daysAhead = daysAhead,
+                        goalId = goal.id, expectedPlanRevision = goal.planRevision)
                 )
                 if (resp.pushedWorkoutIds.isNotEmpty()) {
                     credentialStore.markWorkoutsPushed(resp.pushedWorkoutIds)
@@ -197,8 +199,9 @@ class IntervalsBridge(
         val wasPushed = credentialStore.isWorkoutPushed(workout.id)
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
+                repository.requireSyncedIntervalsWorkout(workout)
                 val resp = network.api().pushIntervalsWorkouts(
-                    PushIntervalsRequest(workoutId = workout.id)
+                    PushIntervalsRequest(workoutId = workout.id, expectedWorkoutRevision = workout.revision)
                 )
                 val effectivePushed = if (resp.pushed > 0) resp.pushed else if (resp.failed == 0 && resp.externalEventId != null) 1 else resp.pushed
                 val isAlready = resp.alreadyPushed || wasPushed
@@ -321,11 +324,8 @@ class IntervalsBridge(
                 thresholdPace = if (missingThreshold) 1000.0 / thresholdSecPerKm else null,
                 paceUnits = if (missingUnits) "MINS_KM" else null,
                 paceZones = if (missingZones) listOf(77.5, 87.7, 94.3, 100.0, 103.4, 111.5, 999.0) else null,
-                paceZoneNames = if (missingZones && current.paceZoneNames.isNullOrEmpty()) {
-                    listOf("Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5a", "Zone 5b", "Zone 5c")
-                } else {
-                    null
-                },
+                paceZoneNames = listOf("Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5a", "Zone 5b", "Zone 5c")
+                    .takeIf { missingZones && current.paceZoneNames.isNullOrEmpty() },
                 workoutOrder = if (needsPaceOrder) "PACE_HR_POWER" else null,
             )
             directApi.updateSportSettings(authHeader, athleteId, "Run", recalcHrZones = false, settings = patch)
@@ -382,13 +382,6 @@ class IntervalsBridge(
         val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
 
         val activities = directApi.listActivities(authHeader, athleteId, oldest.toString(), newest.toString())
-        val wellness = try {
-            directApi.listWellness(authHeader, athleteId, oldest.toString(), newest.toString())
-        } catch (e: HttpException) {
-            credentialStore.recordError("Intervals.icu wellness fetch failed (HTTP ${e.code()}).")
-            throw e
-        }
-
         val weightKg = repository.profileOnce()?.weightKg ?: 72.0
         var imported = 0
         var deduped = 0
@@ -398,6 +391,19 @@ class IntervalsBridge(
             val startMs = IntervalsMapping.parseStartEpochMs(dto, zone) ?: continue
             val entity = IntervalsMapping.toActivityEntity(dto, startMs, weightKg = weightKg)
             if (repository.importActivityIfNew(entity)) imported++ else deduped++
+        }
+
+        val paired = if (imported > 0) {
+            repository.refreshBodyFromData()
+            repository.invalidateAnalyticsCache()
+            repository.matchWorkoutsWithActivities()
+        } else 0
+
+        val wellness = try {
+            directApi.listWellness(authHeader, athleteId, oldest.toString(), newest.toString())
+        } catch (e: HttpException) {
+            credentialStore.recordError("Intervals.icu wellness fetch failed (HTTP ${e.code()}).")
+            throw e
         }
 
         var wellnessUpdated = 0
@@ -416,11 +422,6 @@ class IntervalsBridge(
             }
         }
 
-        val paired = if (imported > 0) {
-            repository.refreshBodyFromData()
-            repository.invalidateAnalyticsCache()
-            repository.matchWorkoutsWithActivities()
-        } else 0
         for (day in changedDays) {
             repository.recomputeDailyReadiness(day)
         }

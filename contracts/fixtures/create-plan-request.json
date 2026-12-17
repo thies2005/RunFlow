@@ -1,0 +1,17 @@
+{
+  "name": "Autumn Half Marathon",
+  "baselineVdot": 48.5,
+  "baselineFtpWatts": 250,
+  "sport": "TRIATHLON",
+  "raceType": "HALF_MARATHON",
+  "raceDate": "2027-04-18",
+  "planStartDate": "2027-01-04",
+  "runsPerWeek": 4,
+  "ridesPerWeek": 2,
+  "swimsPerWeek": 1,
+  "strengthPerWeek": 1,
+  "weeklyMileageGoal": 50000,
+  "longRunDay": 0,
+  "workoutDay": 3,
+  "restDays": [1, 5]
+}

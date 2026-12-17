@@ -226,7 +226,7 @@ fun DashboardScreen(
     val runsThisWeek = remember(weekActivities) { weekActivities.count { it.type == "RUN" } }
     val ridesThisWeek = remember(weekActivities) { weekActivities.count { Format.isRideType(it.type) } }
     val otherThisWeek = weekActivities.size - runsThisWeek - ridesThisWeek
-    val todayWorkouts = remember(workouts, today) { workouts.filter { Format.localDate(it.scheduledDate) == today } }
+    val todayWorkouts = remember(workouts, today) { workouts.filter { it.scheduledDay() == today } }
 
     // Pull-to-refresh runs a full sync including the server-side Strava
     // import; the analytics produceState re-runs on its own once Room updates.
@@ -861,7 +861,13 @@ fun DashboardScreen(
                                                         OutlinedButton(
                                                             onClick = {
                                                                 scope.launch {
-                                                                    container.repository.applyWorkoutAdaptation(w.id, AdaptationMode.RESCHEDULE)
+                                                                    val moved = container.repository.applyWorkoutAdaptation(
+                                                                        w.id, AdaptationMode.RESCHEDULE, targetDate,
+                                                                    )
+                                                                    if (!moved) {
+                                                                        snackbarHostState.showSnackbar("Schedule changed. Review the workout and try again.")
+                                                                        return@launch
+                                                                    }
                                                                     val res = snackbarHostState.showSnackbar(
                                                                         message = "Workout moved to $dayName",
                                                                         actionLabel = "Undo",

@@ -233,6 +233,8 @@ class IntervalsBridgeTest {
         assertEquals("2026-12-10T07:00:00", payload.startDateLocal)
         assertEquals("Ride", payload.type)
         assertEquals("runflow-wk-42", payload.externalId)
+        val legacy = kotlinx.serialization.json.Json.encodeToString(StructuredWorkoutV2.serializer(), structured)
+        assertEquals(payload, IntervalsMapping.buildEventPayload(workout.copy(structuredStepsJson = legacy)))
         assertTrue(payload.description.contains("- Warmup 10m 60%"))
         assertTrue(payload.description.contains("- Threshold 8m 100%"))
         assertTrue(payload.description.contains("- Recovery 3m 50% intensity=rest"))

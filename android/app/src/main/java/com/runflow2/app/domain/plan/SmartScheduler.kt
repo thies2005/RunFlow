@@ -2,7 +2,7 @@ package com.runflow2.app.domain.plan
 
 import com.runflow2.app.data.db.WorkoutEntity
 import java.time.DayOfWeek
-import java.time.Instant
+import com.runflow2.app.data.scheduledDay
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
@@ -40,10 +40,6 @@ object SmartScheduler {
         return clean in setOf("EASY", "RECOVERY", "REST", "CROSS_TRAIN")
     }
 
-    private fun epochMillisToLocalDate(epochMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): LocalDate {
-        return Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
-    }
-
     /**
      * Finds a candidate reschedule day within the same Monday–Sunday week as [today].
      *
@@ -67,7 +63,7 @@ object SmartScheduler {
         val workoutsByDate = mutableMapOf<LocalDate, MutableList<WorkoutEntity>>()
         for (w in weekWorkouts) {
             if (w.id == workout.id) continue
-            val date = epochMillisToLocalDate(w.scheduledDate, zoneId)
+            val date = w.scheduledDay(zoneId)
             workoutsByDate.getOrPut(date) { mutableListOf() }.add(w)
         }
 

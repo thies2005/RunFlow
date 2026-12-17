@@ -1,4 +1,8 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import withPWA from "@ducanh2912/next-pwa";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const withPWAConfig = withPWA({
     dest: "public",
@@ -155,6 +159,7 @@ const skipBuildChecks = process.env.NEXT_SKIP_TYPECHECK === "1";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: "standalone",
+    outputFileTracingRoot: __dirname,
     compress: true,
     eslint: {
         ignoreDuringBuilds: skipBuildChecks,

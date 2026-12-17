@@ -5,6 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.runflow2.app.data.db.*
 import com.runflow2.app.data.net.*
+import com.runflow2.app.data.intervals.IntervalsBridge
+import com.runflow2.app.data.intervals.IntervalsCredentialStore
+import com.runflow2.app.data.intervals.IntervalsDirectApi
+import com.runflow2.app.data.intervals.IntervalsMapping
+import com.runflow2.app.domain.plan.AdaptationMode
 import com.runflow2.app.data.hasVerifiedDate
 import com.runflow2.app.data.planStartDay
 import com.runflow2.app.data.raceDay
@@ -361,6 +366,96 @@ class OutboxRepairIntegrationTest {
 
     private fun spec() = PlanSpec("New plan", RaceType.FIVE_K, LocalDate.of(2027, 3, 1),
         LocalDate.of(2027, 1, 4), weeklyKm = 30.0, runsPerWeek = 4, longRunKm = 10.0, vdot = 45.0)
+
+    @Test fun `connected plan creation stores the server prescription and never duplicates an uncertain POST`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"goal":{"id":"web","isActive":true,"workouts":[
+            {"id":"web-run","scheduledDate":"2027-01-05","workoutType":"TEMPO","targetDistance":6000}]}}"""))
+        assertEquals("web", repo.createPlan(spec().copy(ftpWatts = 242, ridesPerWeek = 1)))
+        val request = server.takeRequest()
+        assertEquals("/api/plans", request.path)
+        val sent = Api.json.decodeFromString(CreatePlanRequest.serializer(), request.body.readUtf8())
+        assertEquals(45.0, sent.baselineVdot!!, 0.001)
+        assertEquals(242, sent.baselineFtpWatts)
+        assertFalse(repo.goal("web")!!.isLocalOnly)
+        assertEquals(6.0, repo.workout("web-run")!!.targetDistanceKm!!, 0.001)
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertTrue(runCatching { repo.createPlan(spec()) }.isFailure)
+        assertEquals(listOf("web"), db.goalDao().observeAll().first().map { it.id })
+    }
+
+    @Test fun `paused or nonconsenting plan creation uses the port without network traffic`() = runBlocking {
+        settings.setUploadPlansEnabled(false)
+        assertTrue(repo.goal(repo.createPlan(spec()))!!.isLocalOnly)
+        settings.setUploadPlansEnabled(true)
+        settings.setConnectionEnabled(false)
+        assertTrue(repo.goal(repo.createPlan(spec()))!!.isLocalOnly)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `readiness move saves the displayed open Wednesday and rejects a stale Tuesday`() = runBlocking {
+        val today = LocalDate.of(2027, 1, 4)
+        db.goalDao().upsert(goal())
+        val w = workout().copy(scheduledDateLocal = today.toString(), workoutType = "INTERVALS", dirty = false)
+        db.workoutDao().upsertAll(listOf(w, workout("easy").copy(scheduledDateLocal = "2027-01-05")))
+        assertFalse(repo.applyWorkoutAdaptation(w.id, AdaptationMode.RESCHEDULE, today.plusDays(1), today))
+        assertTrue(db.planSnapshotDao().latestForGoal(w.goalId, 1).isEmpty())
+        assertTrue(repo.applyWorkoutAdaptation(w.id, AdaptationMode.RESCHEDULE, today.plusDays(2), today))
+        assertEquals("2027-01-06", repo.workout(w.id)!!.scheduledDateLocal)
+        val patch = db.syncQueueDao().pendingFor(SyncManager.TYPE_WORKOUT_UPDATE, w.id).single()
+        assertEquals("2027-01-06", Api.json.decodeFromString(PatchWorkoutRequest.serializer(), patch.payloadJson).scheduledDate)
+    }
+
+    @Test fun `generated repeats survive Room and the plan import wire format`() = runBlocking {
+        val plan = repo.createPlanOffline(spec())
+        val rows = db.workoutDao().forGoal(plan).filter { it.structuredStepsJson != null }
+        assertTrue(rows.isNotEmpty())
+        for (row in rows) {
+            val payload = row.toImportWorkoutRequest(0).structuredSteps!!.jsonObject
+            assertEquals("2", payload["version"].toString())
+            assertEquals("\"engine\"", payload["source"].toString())
+        }
+        val interval = rows.first { it.structuredStepsJson!!.contains("\"times\"") }
+        assertTrue(interval.structuredStepsJson!!.contains("\"kind\":\"repeat\""))
+        assertTrue(IntervalsMapping.buildEventPayload(interval).description.lines().size > 1)
+    }
+
+    @Test fun `proxy rejects unsynced or local prescriptions before sending an ID`() = runBlocking {
+        val bridge = IntervalsBridge(auth, settings, client, repo, IntervalsCredentialStore(context, "proxy"))
+        assertTrue(runCatching { bridge.pushUpcoming() }.exceptionOrNull() is IllegalStateException)
+        val w = workout().copy(revision = 8)
+        db.goalDao().upsert(goal())
+        db.workoutDao().upsert(w)
+        assertTrue(runCatching { bridge.pushSingleWorkout(w) }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { bridge.pushUpcoming() }.exceptionOrNull() is IllegalStateException)
+        val clean = w.copy(dirty = false)
+        db.goalDao().upsert(goal().copy(isLocalOnly = true))
+        db.workoutDao().upsert(clean)
+        assertTrue(runCatching { bridge.pushSingleWorkout(clean) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(0, server.requestCount)
+        db.goalDao().upsert(goal())
+        server.enqueue(MockResponse().setBody("""{"pushed":1,"externalEventId":"event"}"""))
+        assertEquals(1, bridge.pushSingleWorkout(clean).pushed)
+        assertEquals(8, Api.json.decodeFromString(PushIntervalsRequest.serializer(), server.takeRequest().body.readUtf8()).expectedWorkoutRevision)
+        db.goalDao().upsert(goal().copy(planRevision = 10))
+        server.enqueue(MockResponse().setBody("""{"pushed":1}"""))
+        assertEquals(1, bridge.pushUpcoming().pushed)
+        val bulk = Api.json.decodeFromString(PushIntervalsRequest.serializer(), server.takeRequest().body.readUtf8())
+        assertEquals("goal", bulk.goalId)
+        assertEquals(10, bulk.expectedPlanRevision)
+    }
+
+    @Test fun `direct wellness outage does not lose successful activity pull`() = runBlocking {
+        auth.clear()
+        val credentials = IntervalsCredentialStore(context, "guest")
+        credentials.saveConnection("i123", "test-key", null)
+        val bridge = IntervalsBridge(auth, settings, client, repo, credentials, IntervalsDirectApi.create(server.url("/").toString()))
+        server.enqueue(MockResponse().setBody("""[{"id":"i99","type":"Run","start_date":"2026-12-10T07:00:00Z",
+            "distance":10000,"moving_time":3000}]"""))
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertTrue(runCatching { bridge.syncRecent() }.exceptionOrNull() is retrofit2.HttpException)
+        assertNotNull(db.activityDao().byIntervalsActivityId("i99"))
+        assertNull(credentials.state().lastSyncAt)
+    }
 
     @Test fun `offline plan workout write failure rolls back new goal and prior activation`() = runBlocking {
         db.goalDao().upsert(goal())

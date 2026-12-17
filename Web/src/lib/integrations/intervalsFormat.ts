@@ -178,12 +178,29 @@ function hasExplicitPaceTarget(step: StructuredStep): boolean {
     );
 }
 
+function powerZoneLabel(label?: string): string | undefined {
+    const upper = label?.trim().toUpperCase();
+    if (!upper) return;
+    const percent = upper.match(/(\d+(?:\.\d+)?)\s*%/);
+    if (percent) return `${percent[1]}%`;
+    const zone = upper.match(/Z[1-7]/);
+    if (zone) return zone[0];
+    if (upper.includes('RECOVERY')) return 'Z1';
+    if (upper.includes('ANAEROBIC')) return 'Z6';
+    if (/ENDURANCE|AEROBIC/.test(upper)) return 'Z2';
+    if (upper.includes('TEMPO')) return 'Z3';
+    if (/THRESHOLD|FTP/.test(upper)) return 'Z4';
+    if (upper.includes('VO2')) return 'Z5';
+    if (/SPRINT|NEUROMUSCULAR/.test(upper)) return 'Z7';
+}
+
 function hasExplicitPowerTarget(step: StructuredStep): boolean {
     if (step.target?.type !== 'power') return false;
     return (
         step.target.ftpPercent != null ||
         step.target.minWatts != null ||
-        step.target.maxWatts != null
+        step.target.maxWatts != null ||
+        powerZoneLabel(step.target.zoneLabel) !== undefined
     );
 }
 
@@ -361,6 +378,8 @@ function coerceTargetForMode(
             }
             if (step.target.minWatts != null) return `${step.target.minWatts}w`;
             if (step.target.maxWatts != null) return `${step.target.maxWatts}w`;
+            const zone = powerZoneLabel(step.target.zoneLabel);
+            if (zone) return zone;
         }
         if (step.kind === 'recovery' || step.kind === 'transition') return '50%';
         if (step.kind === 'warmup' || step.kind === 'cooldown') return '55%';

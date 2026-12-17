@@ -315,8 +315,8 @@ data class ActivityDto(
 
 @Serializable
 data class ActivitiesResponse(
-    val activities: List<ActivityDto> = emptyList(),
-    val total: Int = 0,
+    val activities: List<ActivityDto>,
+    val total: Int = -1, // Legacy servers without totals cannot authorize pruning.
     val limit: Int = 0,
     val offset: Int = 0,
     val hasMore: Boolean = false,
@@ -324,10 +324,10 @@ data class ActivitiesResponse(
 
 @Serializable
 data class ActivityChangesResponse(
-    val activities: List<ActivityDto> = emptyList(),
-    val deletedIds: List<String> = emptyList(),
+    val activities: List<ActivityDto>,
+    val deletedIds: List<String>,
     val cursor: String,
-    val hasMore: Boolean = false,
+    val hasMore: Boolean,
     val reset: Boolean = false,
 )
 
@@ -516,7 +516,21 @@ data class WorkoutCoverage(val complete: Boolean, val returned: Int, val total: 
 data class PlanCounts(val workouts: Int? = null)
 
 @Serializable
-data class PlansResponse(val goals: List<PlanGoalDto>)
+data class PlansResponse(val goals: List<PlanGoalDto>) {
+    init {
+        // Validate identity before Room can upsert a row under another goal
+        // or use a duplicate to satisfy the server's coverage count.
+        val goalIds = mutableSetOf<String>()
+        val workoutIds = mutableSetOf<String>()
+        for (goal in goals) {
+            require(goal.id.isNotBlank() && goalIds.add(goal.id)) { "Invalid plan ID in snapshot" }
+            for (row in goal.workouts.orEmpty()) {
+                require(row.id.isNotBlank() && workoutIds.add(row.id) &&
+                    (row.goalId == null || row.goalId == goal.id)) { "Invalid workout ID in snapshot" }
+            }
+        }
+    }
+}
 
 @Serializable
 data class CreatePlanResponse(val goal: PlanGoalDto, val plan: PlanGoalDto? = null)

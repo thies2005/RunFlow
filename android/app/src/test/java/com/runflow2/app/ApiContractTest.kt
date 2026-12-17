@@ -1,6 +1,8 @@
 package com.runflow2.app
 
 import com.runflow2.app.data.net.toWireBody
+import com.runflow2.app.data.net.ActivitiesResponse
+import com.runflow2.app.data.net.ActivityChangesResponse
 import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.BaselineDto
 import com.runflow2.app.data.net.CreateActivityRequest
@@ -76,6 +78,19 @@ class ApiContractTest {
         assertEquals("at", resp.accessToken)
         assertEquals("rt", resp.refreshToken)
         assertEquals("Runner", resp.user?.name)
+    }
+
+    @Test
+    fun `incomplete activity pages cannot advance the cursor or authorize pruning`() {
+        fun changes(body: String) = Api.json.decodeFromString(ActivityChangesResponse.serializer(), body)
+        assertTrue(runCatching { changes("""{"cursor":"next","deletedIds":[],"hasMore":false}""") }.isFailure)
+        assertTrue(runCatching { changes("""{"cursor":"next","activities":[],"hasMore":false}""") }.isFailure)
+        assertTrue(runCatching { changes("""{"cursor":"next","activities":[],"deletedIds":[]}""") }.isFailure)
+        assertTrue(changes("""{"cursor":"next","activities":[],"deletedIds":[],"hasMore":false}""").activities.isEmpty())
+        fun legacy(body: String) = Api.json.decodeFromString(ActivitiesResponse.serializer(), body)
+        assertTrue(runCatching { legacy("{}") }.isFailure)
+        assertEquals(-1, legacy("""{"activities":[]}""").total)
+        assertEquals(0, legacy("""{"activities":[],"total":0}""").total)
     }
 
     @Test
@@ -155,6 +170,10 @@ class ApiContractTest {
     fun `only explicit complete plan lists authorize pruning`() {
         fun decode(body: String) = Api.json.decodeFromString(PlansResponse.serializer(), body)
         assertTrue(runCatching { decode("{}") }.isFailure)
+        val repeated = """{"goals":[{"id":"g","workouts":[{"id":"w"},{"id":"w"}],"_count":{"workouts":2}}]}"""
+        assertTrue(runCatching { decode(repeated) }.isFailure)
+        val misplaced = """{"goals":[{"id":"g","workouts":[{"id":"w","goalId":"other"}]}]}"""
+        assertTrue(runCatching { decode(misplaced) }.isFailure)
         assertTrue(decode("""{"goals":[]}""").goals.isEmpty())
         fun complete(goal: String) = decode("""{"goals":[$goal]}""").goals.single().hasCompleteWorkoutList
         assertTrue(!complete("""{"id":"g"}"""))

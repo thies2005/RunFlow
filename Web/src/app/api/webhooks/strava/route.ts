@@ -276,11 +276,12 @@ function isValidWebhookPayload(body: unknown): body is {
 }
 
 export async function GET(req: Request) {
-    // Strava can append "?hub.verify_token=..." even when the registered
-    // callback already has "?token=...". Normalize only that second delimiter
-    // before decoding, so escaped question marks in values remain intact.
-    const query = new URL(req.url).search.replace(/^(\?token=[^&?]+)\?(?=hub\.)/, '$1&');
-    const params = new URLSearchParams(query);
+    const params = new URL(req.url).searchParams;
+    // Strava appends "?hub.verify_token=..." to the callback's existing
+    // "?token=..." query. Next.js escapes that delimiter as %3F before
+    // routing, so extract the first hub field from the decoded value.
+    const appended = params.get('token')?.match(/^[^?]+\?(hub\.(?:verify_token|mode|challenge))=(.*)$/s);
+    if (appended && !params.has(appended[1])) params.set(appended[1], appended[2]);
     const mode = params.get('hub.mode');
     const token = params.get('hub.verify_token');
     const challenge = params.get('hub.challenge');

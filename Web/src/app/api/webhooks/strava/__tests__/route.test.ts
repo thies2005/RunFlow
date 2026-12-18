@@ -118,6 +118,8 @@ describe('Strava Webhook Route', () => {
     });
 
     it.each([
+      'token=post-secret%3Fhub.verify_token%3Dtest-token&hub.mode=subscribe&hub.challenge=a%3Fb',
+      'token=post-secret%3Fhub.challenge%3Da%3Fb&hub.mode=subscribe&hub.verify_token=test-token',
       'token=post-secret?hub.verify_token=test-token&hub.mode=subscribe&hub.challenge=a%3Fb',
       'token=post-secret?hub.challenge=a%3Fb&hub.mode=subscribe&hub.verify_token=test-token',
       'token=post-secret&hub.mode=subscribe&hub.verify_token=test-token&hub.challenge=a%3Fb',

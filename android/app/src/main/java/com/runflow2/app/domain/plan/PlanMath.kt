@@ -53,8 +53,14 @@ data class PlanSpec(
 /** Shared plan date math (used by the wizard, seeder and both engine paths). */
 object PlanMath {
 
+    fun startMonday(spec: PlanSpec): LocalDate = spec.startDate.with(java.time.DayOfWeek.MONDAY)
+
     /** Whole training weeks between start and race date, clamped to 4..52. */
     fun planWeeks(spec: PlanSpec): Int {
+        if (spec.raceType == RaceType.NONE) {
+            return java.time.temporal.ChronoUnit.WEEKS.between(startMonday(spec), spec.raceDate)
+                .coerceIn(4L, 52L).toInt()
+        }
         var w = 0
         var d = spec.startDate
         while (d.isBefore(spec.raceDate)) {

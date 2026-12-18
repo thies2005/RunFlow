@@ -21,6 +21,7 @@ import com.runflow2.app.domain.model.PlanPhase
 import com.runflow2.app.domain.model.RaceType
 import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.plan.PlanSpec
+import com.runflow2.app.domain.plan.PlanMath
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -172,7 +173,7 @@ val PlanWorkoutDto.adaptationTypeProvided: Boolean
 
 /** Per server workout id: did the payload state an `adaptationType`? Feed for [mergeServerWorkouts]. */
 fun PlanGoalDto.adaptationTypePresence(): Map<String, Boolean> =
-    workouts.associate { it.id to it.adaptationTypeProvided }
+    workouts.orEmpty().associate { it.id to it.adaptationTypeProvided }
 
 /**
  * Maps a server goal (+ workouts) into local rows. Returns null when the plan
@@ -180,7 +181,7 @@ fun PlanGoalDto.adaptationTypePresence(): Map<String, Boolean> =
  * to the last scheduled workout or the canonical start date for an empty plan.
  */
 fun PlanGoalDto.toEntities(): Pair<GoalEntity, List<WorkoutEntity>>? {
-    val workoutEntities = workouts.mapNotNull { it.toWorkoutEntity(id) }
+    val workoutEntities = workouts.orEmpty().mapNotNull { it.toWorkoutEntity(id) }
     val canonicalRaceDate = parsePlanDate(raceDateLocal)?.toString()
     val canonicalStartDate = parsePlanDate(planStartDateLocal)?.toString()
     val raceDateMs = serverDateToEpochMillis(raceDate)
@@ -281,7 +282,7 @@ fun calibrationDistanceFor(label: String): String? = when (label) {
 /** Builds the POST /api/plans body (web's PlanCreateInputSchema) from a wizard spec. */
 fun PlanSpec.toCreatePlanRequest(): CreatePlanRequest {
     val noRace = raceType == RaceType.NONE
-    val startMonday = startDate.with(DayOfWeek.MONDAY)
+    val startMonday = PlanMath.startMonday(this)
     return CreatePlanRequest(
         baselineVdot = vdot?.takeIf { it > 0 && it <= 100 },
         baselineFtpWatts = ftpWatts?.takeIf { it in 40..1000 && (raceType.tri || (ridesPerWeek ?: 0) > 0) },
@@ -294,9 +295,7 @@ fun PlanSpec.toCreatePlanRequest(): CreatePlanRequest {
         raceType = if (noRace) null else raceType.name,
         raceDate = if (noRace) null else raceDate.toString(),
         planStartDate = startMonday.toString(),
-        durationWeeks = if (noRace) {
-            ((raceDate.toEpochDay() - startMonday.toEpochDay()) / 7).toInt().coerceIn(4, 52)
-        } else null,
+        durationWeeks = if (noRace) PlanMath.planWeeks(this) else null,
         runsPerWeek = runsPerWeek,
         ridesPerWeek = ridesPerWeek,
         swimsPerWeek = swimsPerWeek,
@@ -487,6 +486,7 @@ fun GoalEntity.toImportPlanRequest(workouts: List<ImportWorkoutRequest>): Import
             else -> "RUN"
         },
         raceType = if (noRace) null else race.name,
+        customDistanceM = customDistanceKm?.let { it * 1000.0 },
         raceDate = if (noRace) null else planDayOnTheWire(raceDateLocal, raceDate),
         planStartDate = planStartDate?.let { planDayOnTheWire(planStartDateLocal, it) },
         targetTime = targetTimeSec,

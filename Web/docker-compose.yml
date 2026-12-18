@@ -16,6 +16,8 @@ services:
       - STRAVA_CLIENT_ID=${STRAVA_CLIENT_ID}
       - STRAVA_CLIENT_SECRET=${STRAVA_CLIENT_SECRET}
       - STRAVA_VERIFY_TOKEN=${STRAVA_VERIFY_TOKEN}
+      - STRAVA_WEBHOOK_SECRET=${STRAVA_WEBHOOK_SECRET:-}
+      - STRAVA_WEBHOOK_SUBSCRIPTION_ID=${STRAVA_WEBHOOK_SUBSCRIPTION_ID:-}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?ENCRYPTION_KEY must be set to a 32-byte base64 key (node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")}
       # Rate-limit client-IP trust: header set by your trusted proxy (e.g. Cf-Connecting-Ip
       # for the cloudflared tunnel below) and the number of appending proxies in front of

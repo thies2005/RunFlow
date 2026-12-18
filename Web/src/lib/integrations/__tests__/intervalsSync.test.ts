@@ -45,6 +45,7 @@ import { prisma } from '@/lib/db';
 import { safeFetch } from '@/lib/ai/safeFetch';
 import {
     buildIntervalsEventPayload,
+    intervalsActivityTiming,
     syncIntervalsForUser,
     ensureIntervalsRunPaceSettings,
     pushUpcomingWorkoutsToIntervals,
@@ -63,6 +64,17 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockUser.findUnique.mockResolvedValue({ trainingTimezone: 'Europe/Bucharest' } as never);
+    });
+
+    it('resolves elapsed-only local starts in the athlete zone and respects explicit offsets', () => {
+        const raw = { start_date: 'invalid', start_date_local: '2026-07-01T00:15:00', elapsed_time: 300 };
+        expect(intervalsActivityTiming(raw, 'Europe/Bucharest')).toEqual({
+            startDate: new Date('2026-06-30T21:15:00Z'), movingTime: 300, elapsedTime: 300,
+        });
+        expect(intervalsActivityTiming({ ...raw, start_date: '2026-07-01T00:15:00-03:00' }, 'UTC')?.startDate)
+            .toEqual(new Date('2026-07-01T03:15:00Z'));
+        expect(intervalsActivityTiming({ ...raw, start_date_local: '2026-03-08T02:30:00' }, 'America/New_York')?.startDate)
+            .toEqual(new Date('2026-03-08T07:30:00Z'));
     });
 
     it('checks the mobile revisions before pushing a stale workout or another active goal', async () => {
@@ -96,6 +108,7 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             targetDistance: null,
             structuredSteps: null,
         }] as never);
+        mockWorkout.findMany.mockResolvedValueOnce([{ id: 'w-old-plan' }] as never);
         mockSafeFetch
             // 1. Bulk push
             .mockResolvedValueOnce(Response.json([{ id: 101, external_id: 'runflow-w-active' }]))
@@ -103,6 +116,7 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             .mockResolvedValueOnce(Response.json([
                 { id: 101, external_id: 'runflow-w-active' },
                 { id: 202, external_id: 'runflow-w-old-plan' },
+                { id: 203, external_id: 'runflow-direct' },
                 { id: 303, external_id: 'garmin-123' },
                 { id: 404 },
             ]))
@@ -114,6 +128,42 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
         expect(mockSafeFetch).toHaveBeenCalledTimes(3);
         expect(mockSafeFetch.mock.calls[2][0]).toContain('/api/v1/athlete/i1/events/202');
         expect(mockSafeFetch.mock.calls[2][1]).toMatchObject({ method: 'DELETE' });
+    });
+
+    it('preserves other goals and DIRECT events on an empty scoped push', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({ id: 'c', externalAthleteId: 'i1', encryptedApiKey: 'key' } as never);
+        jest.mocked(prisma.goal.findFirst).mockResolvedValueOnce({ id: 'g' } as never);
+        mockWorkout.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+        mockSafeFetch.mockResolvedValueOnce(Response.json([
+            { id: 1, external_id: 'runflow-other-goal' }, { id: 2, external_id: 'runflow-direct' },
+        ]));
+        await expect(pushUpcomingWorkoutsToIntervals('u', 14, { goalId: 'g', expectedPlanRevision: 7 }))
+            .resolves.toMatchObject({ cleanedUp: 0 });
+        expect(mockWorkout.findMany.mock.calls[1][0]?.where).toEqual({
+            id: { in: ['other-goal', 'direct'] }, goal: { userId: 'u', id: 'g' },
+            OR: [
+                { isCompleted: true }, { workoutType: 'REST' },
+                { goal: { isActive: false } }, { goal: { deletedAt: { not: null } } },
+            ],
+        });
+        expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('pushes all workouts in bounded batches and protects the last event from cleanup', async () => {
+        mockSyncConnection.findUnique.mockResolvedValue({ id: 'c', externalAthleteId: 'i1', encryptedApiKey: 'key' } as never);
+        const rows = Array.from({ length: 61 }, (_, i) => ({
+            id: String(i), description: 'Ride', workoutType: 'RIDE', sport: 'BIKE', scheduledDate: new Date(),
+        }));
+        mockWorkout.findMany.mockResolvedValueOnce(rows as never);
+        const events = rows.map(row => ({ id: row.id, external_id: 'runflow-' + row.id }));
+        mockSafeFetch.mockResolvedValueOnce(Response.json(events.slice(0, 60)))
+            .mockResolvedValueOnce(Response.json(events.slice(60)))
+            .mockResolvedValueOnce(Response.json(events));
+        await expect(pushUpcomingWorkoutsToIntervals('u', 60))
+            .resolves.toMatchObject({ total: 61, pushed: 61, failed: 0, cleanedUp: 0 });
+        expect(mockWorkout.findMany.mock.calls[0][0]?.take).toBeUndefined();
+        expect(mockSafeFetch.mock.calls.slice(0, 2).map(call => JSON.parse(String(call[1]?.body)).length)).toEqual([60, 1]);
+        expect(mockSafeFetch).toHaveBeenCalledTimes(3);
     });
 
     it('finalizes imported activities even when the wellness request throws', async () => {
@@ -207,7 +257,7 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
         expect(paceRunPayload.target).toBe('PACE');
 
         const hrRunPayload = buildIntervalsEventPayload({
-            id: 'w_run_hr',
+            id: 'w_run_hr', targetHrZone: 2,
             description: 'Easy HR Run',
             workoutType: 'EASY',
             sport: 'RUN',
@@ -592,6 +642,11 @@ describe('Intervals.icu upcoming batch push & auto-push', () => {
             total: 1,
             daysAhead: 1,
         });
+        for (const invalid of [null, {}, { id: 33, external_id: 'runflow-other' }]) {
+            mockSafeFetch.mockResolvedValueOnce({ ok: true, json: async () => [] } as Response)
+                .mockResolvedValueOnce({ ok: true, json: async () => invalid } as Response);
+            await expect(pushWorkoutToIntervals('u_1', 'w_42')).rejects.toThrow('did not confirm');
+        }
     });
 
     it('auto-provisions missing Intervals.icu Run pace zones and workout_order without overwriting configured zones', async () => {

@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 
+jest.mock('@/lib/db', () => jest.requireActual('./mockPkceDb').mockPkceDb());
 import { GET } from '@/app/api/auth/strava/callback/route';
 import { storeStravaMobilePkce } from '@/lib/mobile/stravaPkceStore';
 
@@ -145,4 +146,15 @@ describe('GET /api/auth/strava/callback — web branch stays on NextAuth', () =>
         expect(location.searchParams.get('state')).toBe(state);
         expect(location.searchParams.get('scope')).toBe('read');
     });
+});
+
+it('binds mobile state to the full token and grants exactly one callback across replicas', async () => {
+    const { state } = await storeStravaMobilePkce('a'.repeat(43), 'android');
+    const db = jest.requireMock('@/lib/db');
+    jest.resetModules();
+    jest.doMock('@/lib/db', () => db);
+    const replica = jest.requireActual<typeof import('@/lib/mobile/stravaPkceStore')>('@/lib/mobile/stravaPkceStore');
+    expect(await replica.consumeStravaMobilePkce(state.replace('android', 'flutter'))).toBeNull();
+    const results = await Promise.all([replica.consumeStravaMobilePkce(state), replica.consumeStravaMobilePkce(state)]);
+    expect(results.filter(Boolean)).toEqual([{ platform: 'android', codeChallenge: 'a'.repeat(43) }]);
 });

@@ -71,19 +71,19 @@ object WebPlanEngine {
     fun generateTrainingPlan(config: WebPlanConfig): List<WebGeneratedWorkout> {
         val paces = Personalization.trainingPaces(config.vdot)
         val withTargets = when {
-            config.sport == "TRIATHLON" ||
-                (config.raceType != null && config.raceType in TRIATHLON_RACE_TYPES) ->
-                enrichTargets(WebPlanTriathlonGenerator.generate(config), config, paces, usePhaseVdot = false)
-
             config.raceType == null ->
                 enrichTargets(WebPlanNoRaceGenerator.generate(config), config, paces, usePhaseVdot = false)
+
+            config.sport == "TRIATHLON" ||
+                config.raceType in TRIATHLON_RACE_TYPES ->
+                enrichTargets(WebPlanTriathlonGenerator.generate(config), config, paces, usePhaseVdot = false)
 
             config.raceType == "CUSTOM_DISTANCE" && config.customDistanceM != null && config.customDistanceM > 45000 -> {
                 val ultraClass = classifyCustomRunDistance(config.customDistanceM)
                 enrichTargets(WebPlanUltraGenerator.generate(config.copy(raceType = ultraClass)), config, paces, usePhaseVdot = false)
             }
 
-            config.raceType != null && config.raceType in ULTRA_RACE_TYPES ->
+            config.raceType in ULTRA_RACE_TYPES ->
                 enrichTargets(WebPlanUltraGenerator.generate(config), config, paces, usePhaseVdot = false)
 
             else -> enrichTargets(generateStandardPlan(config), config, paces, usePhaseVdot = true)
@@ -1711,7 +1711,7 @@ object WebPlanEngine {
             targetTime = spec.targetTimeSec?.toDouble(),
             raceType = if (spec.raceType == RaceType.NONE) null else spec.raceType.name,
             raceDate = spec.raceDate,
-            startDate = spec.startDate,
+            startDate = if (spec.raceType == RaceType.NONE) PlanMath.startMonday(spec) else spec.startDate,
             sport = spec.sport ?: if (isTriathlon) "TRIATHLON" else null,
             runsPerWeek = spec.runsPerWeek,
             ridesPerWeek = spec.ridesPerWeek ?: if (isTriathlon) 2 else 0,

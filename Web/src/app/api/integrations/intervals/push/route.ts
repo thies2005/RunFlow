@@ -34,7 +34,13 @@ export async function POST(request: NextRequest) {
         const { expectedPlanRevision, expectedWorkoutRevision, goalId } = record;
         const validRevision = (value: unknown) => value === undefined ||
             (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2147483647);
-        if (!validRevision(expectedPlanRevision) || !validRevision(expectedWorkoutRevision) ||
+        const upcoming = record.mode === 'upcoming';
+        const mobile = user.authMethod === 'jwt';
+        const incompatible = upcoming
+            ? record.workoutId !== undefined || expectedWorkoutRevision !== undefined || (mobile && expectedPlanRevision === undefined)
+            : record.mode !== undefined || goalId !== undefined || expectedPlanRevision !== undefined ||
+                (mobile && expectedWorkoutRevision === undefined);
+        if (incompatible || !validRevision(expectedPlanRevision) || !validRevision(expectedWorkoutRevision) ||
             (goalId !== undefined && (typeof goalId !== 'string' || !goalId.trim())) ||
             (expectedPlanRevision !== undefined && !goalId)) {
             return NextResponse.json({ error: 'Invalid plan or workout revision.' }, { status: 400 });

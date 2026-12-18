@@ -22,6 +22,29 @@ const RATE_LIMIT_WINDOW_MS = 15 * MINUTE_MS;
 
 const RATE_LIMIT_KEY = 'strava:rate_limit:requests';
 
+export class StravaTransientFetchError extends Error {}
+
+async function fetchForSync(url: string, options: RequestInit) {
+    try {
+        const response = await fetch(url, options);
+        if (response.status >= 500 || response.status === 408) {
+            throw new StravaTransientFetchError(`Strava temporarily unavailable: ${response.status}`);
+        }
+        return response;
+    } catch (cause) {
+        if (cause instanceof StravaTransientFetchError) throw cause;
+        throw new StravaTransientFetchError('Strava network failure', { cause });
+    }
+}
+
+async function readSyncJson(response: Response) {
+    try {
+        return await response.json();
+    } catch (cause) {
+        throw new StravaTransientFetchError('Incomplete Strava response', { cause });
+    }
+}
+
 export interface StravaActivity {
     id: number;
     external_id?: string | null;
@@ -164,7 +187,7 @@ export async function fetchStravaActivities(
         params.append('after', after.toString());
     }
 
-    const response = await fetch(
+    const response = await fetchForSync(
         `${STRAVA_API_BASE}/athlete/activities?${params}`,
         {
             headers: {
@@ -178,7 +201,7 @@ export async function fetchStravaActivities(
         throw new Error(`Strava API error: ${response.status} ${await response.text()}`);
     }
 
-    return response.json();
+    return readSyncJson(response);
 }
 
 export class StravaActivityUnavailableError extends Error {}
@@ -211,7 +234,7 @@ export async function fetchActivityStreams(
 ): Promise<{ time: number[]; heartrate?: number[]; velocity_smooth?: number[]; altitude?: number[]; cadence?: number[]; watts?: number[]; latlng?: [number, number][] } | null> {
     await rateLimiter.checkAndWait();
 
-    const response = await fetch(
+    const response = await (retryTransientFailure ? fetchForSync : fetch)(
         `${STRAVA_API_BASE}/activities/${activityId}/streams?keys=time,heartrate,velocity_smooth,altitude,cadence,watts,latlng&key_by_type=true`,
         {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -219,9 +242,6 @@ export async function fetchActivityStreams(
     );
 
     if (retryTransientFailure) checkRateLimit(response);
-    if (retryTransientFailure && response.status >= 500) {
-        throw new Error(`Strava streams temporarily unavailable: ${response.status}`);
-    }
     if (response.status === 429) {
         logger.warn('Strava rate limit exceeded for streams', { activityId });
         return null;
@@ -229,7 +249,7 @@ export async function fetchActivityStreams(
 
     if (!response.ok) return null;
 
-    const streams = await response.json();
+    const streams = retryTransientFailure ? await readSyncJson(response) : await response.json();
     if (!streams.time) return null;
 
     return {

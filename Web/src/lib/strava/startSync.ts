@@ -1,3 +1,4 @@
+import { StravaTransientFetchError } from './fetch';
 import { StravaRateLimitError } from './rateLimit';
 import { enqueueFeedbackJobsForActivities } from '@/lib/ai/feedback';
 import { prisma } from '@/lib/db';
@@ -51,15 +52,21 @@ export async function startStravaSync(userId: string, requestedRange: unknown, a
 async function runSyncRequest(userId: string, range: string, token: string, attempts = 0) {
     await runWithStravaSyncLease(userId, token, async assertLease => {
         await invalidateUserDashboardCache(userId);
-        const result = await syncUserActivities(userId, range, assertLease, attempts > 0);
-        if (result.syncedActivityIds.length) {
+        async function queueFeedback(ids: string[]) {
+            if (!ids.length) return;
             try {
-                await enqueueFeedbackJobsForActivities(userId, result.syncedActivityIds);
+                await enqueueFeedbackJobsForActivities(userId, ids);
             } catch (error) {
                 logger.error('Failed to enqueue feedback after Strava sync', { userId, error: String(error) });
             }
         }
-    }, error => attempts < 7 && (error instanceof StravaFitnessRebuildError || error instanceof StravaRateLimitError));
+        const result = await syncUserActivities(userId, range, assertLease, attempts > 0, queueFeedback);
+        await queueFeedback(result.syncedActivityIds);
+    }, error => {
+        if (attempts >= 7) return false;
+        if (error instanceof StravaTransientFetchError) return new Date(Date.now() + 60_000 * 2 ** attempts);
+        return error instanceof StravaFitnessRebuildError || error instanceof StravaRateLimitError;
+    });
 }
 
 // The cron worker replays requests interrupted by a restart or left with an

@@ -461,16 +461,16 @@ Scopes: `read:activity`, `activity:read_all`, `profile:read_all`. Strava access 
 
 ### 7.2 Webhook Setup
 
-Strava has no UI for webhook subscription — use the API:
+Strava has no UI for webhook subscription — use the API. Strava does not sign its event POSTs, so the callback URL carries the `STRAVA_WEBHOOK_SECRET` value and `POST` returns 403 for events that arrive without it:
 
 ```bash
 curl -X POST https://www.strava.com/api/v3/push_subscriptions \
   -d client_id=YOUR_CLIENT_ID -d client_secret=YOUR_CLIENT_SECRET \
-  -d callback_url=https://your-domain.com/api/webhooks/strava \
+  -d "callback_url=https://your-domain.com/api/webhooks/strava?token=YOUR_STRAVA_WEBHOOK_SECRET" \
   -d verify_token=YOUR_VERIFY_TOKEN
 ```
 
-Handle `create` / `update` / `delete` events; `GET` on the same endpoint verifies the subscription. The webhook URL must be publicly reachable.
+Handle `create` / `update` / `delete` events; `GET` on the same endpoint verifies the subscription. The webhook URL must be publicly reachable. Strava allows one subscription per app, so changing the callback URL means deleting the subscription and creating it again.
 
 ### 7.3 Sync Behavior
 
@@ -604,6 +604,8 @@ Use `docker-compose.coolify.yml` — adds a one-shot `migrator` (Prisma migratio
 | `AUTH_TRUST_HOST` | Proxy setups | Set `true` behind reverse proxies |
 | `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` | Yes | Strava API settings |
 | `STRAVA_VERIFY_TOKEN` | Yes | Webhook validation string |
+| `STRAVA_WEBHOOK_SECRET` | Strava webhooks | Shared secret in the Strava callback URL (`?token=…`); event POSTs get 403 without it |
+| `STRAVA_WEBHOOK_SUBSCRIPTION_ID` | Optional | Extra check: reject events from another push subscription |
 | `ENCRYPTION_KEY` | Prod | 32-byte base64 key encrypting Strava tokens at rest |
 | `JWT_SECRET` | Mobile app | Signing key for mobile JWTs |
 | `CRON_SECRET` | Prod | Guards `/api/cron/*` and internal worker endpoints |
@@ -633,6 +635,8 @@ Use `docker-compose.coolify.yml` — adds a one-shot `migrator` (Prisma migratio
 **Docker build fails** — `docker builder prune -a`, check disk space and network, retry with `--no-cache`; on memory-constrained builders check the note in §11.4.
 
 **Webhook validation fails** — `STRAVA_VERIFY_TOKEN` must match the subscription, the URL must be publicly reachable, and the Strava app's callback domain must be correct.
+
+**Webhook events return 403** — `STRAVA_WEBHOOK_SECRET` must equal the `token` query parameter of the registered callback URL. After changing the secret, delete the Strava subscription and create it again with the new URL.
 
 **MCP client can't connect** — the endpoint is at the app root (`/mcp`, `/mcp/public`), redirect URIs must be registered (dynamic registration handles Claude/Gemini), and behind a proxy the resolved public origin must be correct (falls back to `NEXTAUTH_URL`). See [`docs/MCP_API.md`](../docs/MCP_API.md).
 

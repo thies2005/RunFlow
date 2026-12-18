@@ -1,18 +1,15 @@
 /** @jest-environment node */
 import { decryptToken } from '@/lib/crypto';
 import { NextRequest } from 'next/server';
+jest.mock('@/lib/db', () => jest.requireActual('../../../../../../tests/api/auth/mockPkceDb').mockPkceDb());
 import { GET } from './route';
 import { POST as startStrava } from '@/app/api/mobile/v1/auth/strava/start/route';
 import { GET as trampoline } from '@/app/auth/app-callback/route';
-import { clearStravaMobilePkceStoreForTests } from '@/lib/mobile/stravaPkceStore';
+
 
 describe('self-hosted mobile Strava callback (SEC-AUTH-01)', () => {
     const originalNextAuthUrl = process.env.NEXTAUTH_URL;
     const originalEncryptionKey = process.env.ENCRYPTION_KEY;
-
-    beforeEach(() => {
-        clearStravaMobilePkceStoreForTests();
-    });
 
     afterAll(() => {
         if (originalNextAuthUrl === undefined) delete process.env.NEXTAUTH_URL;

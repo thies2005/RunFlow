@@ -428,38 +428,8 @@ class RunFlowRepository(
         runCatching {
             val actDate = Format.localDate(a.startDate)
             val dayStart = Format.epochMillis(actDate)
-            val dayEnd = dayStart + 86_400_000L - 1
-            val pending = workoutDao.pendingBetween(dayStart, dayEnd)
-            val activeGoal = goalDao.observeActive().first()
-            val allGoalWorkouts = if (activeGoal != null) workoutDao.forGoal(activeGoal.id) else emptyList()
-            val claimedActivityIds = mutableSetOf<String>()
-            for (w in allGoalWorkouts) {
-                w.activityId?.let { claimedActivityIds.add(it) }
-                w.suggestedActivityId?.let { claimedActivityIds.add(it) }
-            }
-            val acts = activityDao.betweenStart(dayStart - 86_400_000L, dayEnd + 86_400_000L)
-            for (act in acts) {
-                if (act.id in claimedActivityIds) act.serverId?.let { claimedActivityIds.add(it) }
-                if (act.serverId != null && act.serverId in claimedActivityIds) claimedActivityIds.add(act.id)
-            }
-            if (a.id !in claimedActivityIds && (a.serverId == null || a.serverId !in claimedActivityIds)) {
-                for (w in pending) {
-                    if (w.workoutType.equals("REST", ignoreCase = true)) continue
-                    if (w.dismissedActivityId == a.id) continue
-                    if (WorkoutMatcher.sportsMatch(w.sport, w.workoutType, a.type)) {
-                        val diff = WorkoutMatcher.computeDiffRatio(w, a)
-                        if (diff <= WorkoutMatcher.MAX_DIFF_RATIO) {
-                            val currentSuggested = w.suggestedActivityId?.let { activityDao.byId(it) }
-                            val currentDiff = currentSuggested?.let { WorkoutMatcher.computeDiffRatio(w, it) } ?: Double.MAX_VALUE
-                            if (diff < currentDiff) {
-                                workoutDao.upsert(w.copy(suggestedActivityId = a.id))
-                                claimedActivityIds.add(a.id)
-                                a.serverId?.let { claimedActivityIds.add(it) }
-                            }
-                        }
-                    }
-                }
-            }
+            val dayEnd = Format.epochMillis(actDate.plusDays(1)) - 1
+            matchWorkoutsInWindow(dayStart, dayEnd)
         }.onFailure { AppLog.w("WorkoutMatcher", "auto-matching after saveActivity failed (${it.message})") }
 
         // A newly saved run can move the athlete's body metrics (believable
@@ -1090,17 +1060,21 @@ class RunFlowRepository(
         val now = System.currentTimeMillis()
         val windowStart = now - 30 * 86_400_000L
         val windowEnd = now + 7 * 86_400_000L
+        return matchWorkoutsInWindow(windowStart, windowEnd)
+    }
+
+    private suspend fun matchWorkoutsInWindow(windowStart: Long, windowEnd: Long): Int {
         val pending = workoutDao.pendingBetween(windowStart, windowEnd)
         if (pending.isEmpty()) return 0
         val activities = activityDao.betweenStart(windowStart - 86_400_000L, windowEnd + 86_400_000L)
-        if (activities.isEmpty()) return 0
+        val pendingIds = pending.mapTo(mutableSetOf()) { it.id }
 
         val activeGoal = goalDao.observeActive().first()
         val allGoalWorkouts = if (activeGoal != null) workoutDao.forGoal(activeGoal.id) else emptyList()
         val claimedActivityIds = mutableSetOf<String>()
         for (w in allGoalWorkouts) {
             w.activityId?.let { claimedActivityIds.add(it) }
-            w.suggestedActivityId?.let { claimedActivityIds.add(it) }
+            if (w.id !in pendingIds) w.suggestedActivityId?.let { claimedActivityIds.add(it) }
         }
         val actsById = activities.associateBy { it.id }
         val actsByServerId = activities.filter { it.serverId != null }.associateBy { it.serverId!! }
@@ -1306,7 +1280,7 @@ class RunFlowRepository(
     suspend fun createPlanOffline(spec: PlanSpec): String = withContext(Dispatchers.IO) {
         val goalId = UUID.randomUUID().toString()
         val weeks = PlanMath.planWeeks(spec)
-        val startMonday = spec.startDate.with(java.time.DayOfWeek.MONDAY)
+        val startMonday = PlanMath.startMonday(spec)
         val goal = GoalEntity(
             id = goalId,
             name = spec.name,
@@ -1409,12 +1383,12 @@ class RunFlowRepository(
                 else -> throw error
             }
         }
-        if (dto.workouts.isEmpty()) {
+        if (dto.workouts.isNullOrEmpty() || !dto.hasCompleteWorkoutList) {
             // Defensive: some deployments answer without embedded workouts.
             dto = api.plans().goals.firstOrNull { it.id == dto.id } ?: dto
         }
         val (goal, workouts) = dto.toEntities() ?: error("server returned an unusable plan")
-        check(workouts.isNotEmpty() && workouts.size == dto.workouts.size) { "Incomplete generated plan" }
+        check(dto.hasCompleteWorkoutList && workouts.isNotEmpty() && workouts.size == dto.workouts.orEmpty().size) { "Incomplete generated plan" }
         network.withConnectionFence(generation) { db.withTransaction {
             goalDao.observeAll().first()
                 .filter { it.isActive && it.id != goal.id }
@@ -1484,6 +1458,10 @@ class RunFlowRepository(
             AppLog.w("Plan", "plan upload failed: HTTP ${e.code()} — retried next sync", e)
             return@withContext UploadResult.Retryable
         }
+
+        // Only rows added AFTER the request may lack a mapping. Retry an
+        // incomplete receipt with the same key before replacing any local IDs.
+        if (!response.covers(uploadedDates.keys)) return@withContext UploadResult.Retryable
 
         // Pending outbox items that reference the local ids: workout-scoped
         // items (localId = workout id) and goal-scoped ones (localId = goal

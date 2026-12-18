@@ -13,6 +13,7 @@ import { invalidateUserDashboardCache } from '@/lib/redis';
 import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
 import { calculateTrainingPaces, type TrainingPaces } from '@/lib/metrics/vdot';
 import {
+    type ExportWorkout,
     ATHLETE_ID_RE,
     validateIntervalsAthleteId,
     mapIntervalsSport,
@@ -142,20 +143,13 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
                     continue;
                 }
                 const externalId = String(raw.id);
-                // Prefer UTC start_date (Intervals.icu standard field) before falling back to local wall-clock
-                const startDate = new Date(raw.start_date || raw.start_date_utc || raw.start_date_local);
-                if (Number.isNaN(startDate.getTime())) continue;
-
+                const timing = intervalsActivityTiming(raw, user?.trainingTimezone);
+                if (!timing) continue;
+                const { startDate, movingTime, elapsedTime } = timing;
                 const { type, sportType } = mapIntervalsSport(raw.type);
                 const distance = typeof raw.distance === 'number' && Number.isFinite(raw.distance) && raw.distance >= 0
                     ? raw.distance
                     : 0;
-                const movingTime = typeof raw.moving_time === 'number' && Number.isFinite(raw.moving_time) && raw.moving_time >= 0
-                    ? Math.round(raw.moving_time)
-                    : 0;
-                const elapsedTime = typeof raw.elapsed_time === 'number' && Number.isFinite(raw.elapsed_time) && raw.elapsed_time >= 0
-                    ? Math.round(raw.elapsed_time)
-                    : movingTime;
                 if (movingTime <= 0 && distance <= 0) continue;
 
                 const avgHr = typeof raw.average_heartrate === 'number' && Number.isFinite(raw.average_heartrate) && raw.average_heartrate > 0
@@ -480,6 +474,44 @@ export async function syncIntervalsForUser(userId: string, daysBack = 14): Promi
     }
 }
 
+// Java LocalDateTime.atZone chooses the earlier offset in an overlap and advances through gaps.
+function localInstant(wall: number, zone: string): number {
+    const formatter = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+    function offset(at: number) {
+        const name = formatter.formatToParts(at).find(p => p.type === 'timeZoneName')?.value;
+        const match = name?.match(/^GMT([+-])(\d\d):(\d\d)$/);
+        return match ? (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) * 60000 : 0;
+    }
+    const earlier = offset(wall - 86400000);
+    const candidate = wall - earlier;
+    const actual = offset(candidate);
+    if (actual === earlier) return candidate;
+    const adjusted = wall - actual;
+    return offset(adjusted) === actual ? adjusted : candidate;
+}
+
+export function intervalsActivityTiming(raw: Record<string, unknown>, trainingZone?: string | null) {
+    for (const [index, value] of [raw.start_date, raw.start_date_utc, raw.start_date_local].entries()) {
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) continue;
+        const absolute = /(?:Z|[+-]\d\d:\d\d)$/i.test(value);
+        let epoch = Date.parse(absolute ? value : value + 'Z');
+        if (!Number.isFinite(epoch)) continue;
+        if (!absolute && index === 2) {
+            for (const zone of [raw.timezone, trainingZone]) {
+                if (typeof zone !== 'string' || !zone.trim()) continue;
+                try {
+                    epoch = localInstant(epoch, zone.trim());
+                    break;
+                } catch { /* Invalid provider or profile zone. Fall back to UTC. */ }
+            }
+        }
+        const seconds = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+        const movingTime = seconds(raw.moving_time) ?? seconds(raw.elapsed_time) ?? 0;
+        return { startDate: new Date(epoch), movingTime, elapsedTime: seconds(raw.elapsed_time) ?? movingTime };
+    }
+    return null;
+}
+
 function getTodayIsoInTimeZone(timeZone?: string | null): string {
     const tz = timeZone && timeZone.trim() ? timeZone.trim() : 'UTC';
     try {
@@ -534,17 +566,22 @@ export async function updateIntervalsConnectionSettings(
     });
 }
 
-interface PushableWorkout {
+const pushableWorkoutSelect = {
+    id: true, description: true, customName: true, workoutType: true, sport: true,
+    scheduledDate: true, scheduledDateLocal: true, structuredSteps: true,
+    targetDuration: true, targetDistance: true, targetPace: true,
+    targetPaceMinSecondsPerKm: true, targetPaceMaxSecondsPerKm: true, targetPaceZoneLabel: true,
+    targetHrZone: true, targetHrZoneLabel: true, targetHrMinBpm: true, targetHrMaxBpm: true,
+    targetPowerWatts: true, targetPowerMinWatts: true, targetPowerMaxWatts: true, targetPowerZone: true,
+    targetFtpPercent: true, targetCadenceRpm: true, targetRpe: true,
+} as const;
+
+interface PushableWorkout extends ExportWorkout {
     id: string;
     description: string;
     customName?: string | null;
-    workoutType: string;
-    sport: string | null;
     scheduledDate: Date;
     scheduledDateLocal: Date | null;
-    targetDuration: number | null;
-    targetDistance?: number | null;
-    structuredSteps: unknown;
 }
 
 /**
@@ -731,18 +768,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string, 
 
     const workout = await prisma.workout.findFirst({
         where: { id: workoutId, revision: expectedRevision, goal: { userId, deletedAt: null } },
-        select: {
-            id: true,
-            description: true,
-            customName: true,
-            workoutType: true,
-            sport: true,
-            scheduledDate: true,
-            scheduledDateLocal: true,
-            targetDuration: true,
-            targetDistance: true,
-            structuredSteps: true,
-        },
+        select: pushableWorkoutSelect,
     });
     if (!workout) {
         if (expectedRevision !== undefined) throw new IntervalsScheduleConflict();
@@ -802,9 +828,14 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string, 
         await res.body?.cancel().catch(() => {});
         throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
     }
-    const created = await res.json().catch(() => ({}));
+    const created = await res.json().catch(() => null);
+    const validId = typeof created?.id === 'string' ? created.id.trim().length > 0
+        : Number.isSafeInteger(created?.id) && created.id > 0;
+    if (!validId || (created.external_id !== undefined && created.external_id !== payload.external_id)) {
+        throw new Error('Intervals.icu did not confirm the requested workout.');
+    }
     return {
-        externalEventId: created?.id ? String(created.id) : null,
+        externalEventId: String(created.id),
         pushed: 1,
         updated: alreadyPushed ? 1 : 0,
         alreadyPushed,
@@ -815,6 +846,7 @@ export async function pushWorkoutToIntervals(userId: string, workoutId: string, 
 }
 
 const MAX_STALE_EVENT_DELETIONS = 50;
+const PUSH_BATCH_SIZE = 60;
 
 async function cleanupStaleIntervalsEvents(
     athleteId: string,
@@ -822,6 +854,8 @@ async function cleanupStaleIntervalsEvents(
     oldestIso: string,
     newestIso: string,
     activeExternalIds: Set<string>,
+    userId: string,
+    goalId?: string,
 ): Promise<number> {
     try {
         const listRes = await safeFetch(
@@ -838,7 +872,7 @@ async function cleanupStaleIntervalsEvents(
         const events: unknown = await listRes.json().catch(() => null);
         if (!Array.isArray(events)) return 0;
 
-        const stale = events
+        const candidates = events
             .filter((ev): ev is { id: string | number; external_id: string } => {
                 if (!ev || typeof ev !== 'object') return false;
                 const rec = ev as { id?: unknown; external_id?: unknown };
@@ -847,8 +881,24 @@ async function cleanupStaleIntervalsEvents(
                     typeof rec.external_id === 'string' &&
                     rec.external_id.startsWith('runflow-') &&
                     !activeExternalIds.has(rec.external_id);
-            })
-            .slice(0, MAX_STALE_EVENT_DELETIONS);
+            });
+        if (!candidates.length) return 0;
+
+        // DIRECT clients and other accounts use the same prefix. Require a
+        // current, owned row that positively establishes the event is stale.
+        const staleRows = await prisma.workout.findMany({
+            where: {
+                id: { in: candidates.map(ev => ev.external_id.slice('runflow-'.length)) },
+                goal: { userId, id: goalId },
+                OR: [
+                    { isCompleted: true }, { workoutType: 'REST' },
+                    { goal: { isActive: false } }, { goal: { deletedAt: { not: null } } },
+                ],
+            },
+            select: { id: true },
+        });
+        const staleIds = new Set(staleRows.map(row => `runflow-${row.id}`));
+        const stale = candidates.filter(ev => staleIds.has(ev.external_id)).slice(0, MAX_STALE_EVENT_DELETIONS);
 
         let cleanedUp = 0;
         for (const ev of stale) {
@@ -917,20 +967,8 @@ export async function pushUpcomingWorkoutsToIntervals(
                 { scheduledDateLocal: null, scheduledDate: { gte: startUtc, lte: endUtc } },
             ],
         },
-        select: {
-            id: true,
-            description: true,
-            customName: true,
-            workoutType: true,
-            sport: true,
-            scheduledDate: true,
-            scheduledDateLocal: true,
-            targetDuration: true,
-            targetDistance: true,
-            structuredSteps: true,
-        },
-        orderBy: { scheduledDate: 'asc' },
-        take: 60,
+        select: pushableWorkoutSelect,
+        orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
     });
 
     const athleteId = validateIntervalsAthleteId(conn.externalAthleteId);
@@ -943,7 +981,7 @@ export async function pushUpcomingWorkoutsToIntervals(
         if (options?.goalId && !await prisma.goal.findFirst({ where: goal, select: { id: true } })) {
             throw new IntervalsScheduleConflict();
         }
-        const cleanedUp = await cleanupStaleIntervalsEvents(athleteId, authHeader, todayIso, endIso, new Set());
+        const cleanedUp = await cleanupStaleIntervalsEvents(athleteId, authHeader, todayIso, endIso, new Set(), userId, options?.goalId);
         await prisma.syncConnection.update({
             where: { id: conn.id },
             data: { lastSyncAt: new Date(), lastSyncStatus: successStatus },
@@ -958,25 +996,29 @@ export async function pushUpcomingWorkoutsToIntervals(
         if (payloads.some((p) => p.type === 'Run' && p.target === 'PACE')) {
             await ensureIntervalsRunPaceSettings(athleteId, authHeader, trainingPaces);
         }
-        const res = await safeFetch(endpoint, {
-            method: 'POST',
-            headers: {
-                Authorization: authHeader,
-                'Content-Type': 'application/json',
-                Accept: 'application/json',
-            },
-            body: JSON.stringify(payloads),
-            allowedUrls: INTERVALS_ALLOWED_URLS,
-        });
-        if (!res.ok) {
-            await res.body?.cancel().catch(() => {});
-            throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
+        const pushedWorkoutIds: string[] = [];
+        for (let offset = 0; offset < payloads.length; offset += PUSH_BATCH_SIZE) {
+            const batch = payloads.slice(offset, offset + PUSH_BATCH_SIZE);
+            const res = await safeFetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    Authorization: authHeader,
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify(batch),
+                allowedUrls: INTERVALS_ALLOWED_URLS,
+            });
+            if (!res.ok) {
+                await res.body?.cancel().catch(() => {});
+                throw new Error(`Intervals.icu workout push failed (HTTP ${res.status}).`);
+            }
+            const created: unknown = await res.json().catch(() => null);
+            const acknowledged = new Set(Array.isArray(created) ? created.map(event => event?.external_id) : []);
+            batch.forEach((payload, index) => {
+                if (acknowledged.has(payload.external_id)) pushedWorkoutIds.push(workouts[offset + index].id);
+            });
         }
-        const created: unknown = await res.json().catch(() => null);
-        const acknowledged = new Set(Array.isArray(created) ? created.map(event => event?.external_id) : []);
-        const pushedWorkoutIds = workouts
-            .filter((_, index) => acknowledged.has(payloads[index].external_id))
-            .map(workout => workout.id);
         const pushed = pushedWorkoutIds.length;
         const failed = workouts.length - pushed;
         const cleanedUp = failed === 0
@@ -986,6 +1028,8 @@ export async function pushUpcomingWorkoutsToIntervals(
                 todayIso,
                 endIso,
                 new Set(payloads.map((p) => p.external_id)),
+                userId,
+                options?.goalId,
             )
             : 0;
         await prisma.syncConnection.update({

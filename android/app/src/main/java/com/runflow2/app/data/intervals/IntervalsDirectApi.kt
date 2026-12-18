@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -31,6 +32,7 @@ data class IntervalsActivityDto(
     @SerialName("start_date") val startDate: String? = null,
     @SerialName("start_date_utc") val startDateUtc: String? = null,
     @SerialName("start_date_local") val startDateLocal: String? = null,
+    val timezone: String? = null,
     val distance: Double? = null,
     @SerialName("moving_time") val movingTime: Int? = null,
     @SerialName("elapsed_time") val elapsedTime: Int? = null,
@@ -70,6 +72,8 @@ data class IntervalsEventPayload(
 data class IntervalsEventResponse(
     val id: Long? = null,
     @SerialName("external_id") val externalId: String? = null,
+    val category: String? = null,
+    @SerialName("start_date_local") val startDateLocal: String? = null,
 )
 
 @Serializable
@@ -104,6 +108,21 @@ interface IntervalsDirectRetrofit {
         @Query("oldest") oldest: String,
         @Query("newest") newest: String,
     ): List<IntervalsWellnessDto>
+
+    @GET("api/v1/athlete/{athleteId}/events")
+    suspend fun listEvents(
+        @Header("Authorization") authHeader: String,
+        @Path("athleteId") athleteId: String,
+        @Query("oldest") oldest: String,
+        @Query("newest") newest: String,
+    ): List<IntervalsEventResponse>
+
+    @DELETE("api/v1/athlete/{athleteId}/events/{eventId}")
+    suspend fun deleteEvent(
+        @Header("Authorization") authHeader: String,
+        @Path("athleteId") athleteId: String,
+        @Path("eventId") eventId: Long,
+    )
 
     @POST("api/v1/athlete/{athleteId}/events/bulk")
     suspend fun upsertEventsBulk(

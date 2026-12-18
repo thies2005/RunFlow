@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals, sanitizeIntervalsLabel } from '../intervalsFormat';
+import { validateIntervalsAthleteId, mapIntervalsSport, formatWorkoutForIntervals, resolveIntervalsEventTarget, sanitizeIntervalsLabel } from '../intervalsFormat';
 import { calculateTrainingPaces } from '@/lib/metrics/vdot';
 
 describe('Intervals.icu integration helpers', () => {
@@ -343,7 +343,7 @@ describe('Intervals.icu integration helpers', () => {
             targetDistance: 8000,
             structuredSteps: null,
         });
-        expect(fallbackText).toBe('- Easy Strides 8km Z2 HR');
+        expect(fallbackText).toBe('- Easy Strides 8km');
         expect(fallbackText).not.toMatch(/\b100m\b/);
     });
 
@@ -389,5 +389,44 @@ describe('Intervals.icu integration helpers', () => {
             },
         });
         expect(strengthCircuit).toBe('3x: (rest Recovery 1m30s)\n  Plank 1m\n  Lunges 45s (10 each leg)');
+    });
+});
+
+describe('Intervals scalar fallback', () => {
+    const base = { workoutType: 'EASY', description: 'Session', targetDuration: 90, structuredSteps: { version: 1, steps: [{}] } };
+
+    it.each([
+        [{ targetPace: 320 }, '5:20/km Pace', 'PACE'],
+        [{ targetPaceMinSecondsPerKm: 300, targetPaceMaxSecondsPerKm: 330 }, '5:30-5:00/km Pace', 'PACE'],
+        [{ sport: 'SWIM', targetPace: 105 }, '1:45/100m Pace', 'PACE'],
+        [{ sport: 'BIKE', targetFtpPercent: 87, targetCadenceRpm: 90 }, '87% 90rpm', 'POWER'],
+        [{ sport: 'BIKE', targetPowerMinWatts: 210, targetPowerMaxWatts: 180 }, '180-210w', 'POWER'],
+        [{ sport: 'BIKE', targetPowerWatts: 190 }, '190w', 'POWER'],
+        [{ sport: 'BIKE', targetPowerZone: 4 }, 'Z4', 'POWER'],
+        [{ sport: 'BIKE', targetHrMinBpm: 140, targetHrMaxBpm: 150 }, '140-150bpm HR', 'HR'],
+        [{ targetHrZone: 4 }, 'Z4 HR', 'HR'],
+    ] as const)('exports %j with matching event mode', (fields, text, mode) => {
+        const workout = { ...base, ...fields };
+        expect(formatWorkoutForIntervals(workout)).toBe(`- Session 1m30s ${text}`);
+        expect(resolveIntervalsEventTarget(workout)).toBe(mode);
+    });
+
+    it('prefers usable legacy steps and explicit lap presses over scalar hints', () => {
+        const workout = {
+            ...base, targetHrZone: 2,
+            structuredSteps: { version: 1, steps: [{ type: 'work', durationSeconds: 75, paceSecondsPerKm: 300 }] },
+        };
+        expect(formatWorkoutForIntervals(workout)).toBe('- Work 1m15s 5:00/km Pace');
+        expect(resolveIntervalsEventTarget(workout)).toBe('PACE');
+        const lap = { version: 2, source: 'editor', steps: [{ kind: 'work', duration: { type: 'lap_press' } }] };
+        expect(formatWorkoutForIntervals({ ...workout, structuredSteps: lap })).toContain('press lap');
+    });
+
+    it('keeps effort and distance, and emits notes without invented timing', () => {
+        const workout = { ...base, targetDuration: null, targetRpe: 8 };
+        expect(formatWorkoutForIntervals({ ...workout, targetDistance: 400 })).toBe('- Session RPE 8 400mtr Z4 HR');
+        expect(formatWorkoutForIntervals(workout)).toBe('Session RPE 8 Z4 HR');
+        expect(resolveIntervalsEventTarget(workout)).toBeUndefined();
+        expect(formatWorkoutForIntervals({ ...base, targetHrZone: 99, targetPace: -2 })).toBe('- Session 1m30s');
     });
 });

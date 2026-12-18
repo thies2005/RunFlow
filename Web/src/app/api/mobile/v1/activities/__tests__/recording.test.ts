@@ -67,7 +67,7 @@ it('preserves the phone original in place, retains its remote link and does not 
     }));
     expect(prisma.activity.create).not.toHaveBeenCalled();
     expect(prisma.mobileActivityReceipt.create).toHaveBeenCalledWith({
-        data: { userId: 'runner', key, activityId: 'existing', createdHere: false },
+        data: { userId: 'runner', key, payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/), activityId: 'existing', createdHere: false },
     });
     expect(updateFitnessCache).toHaveBeenCalledWith('runner', [{ startDate: imported.startDate }]);
     expect(invalidateUserDashboardCache).toHaveBeenCalledWith('runner');
@@ -110,6 +110,15 @@ it('creates a separate recording for ambiguous matches and excludes earlier keye
     }));
     expect(prisma.activity.update).not.toHaveBeenCalled();
     expect(prisma.mobileActivityReceipt.create).toHaveBeenCalledWith({
-        data: { userId: 'runner', key, activityId: 'new', createdHere: true },
+        data: { userId: 'runner', key, payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/), activityId: 'new', createdHere: true },
     });
+});
+
+it('replays identical recordings and rejects changed content under a bound key', async () => {
+    await POST(request());
+    const { payloadHash } = (prisma.mobileActivityReceipt.create as jest.Mock).mock.calls[0][0].data;
+    (prisma.mobileActivityReceipt.findUnique as jest.Mock).mockResolvedValue({ activity: imported, payloadHash });
+    expect((await POST(request())).status).toBe(200);
+    expect((await POST(request('HEALTH_CONNECT'))).status).toBe(422);
+    expect(prisma.mobileActivityReceipt.create).toHaveBeenCalledTimes(1);
 });

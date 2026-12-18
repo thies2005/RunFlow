@@ -621,72 +621,100 @@ function renderStepsToIntervalsText(
 
 export type IntervalsEventTarget = 'PACE' | 'HR' | 'POWER';
 
-/**
- * Resolves the Intervals.icu Event `target` enum ("PACE" | "HR" | "POWER")
- * matching the single-target mode emitted by `formatWorkoutForIntervals`.
- * Returns undefined for Strength ("notes") workouts so no bogus target is sent.
- */
-export function resolveIntervalsEventTarget(workout: {
+export interface ExportWorkout {
     workoutType: string;
     sport?: string | null;
     structuredSteps?: unknown;
-}): IntervalsEventTarget | undefined {
-    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
-    const parsed = workout.structuredSteps
-        ? parseStructuredWorkout(workout.structuredSteps, resolvedSport)
-        : null;
-    if (parsed && parsed.steps.length > 0) {
-        const mode = resolveWorkoutTargetMode(parsed.steps, resolvedSport);
-        if (mode === 'pace') return 'PACE';
-        if (mode === 'hr') return 'HR';
-        if (mode === 'power') return 'POWER';
-        return undefined;
+    targetDuration?: number | null;
+    targetDistance?: number | null;
+    targetPace?: number | null;
+    targetPaceMinSecondsPerKm?: number | null;
+    targetPaceMaxSecondsPerKm?: number | null;
+    targetPaceZoneLabel?: string | null;
+    targetHrZone?: number | null;
+    targetHrZoneLabel?: string | null;
+    targetHrMinBpm?: number | null;
+    targetHrMaxBpm?: number | null;
+    targetPowerWatts?: number | null;
+    targetPowerMinWatts?: number | null;
+    targetPowerMaxWatts?: number | null;
+    targetPowerZone?: number | null;
+    targetFtpPercent?: number | null;
+    targetCadenceRpm?: number | null;
+    targetRpe?: number | null;
+}
+
+function positive(value?: number | null) {
+    return value != null && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function scalarTarget(w: ExportWorkout, sport: string, paces?: TrainingPaces | null):
+    { mode?: IntervalsEventTarget; text: string } {
+    if (sport === 'BIKE') {
+        const ftp = positive(w.targetFtpPercent);
+        if (ftp) return { mode: 'POWER', text: `${ftp}%` };
+        const watts = [w.targetPowerMinWatts, w.targetPowerMaxWatts].map(positive).filter(v => v !== undefined);
+        const low = watts.length ? Math.min(...watts) : positive(w.targetPowerWatts);
+        const high = watts.length ? Math.max(...watts) : low;
+        if (low) return { mode: 'POWER', text: low === high ? `${low}w` : `${low}-${high}w` };
+        const zone = positive(w.targetPowerZone);
+        if (zone && zone <= 7 && Number.isInteger(zone)) return { mode: 'POWER', text: `Z${zone}` };
+    } else {
+        const min = positive(w.targetPaceMinSecondsPerKm);
+        const max = positive(w.targetPaceMaxSecondsPerKm);
+        const pace = min ?? max ?? positive(w.targetPace);
+        if (pace) return { mode: 'PACE', text: formatPaceRange(pace, max ?? pace, sport === 'SWIM') };
+        const label = w.targetPaceZoneLabel?.trim().toUpperCase().replace(/\s+PACE$/, '');
+        if (label && /^(Z[1-6]|[EMTIR]|RECOVERY|REC|EASY|MARATHON|THRESHOLD|TEMPO|INTERVAL|VO2|REPETITION|REP)$/.test(label)) {
+            return { mode: 'PACE', text: resolvePaceZoneLabel(label, sport === 'SWIM', paces) };
+        }
     }
-    if (resolvedSport === 'STRENGTH') return undefined;
-    return resolvedSport === 'BIKE' ? 'POWER' : 'HR';
+    const bpm = [w.targetHrMinBpm, w.targetHrMaxBpm].map(positive).filter(v => v !== undefined);
+    if (bpm.length) {
+        const low = Math.min(...bpm), high = Math.max(...bpm);
+        return { mode: 'HR', text: low === high ? `${low}bpm HR` : `${low}-${high}bpm HR` };
+    }
+    const zone = positive(w.targetHrZone) ?? Number(w.targetHrZoneLabel?.match(/^Z([1-6])\b/i)?.[1]);
+    if (zone && zone <= 6 && Number.isInteger(zone)) return { mode: 'HR', text: `Z${zone} HR` };
+    const rpe = positive(w.targetRpe);
+    if (rpe && rpe <= 10) return { mode: 'HR', text: `Z${rpeToHrZone(rpe)} HR` };
+    return { text: '' };
+}
+
+function exportSteps(raw: unknown, sport: ReturnType<typeof resolveWorkoutSport>) {
+    const steps = parseStructuredWorkout(raw, sport)?.steps ?? [];
+    const leaves = collectAllSteps(steps);
+    // Legacy parsers synthesize lap presses for entries without timing.
+    const legacy = Array.isArray(raw) || (raw && typeof raw === 'object' && 'version' in raw && raw.version === 1);
+    if (!leaves.length || (legacy && leaves.some(s => s.duration.type === 'lap_press'))) return [];
+    return steps;
+}
+
+export function resolveIntervalsEventTarget(workout: ExportWorkout): IntervalsEventTarget | undefined {
+    const sport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    if (sport === 'STRENGTH') return undefined;
+    const steps = exportSteps(workout.structuredSteps, sport);
+    if (steps.length) return resolveWorkoutTargetMode(steps, sport).toUpperCase() as IntervalsEventTarget;
+    if (positive(workout.targetDuration) || positive(workout.targetDistance)) return scalarTarget(workout, sport).mode;
 }
 
 export function formatWorkoutForIntervals(
-    workout: {
-        description: string;
-        customName?: string | null;
-        workoutType: string;
-        sport?: string | null;
-        targetDuration?: number | null;
-        targetDistance?: number | null;
-        structuredSteps?: unknown;
-    },
+    workout: ExportWorkout & { description: string; customName?: string | null },
     options?: FormatIntervalsOptions
 ): string {
-    const resolvedSport = resolveWorkoutSport(workout.workoutType, workout.sport);
-    const parsed = workout.structuredSteps
-        ? parseStructuredWorkout(workout.structuredSteps, resolvedSport)
-        : null;
-    if (parsed && parsed.steps.length > 0) {
-        return renderStepsToIntervalsText(
-            parsed.steps,
-            resolvedSport,
-            options?.trainingPaces,
-            workout.description || workout.customName || workout.workoutType
-        );
-    }
+    const sport = resolveWorkoutSport(workout.workoutType, workout.sport);
+    const steps = exportSteps(workout.structuredSteps, sport);
+    const description = workout.description || workout.customName || workout.workoutType;
+    if (steps.length) return renderStepsToIntervalsText(steps, sport, options?.trainingPaces, description);
+    if (sport === 'STRENGTH') return (description || 'Strength').trim();
 
-    if (resolvedSport === 'STRENGTH') {
-        return (workout.description || workout.customName || workout.workoutType || 'Strength').trim();
-    }
-
-    const label = sanitizeIntervalsLabel(
-        workout.description || workout.customName,
-        workout.workoutType || 'Workout'
-    ).slice(0, 80);
-
-    const defaultTarget = resolvedSport === 'BIKE' ? '65%' : 'Z2 HR';
-    if (workout.targetDuration && workout.targetDuration > 0) {
-        const mins = Math.max(1, Math.round(workout.targetDuration / 60));
-        return `- ${label} ${mins}m ${defaultTarget}`;
-    }
-    if (workout.targetDistance && workout.targetDistance > 0) {
-        return `- ${label} ${formatDistanceForIntervals(workout.targetDistance)} ${defaultTarget}`;
-    }
-    return `- ${label} 45m ${defaultTarget}`;
+    const label = sanitizeIntervalsLabel(workout.description || workout.customName, workout.workoutType || 'Workout').slice(0, 80);
+    const seconds = positive(workout.targetDuration);
+    const meters = positive(workout.targetDistance);
+    const duration = seconds ? formatDurationForIntervals(seconds) : meters ? formatDistanceForIntervals(meters) : '';
+    const target = scalarTarget(workout, sport, options?.trainingPaces);
+    const cadence = sport === 'BIKE' && positive(workout.targetCadenceRpm);
+    const rpe = positive(workout.targetRpe);
+    return [duration && '-', label, rpe && rpe <= 10 && `RPE ${rpe}`, duration, target.text, cadence && `${cadence}rpm`]
+        .filter(Boolean).join(' ');
 }

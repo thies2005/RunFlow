@@ -336,7 +336,16 @@ model AuthCode {
 
 // A NULL activityId is a cancellation tombstone, including when DELETE wins
 // the race against the original POST. No activity payload is retained here.
+model MobileStravaPkce {
+  stateHash String @id
+  codeChallenge String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 model MobileActivityReceipt {
+  payloadHash String?
   userId String
   key String
   activityId String?

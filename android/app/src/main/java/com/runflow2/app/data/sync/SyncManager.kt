@@ -704,14 +704,9 @@ class SyncManager(
                     }
                     AppLog.w(TAG, "Workout update deferred until linked activity is uploaded")
                 } catch (e: StravaUploadDeferred) {
-                    if (item.retryCount + 1 >= item.maxRetries) {
-                        AppLog.w(TAG, "Strava auto-upload for ${item.localId} gave up after ${item.retryCount + 1} tries: ${e.message}")
-                        db.syncQueueDao().markCompleted(item.id)
-                    } else {
-                        db.syncQueueDao().incrementRetry(item.id, now)
-                        retryable = true
-                        AppLog.i(TAG, "Strava auto-upload for ${item.localId} deferred: ${e.message}")
-                    }
+                    // Processing is a successful poll. Leave the failure budget for transport errors.
+                    retryable = true
+                    AppLog.i(TAG, "Strava auto-upload for ${item.localId} deferred: ${e.message}")
                 } catch (e: HttpException) {
                     if (e.code() == 401) throw e
                     failed++
@@ -1300,12 +1295,12 @@ class SyncManager(
             db.workoutDao().upsertAll(mergeServerWorkouts(protectedWorkouts, serverWorkouts, g.adaptationTypePresence()))
             val serverIds = serverWorkouts.map { it.id }.toSet()
             // An unmappable workout means this goal was only partially pulled.
-            if (rawServerWorkouts.size == g.workouts.size) {
+            if (g.hasCompleteWorkoutList && rawServerWorkouts.size == g.workouts.orEmpty().size) {
                 protectedWorkouts.filter { it.id !in serverIds && !it.dirty }.forEach {
                     db.workoutDao().delete(it.id)
                 }
             } else {
-                AppLog.w(TAG, "plan ${g.id} contains unmappable workouts; pruning skipped")
+                AppLog.w(TAG, "plan ${g.id} has incomplete workout data; pruning skipped")
             }
             pulled++
         }

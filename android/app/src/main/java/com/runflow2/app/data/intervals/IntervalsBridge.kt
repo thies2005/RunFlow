@@ -15,6 +15,7 @@ import com.runflow2.app.data.net.UpdateIntervalsSettingsRequest
 import com.runflow2.app.data.repo.RunFlowRepository
 import com.runflow2.app.data.repo.SettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
@@ -168,22 +169,26 @@ class IntervalsBridge(
         }
     }
 
-    suspend fun pushedWorkoutIds(): Set<String> = credentialStore.pushedWorkoutIds()
+    suspend fun pushedWorkoutIds(): Set<String> {
+        val ids = credentialStore.pushedWorkoutIds(currentMode())
+        if (ids.isEmpty()) return emptySet()
+        return repository.upcomingWorkoutsForActiveGoal(60).map { it.id }.intersect(ids)
+    }
 
-    suspend fun isWorkoutPushed(workoutId: String): Boolean = credentialStore.isWorkoutPushed(workoutId)
+    suspend fun isWorkoutPushed(workoutId: String): Boolean = workoutId in pushedWorkoutIds()
 
     suspend fun pushUpcoming(daysAhead: Int = 14): PushIntervalsResponse = syncMutex.withLock {
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
                 val goal = repository.requireSyncedIntervalsSchedule()
-                val previouslyPushed = credentialStore.pushedWorkoutIds()
+                val previouslyPushed = pushedWorkoutIds()
                 val resp = network.api().pushIntervalsWorkouts(
                     PushIntervalsRequest(mode = "upcoming", daysAhead = daysAhead,
-                        goalId = goal.id, expectedPlanRevision = goal.planRevision)
+                        goalId = goal.id, expectedPlanRevision = requireIntervalsRevision(goal.planRevision))
                 )
-                if (resp.pushedWorkoutIds.isNotEmpty()) {
-                    credentialStore.markWorkoutsPushed(resp.pushedWorkoutIds)
-                }
+                val requested = repository.upcomingWorkoutsForActiveGoal(daysAhead.coerceIn(1, 60))
+                    .filter { it.goalId == goal.id }.map { it.id }
+                credentialStore.updateProxyBadges(requested, resp.pushedWorkoutIds)
                 val allWerePushed = resp.failed == 0 && resp.pushedWorkoutIds.isNotEmpty() &&
                     resp.pushedWorkoutIds.all { it in previouslyPushed }
                 resp.copy(
@@ -196,18 +201,17 @@ class IntervalsBridge(
     }
 
     suspend fun pushSingleWorkout(workout: WorkoutEntity): PushIntervalsResponse = syncMutex.withLock {
-        val wasPushed = credentialStore.isWorkoutPushed(workout.id)
+        val wasPushed = isWorkoutPushed(workout.id)
         when (currentMode()) {
             IntervalsMode.SERVER_PROXY -> {
                 repository.requireSyncedIntervalsWorkout(workout)
                 val resp = network.api().pushIntervalsWorkouts(
-                    PushIntervalsRequest(workoutId = workout.id, expectedWorkoutRevision = workout.revision)
+                    PushIntervalsRequest(workoutId = workout.id, expectedWorkoutRevision = requireIntervalsRevision(workout.revision))
                 )
                 val effectivePushed = if (resp.pushed > 0) resp.pushed else if (resp.failed == 0 && resp.externalEventId != null) 1 else resp.pushed
-                val isAlready = resp.alreadyPushed || wasPushed
-                if (resp.failed == 0 && (effectivePushed > 0 || resp.alreadyPushed)) {
-                    credentialStore.markWorkoutsPushed(listOf(workout.id))
-                }
+                val confirmed = resp.failed == 0 && (effectivePushed > 0 || resp.alreadyPushed)
+                val isAlready = confirmed && (resp.alreadyPushed || wasPushed)
+                credentialStore.updateProxyBadges(listOf(workout.id), if (confirmed) listOf(workout.id) else emptyList())
                 resp.copy(
                     pushed = effectivePushed,
                     total = if (resp.total > 0) resp.total else 1,
@@ -228,7 +232,12 @@ class IntervalsBridge(
                 }
                 val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = listOf(payload))
                 val previous = if (wasPushed) setOf(workout.id) else emptySet()
-                recordPush(reconcileIntervalsPush(listOf(workout.id), previous, created, 1), automatic = false)
+                val result = reconcileIntervalsPush(listOf(workout.id), previous, created, 1)
+                credentialStore.updateDirectEvents(
+                    athleteId, listOf(workout.id), directConfirmations(athleteId, listOf(workout), listOf(payload), created),
+                    LocalDate.now(),
+                )
+                recordPush(result, automatic = false)
             }
         }
     }
@@ -343,24 +352,43 @@ class IntervalsBridge(
             ?: throw IllegalStateException("Intervals.icu is not connected.")
         val athleteId = IntervalsMapping.validateAthleteId(rawAthleteId)
         val clampedDays = daysAhead.coerceIn(1, 60)
+        val today = LocalDate.now()
+        val goalId = repository.activeGoal.first()?.id
         val workouts = repository.upcomingWorkoutsForActiveGoal(clampedDays)
-        if (workouts.isEmpty()) {
-            credentialStore.recordAutoPushResult(System.currentTimeMillis())
-            return PushIntervalsResponse(pushed = 0, failed = 0, total = 0, daysAhead = clampedDays)
-        }
-        val previouslyPushed = credentialStore.pushedWorkoutIds()
-        val trainingPaces = resolveAnalyticsTrainingPaces()
+        check(workouts.all { it.goalId == goalId }) { "Active plan changed. Retry the push." }
+        val previouslyPushed = credentialStore.pushedWorkoutIds(IntervalsMode.DIRECT)
+        val trainingPaces = if (workouts.isEmpty()) null else resolveAnalyticsTrainingPaces()
         val payloads = workouts.map { IntervalsMapping.buildEventPayload(it, trainingPaces = trainingPaces) }
         val authHeader = IntervalsDirectApi.basicAuthHeader(apiKey)
         if (payloads.any { it.type == "Run" && it.target == "PACE" }) {
             ensureRunPaceSettings(authHeader, athleteId, trainingPaces)
         }
-        val created = directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = payloads)
-        return recordPush(reconcileIntervalsPush(workouts.map { it.id }, previouslyPushed, created, clampedDays))
+        val created = if (payloads.isEmpty()) emptyList() else {
+            directApi.upsertEventsBulk(authHeader, athleteId, upsert = true, events = payloads)
+        }
+        val requested = workouts.map { it.id }
+        val result = reconcileIntervalsPush(requested, previouslyPushed, created, clampedDays)
+        val confirmed = directConfirmations(athleteId, workouts, payloads, created)
+        val known = credentialStore.updateDirectEvents(athleteId, requested, confirmed, today)
+        val end = today.plusDays(clampedDays - 1L)
+        val candidates = cleanupCandidates(known, goalId, today, end, result, created.size)
+        if (candidates.isNotEmpty()) {
+            val remote = directApi.listEvents(authHeader, athleteId, today.toString(), end.toString())
+            for (event in candidates) {
+                if (!event.matchesRemote(remote)) continue
+                // Absence from the push alone can mean a move outside this window.
+                val local = repository.workout(event.workoutId)
+                if (!event.isStale(local, today, end)) continue
+                if (currentMode() != IntervalsMode.DIRECT || repository.activeGoal.first()?.id != goalId ||
+                    LocalDate.now() != today) break
+                directApi.deleteEvent(authHeader, athleteId, event.eventId)
+                credentialStore.forgetDirectEvent(event)
+            }
+        }
+        return recordPush(result)
     }
 
     private suspend fun recordPush(result: PushIntervalsResponse, automatic: Boolean = true): PushIntervalsResponse {
-        credentialStore.markWorkoutsPushed(result.pushedWorkoutIds)
         if (result.failed > 0) {
             credentialStore.recordPushError("Intervals.icu confirmed only ${result.pushedWorkoutIds.size}/${result.total} workouts.")
         } else if (automatic) {
@@ -445,18 +473,73 @@ internal fun reconcileIntervalsPush(
     events: List<IntervalsEventResponse>,
     daysAhead: Int,
 ): PushIntervalsResponse {
-    val byExternalId = events.associateBy { it.externalId }
+    val byExternalId = acknowledgedEvents(events)
     val matched = requested.filter { "runflow-$it" in byExternalId }
-    // An empty upsert can mean no changes, but only trust previously confirmed IDs.
-    val confirmed = if (events.isEmpty()) requested.filter { it in previous } else matched
     return PushIntervalsResponse(
         pushed = matched.size,
-        failed = requested.size - confirmed.size,
+        failed = requested.size - matched.size,
         total = requested.size,
         daysAhead = daysAhead,
         updated = matched.count { it in previous },
-        alreadyPushed = requested.isNotEmpty() && requested.all { it in previous } && confirmed.size == requested.size,
+        alreadyPushed = requested.isNotEmpty() && requested.all { it in previous } && matched.size == requested.size,
         externalEventId = requested.singleOrNull()?.let { byExternalId["runflow-$it"]?.id?.toString() },
-        pushedWorkoutIds = confirmed,
+        pushedWorkoutIds = matched,
     )
+}
+
+internal fun requireIntervalsRevision(revision: Int?): Int {
+    check(revision != null && revision >= 0) { "Sync with RunFlow before pushing to Intervals.icu." }
+    return revision
+}
+
+private fun acknowledgedEvents(events: List<IntervalsEventResponse>): Map<String?, IntervalsEventResponse> {
+    val counts = events.groupingBy { it.id }.eachCount()
+    return events.groupBy { it.externalId }.mapNotNull { (externalId, rows) ->
+        val event = rows.singleOrNull() ?: return@mapNotNull null
+        if ((event.id ?: 0L) <= 0L || counts[event.id] != 1) return@mapNotNull null
+        externalId to event
+    }.toMap()
+}
+
+internal fun directConfirmations(
+    athleteId: String,
+    workouts: List<WorkoutEntity>,
+    payloads: List<IntervalsEventPayload>,
+    events: List<IntervalsEventResponse>,
+): List<DirectConfirmation> {
+    val acknowledged = acknowledgedEvents(events)
+    return workouts.zip(payloads).mapNotNull { (workout, payload) ->
+        val event = acknowledged["runflow-${workout.id}"] ?: return@mapNotNull null
+        DirectConfirmation(athleteId, workout.goalId, workout.id, checkNotNull(event.id), payload.startDateLocal.take(10))
+    }
+}
+
+internal fun DirectConfirmation.matchesRemote(events: List<IntervalsEventResponse>): Boolean {
+    val remote = events.singleOrNull { it.id == eventId } ?: return false
+    return remote.externalId == "runflow-$workoutId" && remote.category == "WORKOUT" &&
+        remote.startDateLocal?.take(10) == date
+}
+
+internal fun DirectConfirmation.isStale(local: WorkoutEntity?, today: LocalDate, end: LocalDate): Boolean {
+    if (LocalDate.parse(date) !in today..end) return false
+    if (local == null) return true
+    if (local.goalId != goalId || local.id != workoutId) return false
+    val day = local.scheduledDateLocal?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+        ?: java.time.Instant.ofEpochMilli(local.scheduledDate).atZone(ZoneId.systemDefault()).toLocalDate()
+    return day in today..end && (local.isCompleted || local.workoutType.equals("REST", ignoreCase = true))
+}
+
+internal fun cleanupCandidates(
+    known: List<DirectConfirmation>,
+    goalId: String?,
+    today: LocalDate,
+    end: LocalDate,
+    result: PushIntervalsResponse,
+    responseCount: Int,
+): List<DirectConfirmation> {
+    if (goalId == null || result.failed != 0 || result.total != responseCount ||
+        result.pushedWorkoutIds.distinct().size != result.total) return emptyList()
+    return known.filter {
+        it.goalId == goalId && it.workoutId !in result.pushedWorkoutIds && LocalDate.parse(it.date) in today..end
+    }
 }

@@ -35,7 +35,7 @@ export async function acquireStravaSync(
 
 export async function runWithStravaSyncLease<T>(
     userId: string, token: string, work: (_assertLease: SyncLease) => Promise<T>,
-    retryOnFailure?: (_error: unknown) => boolean,
+    retryOnFailure?: (_error: unknown) => boolean | Date,
 ): Promise<T> {
     let lost = false;
     let retryAt: Date | undefined;
@@ -62,7 +62,9 @@ export async function runWithStravaSyncLease<T>(
         }, { token }));
     } catch (error) {
         if (error instanceof StravaRateLimitError) retryAt = error.retryAt;
-        keepRequest = retryOnFailure?.(error) ?? false;
+        const retry = retryOnFailure?.(error);
+        keepRequest = Boolean(retry);
+        if (retry instanceof Date && !retryAt) retryAt = retry;
         throw error;
     } finally {
         stopped = true;

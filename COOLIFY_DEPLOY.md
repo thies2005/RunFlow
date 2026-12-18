@@ -129,7 +129,9 @@ Create an app at [strava.com/settings/api](https://www.strava.com/settings/api) 
 |---|---|
 | `STRAVA_CLIENT_ID` | Numeric App ID from Strava |
 | `STRAVA_CLIENT_SECRET` | Client Secret from Strava |
-| `STRAVA_VERIFY_TOKEN` | Any random string — used to verify webhook calls |
+| `STRAVA_VERIFY_TOKEN` | Any random string — used to verify the callback when the subscription is created |
+| `STRAVA_WEBHOOK_SECRET` | `openssl rand -hex 32`. Required for webhooks: Strava does not sign its event POSTs, so the secret travels in the callback URL (see below) |
+| `STRAVA_WEBHOOK_SUBSCRIPTION_ID` | Optional. Extra check that rejects events from another push subscription |
 
 ### Push notifications / VAPID (optional)
 
@@ -218,15 +220,23 @@ To confirm the database migrations applied successfully, check the `app` contain
 
 ## Strava webhook setup (after first deploy)
 
-If you enabled Strava, register the webhook callback with Strava's API once your domain is live:
+If you enabled Strava, register the webhook callback with Strava's API once your domain is live. Put the `STRAVA_WEBHOOK_SECRET` value in the callback URL: Strava does not sign its event POSTs, and RunFlow answers HTTP 403 to any event that arrives without it.
 
 ```bash
 curl -X POST https://www.strava.com/api/v3/push_subscriptions \
   -F client_id=YOUR_STRAVA_CLIENT_ID \
   -F client_secret=YOUR_STRAVA_CLIENT_SECRET \
-  -F callback_url=https://runflow.yourdomain.com/api/webhooks/strava \
+  -F "callback_url=https://runflow.yourdomain.com/api/webhooks/strava?token=YOUR_STRAVA_WEBHOOK_SECRET" \
   -F verify_token=YOUR_STRAVA_VERIFY_TOKEN
 ```
+
+Strava allows one subscription per app, so changing the callback URL (for example after rotating the secret) means deleting the existing subscription and creating it again:
+
+```bash
+curl -X DELETE "https://www.strava.com/api/v3/push_subscriptions/SUBSCRIPTION_ID?client_id=YOUR_STRAVA_CLIENT_ID&client_secret=YOUR_STRAVA_CLIENT_SECRET"
+```
+
+A new subscription gets a new ID. If `STRAVA_WEBHOOK_SUBSCRIPTION_ID` is set, update it to that ID or remove the variable, otherwise every event is rejected.
 
 ---
 

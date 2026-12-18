@@ -96,7 +96,7 @@ object WorkoutMatcher {
             if (act.id in claimedActivityIds || (act.serverId != null && act.serverId in claimedActivityIds)) {
                 return@mapNotNull null
             }
-            if (act.id == workout.dismissedActivityId) return@mapNotNull null
+            if (act.id == workout.dismissedActivityId || (act.serverId != null && act.serverId == workout.dismissedActivityId)) return@mapNotNull null
             val actDate = Format.localDate(act.startDate)
             if (workoutDate != actDate) return@mapNotNull null
             if (!sportsMatch(workout.sport, workout.workoutType, act.type)) return@mapNotNull null
@@ -118,26 +118,26 @@ object WorkoutMatcher {
     ): List<WorkoutEntity> {
         val updated = mutableListOf<WorkoutEntity>()
         val claimed = initialClaimedActivityIds.toMutableSet()
-        for (w in workouts) {
-            if (w.isCompleted || w.activityId != null) continue
-            if (w.workoutType.equals("REST", ignoreCase = true)) continue
-
-            val best = findBestMatch(w, activities, claimed)
-            if (best != null) {
-                claimed.add(best.id)
-                best.serverId?.let { claimed.add(it) }
-                if (best.id != w.suggestedActivityId) {
-                    updated.add(w.copy(suggestedActivityId = best.id))
-                }
-            } else if (w.suggestedActivityId != null) {
-                // Clear suggestion if candidate is no longer present or valid or is claimed
-                val stillExists = activities.any { it.id == w.suggestedActivityId }
-                val isClaimed = w.suggestedActivityId in claimed ||
-                    activities.firstOrNull { it.id == w.suggestedActivityId }?.serverId?.let { it in claimed } == true
-                if (!stillExists || isClaimed) {
-                    updated.add(w.copy(suggestedActivityId = null))
-                }
+        val pending = workouts.filter { !it.isCompleted && it.activityId == null }
+        val retained = mutableSetOf<String>()
+        fun assign(w: WorkoutEntity, best: ActivityEntity?) {
+            best?.let { activity ->
+                claimed.add(activity.id)
+                activity.serverId?.let { claimed.add(it) }
             }
+            if (best?.id != w.suggestedActivityId) updated.add(w.copy(suggestedActivityId = best?.id))
+        }
+
+        // Reserve still-valid suggestions first, independent of the order returned by Room.
+        for (w in pending) {
+            val suggestion = w.suggestedActivityId ?: continue
+            val existing = activities.firstOrNull { it.id == suggestion || it.serverId == suggestion } ?: continue
+            val match = findBestMatch(w, listOf(existing), claimed) ?: continue
+            assign(w, match)
+            retained.add(w.id)
+        }
+        for (w in pending) {
+            if (w.id !in retained) assign(w, findBestMatch(w, activities, claimed))
         }
         return updated
     }

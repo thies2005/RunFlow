@@ -117,6 +117,21 @@ describe('Strava Webhook Route', () => {
       expect(res.status).toBe(200);
     });
 
+    it.each([
+      'token=post-secret?hub.verify_token=test-token&hub.mode=subscribe&hub.challenge=a%3Fb',
+      'token=post-secret?hub.challenge=a%3Fb&hub.mode=subscribe&hub.verify_token=test-token',
+      'token=post-secret&hub.mode=subscribe&hub.verify_token=test-token&hub.challenge=a%3Fb',
+    ])('echoes the decoded challenge for a tokenized callback %s', async query => {
+      const res = await GET(new NextRequest('https://localhost/api/webhooks/strava?' + query));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ 'hub.challenge': 'a?b' });
+    });
+
+    it('still requires the verification token when Strava appends a second question mark', async () => {
+      const req = new NextRequest('https://localhost/api/webhooks/strava?token=post-secret?hub.verify_token=wrong&hub.mode=subscribe&hub.challenge=123');
+      expect((await GET(req)).status).toBe(403);
+    });
+
     it('should log warning on verification failure', async () => {
       const req = new NextRequest('http://localhost/api/webhooks/strava?hub.mode=subscribe&hub.verify_token=wrong-token&hub.challenge=123');
 

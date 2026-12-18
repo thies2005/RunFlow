@@ -276,10 +276,14 @@ function isValidWebhookPayload(body: unknown): body is {
 }
 
 export async function GET(req: Request) {
-    const url = new URL(req.url);
-    const mode = url.searchParams.get('hub.mode');
-    const token = url.searchParams.get('hub.verify_token');
-    const challenge = url.searchParams.get('hub.challenge');
+    // Strava can append "?hub.verify_token=..." even when the registered
+    // callback already has "?token=...". Normalize only that second delimiter
+    // before decoding, so escaped question marks in values remain intact.
+    const query = new URL(req.url).search.replace(/^(\?token=[^&?]+)\?(?=hub\.)/, '$1&');
+    const params = new URLSearchParams(query);
+    const mode = params.get('hub.mode');
+    const token = params.get('hub.verify_token');
+    const challenge = params.get('hub.challenge');
 
     const verifyToken = process.env.STRAVA_VERIFY_TOKEN;
 

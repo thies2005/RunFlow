@@ -219,7 +219,6 @@ function MobileChatPane({
                         onClick={onOpenPromptLibrary}
                         disabled={isAiPending}
                         className="topbar-btn px-2 py-1 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
-                        aria-label="Open prompt library"
                     >
                         Prompts
                     </button>

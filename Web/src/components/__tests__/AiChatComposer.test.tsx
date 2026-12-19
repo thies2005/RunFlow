@@ -132,3 +132,30 @@ describe('AiChat Phase 2 composer & empty state', () => {
         expect(screen.getByText('Berlin Marathon')).toBeInTheDocument();
     });
 });
+
+it('preserves partial text and warns on EOF before DONE across split UTF-8 chunks', async () => {
+    const bytes = new TextEncoder().encode('data: {"token":"Run 🏃"}\n\n');
+    const chunks = [bytes.slice(0, -5), bytes.slice(-5)];
+    global.fetch = jest.fn().mockImplementation(async (url: string) => url === '/api/ai/chat' ? {
+        ok: true,
+        body: { getReader: () => ({ read: async () => ({ done: !chunks.length, value: chunks.shift() }) }) },
+    } : { ok: true, json: async () => ({ settings: { adminAllowed: true, aiEnabled: true } }) });
+    render(<QueryClientProvider client={new QueryClient()}><AiChat /></QueryClientProvider>);
+    await userEvent.type(await screen.findByLabelText('Message Coach'), 'Hello{enter}');
+    expect(await screen.findByText(/response was interrupted/i)).toBeInTheDocument();
+    expect(screen.getByText('Run 🏃')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
+});
+
+it.each([false, true])('shows a water receipt only with server confirmation (%s)', async confirmed => {
+    const marker = '<!-- WATER_LOGGED_WIDGET: {"amount":0.5} -->';
+    global.fetch = jest.fn().mockImplementation(async (url: string) => ({
+        ok: true, json: async () => url === '/api/ai/settings'
+            ? { settings: { adminAllowed: true, aiEnabled: true } }
+            : { messages: [{ role: 'assistant', content: 'Hydration ' + marker,
+                metadata: confirmed ? { confirmedWidgets: [marker, marker.replace('0.5', '0.1')] } : null }] },
+    }));
+    render(<QueryClientProvider client={new QueryClient()}><AiChat sessionId="session" /></QueryClientProvider>);
+    expect(await screen.findByText('Hydration')).toBeInTheDocument();
+    expect(screen.queryAllByText('Water Intake Logged')).toHaveLength(confirmed ? 2 : 0);
+});

@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import type { ActivityListItem, WorkoutType, Activity } from '@/lib/types';
 import InteractiveStreamsChart from './InteractiveStreamsChart';
 import ActivityRoute from './ActivityRoute';
+import { resolveActiveFtp } from '@/lib/metrics/activeFtp';
 import { useActivityPowerMetrics } from './activity-details/useActivityPowerMetrics';
 import ActivityStatsAndZonesSection from './activity-details/ActivityStatsAndZonesSection';
 import { ActivityPostWorkoutBar } from '@/components/activities/ActivityPostWorkoutBar';
@@ -125,7 +126,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                         if (!controller.signal.aborted) {
                             setCyclingSettings({
                                 weightKg: data.weightKg ?? null,
-                                ftpWatts: data.ftpWatts ?? data.eFtpWatts ?? null,
+                                ftpWatts: resolveActiveFtp(data.ftpWatts, data.eFtpWatts, data.autoEstimateFtp).watts,
                             });
                         }
                     }

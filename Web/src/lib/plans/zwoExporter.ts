@@ -16,7 +16,6 @@ function convertMyWhooshMatchToV2(match: MyWhooshWorkout | null, targetDurationS
                 return {
                     kind: 'repeat',
                     times: reps,
-                    setRest: { type: 'time', seconds: offDur },
                     label: `Interval ${idx + 1}`,
                     steps: [{
                         kind: 'work',
@@ -24,6 +23,11 @@ function convertMyWhooshMatchToV2(match: MyWhooshWorkout | null, targetDurationS
                         duration: { type: 'time', seconds: dur },
                         target: { type: 'power', ftpPercent },
                         ...(step.cadenceRpm ? { cadenceRpm: step.cadenceRpm } : {}),
+                    }, {
+                        // Catalog intervals prescribe recovery after every effort, including the last.
+                        kind: 'recovery',
+                        duration: { type: 'time', seconds: offDur },
+                        target: { type: 'power', ftpPercent: Math.round((step.offPowerPct ?? 0.50) * 100) },
                     }],
                 };
             }

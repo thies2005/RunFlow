@@ -475,7 +475,7 @@ export function ActivityList({
                                                 disabled={selectionDisabled}
                                                 checked={selectedIds?.has(activity.id) ?? false}
                                                 onChange={(event) => onSelectionChange(activity.id, event.target.checked)}
-                                                className="h-4 w-4 accent-[var(--accent-cobalt)] rounded"
+                                                className="h-6 w-6 accent-[var(--accent-cobalt)] rounded"
                                             />
                                         </div>
                                     )}
@@ -483,8 +483,8 @@ export function ActivityList({
                                         type="button"
                                         className="appearance-none cursor-pointer text-left bg-transparent border-0 p-0 w-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-cobalt)]"
                                         onClick={() => handleActivityClick(activity)}
-                                        aria-label={`View details for ${name}`}
                                     >
+                                        <span className="sr-only">View details for </span>
                                         <ActivityRow activity={activity} />
                                     </button>
                                 </div>

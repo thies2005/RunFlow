@@ -1,14 +1,39 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useSession } from 'next-auth/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ShieldCheck, ShieldOff } from 'lucide-react';
 
-export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }: { healthTrackingEnabled: boolean; onBack: () => void }) {
-    const [healthTrackingEnabled, setHealthTrackingEnabled] = useState(initialHealth);
-    useEffect(() => {
-        setHealthTrackingEnabled(initialHealth);
-    }, [initialHealth]);
+const labels = {
+    TERMS: 'Terms of Service',
+    PRIVACY: 'Privacy Policy',
+    HEALTH_DATA: 'Health Data Processing',
+};
+type Grants = Record<keyof typeof labels, boolean>;
+
+export function PrivacySection({ onBack }: { onBack: () => void }) {
+    const { data: session } = useSession();
+    const userId = session?.user?.id;
+    return userId ? <AccountPrivacy key={userId} userId={userId} onBack={onBack} /> : null;
+}
+
+function AccountPrivacy({ userId, onBack }: { userId: string; onBack: () => void }) {
+    const queryKey = ['privacy-consents', userId];
+    const consent = useQuery<Grants>({
+        queryKey,
+        staleTime: 0,
+        refetchOnMount: 'always',
+        queryFn: async () => {
+            const response = await fetch('/api/user/consent', { cache: 'no-store' });
+            if (!response.ok) throw new Error('Unable to check consent');
+            const data = await response.json();
+            if (data.userId !== userId || Object.keys(labels).some(key => typeof data.active?.[key] !== 'boolean')) {
+                throw new Error('Invalid consent status');
+            }
+            return data.active;
+        },
+    });
     const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
     const [isWithdrawing, setIsWithdrawing] = useState(false);
     const [message, setMessage] = useState('');
@@ -21,33 +46,31 @@ export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }:
                 <h3 className="text-lg font-bold text-foreground">Privacy & Consent</h3>
             </div>
 
-            <div className="bg-surface border border-line rounded-md p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <ShieldCheck className="w-3.5 h-3.5 text-positive" />
-                        <span className="text-sm text-foreground">Terms of Service</span>
-                    </div>
-                    <span className="text-[10px] text-positive">Accepted</span>
+            {consent.isError ? (
+                <p role="alert">Unable to verify consent. <button className="underline" onClick={() => consent.refetch()}>Retry</button></p>
+            ) : consent.isPending || consent.isFetching ? (
+                <p role="status">Checking consent…</p>
+            ) : (
+                <div className="bg-surface border border-line rounded-md p-4 space-y-3">
+                    {Object.entries(labels).map(([key, label]) => {
+                        const granted = consent.data[key as keyof Grants];
+                        const Icon = granted ? ShieldCheck : ShieldOff;
+                        return (
+                            <div key={key} className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <Icon className={granted ? 'w-4 h-4 text-positive' : 'w-4 h-4 text-foreground-muted'} />
+                                    <span className="text-sm text-foreground">{label}</span>
+                                </div>
+                                <span className="text-xs text-foreground">
+                                    {granted ? (key === 'HEALTH_DATA' ? 'Granted' : 'Accepted') : 'Not granted'}
+                                </span>
+                            </div>
+                        );
+                    })}
                 </div>
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <ShieldCheck className="w-3.5 h-3.5 text-positive" />
-                        <span className="text-sm text-foreground">Privacy Policy</span>
-                    </div>
-                    <span className="text-[10px] text-positive">Accepted</span>
-                </div>
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        {healthTrackingEnabled ? <ShieldCheck className="w-3.5 h-3.5 text-positive" /> : <ShieldOff className="w-3.5 h-3.5 text-foreground-muted" />}
-                        <span className="text-sm text-foreground">Health Data Processing</span>
-                    </div>
-                    <span className={`text-[10px] ${healthTrackingEnabled ? 'text-positive' : 'text-foreground-muted'}`}>
-                        {healthTrackingEnabled ? 'Granted' : 'Withdrawn'}
-                    </span>
-                </div>
-            </div>
+            )}
 
-            {healthTrackingEnabled && (
+            {!consent.isFetching && consent.isSuccess && consent.data.HEALTH_DATA && (
                 !showWithdrawConfirm ? (
                     <button onClick={() => setShowWithdrawConfirm(true)} className="w-full py-2.5 border border-accent-orange/30 text-accent-orange rounded-md hover:bg-accent-orange/10 text-xs flex items-center justify-center gap-2">
                         <ShieldOff className="w-3.5 h-3.5" /> Withdraw Health Data Consent
@@ -66,8 +89,12 @@ export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }:
                                         const res = await fetch('/api/user/consent', {
                                             method: 'POST',
                                             headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ consentType: 'HEALTH_DATA', action: 'WITHDRAWN' }),
+                                            body: JSON.stringify({ consentType: 'HEALTH_DATA', action: 'WITHDRAWN', expectedUserId: userId }),
                                         });
+                                        if (res.status === 409) {
+                                            setMessage('Failed to withdraw consent. Account changed. Reload this page.');
+                                            return;
+                                        }
                                         if (!res.ok) throw new Error('Failed');
                                         try {
                                             for (let i = sessionStorage.length - 1; i >= 0; i--) {
@@ -79,7 +106,7 @@ export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }:
                                         } catch {
                                             // Ignore storage errors
                                         }
-                                        setHealthTrackingEnabled(false);
+                                        queryClient.setQueryData(queryKey, { ...consent.data, HEALTH_DATA: false });
                                         setShowWithdrawConfirm(false);
                                         setMessage('Consent withdrawn. Health data deleted.');
                                         queryClient.invalidateQueries();
@@ -96,7 +123,7 @@ export function PrivacySection({ healthTrackingEnabled: initialHealth, onBack }:
                 )
             )}
 
-            {message && <p className={`text-sm ${message.includes('Failed') ? 'text-negative' : 'text-positive'}`}>{message}</p>}
+            {message && <p role="status" className={`text-sm ${message.includes('Failed') ? 'text-negative' : 'text-positive'}`}>{message}</p>}
         </div>
     );
 }

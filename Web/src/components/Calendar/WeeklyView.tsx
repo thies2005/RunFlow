@@ -336,7 +336,7 @@ function DayRow({
                             title="Completed activity — click for details"
                         >
                             <Check className="w-3 h-3 text-positive shrink-0" />
-                            <span className="font-medium">{a.name}</span>
+                            <span className="font-medium text-foreground">{a.name}</span>
                             {a.distance > 0 ? (
                                 <span className="flex items-center gap-0.5 text-foreground-secondary font-mono">
                                     <MapPin className="w-3 h-3" />
@@ -354,7 +354,7 @@ function DayRow({
                                     {Math.round(actualTss ?? 0)} / {Math.round(linkedWorkout.plannedTss)} TSS
                                 </span>
                             ) : (
-                                loadMetric && <span className="text-negative/80 font-mono">{loadMetric}</span>
+                                loadMetric && <span className="text-foreground-secondary font-mono">{loadMetric}</span>
                             )}
                         </button>
                     );
@@ -399,7 +399,7 @@ function DraggableWorkoutPill({
     vdot?: number;
     onClick?: () => void;
 }) {
-    const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } = useDraggable({
         id: workout.id,
         data: { workout },
     });
@@ -479,7 +479,6 @@ function DraggableWorkoutPill({
         <div
             ref={setNodeRef}
             style={style}
-            {...attributes}
             {...listeners}
             onClick={onClick}
             className={`group flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 sm:py-1.5 rounded-md text-xs cursor-pointer select-none transition-all min-w-0 ${
@@ -487,10 +486,7 @@ function DraggableWorkoutPill({
             } ${c.bg} ${c.text} ${isPastMissed ? COMPLIANCE_BORDER_CLASS.red : ''} border border-dashed border-foreground/20`}
             title="Planned workout — click for details, drag to reschedule"
         >
-            <GripVertical
-                className="w-3.5 h-3.5 text-foreground-muted/50 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-                aria-hidden="true"
-            />
+            <GripVertical className="w-4 h-4 shrink-0 text-foreground-secondary" aria-hidden="true" />
             {isPastDue ? (
                 <span title="Past due" className="inline-flex shrink-0">
                     <AlertCircle className="w-3 h-3 text-workout-tempo" />
@@ -500,7 +496,14 @@ function DraggableWorkoutPill({
                     <Clock className="w-3 h-3 text-foreground-muted" />
                 </span>
             )}
-            <span className="font-medium break-words min-w-0 flex-1 sm:flex-none basis-[calc(100%-1.5rem)] sm:basis-auto">{workout.name}</span>
+            <button
+                type="button"
+                ref={setActivatorNodeRef}
+                {...attributes}
+                className="font-medium text-foreground text-left min-h-6 break-words min-w-0 flex-1 sm:flex-none basis-[calc(100%-1.5rem)] sm:basis-auto"
+            >
+                {workout.name}
+            </button>
             {workout.targetDistance ? (
                 <span className="flex items-center gap-0.5 text-foreground-secondary font-mono">
                     <MapPin className="w-3 h-3" />
@@ -518,11 +521,11 @@ function DraggableWorkoutPill({
             {workout.plannedTss != null && workout.plannedTss > 0 && (
                 <span className="text-foreground-muted font-mono">TSS {workout.plannedTss.toFixed(0)}</span>
             )}
-            <div className="flex items-center gap-1 ml-auto shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="flex items-center gap-1 ml-auto shrink-0 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                 {workout.type !== 'REST' && <button
                     type="button"
                     onClick={handleExportFit}
-                    className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-background-tertiary hover:bg-background border border-line text-foreground-muted hover:text-foreground"
+                    className="px-1.5 min-h-6 rounded text-[11px] font-mono font-semibold bg-background-tertiary hover:bg-background border border-line text-foreground-muted hover:text-foreground"
                     title="Export as Garmin/Wahoo/Coros .fit"
                 >
                     .FIT
@@ -531,7 +534,7 @@ function DraggableWorkoutPill({
                     <button
                         type="button"
                         onClick={handleExportZwo}
-                        className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-background-tertiary hover:bg-background border border-line text-positive hover:text-positive"
+                        className="px-1.5 min-h-6 rounded text-[11px] font-mono font-semibold bg-background-tertiary hover:bg-background border border-line text-positive hover:text-positive"
                         title="Export as MyWhoosh/Zwift .zwo"
                     >
                         .ZWO

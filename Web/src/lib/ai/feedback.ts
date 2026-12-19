@@ -224,7 +224,7 @@ export function formatActivityForAi(
         if (ctx.plannedWorkout.targetDistance) str += `Target distance: ${(ctx.plannedWorkout.targetDistance / 1000).toFixed(1)}km\n`;
         if (ctx.plannedWorkout.targetPace) str += `Target pace: ${Math.floor(ctx.plannedWorkout.targetPace / 60)}:${Math.floor(ctx.plannedWorkout.targetPace % 60).toString().padStart(2, '0')}/km\n`;
     } else {
-        str += `\nNo specific workout was planned for this day.\n`;
+        str += `\nNo planned workout information is available for this day.\n`;
     }
 
     return str;
@@ -341,6 +341,7 @@ export async function generateAndSaveActivityFeedback(
         fn: async () => {
             const userContext = await buildUserContext(userId);
             const activityContext = await buildActivityContext(activityId, userId, {
+                accessTrainingPlan: Boolean(userSettings.accessTrainingPlan),
                 accessHeartRateData: Boolean(userSettings?.accessHeartRateData),
             });
 

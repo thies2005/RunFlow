@@ -7,21 +7,11 @@ export const dynamic = 'force-dynamic';
 
 import {
     calculateProjectedFitness,
-    calculateWorkoutPlannedTss,
+    estimateProjectionTss,
 } from '@/lib/metrics/plannedTss';
 
-function estimateTss(w: any): number {
-    if (w.plannedTss && w.plannedTss > 0) return w.plannedTss;
-    const calc = calculateWorkoutPlannedTss(w);
-    if (calc && calc > 0) return calc;
-    if (w.targetDuration && w.targetDuration > 0) {
-        return Math.round((w.targetDuration / 3600) * 55);
-    }
-    if (w.targetDistance && w.targetDistance > 0) {
-        return Math.round((w.targetDistance / 1000) * 4);
-    }
-    return 0;
-}
+import { ATL_TIME_CONSTANT, CTL_TIME_CONSTANT, decayEwma, stepEwma } from '@/lib/metrics/fitness';
+import { DAY_MS } from '@/lib/constants';
 
 type RouteContext = { params: Promise<{ goalId: string }> };
 
@@ -63,6 +53,10 @@ export async function GET(req: Request, ctx: RouteContext) {
                 workoutType: true,
                 sport: true,
                 scheduledDate: true,
+                scheduledDateLocal: true,
+                linkedActivityId: true,
+                targetPowerWatts: true,
+                targetFtpPercent: true,
                 targetDistance: true,
                 targetDuration: true,
                 targetPace: true,
@@ -74,115 +68,78 @@ export async function GET(req: Request, ctx: RouteContext) {
             },
         });
 
-        // Existing actual fitness (DailyFitness) across the goal's date range.
-        // We derive the range from the workouts themselves so we always include
-        // planned days even when the goal lacks explicit start/race dates.
-        const plannedDateRange = deriveDateRange(workouts, goal.raceDate);
-        const dailyFitnessRecords = await prisma.dailyFitness.findMany({
-            where: {
-                userId: user.id,
-                ...(plannedDateRange
-                    ? { date: { gte: plannedDateRange.start, lte: plannedDateRange.end } }
-                    : {}),
-            },
-            orderBy: { date: 'asc' },
-            select: { date: true, trimp: true, runningTss: true, bikeTss: true, ctlBike: true, atlBike: true },
-        });
-
-        const todayKey = new Date().toISOString().split('T')[0];
-
-        // Actual TSS per day. Include runningTss, bikeTss, swimTss, falling back to TRIMP
-        const actualByDay = new Map<string, number>();
-        for (const row of dailyFitnessRecords) {
-            const key = row.date.toISOString().split('T')[0];
-            const tss = (row.runningTss && row.runningTss > 0 ? row.runningTss : 0)
-                + (row.bikeTss && row.bikeTss > 0 ? row.bikeTss : 0)
-                + ((row as any).swimTss && (row as any).swimTss > 0 ? (row as any).swimTss : 0);
-            actualByDay.set(key, Math.round((tss > 0 ? tss : (row.trimp ?? 0)) * 10) / 10);
-        }
-
-        // For completed workouts in workouts that are marked isCompleted: true on dates up to todayKey
-        // where actualByDay.get(key) is 0 or undefined, add the workout's plannedTss || estimateTss(w) into actualByDay
-        for (const w of workouts) {
-            if (!w.isCompleted || !w.scheduledDate) continue;
-            const key = w.scheduledDate.toISOString().split('T')[0];
-            if (key <= todayKey) {
-                const currentActual = actualByDay.get(key) ?? 0;
-                if (currentActual === 0) {
-                    const wTss = estimateTss(w);
-                    if (wTss > 0) {
-                        actualByDay.set(key, wTss);
-                    }
-                }
-            }
-        }
-
-        // Planned TSS per day (cycling workouts use plannedTss first before estimating from targetDuration).
-        const plannedByDay = new Map<string, number>();
-        for (const w of workouts) {
-            if (w.isCompleted) continue;
-            if (!w.scheduledDate) continue;
-            const tss = w.plannedTss && w.plannedTss > 0 ? w.plannedTss : estimateTss(w);
-            if (tss <= 0) continue;
-            const key = w.scheduledDate.toISOString().split('T')[0];
-            plannedByDay.set(key, Math.round(((plannedByDay.get(key) ?? 0) + tss) * 10) / 10);
-        }
-
-        // Build the combined, contiguous day list.
-        const dayKeys = new Set<string>([...plannedByDay.keys(), ...actualByDay.keys()]);
-        if (dayKeys.size === 0) {
+        const raceDate = goal.raceDateLocal ?? goal.raceDate;
+        const keyOf = (date: Date) => date.toISOString().slice(0, 10);
+        const todayKey = keyOf(new Date());
+        const schedule = workouts.map(w => ({ ...w, day: keyOf(w.scheduledDateLocal ?? w.scheduledDate) }));
+        const dayKeys = new Set(schedule.map(w => w.day));
+        if (raceDate && dayKeys.size) dayKeys.add(keyOf(raceDate));
+        const sortedKeys = [...dayKeys].sort();
+        if (!sortedKeys.length) {
             return NextResponse.json({
                 curve: [],
-                summary: {
-                    peakPlannedCtl: null,
-                    raceWeekPlannedTsb: null,
-                    plannedDays: 0,
-                    actualDays: 0,
-                },
+                summary: { peakPlannedCtl: null, raceWeekPlannedTsb: null, plannedDays: 0, actualDays: 0 },
             });
         }
 
-        const sortedKeys = [...dayKeys].sort();
-        const loads = sortedKeys.map(key => ({
-            date: new Date(key + 'T00:00:00.000Z'),
+        // DailyFitness is an end-of-day combined balance. Never replay the first
+        // projected load on its own closing state or borrow a later measurement.
+        const firstDay = new Date(sortedKeys[0]);
+        const lastDay = new Date(sortedKeys[sortedKeys.length - 1]);
+        const [baseline, dailyFitnessRecords, athlete] = await Promise.all([
+            prisma.dailyFitness.findFirst({
+                where: { userId: user.id, date: { lt: firstDay } },
+                orderBy: { date: 'desc' },
+                select: { date: true, ctl: true, atl: true },
+            }),
+            prisma.dailyFitness.findMany({
+                where: { userId: user.id, date: { gte: firstDay, lte: lastDay } },
+                orderBy: { date: 'asc' },
+                select: { date: true, atl: true },
+            }),
+            prisma.user.findUnique({ where: { id: user.id }, select: { ftpWatts: true } }),
+        ]);
+        const gap = baseline ? (firstDay.getTime() - baseline.date.getTime()) / DAY_MS - 1 : 0;
+        const seed = {
+            date: sortedKeys[0],
+            initialCtl: decayEwma(baseline?.ctl ?? 0, gap, CTL_TIME_CONSTANT),
+            initialAtl: decayEwma(baseline?.atl ?? 0, gap, ATL_TIME_CONSTANT),
+            sourceDate: baseline ? keyOf(baseline.date) : null,
+        };
+
+        const actualByDay = new Map<string, number>();
+        // Invert the cache's unrounded ATL step. This recovers the combined load
+        // including swims and strength, which have no dedicated daily TSS column.
+        let previous: { date: Date; atl: number } | null = baseline;
+        const loadWeight = stepEwma(0, 1, ATL_TIME_CONSTANT);
+        for (const row of dailyFitnessRecords) {
+            const key = keyOf(row.date);
+            if (key > todayKey) continue;
+            const days = previous ? (row.date.getTime() - previous.date.getTime()) / DAY_MS : 1;
+            const carried = decayEwma(previous?.atl ?? 0, days, ATL_TIME_CONSTANT);
+            const load = Math.max(0, (row.atl - carried) / loadWeight);
+            actualByDay.set(key, Math.round(load * 10) / 10);
+            previous = row;
+            dayKeys.add(key);
+        }
+        const plannedByDay = new Map<string, number>();
+        for (const w of schedule) {
+            // The linked activity already contributes on its recorded date.
+            if (w.isCompleted && (w.linkedActivityId || w.day > todayKey)) continue;
+            const byDay = w.isCompleted ? actualByDay : plannedByDay;
+            byDay.set(w.day, (byDay.get(w.day) ?? 0) + estimateProjectionTss({ ...w, ftpWatts: athlete?.ftpWatts }));
+        }
+        const loads = [...dayKeys].map(key => ({
+            date: new Date(key),
             plannedTss: plannedByDay.get(key) ?? 0,
-            actualTss: actualByDay.get(key) ?? 0,
+            openDay: key === todayKey,
+            // A missed prescription is not evidence of past training.
+            actualTss: actualByDay.get(key) ?? (key < todayKey ? 0 : null),
         }));
-
-        // Seed the projection with the latest known actual CTL/ATL so the curve
-        // connects smoothly onto real history rather than restarting from zero.
-        const isCyclingPlan = workouts.some(
-            w => w.sport === 'BIKE' || ['RIDE', 'LONG_RIDE', 'RIDE_INTERVALS'].includes(w.workoutType)
-        );
-
-        const firstProjectedDay = new Date(sortedKeys[0] + 'T00:00:00.000Z');
-        const lastActual = await prisma.dailyFitness.findFirst({
-            where: {
-                userId: user.id,
-                date: { lte: firstProjectedDay },
-            },
-            orderBy: { date: 'desc' },
-            select: { ctl: true, atl: true, ctlBike: true, atlBike: true },
-        }) ?? await prisma.dailyFitness.findFirst({
-            where: { userId: user.id },
-            orderBy: { date: 'desc' },
-            select: { ctl: true, atl: true, ctlBike: true, atlBike: true },
-        });
-
-        const initialCtl = (isCyclingPlan && (lastActual?.ctlBike ?? 0) > 0)
-            ? lastActual!.ctlBike!
-            : (lastActual?.ctl ?? 0);
-        const initialAtl = (isCyclingPlan && (lastActual?.atlBike ?? 0) > 0)
-            ? lastActual!.atlBike!
-            : (lastActual?.atl ?? 0);
-
-        const curve = calculateProjectedFitness(loads, {
-            initialCtl,
-            initialAtl,
-        });
+        const curve = calculateProjectedFitness(loads, seed);
 
         // Summary metrics: peak planned CTL across the projection, and the
-        // planned TSB on race week (7 days before the race date, or the final
+        // planned TSB on race day (or the final
         // projected point when no race date is set).
         let peakPlannedCtl = 0;
         for (const p of curve) {
@@ -190,8 +147,8 @@ export async function GET(req: Request, ctx: RouteContext) {
         }
 
         let raceWeekPlannedTsb: number | null = null;
-        if (goal.raceDate) {
-            const raceKey = goal.raceDate.toISOString().split('T')[0];
+        if (raceDate) {
+            const raceKey = keyOf(raceDate);
             const racePoint = curve.find(
                 p => p.date.toISOString().split('T')[0] === raceKey
             );
@@ -201,16 +158,20 @@ export async function GET(req: Request, ctx: RouteContext) {
             raceWeekPlannedTsb = curve[curve.length - 1].plannedTsb;
         }
 
-        const actualDays = loads.filter(l => l.actualTss > 0).length;
+        const actualDays = loads.filter(l => (l.actualTss ?? 0) > 0).length;
         const plannedDays = loads.filter(l => l.plannedTss > 0).length;
 
         return NextResponse.json({
+            seed,
+            todayKey,
+            ftpWatts: athlete?.ftpWatts,
             curve: curve.map(p => ({
                 date: p.date.toISOString().split('T')[0],
                 plannedCtl: p.plannedCtl,
                 plannedAtl: p.plannedAtl,
                 plannedTsb: p.plannedTsb,
                 actualTss: p.actualTss,
+                hasActual: actualByDay.has(keyOf(p.date)),
                 plannedTss: p.plannedTss,
             })),
             summary: {
@@ -221,29 +182,11 @@ export async function GET(req: Request, ctx: RouteContext) {
                         : null,
                 plannedDays,
                 actualDays,
-                raceDate: goal.raceDate,
+                raceDate,
             },
         });
     } catch (error) {
         console.error('Planned fitness error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
-}
-
-/**
- * Derive a contiguous date range covering all workouts (and the race date when
- * known) so the DailyFitness query can be bounded. Returns null when there are
- * no workouts.
- */
-function deriveDateRange(
-    workouts: { scheduledDate: Date }[],
-    raceDate: Date | null | undefined
-): { start: Date; end: Date } | null {
-    const timestamps = workouts.map(w => new Date(w.scheduledDate).getTime());
-    if (raceDate) timestamps.push(new Date(raceDate).getTime());
-    if (timestamps.length === 0) return null;
-
-    const start = new Date(Math.min(...timestamps));
-    const end = new Date(Math.max(...timestamps));
-    return { start, end };
 }

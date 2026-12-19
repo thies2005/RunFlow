@@ -301,7 +301,7 @@ export function GoalTimeline({
                     style={{ left: `${currentX}%` }}
                 >
                     <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-accent-blue" />
-                    <span className="absolute -top-1 left-1/2 -translate-x-1/2 text-[8px] font-semibold text-accent-blue whitespace-nowrap mt-2.5">
+                    <span className="absolute -top-1 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-accent-blue whitespace-nowrap mt-2.5 px-1 rounded bg-background-secondary">
                         Current plan week {currentWeek}
                     </span>
                 </div>

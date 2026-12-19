@@ -273,6 +273,11 @@ function sumV2TreeSeconds(
         if (seconds === null || seconds <= 0) return null;
 
         const target = step.target;
+        if (target?.type === 'power' && target.ftpPercent && target.ftpPercent > 0) {
+            powerTss += seconds / 3600 * (target.ftpPercent / 100) ** 2 * 100;
+            usedPower = true;
+            continue;
+        }
         if (target && target.type === 'power' && ftpWatts > 0) {
             const watts = wattsFromPowerTarget(target, ftpWatts);
             if (watts != null) {
@@ -353,6 +358,9 @@ export function calculateWorkoutPlannedTss(workout: WorkoutForPlannedTss): numbe
     }
 
     // Bike power-based planned TSS from the first-class target columns.
+    if (resolveWorkoutSportSafe(workout) === 'BIKE' && !ftpWatts && workout.targetFtpPercent && workout.targetFtpPercent > 0) {
+        return round1(durationSeconds / 3600 * (workout.targetFtpPercent / 100) ** 2 * 100);
+    }
     if (resolveWorkoutSportSafe(workout) === 'BIKE' && ftpWatts > 0) {
         const watts = workout.targetPowerWatts != null && workout.targetPowerWatts > 0
             ? workout.targetPowerWatts
@@ -376,6 +384,17 @@ function resolveWorkoutSportSafe(workout: Pick<WorkoutForPlannedTss, 'workoutTyp
     return resolveWorkoutSport(workout.workoutType as string | null, workout.sport ?? null);
 }
 
+/** Shared fallback for the saved plan and live editor projection. */
+export function estimateProjectionTss(w: WorkoutForPlannedTss): number {
+    if (w.plannedTss != null && w.plannedTss >= 0) return w.plannedTss;
+    if (w.workoutType === 'REST') return 0;
+    const calculated = calculateWorkoutPlannedTss(w);
+    if (calculated != null) return calculated;
+    if (w.targetDuration && w.targetDuration > 0) return Math.round(w.targetDuration / 3600 * 55);
+    if (w.targetDistance && w.targetDistance > 0) return Math.round(w.targetDistance / 1000 * 4);
+    return 0;
+}
+
 /**
  * One day's planned-vs-actual load. `actualTss` comes from completed workouts /
  * activities (DailyFitness), `plannedTss` from {@link calculateWorkoutPlannedTss}.
@@ -383,7 +402,10 @@ function resolveWorkoutSportSafe(workout: Pick<WorkoutForPlannedTss, 'workoutTyp
 export interface PlannedDailyLoad {
     date: Date;
     plannedTss: number;
-    actualTss: number;
+    /** null means unobserved, zero is a recorded rest day. */
+    actualTss: number | null;
+    /** Today's uncompleted prescriptions still contribute to the projection. */
+    openDay?: boolean;
 }
 
 export interface ProjectedFitnessPoint {
@@ -441,7 +463,7 @@ export function calculateProjectedFitness(
         const plannedTss = day?.plannedTss ?? 0;
 
         // Actual takes precedence over planned for completed days.
-        const load = actualTss > 0 ? actualTss : plannedTss;
+        const load = day?.openDay ? actualTss + plannedTss : day?.actualTss ?? plannedTss;
 
         const next = stepPmcState({ ctl, atl }, load, { ctlDays, atlDays });
         ctl = next.ctl;
@@ -459,6 +481,46 @@ export function calculateProjectedFitness(
     }
 
     return points;
+}
+
+export interface ProjectionHistory {
+    seed?: { date: string; initialCtl: number; initialAtl: number; sourceDate: string | null };
+    todayKey: string;
+    ftpWatts?: number | null;
+    curve: { date: string; actualTss: number; hasActual: boolean }[];
+}
+
+/** Replay unsaved prescriptions from the same opening state and actuals as the API. */
+export function projectEditedSchedule(
+    workouts: (Omit<WorkoutForPlannedTss, 'scheduledDate' | 'workoutType'> & {
+        scheduledDate: string | Date;
+        scheduledDateLocal?: string | null;
+        workoutType: string;
+    })[],
+    history: ProjectionHistory,
+    raceDate?: Date | null,
+): ProjectedFitnessPoint[] {
+    const { seed, todayKey, curve } = history;
+    if (!workouts.length || !seed) return [];
+    const planned = new Map<string, number>();
+    for (const w of workouts) {
+        const key = w.scheduledDateLocal ?? dateKey(new Date(w.scheduledDate));
+        const load = w.isCompleted ? 0 : estimateProjectionTss({
+            ...w, ftpWatts: history.ftpWatts, scheduledDate: new Date(key), workoutType: w.workoutType as WorkoutType,
+        });
+        planned.set(key, (planned.get(key) ?? 0) + load);
+    }
+    const actual = new Map(curve.filter(p => p.hasActual).map(p => [p.date, p.actualTss]));
+    const keys = new Set([seed.date, ...planned.keys(), ...actual.keys()]);
+    if (raceDate) keys.add(dateKey(raceDate));
+    // An edit before the available history needs a new seed after saving.
+    if ([...keys].some(key => key < seed.date)) return [];
+    return calculateProjectedFitness([...keys].map(key => ({
+        date: new Date(key),
+        plannedTss: planned.get(key) ?? 0,
+        openDay: key === todayKey,
+        actualTss: actual.get(key) ?? (key < todayKey ? 0 : null),
+    })), seed);
 }
 
 /**

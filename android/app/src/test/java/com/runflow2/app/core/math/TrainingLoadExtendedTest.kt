@@ -8,6 +8,28 @@ import java.time.LocalDate
 class TrainingLoadExtendedTest {
 
     @Test
+    fun `weekly impulses agree with the web reference through rest days`() {
+        // Same input as Web athleteMath.test.ts. Convolve directly to avoid
+        // using the production recurrence as its own test oracle.
+        val start = LocalDate.of(2026, 10, 20)
+        val rides = listOf(0L, 7L, 14L).associate { start.plusDays(it) to 150.0 }
+        val series = TrainingLoad.projectFutureSeries(30.0, 30.0, rides, start, start.plusDays(14))
+        assertEquals(15, series.size)
+        series.forEachIndexed { index, point ->
+            fun expected(days: Double): Double {
+                val decay = kotlin.math.exp(-1.0 / days)
+                return 30.0 * kotlin.math.exp(-(index + 1) / days) +
+                    (0..index step 7).sumOf { 150.0 * (1 - decay) * kotlin.math.exp((it - index) / days) }
+            }
+            assertEquals(expected(42.0), point.ctl, 1e-9)
+            assertEquals(expected(7.0), point.atl, 1e-9)
+            assertEquals(expected(42.0) - expected(7.0), point.tsb, 1e-9)
+        }
+        assertEquals(45 * 0.75 * 0.64 * kotlin.math.exp(1.44),
+            requireNotNull(TrainingLoad.trimpFromHr(45.0, 150.0, 180, 60)), 1e-9)
+    }
+
+    @Test
     fun `resolveEffectiveTss strictly follows Decision U1 across all sport modes`() {
         // Rides: bikeTss > 0 ? bikeTss : round(trimp * 0.85)
         assertEquals(75.0, TrainingLoad.resolveEffectiveTss("RIDE", 3600, bikeTss = 75.0, trimp = 80.0), 0.01)

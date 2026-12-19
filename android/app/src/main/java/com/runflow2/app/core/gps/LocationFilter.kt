@@ -254,7 +254,7 @@ class LocationFilter(
     private fun acceptBaseline(s: GpsSample): GpsSample? {
         if (s.accuracyMeters > FIRST_FIX_MAX_ACCURACY_M) return reject()
         if (hasLastOutput && s.accuracyMeters > POST_RESET_GOOD_ACCURACY_M) {
-            val dx = toRadians(s.longitude - lastOutputLon) * EARTH_RADIUS_M * cos(toRadians(lastOutputLat))
+            val dx = toRadians(wrapLongitude(s.longitude - lastOutputLon)) * EARTH_RADIUS_M * cos(toRadians(lastOutputLat))
             val dy = toRadians(s.latitude - lastOutputLat) * EARTH_RADIUS_M
             if (hypot(dx, dy) > POST_RESET_MAX_JUMP_M) return reject()
         }
@@ -304,11 +304,13 @@ class LocationFilter(
 
     private fun toRadians(deg: Double) = deg * PI / 180.0
 
-    private fun toX(lon: Double) = toRadians(lon - lon0) * EARTH_RADIUS_M * cosLat0
+    private fun wrapLongitude(lon: Double) = ((lon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+
+    private fun toX(lon: Double) = toRadians(wrapLongitude(lon - lon0)) * EARTH_RADIUS_M * cosLat0
 
     private fun toY(lat: Double) = toRadians(lat - lat0) * EARTH_RADIUS_M
 
-    private fun fromX(x: Double) = lon0 + (x / (EARTH_RADIUS_M * cosLat0)) * 180.0 / PI
+    private fun fromX(x: Double) = wrapLongitude(lon0 + (x / (EARTH_RADIUS_M * cosLat0)) * 180.0 / PI)
 
     private fun fromY(y: Double) = lat0 + (y / EARTH_RADIUS_M) * 180.0 / PI
 

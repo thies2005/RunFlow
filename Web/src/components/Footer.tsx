@@ -1,5 +1,5 @@
 import React from 'react';
-import { version } from '../../package.json';
+import packageInfo from '../../package.json';
 import Link from 'next/link';
 import { PoweredByStravaLogo } from './StravaLogos';
 
@@ -23,7 +23,7 @@ export const Footer: React.FC = () => {
                         Impressum
                     </Link>
                 </div>
-                <span className="text-foreground-muted text-xs font-mono tabular-nums">RunFlow · v{version}</span>
+                <span className="text-foreground-muted text-xs font-mono tabular-nums">RunFlow · v{packageInfo.version}</span>
             </div>
         </footer>
     );

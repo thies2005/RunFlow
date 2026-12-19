@@ -14,6 +14,7 @@ import { AuthCodeType } from '@/generated/prisma/browser';
 import { checkRateLimitAsync, getClientIdentifier } from '@/lib/rateLimit';
 import { readBodyWithLimit } from '@/lib/api/bodyLimit';
 import { handleError } from '@/lib/errors/handler';
+import { POLICY_VERSIONS } from '@/lib/policyVersion';
 import { logger } from '@/lib/logging/logger';
 import { getSignupStatus, isSignupAllowed } from '@/lib/auth/signupSettings';
 
@@ -90,6 +91,11 @@ export async function POST(request: NextRequest) {
             }, { status: 201 });
         }
 
+        // Record only versions explicitly presented and accepted on this signup.
+        // Older clients use the authenticated policy prompt instead.
+        const policies = Object.entries(POLICY_VERSIONS);
+        const accepted = policies.every(([type, version]) => body.acceptedPolicies?.[type] === version);
+
         // Create user with hashed password
         const passwordHash = await hashPassword(password);
         const user = await prisma.user.create({
@@ -98,6 +104,15 @@ export async function POST(request: NextRequest) {
                 name: name || null,
                 passwordHash,
                 authMethod: 'email',
+                ...(accepted && {
+                    consents: {
+                        create: policies.map(([consentType, policyVersion]) => ({
+                            consentType, policyVersion, action: 'GRANTED',
+                            ipAddress: request.headers.get('x-forwarded-for') || request.headers.get('remote-addr') || 'unknown',
+                            userAgent: request.headers.get('user-agent'),
+                        })),
+                    },
+                }),
             },
             select: {
                 id: true,

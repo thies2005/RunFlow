@@ -2,7 +2,8 @@
 
 import React, { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { format, isSameDay } from 'date-fns';
+import { format } from 'date-fns';
+import { calendarDate } from '@/lib/plans/calendar-date';
 import {
     ResponsiveContainer,
     ComposedChart,
@@ -38,12 +39,7 @@ import {
     weeklyCyclingVolume,
     powerZoneDistribution,
 } from '@/app/plan-advanced/[goalId]/lib/analysisUtils';
-import {
-    calculateWorkoutPlannedTss,
-    calculateProjectedFitness,
-    type PlannedDailyLoad,
-    type ProjectedFitnessPoint,
-} from '@/lib/metrics/plannedTss';
+import { projectEditedSchedule, type ProjectionHistory } from '@/lib/metrics/plannedTss';
 import type { Workout } from './WorkoutDetailPanel';
 
 const POWER_ZONE_CHART_COLORS: Record<number, string> = {
@@ -79,85 +75,32 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
     const hideRunningCharts = !hasRunning && hasCycling;
 
     // Fetch server-side Planned-vs-Actual PMC curve (with actual DailyFitness)
-    const { data: serverFitnessData } = useQuery<{
-        data: Array<{
-            date: string;
-            plannedCtl: number;
-            plannedAtl: number;
-            plannedTsb: number;
-            actualTss: number;
-            plannedTss: number;
-        }>;
-    }>({
+    const { data: serverFitnessData, isError: fitnessError } = useQuery<ProjectionHistory>({
         queryKey: ['plan-advanced', goalId, 'planned-fitness'],
         queryFn: async () => {
             const res = await fetch(`/api/plan-advanced/${goalId}/planned-fitness`);
-            if (!res.ok) return { data: [] };
+            if (!res.ok) throw new Error('Failed to load planned fitness');
             return res.json();
         },
         staleTime: 60_000,
     });
 
-    // Client-side live projected fitness updated on any workout edit/drag
     const projectedPmcData = useMemo(() => {
-        if (workouts.length === 0) return [];
-
-        // Build contiguous date range
-        const dates = workouts
-            .map((w) => new Date(w.scheduledDate).getTime())
-            .filter((t) => !isNaN(t));
-
-        if (raceDate) dates.push(new Date(raceDate).getTime());
-        if (dates.length === 0) return [];
-
-        const minTime = Math.min(...dates);
-        const maxTime = Math.max(...dates);
-
-        const dailyLoads: PlannedDailyLoad[] = [];
-        for (let d = new Date(minTime); d.getTime() <= maxTime; d.setDate(d.getDate() + 1)) {
-            const curDate = new Date(d);
-            const dayWorkouts = workouts.filter((w) => isSameDay(new Date(w.scheduledDate), curDate));
-            let planned = 0;
-            for (const w of dayWorkouts) {
-                const tss = w.plannedTss ?? calculateWorkoutPlannedTss(w as any);
-                if (tss) planned += tss;
-            }
-            dailyLoads.push({
-                date: curDate,
-                plannedTss: planned,
-                actualTss: 0,
-            });
-        }
-
-        // Initial values from server data if available
-        let initialCtl = 45;
-        let initialAtl = 45;
-        const curvePoints = (serverFitnessData as any)?.curve ?? serverFitnessData?.data ?? [];
-        if (curvePoints.length > 0) {
-            initialCtl = curvePoints[0].plannedCtl ?? 45;
-            initialAtl = curvePoints[0].plannedAtl ?? 45;
-        }
-
-        const points = calculateProjectedFitness(dailyLoads, { initialCtl, initialAtl });
-
-        return points.map((p) => ({
-            date: format(p.date, 'MMM d'),
-            rawDate: p.date,
-            ctl: p.plannedCtl,
-            atl: p.plannedAtl,
-            tsb: p.plannedTsb,
-            plannedTss: p.plannedTss,
-        }));
+        if (!serverFitnessData) return [];
+        return projectEditedSchedule(workouts, serverFitnessData, raceDate).map(p => {
+            const key = p.date.toISOString().slice(0, 10);
+            return {
+                date: format(calendarDate(key), 'MMM d'),
+                key,
+                ctl: p.plannedCtl,
+                atl: p.plannedAtl,
+                tsb: p.plannedTsb,
+                plannedTss: p.plannedTss,
+            };
+        });
     }, [workouts, raceDate, serverFitnessData]);
 
-    const raceDayPoint = useMemo(() => {
-        if (!raceDate || projectedPmcData.length === 0) return null;
-        const target = new Date(raceDate);
-        return (
-            projectedPmcData.find((p) => isSameDay(p.rawDate, target)) ??
-            projectedPmcData[projectedPmcData.length - 1]
-        );
-    }, [raceDate, projectedPmcData]);
+    const raceDayPoint = raceDate && projectedPmcData.find(p => p.key === raceDate.toISOString().slice(0, 10));
 
     return (
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
@@ -168,8 +111,16 @@ export function AnalysisView({ workouts, goalId, raceDate, raceType, isNoRace }:
                 title="Projected Performance Management Chart (PMC)"
                 tooltip="Live Banister impulse-response model projecting CTL (Fitness), ATL (Fatigue), and TSB (Form) to Race Day"
                 isEmpty={projectedPmcData.length === 0}
-                emptyMessage="No workout data available to project fitness"
+                emptyMessage={fitnessError ? 'Fitness history unavailable' : !serverFitnessData
+                    ? 'Loading fitness history…' : 'No projection available for these dates. Save schedule changes to refresh history.'}
             >
+                {serverFitnessData?.seed && (
+                    <p className="text-xs text-foreground-muted">
+                        Combined load · {serverFitnessData.seed.sourceDate
+                            ? `Starting from ${serverFitnessData.seed.sourceDate}`
+                            : 'Starting at zero without prior history'} · Includes manual completion estimates
+                    </p>
+                )}
                 {raceDayPoint && (
                     <div className="flex items-center gap-6 px-4 py-2 mb-2 bg-background-tertiary/40 border border-glass-border rounded-md text-xs font-mono">
                         <div>

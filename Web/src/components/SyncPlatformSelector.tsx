@@ -174,13 +174,12 @@ export default function SyncPlatformSelector({
                     return (
                         <div
                             key={platform.id}
-                            className={`glass-card p-4 text-center relative ${!platform.available ? 'opacity-60' : ''
-                                }`}
+                            className="glass-card p-4 text-center relative"
                         >
                             {/* Coming Soon Badge */}
                             {!platform.available && (
                                 <div className="absolute top-2 right-2">
-                                    <span className="text-[10px] bg-foreground/10 text-foreground-muted px-2 py-0.5 rounded-full">
+                                    <span className="text-[10px] bg-foreground/10 text-foreground px-2 py-0.5 rounded-full">
                                         Soon
                                     </span>
                                 </div>
@@ -226,7 +225,7 @@ export default function SyncPlatformSelector({
                                         <button
                                             type="button"
                                             onClick={() => handleConnect(platform.id)}
-                                            className="w-full py-2 px-3 bg-[#FC4C02] text-white rounded-md text-sm font-semibold hover:bg-[#E34402] transition-colors flex items-center justify-center gap-1"
+                                            className="w-full py-2 px-3 bg-[#bd3900] text-white rounded-md text-sm font-semibold hover:bg-[#a53200] transition-colors flex items-center justify-center gap-1"
                                         >
                                             Connect with <span className="uppercase">Strava</span>
                                         </button>

@@ -225,7 +225,7 @@ describe('calculateProjectedFitness', () => {
             {
                 date: new Date('2024-01-01T00:00:00.000Z'),
                 plannedTss: 100,
-                actualTss: 0,
+                actualTss: null,
             },
         ];
         const result = calculateProjectedFitness(loads, {
@@ -258,8 +258,8 @@ describe('calculateProjectedFitness', () => {
         const d1 = new Date('2024-01-01T00:00:00.000Z');
         const d8 = new Date('2024-01-08T00:00:00.000Z');
         const loads = [
-            { date: d1, plannedTss: 100, actualTss: 0 },
-            { date: d8, plannedTss: 100, actualTss: 0 },
+            { date: d1, plannedTss: 100, actualTss: null },
+            { date: d8, plannedTss: 100, actualTss: null },
         ];
         const result = calculateProjectedFitness(loads);
         // 8 days inclusive (Jan 1 .. Jan 8).
@@ -283,7 +283,7 @@ describe('calculateProjectedFitness', () => {
 
     it('respects custom ctlDays / atlDays', () => {
         const date = new Date('2024-01-01T00:00:00.000Z');
-        const loads = [{ date, plannedTss: 100, actualTss: 0 }];
+        const loads = [{ date, plannedTss: 100, actualTss: null }];
         const result = calculateProjectedFitness(loads, { ctlDays: 10, atlDays: 3 });
         const ctlDecay = calculateDecayFactor(10);
         const expectedCtl = Math.round((0 * ctlDecay + 100 * (1 - ctlDecay)) * 10) / 10;

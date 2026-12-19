@@ -141,11 +141,20 @@ export default function AiSettingsModal({ isOpen, onClose }: AiSettingsModalProp
             return res.json() as Promise<{
                 settings: AiSettings;
                 usage: UsageInfo;
+                isByok: boolean;
                 limits: { dailyLimit: number; monthlyLimit: number };
             }>;
         },
         enabled: isOpen,
     });
+
+    useEffect(() => {
+        if (!isOpen) {
+            setCustomApiKey('');
+            setShowApiKey(false);
+            setTestResult(null);
+        }
+    }, [isOpen]);
 
     // Initialize form when data loads
     useEffect(() => {
@@ -188,6 +197,9 @@ export default function AiSettingsModal({ isOpen, onClose }: AiSettingsModalProp
             return res.json();
         },
         onSuccess: () => {
+            setCustomApiKey('');
+            setShowApiKey(false);
+            setTestResult(null);
             setSuccess('Settings saved!');
             setError('');
             queryClient.invalidateQueries({ queryKey: ['ai-settings'] });
@@ -220,7 +232,7 @@ export default function AiSettingsModal({ isOpen, onClose }: AiSettingsModalProp
         } else if (data?.settings && customBaseUrl !== data?.settings?.customBaseUrl) {
             updates.customBaseUrl = customBaseUrl || null;
         }
-        if (data?.settings && customModel !== data?.settings?.customModel) {
+        if (!customApiKey && data?.settings && customModel !== data?.settings?.customModel) {
             updates.customModel = customModel || null;
         }
 
@@ -341,7 +353,7 @@ export default function AiSettingsModal({ isOpen, onClose }: AiSettingsModalProp
                             {data?.settings?.adminAllowed && <div className="space-y-6">
 
                                 {/* Usage Stats (if enabled and not using own key) */}
-                                {data?.settings?.aiEnabled && !data?.settings?.hasCustomApiKey && data?.usage && (
+                                {data?.settings?.aiEnabled && !data.isByok && data.usage && (
                                     <div className="bg-background-tertiary rounded-md p-4">
                                         <h3 className="text-sm font-medium text-foreground-muted mb-2">Usage</h3>
                                         <div className="grid grid-cols-2 gap-4 text-sm">

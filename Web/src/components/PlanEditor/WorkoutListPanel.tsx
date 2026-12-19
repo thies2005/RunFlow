@@ -488,7 +488,7 @@ export function WorkoutListPanel({
             return {
                 date: d,
                 plannedTss: planned,
-                actualTss: 0,
+                actualTss: null,
             };
         });
 
@@ -591,7 +591,7 @@ export function WorkoutListPanel({
                         </div>
                     </div>
                     <div className="text-xs text-foreground-muted font-sans">
-                        Week load: {miniPmcMetrics.plannedTss} TSS
+                        Week simulation from CTL 50 / ATL 50 · {miniPmcMetrics.plannedTss} TSS
                     </div>
                 </div>
             )}

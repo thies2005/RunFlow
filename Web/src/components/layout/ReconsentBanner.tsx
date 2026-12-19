@@ -1,28 +1,33 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
-import { useSession } from 'next-auth/react';
+import { useState, useEffect, useRef } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { evictAuthBoundCaches } from '@/lib/pwa/authCacheEviction';
+import { signOut, useSession } from 'next-auth/react';
 import { CheckCircle, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { POLICY_VERSIONS } from '@/lib/policyVersion';
 
 export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
     const pathname = usePathname();
+    const search = useSearchParams();
+    const managingAccount = pathname === '/settings' && search.get('tab') === 'app-settings';
     const isPolicyPage =
         pathname === '/terms' ||
         pathname?.startsWith('/terms/') ||
         pathname === '/privacy' ||
         pathname?.startsWith('/privacy/');
     const { data: session, status } = useSession();
+    const [checkFailed, setCheckFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [needsConsent, setNeedsConsent] = useState(false);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-        onActiveChange?.(!loading && needsConsent);
-    }, [loading, needsConsent, onActiveChange]);
+        onActiveChange?.(!loading && (needsConsent || checkFailed));
+    }, [loading, needsConsent, checkFailed, onActiveChange]);
 
     // Checkboxes
     const [termsAccepted, setTermsAccepted] = useState(false);
@@ -37,6 +42,8 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                 return;
             }
 
+            setLoading(true);
+            setCheckFailed(false);
             const userKey = session?.user?.id || session?.user?.email;
             const policyStamp = Object.values(POLICY_VERSIONS).join('|');
             const cacheKey = userKey ? `runflow-consent-ok:${userKey}:${policyStamp}` : null;
@@ -53,10 +60,9 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
 
             try {
                 const res = await fetch('/api/user/consent/check');
-                if (!res.ok) {
-                    return;
-                }
+                if (!res.ok) throw new Error('Unable to verify consent');
                 const data = await res.json();
+                if (typeof data.needsReconsent !== 'boolean') throw new Error('Invalid consent status');
 
                 if (data.needsReconsent) {
                     setNeedsConsent(true);
@@ -67,15 +73,15 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                         // Ignore storage errors
                     }
                 }
-            } catch (error) {
-                console.error('Failed to check consent status:', error);
+            } catch {
+                setCheckFailed(true);
             } finally {
                 setLoading(false);
             }
         };
 
         checkConsentStatus();
-    }, [status, session?.user?.id, session?.user?.email]);
+    }, [status, session?.user?.id, session?.user?.email, attempt]);
 
     const handleAcceptAll = async () => {
         setSubmitting(true);
@@ -92,9 +98,13 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
             const response = await fetch('/api/user/consent', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ consents }),
+                body: JSON.stringify({ consents, expectedUserId: session?.user?.id }),
             });
 
+            if (response.status === 409) {
+                setError('Your account changed. Reload this page before confirming permissions.');
+                return;
+            }
             if (!response.ok) {
                 throw new Error('Failed to update consents');
             }
@@ -117,7 +127,16 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
         }
     };
 
-    if (loading || !needsConsent) return null;
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const showDialog = !loading && (needsConsent || checkFailed) && !isPolicyPage && !managingAccount && status === 'authenticated';
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (!showDialog || !dialog) return;
+        dialog.showModal();
+        return () => dialog.close();
+    }, [showDialog]);
+
+    if (managingAccount || loading || (!needsConsent && !checkFailed) || status !== 'authenticated') return null;
 
     if (isPolicyPage) {
         return (
@@ -141,15 +160,19 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
     const allAccepted = termsAccepted && privacyAccepted && healthAccepted && ageAccepted;
 
     return (
-        <div
-            role="dialog"
+        <dialog
+            ref={dialogRef}
+            onCancel={event => event.preventDefault()}
             aria-modal="true"
             aria-label="Important Legal Update (GDPR Compliance)"
-            className="fixed inset-x-0 bottom-0 z-50 p-4 pb-safe bg-background-secondary border-y border-line animate-slide-up"
+            className="fixed inset-x-0 top-auto bottom-0 m-0 max-w-none w-full max-h-[95dvh] overflow-y-auto p-4 pb-safe text-foreground bg-background-secondary border-y border-line backdrop:bg-black/40"
         >
             <div className="max-w-4xl mx-auto">
                 <div className="flex flex-col md:flex-row gap-6 items-start md:items-center">
 
+                    {checkFailed ? (
+                        <p role="alert">We could not verify your consent. Check your connection and try again.</p>
+                    ) : <>
                     <div className="flex-1 space-y-2">
                         <div className="flex items-center gap-2 text-accent-orange font-semibold">
                             <Shield className="w-5 h-5" />
@@ -159,7 +182,7 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                             To continue using RunFlow, we require your explicit consent to our updated policies regarding your personal training data.
                         </p>
                         {error && (
-                            <p className="text-sm text-negative mt-1">{error}</p>
+                            <p role="alert" className="text-sm text-negative mt-1">{error}</p>
                         )}
                     </div>
 
@@ -221,22 +244,30 @@ export default function ReconsentBanner({ onActiveChange }: { onActiveChange?: (
                         </label>
                     </div>
 
+                    </>}
                     <div className="flex-shrink-0 flex flex-col items-center gap-2">
-                        <button
+                        {checkFailed ? (
+                            <button type="button" className="btn-primary px-4 py-2" onClick={() => setAttempt(n => n + 1)}>Retry</button>
+                        ) : <button
                             onClick={handleAcceptAll}
                             disabled={submitting || !allAccepted}
                             className="bg-accent-orange hover:bg-accent-orange/90 text-white font-medium py-3 px-6 rounded-md transition-colors flex items-center justify-center gap-2 min-w-[160px] disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             {submitting ? 'Updating...' : 'Accept & Continue'}
                             {!submitting && <CheckCircle className="w-4 h-4" />}
+                        </button>}
+                        <Link className="text-sm underline" href="/settings?tab=app-settings">Manage account and data</Link>
+                        <button type="button" disabled={submitting} className="px-4 py-2 text-sm underline"
+                            onClick={async () => {
+                                await evictAuthBoundCaches();
+                                await signOut({ callbackUrl: '/login' });
+                            }}>
+                            Sign out
                         </button>
                     </div>
 
                 </div>
             </div>
-
-            {/* Blocking overlay that sits beneath the banner but blocks interaction with the rest of the app */}
-            <div className="fixed inset-0 bg-black/20 dark:bg-black/40 z-[-1]" />
-        </div>
+        </dialog>
     );
 }

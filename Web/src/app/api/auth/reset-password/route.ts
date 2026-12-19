@@ -37,19 +37,20 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 });
         }
 
+        // A successful verification consumes the single-use code. Validate the new password first.
+        const passwordValidation = validatePassword(password);
+        if (!passwordValidation.valid) {
+            return NextResponse.json(
+                { error: passwordValidation.errors[0] },
+                { status: 400 }
+            );
+        }
+
         const isValid = await verifyAuthCode(email, code, AuthCodeType.PASSWORD_RESET);
 
         if (!isValid) {
             return NextResponse.json(
                 { error: 'Invalid or expired verification code' },
-                { status: 400 }
-            );
-        }
-
-        const passwordValidation = validatePassword(password);
-        if (!passwordValidation.valid) {
-            return NextResponse.json(
-                { error: passwordValidation.errors[0] },
                 { status: 400 }
             );
         }

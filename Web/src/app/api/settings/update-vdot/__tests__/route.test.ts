@@ -7,7 +7,7 @@
  * conflict retries the whole transaction.
  */
 
-import { POST } from '../route';
+import { GET, POST } from '../route';
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }));
 jest.mock('@/lib/rateLimit', () => ({
@@ -47,6 +47,7 @@ jest.mock('@/lib/db', () => {
 
     const prisma: any = {
         __state: state,
+        goal: { findFirst: async () => null },
         __begin: begin,
         // The root client is read-only: a profile write outside the
         // transaction below fails loudly instead of committing on its own.
@@ -119,6 +120,10 @@ beforeEach(() => {
         ENGINE.__state.committed.push(...pending);
         return result;
     });
+});
+
+it('does not present a missing weight or height as a measured value', async () => {
+    expect(await (await GET()).json()).toMatchObject({ weight: null, height: null });
 });
 
 describe('POST /api/settings/update-vdot', () => {

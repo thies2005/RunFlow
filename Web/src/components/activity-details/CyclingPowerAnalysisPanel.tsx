@@ -134,7 +134,7 @@ export default function CyclingPowerAnalysisPanel({
             <div className="pt-2">
                 <div className="flex items-center justify-between border-b border-line pb-2 mb-3">
                     <h4 className="text-xs font-semibold text-foreground-muted">
-                        Cycling Power Zones (Coggan 7-Zone · FTP {powerMetrics.ftp}W)
+                        Cycling Power Zones (Coggan 7-Zone · {powerMetrics.ftp ? `Active FTP ${powerMetrics.ftp} W` : 'FTP unavailable'})
                     </h4>
                     {powerMetrics.totalPowerZoneSec > 0 && (
                         <span className="text-[11px] text-foreground-muted font-mono">
@@ -177,7 +177,7 @@ export default function CyclingPowerAnalysisPanel({
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <span className="font-mono text-[11px] text-foreground-muted">
-                                        {z.minW}–{z.maxW ?? '∞'}W
+                                        {powerMetrics.ftp ? `${z.minW}–${z.maxW ?? '∞'} W` : z.pctRange}
                                     </span>
                                     {powerMetrics.totalPowerZoneSec > 0 && (
                                         <>

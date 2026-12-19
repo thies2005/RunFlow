@@ -132,7 +132,8 @@ function parseCsvRows(text: string): string[][] | null {
 
 function normalizeWorkoutType(raw: string): string {
     const lower = raw.trim().toUpperCase();
-    if (VALID_WORKOUT_TYPES.has(lower)) return lower;
+    const canonical = lower.replace(/\s+/g, '_');
+    if (VALID_WORKOUT_TYPES.has(canonical)) return canonical;
 
     const map: Record<string, string> = {
         'EASY RUN': 'EASY',
@@ -160,7 +161,7 @@ function normalizeWorkoutType(raw: string): string {
         'TRANSITION': 'TRANSITION_PRACTICE',
     };
 
-    return map[lower] || map[raw.trim()] || 'OTHER';
+    return map[lower] || 'OTHER';
 }
 
 function normalizePhase(raw: string | undefined): string | undefined {
@@ -272,7 +273,10 @@ function parseDate(raw: string): string | null {
     if (!raw || !raw.trim()) return null;
     const d = new Date(raw.trim());
     if (isNaN(d.getTime())) return null;
-    return d.toISOString().split('T')[0];
+    const day = d.toISOString().split('T')[0];
+    // Date silently rolls an impossible calendar day into the next month.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) && day !== raw.trim()) return null;
+    return day;
 }
 
 const RUN_WALK_TYPES = new Set(['EASY', 'INTERVALS', 'LONG_RUN', 'RECOVERY', 'FARTLEK', 'TEMPO']);
@@ -388,7 +392,7 @@ function extractMetadata(rows: string[][], headerRowIndex: number): {
     metadata: Record<string, Record<string, string>>;
     planName?: string;
 } {
-    const metadata: Record<string, Record<string, string>> = {};
+    const metadata: Record<string, Record<string, string>> = Object.create(null);
     let planName: string | undefined;
 
     if (headerRowIndex <= 1) {
@@ -407,7 +411,7 @@ function extractMetadata(rows: string[][], headerRowIndex: number): {
         const field = row[1].trim();
         const value = row[2].trim();
         if (!section || !field) continue;
-        if (!metadata[section]) metadata[section] = {};
+        if (!metadata[section]) metadata[section] = Object.create(null);
         metadata[section][field] = value;
         if (section.toLowerCase() === 'plan' && field.toLowerCase() === 'plan name' && value) {
             planName = value;
@@ -522,6 +526,11 @@ export function parseCsv(
     const headers = rows[headerRowIndex];
     const detectedFormat = (format || detectCsvFormat(headers)) as CsvFormat;
     const headerMap = buildHeaderMap(headers);
+    const typeHeaders = detectedFormat === 'trainingpeaks' ? ['type', 'title']
+        : detectedFormat === 'finalsurge' ? ['activitytype'] : ['workouttype', 'type'];
+    if (!headerMap.has('date') || !typeHeaders.some(key => headerMap.has(key))) {
+        return { workouts: [], errors: [{ row: headerRowIndex + 1, message: 'Unrecognized workout CSV headers' }], skipped: 1, truncated: false };
+    }
     const { metadata, planName } = extractMetadata(rows, headerRowIndex);
 
     const workouts: ParsedCsvWorkout[] = [];

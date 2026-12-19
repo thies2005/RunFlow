@@ -11,6 +11,7 @@ jest.mock('@/auth', () => ({
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        gear: { findFirst: jest.fn() },
         activity: {
             findUnique: jest.fn(),
             update: jest.fn(),
@@ -131,6 +132,23 @@ describe('PATCH /api/activities/[id]', () => {
         (prisma.activity.update as jest.Mock).mockResolvedValue({
             id: 'activity-1',
             name: 'Updated Name',
+        });
+    });
+
+    it('only assigns owned gear and supports clearing the assignment', async () => {
+        const assign = (gearId: string | null) => PATCH(new NextRequest('http://localhost/api/activities/activity-1', {
+            method: 'PATCH', body: JSON.stringify({ gearId }),
+        }), { params: Promise.resolve({ id: 'activity-1' }) });
+        (prisma.gear.findFirst as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'shoe' });
+        expect((await assign('foreign')).status).toBe(404);
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        expect((await assign('shoe')).status).toBe(200);
+        expect(prisma.gear.findFirst).toHaveBeenLastCalledWith({
+            where: { id: 'shoe', userId: 'user-1' }, select: { id: true },
+        });
+        expect((await assign(null)).status).toBe(200);
+        expect(prisma.activity.update).toHaveBeenLastCalledWith({
+            where: { id: 'activity-1', userId: 'user-1' }, data: { gearId: null },
         });
     });
 

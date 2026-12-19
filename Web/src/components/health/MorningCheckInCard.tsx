@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Sun, Check } from 'lucide-react';
+import { getCurrentUtcDayKey } from '@/lib/health/dates';
+import { hasReadinessScore } from '@/lib/readiness/score';
 import { toast } from 'sonner';
 
 const RATING_LABELS = ['1', '2', '3', '4', '5'];
@@ -55,55 +57,33 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
     const rhrId = useId();
     const hrvId = useId();
 
-    const today = new Date().toISOString().slice(0, 10);
-    const [sleepQuality, setSleepQuality] = useState<number>(4);
-    const [energy, setEnergy] = useState<number>(4);
-    const [soreness, setSoreness] = useState<number>(2);
-    const [stress, setStress] = useState<number>(2);
-    const [sleepHours, setSleepHours] = useState<string>('7.5');
-    const [restingHr, setRestingHr] = useState<string>('');
-    const [hrvMs, setHrvMs] = useState<string>('');
+    const today = getCurrentUtcDayKey();
     const [saving, setSaving] = useState(false);
-    const [todayScore, setTodayScore] = useState<{ score: number; state: string } | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        fetch(`/api/health/readiness/daily?date=${today}`)
-            .then((r) => (r.ok ? r.json() : null))
-            .then((data) => {
-                if (cancelled || !data) return;
-                const score = typeof data.compositeScore === 'number'
-                    ? data.compositeScore
-                    : typeof data.score === 'number'
-                        ? data.score
-                        : null;
-                if (score !== null && typeof data.state === 'string') {
-                    setTodayScore({ score, state: data.state });
-                }
-                const subj = data.subjectiveJson as Record<string, unknown> | undefined;
-                if (subj) {
-                    if (typeof subj.sleepQuality === 'number') setSleepQuality(subj.sleepQuality);
-                    if (typeof subj.energy === 'number') setEnergy(subj.energy);
-                    if (typeof subj.soreness === 'number') setSoreness(subj.soreness);
-                    if (typeof subj.stress === 'number') setStress(subj.stress);
-                }
-                const sleepJson = data.sleepJson as Record<string, unknown> | undefined;
-                if (typeof sleepJson?.durationMinutes === 'number' && sleepJson.durationMinutes > 0) {
-                    setSleepHours((sleepJson.durationMinutes / 60).toFixed(1));
-                }
-                if (typeof data.restingHr === 'number' && data.restingHr > 0) {
-                    setRestingHr(String(data.restingHr));
-                }
-                const hrvJson = data.hrvJson as Record<string, unknown> | undefined;
-                if (typeof hrvJson?.rmssdMs === 'number' && hrvJson.rmssdMs > 0) {
-                    setHrvMs(String(Math.round(hrvJson.rmssdMs)));
-                }
-            })
-            .catch(() => {});
-        return () => {
-            cancelled = true;
-        };
-    }, [today]);
+    const [draft, setDraft] = useState<Record<string, string | number>>({});
+    const { data: daily } = useQuery({
+        queryKey: ['readiness-daily', today],
+        queryFn: async () => {
+            const response = await fetch(`/api/health/readiness/daily?date=${today}`);
+            if (!response.ok) throw new Error('Failed to fetch readiness');
+            return response.json();
+        },
+        staleTime: 60_000,
+    });
+    const todayScore = hasReadinessScore(daily) ? { score: daily.compositeScore, state: daily.state } : null;
+    const subj = daily?.subjectiveJson;
+    const rating = (field: string, canonical?: number) => Number(draft[field] ??
+        (typeof canonical === 'number' ? Math.round(1 + (canonical - 1) * 4 / 9) : subj?.[field] ?? 0));
+    const edit = (field: string) => (value: string | number) => setDraft(prev => ({ ...prev, [field]: value }));
+    const minutes = daily?.sleepJson?.totalDurationMinutes !== undefined
+        ? daily.sleepJson.totalDurationMinutes : daily?.sleepJson?.durationMinutes;
+    const hrv = daily?.hrvJson?.todayHrv !== undefined ? daily.hrvJson.todayHrv : daily?.hrvJson?.rmssdMs;
+    const rhr = daily?.rhrJson?.todayRhr !== undefined
+        ? daily.rhrJson.todayRhr : daily?.rhrJson?.restingHrBpm ?? daily?.restingHr;
+    // The server merges fields under a lock. Never echo defaults, a rounded
+    // wearable reading or another device's stale inputs alongside an edit.
+    const changes = Object.fromEntries(Object.entries(draft)
+        .filter(([, value]) => value !== '')
+        .map(([field, value]) => [field, Number(value)]));
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -112,24 +92,15 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
             const res = await fetch('/api/health/readiness/daily', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    date: today,
-                    sleepQuality,
-                    energy,
-                    soreness,
-                    stress,
-                    sleepHours: sleepHours ? parseFloat(sleepHours) : null,
-                    restingHr: restingHr ? parseInt(restingHr, 10) : null,
-                    hrvMs: hrvMs ? parseFloat(hrvMs) : null,
-                }),
+                body: JSON.stringify({ date: today, ...changes }),
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
                 throw new Error(data.error || 'Failed to save check-in');
             }
-            const nextScore = typeof data.compositeScore === 'number' ? data.compositeScore : data.score;
-            setTodayScore({ score: nextScore, state: data.state });
-            toast.success(`Morning readiness logged: ${nextScore}/100`);
+            queryClient.setQueryData(['readiness-daily', today], data);
+            setDraft({});
+            toast.success(hasReadinessScore(data) ? `Morning readiness logged: ${data.compositeScore}/100` : 'Biometrics logged');
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['readiness-daily'] }),
                 queryClient.invalidateQueries({ queryKey: ['readiness-history'] }),
@@ -165,15 +136,17 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                         }`}
                     >
                         {todayScore.score}/100 · {todayScore.state}
+                        {daily.confidence === 'partial' && ' · Limited data'}
                     </span>
                 )}
             </div>
 
+            <fieldset disabled={saving}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <RatingRow label="Sleep Quality" hint="1 poor – 5 restorative" value={sleepQuality} onChange={setSleepQuality} />
-                <RatingRow label="Energy" hint="1 drained – 5 sharp" value={energy} onChange={setEnergy} />
-                <RatingRow label="Muscle Soreness" hint="1 fresh – 5 very sore" value={soreness} onChange={setSoreness} />
-                <RatingRow label="Life Stress" hint="1 calm – 5 high stress" value={stress} onChange={setStress} />
+                <RatingRow label="Sleep Quality" hint="1 poor – 5 restorative" value={rating('sleepQuality')} onChange={edit('sleepQuality')} />
+                <RatingRow label="Energy" hint="1 drained – 5 sharp" value={rating('energy')} onChange={edit('energy')} />
+                <RatingRow label="Muscle Soreness" hint="1 fresh – 5 very sore" value={rating('soreness', subj?.muscleSoreness)} onChange={edit('soreness')} />
+                <RatingRow label="Life Stress" hint="1 calm – 5 high stress" value={rating('stress', subj?.stressLevel)} onChange={edit('stress')} />
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-xs pt-1">
@@ -184,9 +157,9 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                         type="number"
                         step="0.1"
                         min="0"
-                        max="16"
-                        value={sleepHours}
-                        onChange={(e) => setSleepHours(e.target.value)}
+                        max="24"
+                        value={draft.sleepHours ?? (typeof minutes === 'number' ? (minutes / 60).toFixed(1) : '')}
+                        onChange={(e) => edit('sleepHours')(e.target.value)}
                         className="w-full rounded border border-line bg-background px-2 py-1 text-foreground font-mono"
                     />
                 </div>
@@ -196,10 +169,10 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                         id={rhrId}
                         type="number"
                         min="30"
-                        max="120"
+                        max="140"
                         placeholder="bpm"
-                        value={restingHr}
-                        onChange={(e) => setRestingHr(e.target.value)}
+                        value={draft.restingHr ?? rhr ?? ''}
+                        onChange={(e) => edit('restingHr')(e.target.value)}
                         className="w-full rounded border border-line bg-background px-2 py-1 text-foreground font-mono"
                     />
                 </div>
@@ -208,21 +181,23 @@ export function MorningCheckInCard({ onSaved }: { onSaved?: () => void }) {
                     <input
                         id={hrvId}
                         type="number"
-                        step="0.1"
-                        min="10"
-                        max="250"
+                        step="any"
+                        min="5"
+                        max="300"
                         placeholder="ms"
-                        value={hrvMs}
-                        onChange={(e) => setHrvMs(e.target.value)}
+                        value={draft.hrvMs ?? hrv ?? ''}
+                        onChange={(e) => edit('hrvMs')(e.target.value)}
                         className="w-full rounded border border-line bg-background px-2 py-1 text-foreground font-mono"
                     />
                 </div>
             </div>
 
+            </fieldset>
+
             <div className="flex justify-end pt-1">
                 <button
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || !Object.keys(changes).length}
                     className="inline-flex items-center gap-1.5 rounded-md bg-accent-blue px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 >
                     <Check className="w-3.5 h-3.5" />

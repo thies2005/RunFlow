@@ -289,3 +289,19 @@ describe('RunFlow human-export schema, metadata planName, human durations, and r
         });
     });
 });
+
+describe('CSV fidelity and metadata isolation', () => {
+    it('treats metadata section and field names as literal keys', () => {
+        const csv = 'section,field,value\nconstructor,name,example\nPlan,__proto__,metadata\ndate,workout_type\n2026-01-01,RIDE';
+        const result = parseCsv(csv);
+        expect(Object.hasOwn(result.metadata!, 'constructor')).toBe(true);
+        expect(result.metadata?.Plan['__proto__']).toBe('metadata');
+    });
+
+    it.each([workoutsToTrainingPeaksCsv, workoutsToFinalSurgeCsv])('round-trips exported multiword types and units through %p', serialize => {
+        const rows = ['RIDE_INTERVALS', 'OPEN_WATER_SWIM', 'TRANSITION_PRACTICE', 'DOUBLE_DAY'].map(workoutType => ({
+            date: '2026-12-18', name: 'A, "B"', description: 'First\nSecond', workoutType, distanceM: 1234, durationS: 420,
+        }));
+        expect(parseCsv(serialize(rows)).workouts).toMatchObject(rows);
+    });
+});

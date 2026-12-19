@@ -71,6 +71,7 @@ export function calculateEffectiveVO2max(
 ): number {
     // Sanitize inputs: discard very short runs or low intensity efforts
     if (
+        ![timeSeconds, distanceMeters, avgHR, maxHR].every(Number.isFinite) ||
         timeSeconds < MIN_DURATION_FOR_CALCULATION ||
         distanceMeters < MIN_DISTANCE_FOR_CALCULATION ||
         avgHR <= 0 ||
@@ -123,9 +124,9 @@ export function calculateEffectiveVO2max(
  */
 export function calculateGeneralAerobicScore(
     activities: ActivityForShape[],
-    lookbackDays: number = 90
+    lookbackDays: number = 90,
+    now: Date = new Date(),
 ): { score: number; totalMinutes: number; activityTypes: string[] } {
-    const now = new Date();
     const cutoffDate = new Date(now.getTime() - lookbackDays * DAY_MS);
 
     // Filter to non-running activities within the lookback period
@@ -133,7 +134,7 @@ export function calculateGeneralAerobicScore(
     const relevantActivities = activities.filter(a => {
         const activityDate = new Date(a.startDate);
         const type = a.type?.toUpperCase() || '';
-        return activityDate >= cutoffDate && !runningTypes.includes(type);
+        return activityDate >= cutoffDate && activityDate <= now && !runningTypes.includes(type);
     });
 
     // Sum Z2, Z3, Z4 time (in seconds) - aerobic training zones
@@ -193,7 +194,8 @@ export function calculateMarathonShape(
     runActivities: ActivityForShape[],
     effectiveVO2max: number,
     crossTrainingActivities?: ActivityForShape[],
-    crossTrainingCoefficient: number = 0.5
+    crossTrainingCoefficient: number = 0.5,
+    now: Date = new Date(),
 ): { shape: number; mileageScore: number; longRunScore: number; crossTrainingScore: number; details: ShapeDetails } {
     if (!runActivities.length || effectiveVO2max <= 0) {
         return {
@@ -205,7 +207,6 @@ export function calculateMarathonShape(
         };
     }
 
-    const now = new Date();
     const nowTime = now.getTime();
     const sixMonthsAgoTime = nowTime - 182 * DAY_MS;
     const tenWeeksAgoTime = nowTime - 70 * DAY_MS;
@@ -218,8 +219,8 @@ export function calculateMarathonShape(
     }));
 
     // Filter activities
-    const last6Months = runActivitiesWithTimestamp.filter(a => a.timestamp >= sixMonthsAgoTime);
-    const last10Weeks = runActivitiesWithTimestamp.filter(a => a.timestamp >= tenWeeksAgoTime);
+    const last6Months = runActivitiesWithTimestamp.filter(a => a.timestamp >= sixMonthsAgoTime && a.timestamp <= nowTime);
+    const last10Weeks = last6Months.filter(a => a.timestamp >= tenWeeksAgoTime);
 
     // === MILEAGE COMPONENT (66.7%) ===
     // Target: VO2max value in km per week (e.g., VO2max 50 → 50 km/week)
@@ -259,7 +260,7 @@ export function calculateMarathonShape(
     let crossTrainingScore = 0;
     let crossTrainingMinutes = 0;
     if (crossTrainingActivities && crossTrainingActivities.length > 0) {
-        const aerobicResult = calculateGeneralAerobicScore(crossTrainingActivities, 90);
+        const aerobicResult = calculateGeneralAerobicScore(crossTrainingActivities, 90, now);
         crossTrainingScore = aerobicResult.score;
         crossTrainingMinutes = aerobicResult.totalMinutes;
     }
@@ -413,25 +414,25 @@ export function solveCalibrationFactor(
 export function calculateWeightedEffectiveVO2max(
     activities: ActivityForShape[],
     maxHR: number,
-    calibrationFactor: number = 1.0
+    calibrationFactor: number = 1.0,
+    now: Date = new Date(),
 ): number {
     const validActivities = activities.filter(a => {
         if (!a.hasHeartrate || !a.averageHr || a.averageHr <= 0) return false;
 
         const hrPercent = a.averageHr / maxHR;
-        const daysAgo = (Date.now() - new Date(a.startDate).getTime()) / DAY_MS;
+        const daysAgo = (now.getTime() - new Date(a.startDate).getTime()) / DAY_MS;
 
         return (
             a.distance >= MIN_DISTANCE_FOR_CALCULATION &&
             a.movingTime >= MIN_DURATION_FOR_CALCULATION &&
             hrPercent >= MIN_HR_PERCENT_FOR_CALCULATION &&
-            daysAgo <= VO2MAX_MAX_LOOKBACK_DAYS
+            daysAgo >= 0 && daysAgo <= VO2MAX_MAX_LOOKBACK_DAYS
         );
     });
 
     if (!validActivities.length || maxHR <= 0) return 0;
 
-    const now = new Date();
     const vo2Values: { vo2: number; weight: number }[] = [];
 
     validActivities.forEach(a => {

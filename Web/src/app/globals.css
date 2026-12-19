@@ -31,6 +31,7 @@
     --color-accent-cobalt: var(--accent-cobalt);
     --color-accent-cobalt-soft: var(--accent-cobalt-soft);
     --color-accent-orange: var(--accent-orange);
+    --color-accent-orange-text: var(--accent-orange-text);
     --color-accent-blue: var(--accent-blue);
 
     --color-workout-long-run: var(--workout-long-run);
@@ -141,6 +142,7 @@ html,
   --accent-cobalt: #1b4d9e;
   --accent-cobalt-soft: rgba(27, 77, 158, 0.08);
   --accent-orange: #c44d1b;
+  --accent-orange-text: #ad4014;
   --primary-button-bg: #1b4d9e;
   --primary-button-fg: #ffffff;
   --accent-red: #b42318;
@@ -203,6 +205,7 @@ html.dark,
   --accent-cobalt: #4d8eff;
   --accent-cobalt-soft: rgba(77, 142, 255, 0.13);
   --accent-orange: #c2410c;
+  --accent-orange-text: #f08046;
   --primary-button-bg: #2563eb;
   --primary-button-fg: #ffffff;
   --accent-red: #e86c65;

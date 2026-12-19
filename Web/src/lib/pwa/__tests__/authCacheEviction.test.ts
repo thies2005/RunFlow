@@ -28,12 +28,12 @@ describe('evictAuthBoundCaches', () => {
         });
     });
 
-    it('deletes the auth-bound runtime caches (apis, pages, next-data)', async () => {
+    it('deletes the auth-bound runtime caches (apis, pages, next-data and legacy start-url)', async () => {
         const { deleted } = installCachesMock(['apis', 'pages', 'next-data', 'static-image-assets', 'start-url']);
 
         await evictAuthBoundCaches();
 
-        expect(deleted).toEqual(['apis', 'pages', 'next-data']);
+        expect(deleted).toEqual(['apis', 'pages', 'next-data', 'start-url']);
     });
 
     it('leaves account-independent caches untouched', async () => {
@@ -100,6 +100,6 @@ describe('evictAuthBoundCaches', () => {
     });
 
     it('keeps the cache list in sync with the runtimeCaching config', () => {
-        expect(AUTH_BOUND_RUNTIME_CACHES).toEqual(['apis', 'pages', 'next-data']);
+        expect(AUTH_BOUND_RUNTIME_CACHES).toEqual(['apis', 'pages', 'next-data', 'start-url']);
     });
 });

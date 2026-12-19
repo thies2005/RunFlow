@@ -27,6 +27,7 @@ export async function GET(_req: Request) {
         }, {} as Record<string, boolean>);
 
         return NextResponse.json({
+            userId: session.user.id,
             consents,
             active: activeConsents,
             currentVersions: POLICY_VERSIONS
@@ -56,7 +57,10 @@ export async function POST(req: Request) {
         }
 
         const body = await req.json();
-        const { consents, consentType, action } = body;
+        const { consents, consentType, action, expectedUserId } = body;
+        if (expectedUserId !== undefined && expectedUserId !== session.user.id) {
+            return NextResponse.json({ error: 'Account changed. Reload before confirming.' }, { status: 409 });
+        }
 
         // Normalize input to an array of consents
         let updates = [];

@@ -100,10 +100,14 @@ export function calculateFitnessHistory(
     const history: FitnessHistory[] = [];
 
     // Create a map for easy lookup
-    const loadMap = new Map<string, DailyLoad>();
+    const loadMap = new Map<string, Pick<DailyLoad, 'trimp' | 'runningTss'>>();
     dailyLoads.forEach(l => {
         const dateKey = new Date(l.date).toISOString().split('T')[0];
-        loadMap.set(dateKey, l);
+        const previous = loadMap.get(dateKey);
+        loadMap.set(dateKey, {
+            trimp: (previous?.trimp ?? 0) + l.trimp,
+            runningTss: (previous?.runningTss ?? 0) + l.runningTss,
+        });
     });
 
     // Determine range
@@ -174,14 +178,14 @@ export function calculateCurrentFitness(dailyLoads: DailyLoad[]): FitnessMetrics
  * Based on intensity factor (IF) and normalized graded pace (NGP)
  * 
  * Simplified formula: rTSS = (duration_hours × IF² × 100)
- * Where IF = actual_pace / threshold_pace
+ * Where IF = threshold_pace / actual_pace
  */
 export function calculateRunningTss(
     durationSeconds: number,
     distanceMeters: number,
     thresholdPaceSecPerKm: number
 ): number {
-    if (distanceMeters <= 0 || durationSeconds <= 0) return 0;
+    if (![distanceMeters, durationSeconds, thresholdPaceSecPerKm].every(v => Number.isFinite(v) && v > 0)) return 0;
 
     // Calculate actual pace in sec/km
     const actualPace = (durationSeconds / distanceMeters) * 1000;
@@ -302,7 +306,7 @@ export function interpretTsb(tsb: number): {
         return {
             status: 'fatigued',
             description: 'Fatigued - Monitor recovery',
-            color: 'text-accent-orange',
+            color: 'text-accent-orange-text',
         };
     }
     return {

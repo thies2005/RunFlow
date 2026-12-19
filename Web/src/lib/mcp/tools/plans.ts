@@ -776,7 +776,7 @@ export const restorePlanSnapshotTool: McpTool = {
     name: 'restore_plan_snapshot',
     description:
         'Atomically roll back a training plan to a specified snapshotId (or the most recent undo snapshot) in a single transaction after taking a pre-restore safety backup.',
-    annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
+    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
     inputSchema: {
         type: 'object',
         properties: {
@@ -972,7 +972,7 @@ export const saveWeeklyCoachingSummaryTool: McpTool = {
     name: 'save_weekly_coaching_summary',
     description:
         'Save, update, or delete a weekly coaching advice summary with action items in plan snapshots (rendered on calendar and plan header).',
-    annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
+    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
     inputSchema: {
         type: 'object',
         properties: {

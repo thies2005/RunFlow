@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { X, Calendar, Trash2, Edit2, Loader2, Check, Bookmark, AlertCircle } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { servingGrams } from '@/lib/health/nutrition';
 import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 
@@ -138,7 +139,7 @@ export function NutritionLogHistoryView({ isOpen, onClose }: Props) {
                     totalFats: log.fats,
                     items: [{
                         name: foodName,
-                        estimatedGrams: 100 * log.quantity, // Rough estimate, adjust if serving size parsing is needed
+                        estimatedGrams: servingGrams(log.foodItem?.servingSize, log.quantity),
                         calories: log.calories,
                         protein: log.protein,
                         carbs: log.carbs,

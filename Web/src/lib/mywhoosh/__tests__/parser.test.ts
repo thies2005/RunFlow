@@ -458,3 +458,19 @@ describe('classifyImportedWorkout', () => {
         expect(result).toEqual({ workoutType: 'EASY', sport: 'RUN' });
     });
 });
+
+describe('ZWO workout integrity', () => {
+    it('does not turn comments or CDATA into intervals and accepts single-quoted XML attributes', () => {
+        const xml = `<workout_file><description><![CDATA[<FreeRide Duration="10"/>]]></description><workout>
+            <!-- <SteadyState Duration="500" Power="1.5"/> -->
+            <SteadyState Duration='60' Power='0.8'/>
+        </workout></workout_file>`;
+        expect(parseZwoXmlToStructuredV2(xml).steps).toEqual([
+            { kind: 'steady', duration: { type: 'time', seconds: 60 }, target: { type: 'power', ftpPercent: 80 } },
+        ]);
+    });
+
+    it('rejects excessive repeats instead of silently shortening the workout', () => {
+        expect(() => parseZwoXmlToStructuredV2('<IntervalsT Repeat="101" OnDuration="30" OffDuration="15"/>')).toThrow();
+    });
+});

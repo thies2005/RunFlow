@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAnalyticsMetrics } from '@/hooks/useAnalyticsMetrics';
 import type { TimeRange } from '@/components/CombinedAnalyticsChart';
@@ -17,6 +18,8 @@ export interface UseAnalyticsPageDataOptions {
  */
 export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPageDataOptions) {
     const queryClient = useQueryClient();
+    const { data: session } = useSession();
+    const userKey = session?.user?.id || session?.user?.email || null;
     const [timeRange, setTimeRange] = useState<TimeRange>('1Y');
     const [isCalibrationOpen, setIsCalibrationOpen] = useState(false);
 
@@ -35,13 +38,13 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     });
 
     const { data: userData } = useQuery({
-        queryKey: ['user-settings'],
+        queryKey: ['user-settings', userKey],
         queryFn: async () => {
             const res = await fetch('/api/settings/update-vdot');
             if (!res.ok) throw new Error('Failed to fetch user settings');
             return res.json();
         },
-        enabled: isAuthedAndEnabled,
+        enabled: isAuthedAndEnabled && !!userKey,
     });
 
     const { data: goalsData } = useQuery({

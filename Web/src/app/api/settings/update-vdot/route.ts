@@ -99,8 +99,8 @@ export async function GET() {
         return NextResponse.json({
             hrMax: user?.hrMax || 185,
             hrRest: user?.hrRest || 55,
-            weight: user?.weight || 70,
-            height: user?.height || 175,
+            weight: user?.weight ?? null,
+            height: user?.height ?? null,
             thresholdHeartRate: user?.thresholdHeartRate,
             thresholdPace: user?.thresholdPace,
             hrZone1Max: user?.hrZone1Max || 130,

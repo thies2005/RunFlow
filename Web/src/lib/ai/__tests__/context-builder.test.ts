@@ -1,4 +1,4 @@
-import { buildActivityContext, buildExtendedHistoryContext, buildUserContext, formatContextForAi, UserContext } from '../context-builder';
+import { formatActivityContextForAi, buildActivityContext, buildExtendedHistoryContext, buildUserContext, formatContextForAi, UserContext } from '../context-builder';
 import { prisma } from '@/lib/db';
 
 jest.mock('@/lib/db', () => ({
@@ -282,6 +282,17 @@ describe('buildActivityContext', () => {
         expect(prisma.workout.findFirst).not.toHaveBeenCalled();
     });
 
+    it('withholds scheduled details unless plan access is explicitly enabled', async () => {
+        (prisma.activity.findFirst as jest.Mock).mockResolvedValue(ownActivity);
+        (prisma.workout.findFirst as jest.Mock).mockResolvedValue({ description: 'Private plan' });
+        for (const options of [undefined, { accessTrainingPlan: false, accessHeartRateData: true }]) {
+            const result = await buildActivityContext('act-1', 'user-1', options);
+            expect(result?.plannedWorkout).toBeUndefined();
+            expect(formatActivityContextForAi(result!)).not.toContain('Private plan');
+        }
+        expect(prisma.workout.findFirst).not.toHaveBeenCalled();
+    });
+
     it('builds the context and scopes the planned-workout lookup to the same user', async () => {
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue(ownActivity);
         (prisma.workout.findFirst as jest.Mock).mockResolvedValue({
@@ -290,7 +301,7 @@ describe('buildActivityContext', () => {
             targetDistance: 8000,
         });
 
-        const result = await buildActivityContext('act-1', 'user-1');
+        const result = await buildActivityContext('act-1', 'user-1', { accessTrainingPlan: true });
 
         expect(result).not.toBeNull();
         expect(result?.activity.name).toBe('Morning Run');
@@ -305,7 +316,7 @@ describe('buildActivityContext', () => {
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue(ownActivity);
         (prisma.workout.findFirst as jest.Mock).mockResolvedValue(null);
 
-        const result = await buildActivityContext('act-1', 'user-1');
+        const result = await buildActivityContext('act-1', 'user-1', { accessTrainingPlan: true });
 
         expect(result?.plannedWorkout).toBeUndefined();
     });

@@ -7,6 +7,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { servingGrams } from '@/lib/health/nutrition';
 import { getCurrentUtcDayKey } from '@/lib/health/dates';
 
 interface FoodData {
@@ -66,6 +67,8 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
     // Log State (Step 2)
     const [selectedFood, setSelectedFood] = useState<any | null>(null);
     const [quantity, setQuantity] = useState('1');
+    const servings = Number(quantity);
+    const validQuantity = servings > 0 && servings <= 1000;
     const [mealType, setMealType] = useState('SNACK');
 
     const [isSaving, setIsSaving] = useState(false);
@@ -77,7 +80,7 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
         if (isOpen) {
             if (initialFood) {
                 setSelectedFood({
-                    name: initialFood.name,
+                    ...initialFood,
                     brand: initialFood.brand || '',
                     barcode: initialFood.barcode || null,
                     calories: initialFood.calories || 0,
@@ -223,7 +226,7 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
 
     const handleSelectFood = (food: any) => {
         setSelectedFood({
-            name: food.name,
+            ...food,
             brand: food.brand,
             barcode: food.barcode,
             calories: parseFloat(food.calories) || 0,
@@ -251,11 +254,11 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
     };
 
     const handleSaveToLibrary = async () => {
-        if (!userId || !selectedFood) return;
+        if (!userId || !selectedFood || !validQuantity) return;
         setIsSaving(true);
         setSavedMessage(null);
 
-        const mult = parseFloat(quantity) || 1;
+        const mult = servings;
 
         try {
             const res = await fetch('/api/health/nutrition/meals', {
@@ -266,7 +269,7 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
                     name: selectedFood.name,
                     items: [{
                         name: selectedFood.name,
-                        estimatedGrams: 100 * mult,
+                        estimatedGrams: servingGrams(selectedFood.servingSize, mult),
                         calories: Math.round(selectedFood.calories * mult),
                         protein: Math.round(selectedFood.protein * mult * 10) / 10,
                         carbs: Math.round(selectedFood.carbs * mult * 10) / 10,
@@ -292,6 +295,7 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
     const logMutation = useMutation({
         mutationFn: async () => {
             if (!userId) throw new Error('Not logged in');
+            if (!validQuantity) throw new Error('Invalid quantity');
             const res = await fetch('/api/health/nutrition/log', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -299,7 +303,7 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
                     userId,
                     date: getCurrentUtcDayKey(),
                     mealType,
-                    quantity: parseFloat(quantity) || 1,
+                    quantity: servings,
                     foodItem: selectedFood
                 })
             });
@@ -545,7 +549,9 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
                                 <Input
                                     label="Quantity (Number of servings)"
                                     type="number"
-                                    step="0.1"
+                                    step="any"
+                                    min="0"
+                                    max="1000"
                                     value={quantity}
                                     onChange={e => setQuantity(e.target.value)}
                                     className="!bg-background-tertiary border-line"
@@ -570,7 +576,7 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
                         <div className="mt-auto pt-6 flex gap-2">
                             <button
                                 onClick={handleSaveToLibrary}
-                                disabled={isSaving || !!savedMessage || !quantity}
+                                disabled={isSaving || !!savedMessage || !validQuantity}
                                 className="flex-shrink-0 bg-background-tertiary hover:bg-glass-bg-hover border border-line transition-colors rounded-md px-4 py-3 flex items-center justify-center gap-1.5 disabled:opacity-50"
                             >
                                 {isSaving ? (
@@ -586,13 +592,13 @@ export function ManualFoodEntryModal({ isOpen, onClose, onLogSuccess, initialFoo
                             </button>
                             <button
                                 onClick={() => logMutation.mutate()}
-                                disabled={logMutation.isPending || !quantity}
+                                disabled={logMutation.isPending || !validQuantity}
                                 className="flex-1 py-3 bg-accent-orange text-white font-semibold rounded-md flex items-center justify-center gap-2 hover:bg-accent-orange/90 disabled:opacity-50 transition-colors"
                             >
                                 {logMutation.isPending ? (
                                     <><Loader2 className="w-4 h-4 animate-spin" /> Logging...</>
                                 ) : (
-                                    <><Save className="w-4 h-4" /> Log {quantity} x {Math.round(selectedFood.calories * (parseFloat(quantity) || 1))} kcal</>
+                                    <><Save className="w-4 h-4" /> Log {validQuantity ? servings : 0} × {Math.round(selectedFood.calories)} kcal</>
                                 )}
                             </button>
                         </div>

@@ -3,31 +3,8 @@ import { calculateTrainingPaces } from '@/lib/metrics/vdot';
 import { calculateBikeZones } from './bike-zones';
 import { calculateSwimPaces, estimateSwimPaceFromVdot } from './swim-pace';
 
-/**
- * Standard Garmin FIT CRC-16 lookup table (16-element nibble table).
- */
-const CRC_TABLE = [
-    0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
-    0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
-];
-
-export function updateFitCrc(crc: number, byte: number): number {
-    let tmp = CRC_TABLE[crc & 0xF];
-    crc = (crc >> 4) & 0x0FFF;
-    crc = crc ^ tmp ^ CRC_TABLE[byte & 0xF];
-    tmp = CRC_TABLE[crc & 0xF];
-    crc = (crc >> 4) & 0x0FFF;
-    crc = crc ^ tmp ^ CRC_TABLE[(byte >> 4) & 0xF];
-    return crc & 0xFFFF;
-}
-
-export function computeFitCrc(bytes: Uint8Array, start = 0, end = bytes.length): number {
-    let crc = 0;
-    for (let i = start; i < end; i++) {
-        crc = updateFitCrc(crc, bytes[i]);
-    }
-    return crc & 0xFFFF;
-}
+import { computeFitCrc } from '../fit-crc';
+export { computeFitCrc, updateFitCrc } from '../fit-crc';
 
 // FIT Base Types
 const BASE_TYPE_ENUM = 0x00;
@@ -483,7 +460,8 @@ export function buildFitStepDescriptors(
         let mainTargetLow = 0;
         let mainTargetHigh = 0;
 
-        const targetPower = (workout.targetPowerWatts || 0) as number;
+        const ftpPercent = typeof workout.targetFtpPercent === 'number' ? workout.targetFtpPercent : 0;
+        const targetPower = (workout.targetPowerWatts || (ftpPercent > 0 ? Math.round(defaultFtp * ftpPercent / 100) : 0)) as number;
         const targetPowerMin = (workout.targetPowerMinWatts || targetPower) as number;
         const targetPowerMax = (workout.targetPowerMaxWatts || targetPower) as number;
 
@@ -494,10 +472,10 @@ export function buildFitStepDescriptors(
         const hrMax = (workout.targetHrMaxBpm || hrMin) as number;
         const hrZone = (workout.targetHrZone || 0) as number;
 
-        if (targetPower > 0 || targetPowerMin > 0) {
+        if (targetPowerMin > 0 || targetPowerMax > 0) {
             mainTargetType = FIT_TARGET_TYPE.POWER;
-            mainTargetLow = (targetPowerMin || targetPower) + 1000;
-            mainTargetHigh = (targetPowerMax || targetPower) + 1000;
+            mainTargetLow = (targetPowerMin || targetPowerMax) + 1000;
+            mainTargetHigh = (targetPowerMax || targetPowerMin) + 1000;
         } else if (paceMin > 0) {
             const isSwim = resolveFitSport(workout.sport as string | null, workout.workoutType as string | null) === SPORT_SWIMMING;
             const numerator = isSwim ? 100_000 : 1_000_000;
@@ -610,7 +588,9 @@ export function buildFitStepDescriptors(
  * Encodes a workout object into a binary Garmin FIT file (Uint8Array) with zero external dependencies.
  */
 export function exportWorkoutFit(workout: unknown, defaultFtpOrOptions: number | FitExportOptions = 200): Uint8Array {
-    const w = (workout || {}) as Record<string, unknown>;
+    const raw = (workout || {}) as Record<string, unknown>;
+    // Calendar rows use type/name, while Studio rows use workoutType/customName.
+    const w: Record<string, unknown> = { ...raw, workoutType: raw.workoutType ?? raw.type, customName: raw.customName ?? raw.name };
     const sport = resolveFitSport(w.sport as string, w.workoutType as string);
     const title = ((w.customName || w.workoutType || 'Workout') as string).slice(0, 15);
     const steps = buildFitStepDescriptors(w, defaultFtpOrOptions);

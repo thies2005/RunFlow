@@ -197,7 +197,7 @@ export default function OnboardingWizard() {
 
             <div className="flex-1 max-w-5xl mx-auto w-full p-6 flex flex-col justify-center">
                 {/* Header: Back to Dashboard + step navigation */}
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
                     <div className="flex items-center gap-2">
                         <button
                             type="button"
@@ -224,7 +224,7 @@ export default function OnboardingWizard() {
                             </button>
                         )}
                     </div>
-                    <span className="text-sm text-foreground-muted font-mono tabular-nums">
+                    <span className="text-sm text-foreground-muted font-mono tabular-nums whitespace-nowrap">
                         {searchParams.get('step') === '4' ? 'Plan Builder' : `Step ${step + 1} of 5`}
                     </span>
                 </div>

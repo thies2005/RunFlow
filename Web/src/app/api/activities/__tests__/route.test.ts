@@ -129,6 +129,7 @@ describe('GET /api/activities', () => {
             expect.objectContaining({
                 take: 10,
                 skip: 20,
+                orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
             })
         );
     });
@@ -142,6 +143,7 @@ describe('GET /api/activities', () => {
     });
 
     it.each([
+        ['file_upload', { source: { in: ['FILE_UPLOAD', 'FIT_UPLOAD', 'GPX_UPLOAD', 'TCX_UPLOAD'] } }],
         ['strava', { source: 'STRAVA', stravaId: { gt: BigInt(0) } }],
         ['runflow', { OR: [{ source: { not: 'STRAVA' } }, { stravaId: { lt: BigInt(0) } }, { stravaId: null }] }],
     ])(
@@ -194,6 +196,7 @@ describe('POST /api/activities', () => {
                 hrZones: { z1: 60, z2: 120, z3: 180, z4: 240, z5: 300 },
             },
         });
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([]);
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue(null);
         (prisma.$transaction as jest.Mock).mockImplementation(async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma));
         (prisma.activity.create as jest.Mock).mockResolvedValue({
@@ -273,7 +276,20 @@ describe('POST /api/activities', () => {
         expect(response.status).toBe(429);
     });
 
+    it('keeps distinct efforts in the same five-minute window', async () => {
+        const other = { id: 'other', startDate: new Date('2024-01-01'), distance: 1000, movingTime: 300 };
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([other]);
+        (prisma.activity.findFirst as jest.Mock).mockResolvedValue(other);
+        await POST(new NextRequest('http://localhost/api/activities', { method: 'POST' }));
+        expect(prisma.activity.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ distance: 5000, movingTime: 1800 }),
+        });
+    });
+
     it('should handle duplicate activity', async () => {
+        (prisma.activity.findMany as jest.Mock).mockResolvedValue([{
+            id: 'existing-activity', startDate: new Date('2024-01-01'), distance: 5000, movingTime: 1800,
+        }]);
         (prisma.activity.findFirst as jest.Mock).mockResolvedValue({
             id: 'existing-activity',
             stravaId: BigInt(123456),
@@ -296,6 +312,10 @@ describe('POST /api/activities', () => {
         const data = await response.json();
 
         expect(data).toHaveProperty('duplicate', true);
+        expect(prisma.activity.create).not.toHaveBeenCalled();
+        const locks = (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder;
+        expect(locks).toHaveLength(2);
+        expect(locks[1]).toBeLessThan((prisma.activity.findMany as jest.Mock).mock.invocationCallOrder[0]);
     });
 
     it('should handle errors gracefully', async () => {

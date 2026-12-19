@@ -15,7 +15,7 @@
  *   3. `kind`                      → the conventional per-kind fraction
  *
  * Repeat groups whose inner content is a single work step and that carry a
- * `setRest` collapse into one native `<IntervalsT Repeat=… On… Off…>` element;
+ * `setRest` emit native `<IntervalsT>` pairs followed by the final effort;
  * every other repeat shape is flattened to individual steady elements.
  *
  * Legacy payloads (generator flat v1 objects, bare step arrays) keep exporting
@@ -159,24 +159,27 @@ function buildV2StepElement(step: StructuredStep): string {
  * single work step and that carries a `setRest` — Zwift's native repeat form.
  * Returns null for any other repeat shape (caller flattens instead).
  */
-function buildIntervalsT(group: Extract<StepNode, { kind: 'repeat' }>): string | null {
+function buildIntervalsT(group: Extract<StepNode, { kind: 'repeat' }>): string[] | null {
     if (!group.setRest || group.setRest.type !== 'time') return null;
     if (group.steps.length !== 1) return null;
     const inner = group.steps[0];
     if (inner.kind === 'repeat') return null;
-    if (inner.kind !== 'work') return null;
+    if (inner.kind !== 'work' || inner.target?.type === 'free') return null;
+    const finalEffort = buildV2StepElement(inner);
+    if (group.times === 1) return [finalEffort];
 
     const onDuration = durationForV2Step(inner);
     const onPower = powerFractionForStep(inner);
     const offDuration = Math.round(group.setRest.seconds);
     const offPower = 0.65; // recovery spin between efforts
     const cadAttr = inner.cadenceRpm ? ` Cadence="${inner.cadenceRpm}"` : '';
-    return `  <IntervalsT Repeat="${group.times}" OnDuration="${onDuration}" OnPower="${pow(onPower)}" OffDuration="${offDuration}" OffPower="${pow(offPower)}"${cadAttr}/>`;
+    // IntervalsT includes recovery on every repetition, but setRest only separates efforts.
+    return [`  <IntervalsT Repeat="${group.times - 1}" OnDuration="${onDuration}" OnPower="${pow(onPower)}" OffDuration="${offDuration}" OffPower="${pow(offPower)}"${cadAttr}/>`, finalEffort];
 }
 
 /**
  * Render the canonical v2 step tree as ZWO body lines: single-work-step
- * repeats with `setRest` collapse into `<IntervalsT>`, everything else is
+ * repeats with `setRest` use `<IntervalsT>` plus a final effort. Other groups are
  * flattened to per-step elements in player order.
  */
 function buildV2Body(steps: StepNode[]): string[] {
@@ -185,7 +188,7 @@ function buildV2Body(steps: StepNode[]): string[] {
         if (node.kind === 'repeat') {
             const intervals = buildIntervalsT(node);
             if (intervals) {
-                lines.push(intervals);
+                lines.push(...intervals);
                 continue;
             }
             for (const flat of flattenStructuredWorkout({ version: 2, source: 'engine', steps: [node] })) {

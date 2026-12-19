@@ -84,6 +84,22 @@ private fun variance(v: List<Double>): Double {
 class LocationFilterTest {
 
     @Test
+    fun `date line crossings remain local and produce valid longitudes`() {
+        for (direction in listOf(1.0, -1.0)) {
+            val filter = LocationFilter()
+            val first = GpsSample(0.0, direction * 179.99999, 0.0, 5f, 3f, T0)
+            val second = first.copy(longitude = -direction * 179.99999, timestampMs = T0 + 1000)
+            assertNotNull(filter.filter(first))
+            val crossing = filter.filter(second)
+            assertNotNull(crossing)
+            assertTrue(crossing!!.longitude in -180.0..180.0)
+            // A long gap resets the filter; the cross-date-line sanity check must also wrap.
+            val afterGap = second.copy(timestampMs = T0 + 20_000, accuracyMeters = 20f)
+            assertNotNull(filter.filter(afterGap))
+        }
+    }
+
+    @Test
     fun `smoothing keeps distance within two percent and beats raw noisy track`() {
         val truth = cleanTrack(1000)
         val noisy = noisyTrack(1000)

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Loader2, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
+import { PASSWORD_POLICY } from '@/lib/constants';
 import { Modal } from '@/components/ui/Modal';
 
 interface ForgotPasswordModalProps {
@@ -21,7 +22,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
 
     const checkPasswordStrength = (pass: string) => {
         let strength = 0;
-        if (pass.length > 7) strength += 1;
+        if (pass.length >= PASSWORD_POLICY.MIN_LENGTH) strength += 1;
         if (/[A-Z]/.test(pass)) strength += 1;
         if (/[0-9]/.test(pass)) strength += 1;
         if (/[^A-Za-z0-9]/.test(pass)) strength += 1;
@@ -152,14 +153,14 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                         <label htmlFor="recovery-password" className="block text-sm font-medium text-foreground-secondary mb-1">New Password</label>
                         <input
                             id="recovery-password" autoComplete="new-password" aria-describedby="recovery-rules"
-                            type="password"
+                            type="password" minLength={PASSWORD_POLICY.MIN_LENGTH}
                             value={newPassword}
                             onChange={handlePasswordChange}
                             className="w-full px-3 py-2 bg-background-secondary border border-line rounded-md focus:ring-2 focus:ring-accent-orange outline-hidden transition-colors"
                             placeholder="••••••••"
                             required
                         />
-                        <p id="recovery-rules" className="text-sm text-foreground-secondary mt-1">Use at least 8 characters, including uppercase and lowercase letters, a number, and a special character. Avoid common patterns such as password, 123456, qwerty, admin, and test.</p>
+                        <p id="recovery-rules" className="text-sm text-foreground-secondary mt-1">Use at least {PASSWORD_POLICY.MIN_LENGTH} characters, including uppercase and lowercase letters, a number, and a special character. Avoid common patterns such as password, 123456, qwerty, admin, and test.</p>
                         {newPassword && (
                             <div className="mt-2">
                                 <div className="flex gap-1">
@@ -192,7 +193,7 @@ export default function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordM
                         </button>
                         <button
                             type="submit"
-                            disabled={isLoading || code.length !== 6 || !newPassword}
+                            disabled={isLoading || code.length !== 6 || newPassword.length < PASSWORD_POLICY.MIN_LENGTH}
                             className="flex-1 py-2 px-4 text-sm font-medium btn-primary disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors flex items-center justify-center gap-2"
                         >
                             {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}

@@ -170,7 +170,7 @@ export async function PATCH(
         }
 
         const updatedActivity = await prisma.activity.update({
-            where: { id },
+            where: { id, userId: session.user.id },
             data: dataToUpdate,
         });
 

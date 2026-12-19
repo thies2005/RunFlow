@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { Mail, Lock, User, ArrowRight, ArrowLeft, Check, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
+import { POLICY_VERSIONS } from '@/lib/policyVersion';
+import { PASSWORD_POLICY } from '@/lib/constants';
 import VerificationModal from '@/components/auth/VerificationModal';
 
 export default function RegisterPage() {
@@ -44,7 +46,7 @@ export default function RegisterPage() {
     }, []);
 
     const passwordRequirements = [
-        { label: 'At least 8 characters', met: password.length >= 8 },
+        { label: 'At least ' + PASSWORD_POLICY.MIN_LENGTH + ' characters', met: password.length >= PASSWORD_POLICY.MIN_LENGTH },
         { label: 'One uppercase letter', met: /[A-Z]/.test(password) },
         { label: 'One lowercase letter', met: /[a-z]/.test(password) },
         { label: 'One number', met: /[0-9]/.test(password) },
@@ -80,7 +82,7 @@ export default function RegisterPage() {
             const response = await fetch('/api/auth/register', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password, name: name || undefined }),
+                body: JSON.stringify({ email, password, name: name || undefined, acceptedPolicies: POLICY_VERSIONS }),
             });
 
             const data = await response.json();
@@ -100,19 +102,6 @@ export default function RegisterPage() {
             if (loginResult?.error) {
                 setError('Account created, but login failed. Please try logging in.');
             } else {
-                // Log GDPR consents to the database for Art. 7(1) proof
-                try {
-                    const consentTypes = ['TERMS', 'PRIVACY', 'HEALTH_DATA', 'AGE_REQUIREMENT'];
-                    await Promise.all(consentTypes.map(type =>
-                        fetch('/api/user/consent', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ consentType: type, action: 'GRANTED' }),
-                        })
-                    ));
-                } catch (consentErr) {
-                    console.error('Failed to log consent:', consentErr);
-                }
                 // Instead of redirecting immediately, show verification modal
                 setShowVerification(true);
             }

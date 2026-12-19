@@ -22,6 +22,7 @@ export const activitySchema = z.object({
     message: 'date must be within the last 20 years and not more than 1 day in the future',
   }),
   type: z.enum(['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER']).optional(),
+  sportType: z.enum(['TRAIL_RUN', 'TREADMILL']).optional(),
   distance: z.number().positive().max(500),
   duration: z.number().int().positive().max(2880),
   hr: z.number().min(30).max(250).optional().nullable(),

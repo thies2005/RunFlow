@@ -1,3 +1,4 @@
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
@@ -17,9 +18,9 @@ export async function GET(request: NextRequest) {
         // e.g. ?date=2023-10-01
         const { searchParams } = new URL(request.url);
         const dateStr = searchParams.get('date');
-        if (!dateStr) return NextResponse.json({ error: 'Missing date' }, { status: 400 });
+        if (!isValidIsoDate(dateStr)) return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
 
-        const requestedDayKey = toUtcDayKey(dateStr);
+        const requestedDayKey = dateStr;
         const date = parseUtcDayKey(requestedDayKey);
 
         const dailyHealth = await prisma.dailyHealthLog.findUnique({
@@ -163,11 +164,28 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
         const { date: dateStr, action } = body;
 
-        if (!dateStr) return NextResponse.json({ error: 'Missing date' }, { status: 400 });
-        const date = parseUtcDayKey(toUtcDayKey(dateStr));
+        if (!isValidIsoDate(dateStr)) return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
+        const date = parseUtcDayKey(dateStr);
 
         if (!['toggleSupplement', 'toggleStack', 'updateHealth', 'updateWater'].includes(action)) {
             return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+        }
+
+        if (action === 'updateHealth') {
+            const { weight, steps, activeCalories, source } = body;
+            if ((weight == null && steps == null && activeCalories == null) ||
+                (weight != null && (!Number.isFinite(weight) || weight <= 0)) ||
+                (steps !== undefined && (!Number.isInteger(steps) || steps < 0 || steps > 2147483647)) ||
+                (activeCalories !== undefined && (!Number.isFinite(activeCalories) || activeCalories < 0)) ||
+                (source !== undefined && !['manual', 'health_connect', 'strava'].includes(source))) {
+                return NextResponse.json({ error: 'Invalid health measurement' }, { status: 400 });
+            }
+        }
+        if (action === 'updateWater' && !Number.isSafeInteger(body.amount)) {
+            return NextResponse.json({ error: 'Expected whole millilitres' }, { status: 400 });
+        }
+        if ((action === 'toggleSupplement' || action === 'toggleStack') && typeof body.taken !== 'boolean') {
+            return NextResponse.json({ error: 'Invalid supplement status' }, { status: 400 });
         }
 
         const txResult = await prisma.$transaction(async (tx) => {
@@ -278,6 +296,10 @@ export async function POST(request: NextRequest) {
             });
 
             const newAmount = Math.max(0, (existing?.waterIntake || 0) + amount);
+
+            if (newAmount > 2147483647) {
+                return { status: 400 as const, payload: { error: 'Water total out of range' } };
+            }
 
             const health = await tx.dailyHealthLog.upsert({
                 where: {

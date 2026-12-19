@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { format, isSameDay, parseISO, startOfDay, startOfWeek, endOfWeek } from 'date-fns';
 import { toLocalCalendarDate } from '@/lib/plans/calendar-date';
+import { hasReadinessScore } from '@/lib/readiness/score';
 import { getCurrentUtcDayKey } from '@/lib/health/dates';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -138,7 +139,7 @@ export default function WorkoutScheduleCard({
         staleTime: 60000,
     });
 
-    const readinessScore: number | null = readinessData?.compositeScore ?? null;
+    const readinessScore: number | null = hasReadinessScore(readinessData) ? readinessData.compositeScore : null;
 
     // Defensive 7-day filter: strictly the current Monday–Sunday week
     const currentWeekWorkouts = useMemo(() => {
@@ -377,7 +378,7 @@ export default function WorkoutScheduleCard({
                                     <button
                                         type="button"
                                         onClick={() => onCompleteWorkout(todayWorkout)}
-                                        className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
+                                        className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-md bg-positive/15 text-foreground border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
                                     >
                                         <Check className="w-3.5 h-3.5" />
                                         Complete
@@ -497,7 +498,7 @@ export default function WorkoutScheduleCard({
                                         {dateLabel}
                                     </span>
                                     {isWorkoutToday && (
-                                        <span className="text-[11px] bg-accent-orange/20 text-accent-orange px-1.5 py-0.5 rounded font-semibold shrink-0">
+                                        <span className="text-[11px] bg-accent-orange/20 text-foreground px-1.5 py-0.5 rounded font-semibold shrink-0">
                                             Today
                                         </span>
                                     )}
@@ -511,9 +512,7 @@ export default function WorkoutScheduleCard({
                                         {getWorkoutIcon(workout.workoutType, isCyclingWorkout, 'w-3.5 h-3.5')}
                                     </div>
                                     <span
-                                        className={`text-sm font-semibold flex-1 min-w-0 break-words leading-snug ${
-                                            isTodayPending ? 'text-accent-orange' : 'text-foreground'
-                                        }`}
+                                        className="text-sm font-semibold flex-1 min-w-0 break-words leading-snug text-foreground"
                                         title={title}
                                     >
                                         {title}
@@ -539,7 +538,7 @@ export default function WorkoutScheduleCard({
                                         <button
                                             type="button"
                                             onClick={() => onCompleteWorkout(workout)}
-                                            className="shrink-0 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-positive/15 text-positive border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
+                                            className="shrink-0 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-positive/15 text-foreground border border-positive/30 hover:bg-positive/25 flex items-center gap-1 transition-colors"
                                             title="Open completion and activity linking"
                                         >
                                             <Check className="w-3.5 h-3.5" />
@@ -589,9 +588,9 @@ export default function WorkoutScheduleCard({
                                 {/* Readiness < 65 Adaptation Banner (Decision U3 / D2) */}
                                 {showReadinessAdapt && (
                                     <div className="mt-2 p-2 rounded bg-accent-orange/10 border border-accent-orange/30 space-y-1.5 text-[11px]">
-                                        <div className="flex items-center justify-between text-accent-orange font-medium">
+                                        <div className="flex items-center justify-between text-foreground font-medium">
                                             <span className="flex items-center gap-1.5">
-                                                <AlertTriangle className="w-3.5 h-3.5" />
+                                                <AlertTriangle className="w-3.5 h-3.5 text-accent-orange shrink-0" />
                                                 {readinessScore !== null && readinessScore < 65
                                                     ? `Readiness ${readinessScore}`
                                                     : overloadReason}{' '}
@@ -600,7 +599,7 @@ export default function WorkoutScheduleCard({
                                             <button
                                                 type="button"
                                                 onClick={() => handleDismissAdaptation(workout.id)}
-                                                className="p-0.5 text-foreground-muted hover:text-foreground"
+                                                className="p-0.5 text-foreground-secondary hover:text-foreground"
                                                 title="Keep Original"
                                                 aria-label="Dismiss adaptation suggestion"
                                             >
@@ -612,7 +611,7 @@ export default function WorkoutScheduleCard({
                                                 type="button"
                                                 disabled={isMutatingId === workout.id}
                                                 onClick={() => handleReduceWorkout(workout)}
-                                                className="px-2 py-0.5 rounded bg-accent-orange text-background font-semibold hover:bg-accent-orange/90 transition-colors"
+                                                className="px-2 py-0.5 rounded bg-accent-orange text-white font-semibold hover:bg-accent-orange/90 transition-colors"
                                             >
                                                 Reduce (-25%)
                                             </button>
@@ -623,7 +622,7 @@ export default function WorkoutScheduleCard({
                                                     onClick={() =>
                                                         handleRescheduleWorkout(workout, recommendedRescheduleDay)
                                                     }
-                                                    className="px-2 py-0.5 rounded border border-accent-orange/40 text-accent-orange hover:bg-accent-orange/10 transition-colors flex items-center gap-1"
+                                                    className="px-2 py-0.5 rounded border border-accent-orange/50 text-foreground hover:bg-accent-orange/15 transition-colors flex items-center gap-1"
                                                 >
                                                     Move to{' '}
                                                     {format(parseISO(recommendedRescheduleDay), 'EEE d')}
@@ -633,7 +632,7 @@ export default function WorkoutScheduleCard({
                                             <button
                                                 type="button"
                                                 onClick={() => handleDismissAdaptation(workout.id)}
-                                                className="px-2 py-0.5 rounded text-foreground-muted hover:text-foreground text-[11px]"
+                                                className="px-2 py-0.5 rounded text-foreground-secondary hover:text-foreground text-[11px]"
                                             >
                                                 Keep Original
                                             </button>

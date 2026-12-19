@@ -472,10 +472,6 @@ export function AiChatPanel({ goalId, isOpen, onClose, onExpand, selectedWorkout
         }
     }, [sendMessage, mentionOpen, mentionIndex, filteredMentions, insertMention]);
 
-    const handleSavePlan = () => {
-        toast.success('Plan saved securely!', { icon: '🔒' });
-    };
-
     const handleDeletePlan = async () => {
         if (!confirm('Are you sure you want to delete this plan?')) return;
         try {
@@ -485,17 +481,6 @@ export function AiChatPanel({ goalId, isOpen, onClose, onExpand, selectedWorkout
             window.location.href = '/plan-advanced';
         } catch {
             toast.error('Failed to delete plan');
-        }
-    };
-
-    const handleStartNewPlan = async () => {
-        if (!confirm('This will clear all workouts from the current plan to start fresh. Continue?')) return;
-        try {
-            toast.success('Workouts cleared. You can now start fresh.');
-            // In a real app, we'd hit a batch delete endpoint here.
-            queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
-        } catch {
-            toast.error('Failed to clear workouts');
         }
     };
 
@@ -600,9 +585,8 @@ export function AiChatPanel({ goalId, isOpen, onClose, onExpand, selectedWorkout
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center justify-center gap-1.5 w-full mt-2 border-b border-glass-border pb-3">
-                            <button type="button" onClick={handleStartNewPlan} className="px-2 py-1 bg-background-tertiary hover:bg-foreground/15 text-foreground-secondary rounded text-[10px]">Start New Plan</button>
+                            <a href="/plan-generator" className="px-2 py-1 bg-background-tertiary hover:bg-foreground/15 text-foreground-secondary rounded text-[10px]">Start New Plan</a>
                             <button type="button" onClick={handleDeletePlan} className="px-2 py-1 bg-negative/10 hover:bg-negative/15 text-negative rounded text-[10px]">Delete Plan</button>
-                            <button type="button" onClick={handleSavePlan} className="px-2 py-1 bg-positive/10 hover:bg-positive/15 text-positive rounded text-[10px]">Save Plan</button>
                         </div>
                         <div className="space-y-1.5 w-full mt-1">
                             {[

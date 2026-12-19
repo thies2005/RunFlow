@@ -23,3 +23,29 @@ test('rejects an invalid provider URL before testing or saving', async () => {
     expect(url).toHaveAttribute('aria-invalid', 'true');
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 });
+
+test('clears an unsaved visible key when the modal closes even with cached settings', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ settings, usage: null }) });
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const modal = (isOpen: boolean) => (
+        <QueryClientProvider client={client}><AiSettingsModal isOpen={isOpen} onClose={() => {}} /></QueryClientProvider>
+    );
+    const { rerender } = render(modal(true));
+    await user.type(await screen.findByLabelText('Provider API key'), 'synthetic-key');
+    await user.click(screen.getByLabelText('Show API key'));
+    rerender(modal(false));
+    rerender(modal(true));
+    expect(screen.getByLabelText('Provider API key')).toHaveValue('');
+    expect(screen.getByLabelText('Provider API key')).toHaveAttribute('type', 'password');
+});
+
+test('shows managed usage when a saved key is inactive for the current tier', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({
+        settings: { ...settings, hasCustomApiKey: true }, isByok: false,
+        usage: { messagesUsedToday: 3, dailyLimit: 10, messagesUsedThisMonth: 8, monthlyLimit: 100 },
+    }) });
+    render(<QueryClientProvider client={new QueryClient()}><AiSettingsModal isOpen onClose={() => {}} /></QueryClientProvider>);
+    expect(await screen.findByText('3 / 10')).toBeInTheDocument();
+    expect(screen.getByText('8 / 100')).toBeInTheDocument();
+});

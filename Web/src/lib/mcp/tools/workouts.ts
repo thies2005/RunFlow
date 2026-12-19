@@ -951,7 +951,7 @@ export const importPlanWorkoutsBatchTool: McpTool = {
     name: 'import_plan_workouts_batch',
     description:
         'Batch-import multiple workouts (max 200) into the training plan in a single atomic operation with an undo snapshot. Supports full canonical v2 structuredSteps, explicit sport (RUN, BIKE, SWIM, STRENGTH), intra-day order, notes, power/pace/HR/cadence/RPE targets, locked plannedTss, and selective replacement filters.',
-    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false },
+    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
     inputSchema: {
         type: 'object',
         properties: {
@@ -1346,7 +1346,7 @@ export const shiftPlanDatesTool: McpTool = {
 export const swapWorkoutsTool: McpTool = {
     name: 'swap_workouts',
     description: 'Swap scheduled dates and orders between two planned workouts.',
-    annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
+    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false },
     inputSchema: {
         type: 'object',
         properties: {

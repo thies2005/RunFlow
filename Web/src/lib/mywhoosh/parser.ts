@@ -8,6 +8,7 @@
 import { WorkoutType } from '@/generated/prisma/client';
 import {
     structuredWorkoutV2Schema,
+    MAX_FLATTENED_STEPS,
     type Duration,
     type RepeatGroup,
     type StepNode,
@@ -198,16 +199,19 @@ function isTagNameChar(code: number): boolean {
  * advance, so malformed or '>'-free input costs O(n) — no regex backtracking on the
  * outer scan (bounded-greedy `[^>]{0,N}` still measured 3.2 s on a 5 MB flood).
  * Attribute runs longer than MAX_ZWO_ATTR_TEXT_LENGTH never match (real .zwo
- * attribute text is <200 bytes). Equivalent to
- * `<(warm_up|warmup|...)\b([^>]{0,MAX})>` per candidate, except that the run-based
- * name extraction is slightly more lenient than `\b`: digit-glued names
- * (e.g. `<steady_state2 ...>`) are accepted — harmless leniency.
+ * attribute text is <200 bytes).
  */
-function scanZwoTags(xml: string): { name: string; attrText: string }[] {
-    const matches: { name: string; attrText: string }[] = [];
+function* scanZwoTags(xml: string): Generator<{ name: string; attrText: string }> {
     let lt = xml.indexOf('<');
     let gt = xml.indexOf('>'); // first '>' not yet passed; advances monotonically
     while (lt !== -1) {
+        const terminator = xml.startsWith('<!--', lt) ? '-->' : xml.startsWith('<![CDATA[', lt) ? ']]>' : null;
+        if (terminator) {
+            const end = xml.indexOf(terminator, lt + 4);
+            if (end < 0) throw new Error('Invalid .zwo file: unclosed XML section');
+            lt = xml.indexOf('<', end + terminator.length);
+            continue;
+        }
         while (gt !== -1 && gt < lt) gt = xml.indexOf('>', gt + 1);
         if (gt === -1) break; // no '>' remaining: no tag can complete
         const nameStart = lt + 1;
@@ -217,17 +221,16 @@ function scanZwoTags(xml: string): { name: string; attrText: string }[] {
         }
         const name = xml.slice(nameStart, nameEnd).toLowerCase();
         const known = name.length > 0 && name.length <= MAX_ZWO_TAG_NAME_LENGTH && ZWO_KNOWN_TAG_NAMES.has(name);
-        if (known && gt - nameEnd <= MAX_ZWO_ATTR_TEXT_LENGTH) {
-            matches.push({ name, attrText: xml.slice(nameEnd, gt) });
+        if (known && /[\s/>]/.test(xml[nameEnd]) && gt - nameEnd <= MAX_ZWO_ATTR_TEXT_LENGTH) {
+            yield { name, attrText: xml.slice(nameEnd, gt) };
             lt = xml.indexOf('<', gt + 1);
         } else {
             lt = xml.indexOf('<', lt + 1);
         }
     }
-    return matches;
 }
 
-const ZWO_ATTR = /([A-Za-z_][\w.:-]*)\s*=\s*"([^"]*)"/g;
+const ZWO_ATTR = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 /**
  * Bounded lightweight .zwo parser (no XML dependency): scans the known workout
@@ -244,6 +247,7 @@ export function parseZwoXmlToStructuredV2(zwoXml: string): StructuredWorkoutV2 {
     for (const { name, attrText } of scanZwoTags(zwoXml)) {
         const node = mapZwoTag(name, parseAttrs(attrText));
         if (node) nodes.push(node);
+        if (nodes.length > MAX_FLATTENED_STEPS) throw new Error('Invalid .zwo file: too many workout steps');
     }
 
     if (nodes.length === 0) {
@@ -284,7 +288,7 @@ function mapZwoTag(tag: string, attrs: Record<string, string>): StepNode | null 
             if (inner.length === 0) return null;
             const repeat: RepeatGroup = {
                 kind: 'repeat',
-                times: clampInt(numAttr(attrs, 'repeat') ?? 1, 1, MAX_REPEAT_TIMES),
+                times: numAttr(attrs, 'repeat') ?? 1,
                 steps: inner,
             };
             return repeat;
@@ -319,7 +323,7 @@ function parseAttrs(text: string): Record<string, string> {
     ZWO_ATTR.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = ZWO_ATTR.exec(bounded)) !== null) {
-        attrs[match[1].toLowerCase()] = match[2];
+        attrs[match[1].toLowerCase()] = match[2] ?? match[3];
     }
     return attrs;
 }
@@ -327,8 +331,11 @@ function parseAttrs(text: string): Record<string, string> {
 function numAttr(attrs: Record<string, string>, key: string): number | null {
     const raw = attrs[key];
     if (raw === undefined) return null;
-    const value = parseFloat(raw);
-    return Number.isFinite(value) ? value : null;
+    const value = Number(raw);
+    if (!raw.trim() || !Number.isFinite(value) || value < 0 || (key.endsWith('duration') && value > MAX_STEP_SECONDS)) {
+        throw new Error(`Invalid .zwo file: invalid ${key}`);
+    }
+    return value;
 }
 
 function cadenceAttr(attrs: Record<string, string>): number | undefined {
@@ -436,35 +443,4 @@ function hashName(name: string): string {
     return `mw-${hash.toString(16)}`;
 }
 
-// ==========================================
-// XML entity decoding (.zwo tag text)
-// ==========================================
-
-const XML_NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
-    ['amp', '&'],
-    ['lt', '<'],
-    ['gt', '>'],
-    ['quot', '"'],
-    ['apos', "'"],
-]);
-// Tight classes + fixed {1,N} bounds: linear, no backtracking; longer digit
-// runs simply never match and pass through unchanged.
-const XML_ENTITY = /&(?:amp|lt|gt|quot|apos|#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7});/g;
-
-/**
- * Decode the five named XML entities plus decimal/hex numeric character
- * references in ONE left-to-right pass, so `&amp;lt;` becomes `&lt;` (never
- * `<`). Unknown names (`&nbsp;`) and malformed or out-of-range references pass
- * through unchanged. Treat the input as untrusted even though callers feed it
- * already-extracted, bounded tag text.
- */
-export function decodeXmlEntities(text: string): string {
-    return text.replace(XML_ENTITY, (entity: string): string => {
-        if (entity.charCodeAt(1) !== 35 /* '#' */) {
-            return XML_NAMED_ENTITIES.get(entity.slice(1, -1)) ?? entity;
-        }
-        const hex = entity[2] === 'x' || entity[2] === 'X';
-        const code = parseInt(entity.slice(hex ? 3 : 2, -1), hex ? 16 : 10);
-        return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-    });
-}
+export { decodeXmlEntities } from '../xml-entities';

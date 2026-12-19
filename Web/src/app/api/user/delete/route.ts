@@ -21,7 +21,10 @@ export async function DELETE(request: NextRequest) {
 
         // Require confirmation body
         const body = await request.json().catch(() => ({}));
-        if (body.confirm !== 'DELETE_MY_ACCOUNT') {
+        if (body?.expectedUserId !== undefined && body.expectedUserId !== authUser.id) {
+            return NextResponse.json({ error: 'Account changed. Reload before confirming.' }, { status: 409 });
+        }
+        if (body?.confirm !== 'DELETE_MY_ACCOUNT') {
             return NextResponse.json({ error: 'Confirmation required' }, { status: 400 });
         }
 

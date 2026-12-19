@@ -6,24 +6,32 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const withPWAConfig = withPWA({
     dest: "public",
+    // Both the home document and the App Router layout include the signed-in session.
+    cacheStartUrl: false,
+    dynamicStartUrl: false,
     cacheOnFrontEndNav: false,
     aggressiveFrontEndNavCaching: false,
-    reloadOnOnline: true,
+    // Avoid wiping unsaved form edits or hijacking in-flight navigations on network flaps.
+    reloadOnOnline: false,
     disable: process.env.NODE_ENV === "development",
     extendDefaultRuntimeCaching: true,
     publicExcludes: ["!index.html"],
     fallbacks: {
-        document: "/~offline",
+        document: "/offline.html",
     },
     workboxOptions: {
-        // sw-auth-guard.js evicts the auth-bound 'apis' runtime cache on
-        // RUNFLOW_EVICT_AUTH_CACHES messages and bypasses that cache for
-        // unauthenticated /api/ requests (cross-account replay guard).
+        // Keep private API responses out of runtime caches, even during upgrades.
         importScripts: ["/push-sw.js", "/sw-auth-guard.js"],
         skipWaiting: true,
         clientsClaim: true,
         disableDevLogs: true,
         runtimeCaching: [
+            {
+                urlPattern: ({ request, url }) => request.mode === "navigate"
+                    && url.origin === self.origin && !url.pathname.startsWith("/api/"),
+                handler: "NetworkOnly",
+                options: { precacheFallback: { fallbackURL: "/offline.html" } },
+            },
             {
                 urlPattern: /^https:\/\/fonts\.(?:gstatic)\.com\/.*/i,
                 handler: "CacheFirst",

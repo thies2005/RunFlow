@@ -85,15 +85,15 @@ describe('Markdown Sanitization & SW Auth Cache Eviction Security Tests', () => 
     });
 
     describe('Test 3: AUTH_BOUND_RUNTIME_CACHES and AUTH_BOUND_CACHE_NAMES match', () => {
-        it('verifies AUTH_BOUND_RUNTIME_CACHES in authCacheEviction.ts equals ["apis", "pages", "next-data"]', () => {
-            expect(AUTH_BOUND_RUNTIME_CACHES).toEqual(['apis', 'pages', 'next-data']);
+        it('verifies AUTH_BOUND_RUNTIME_CACHES in authCacheEviction.ts equals ["apis", "pages", "next-data", "start-url"]', () => {
+            expect(AUTH_BOUND_RUNTIME_CACHES).toEqual(['apis', 'pages', 'next-data', 'start-url']);
         });
 
-        it('verifies AUTH_BOUND_CACHE_NAMES in public/sw-auth-guard.js equals ["apis", "pages", "next-data"]', () => {
+        it('verifies AUTH_BOUND_CACHE_NAMES in public/sw-auth-guard.js equals ["apis", "pages", "next-data", "start-url"]', () => {
             const swGuardPath = path.resolve(process.cwd(), 'public/sw-auth-guard.js');
             const swContent = fs.readFileSync(swGuardPath, 'utf-8');
 
-            expect(swContent).toMatch(/var AUTH_BOUND_CACHE_NAMES = \['apis', 'pages', 'next-data'\];/);
+            expect(swContent).toMatch(/var AUTH_BOUND_CACHE_NAMES = \['apis', 'pages', 'next-data', 'start-url'\];/);
         });
     });
 });

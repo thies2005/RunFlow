@@ -1,11 +1,11 @@
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
-import { subDays, format } from 'date-fns';
+import { shiftUtcDayKey } from '@/lib/health/dates';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE, HealthDataWithdrawnError } from '@/lib/health/consent-gate';
 import { lockHealthDataUser } from '@/lib/readiness/write';
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(request: Request) {
     try {
@@ -25,14 +25,12 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { targetDate, mealType } = body;
 
-        if (typeof targetDate !== 'string' || !DATE_PATTERN.test(targetDate) || typeof mealType !== 'string' || !mealType.trim()) {
+        if (!isValidIsoDate(targetDate) || typeof mealType !== 'string' || !mealType.trim()) {
             return NextResponse.json({ error: 'Missing or invalid targetDate or mealType' }, { status: 400 });
         }
 
         // Calculate yesterday's date based on targetDate
-        const targetDateObj = new Date(targetDate);
-        const yesterdayDateObj = subDays(targetDateObj, 1);
-        const yesterdayStr = format(yesterdayDateObj, 'yyyy-MM-dd');
+        const yesterdayStr = shiftUtcDayKey(targetDate, -1);
 
         // Fetch yesterday's logs for this meal slot
         const yesterdayLogs = await prisma.nutritionLog.findMany({

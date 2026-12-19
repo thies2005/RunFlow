@@ -112,7 +112,7 @@ export function FoodScanResultView({ isOpen, result, onClose, onLogSuccess }: Pr
                                 protein: item.protein,
                                 carbs: item.carbs,
                                 fats: item.fats,
-                                servingSize: `${item.estimatedGrams}g`,
+                                servingSize: item.estimatedGrams > 0 ? `${item.estimatedGrams}g` : '1 serving',
                             },
                         }),
                     })
@@ -253,7 +253,7 @@ export function FoodScanResultView({ isOpen, result, onClose, onLogSuccess }: Pr
                                     <div className="flex items-start justify-between mb-2">
                                         <div className="flex-1 min-w-0">
                                             <p className="font-medium text-foreground text-sm">{item.name}</p>
-                                            <p className="text-xs font-mono text-foreground-muted">{item.estimatedGrams}g</p>
+                                            <p className="text-xs font-mono text-foreground-muted">{item.estimatedGrams > 0 ? `${item.estimatedGrams}g` : '1 serving'}</p>
                                         </div>
                                         <div className="text-right shrink-0 ml-2">
                                             <p className="text-sm font-semibold font-mono tabular-nums text-accent-orange">{item.calories}</p>

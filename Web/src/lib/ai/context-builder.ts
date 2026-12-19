@@ -617,7 +617,7 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
 export async function buildActivityContext(
     activityId: string,
     userId: string,
-    options?: { accessHeartRateData?: boolean }
+    options?: { accessHeartRateData?: boolean; accessTrainingPlan?: boolean }
 ): Promise<ActivityContext | null> {
     const activity = await prisma.activity.findFirst({
         where: { id: activityId, userId },
@@ -628,8 +628,8 @@ export async function buildActivityContext(
     const allowHr = options?.accessHeartRateData === true;
     const activityDate = activity.startDate;
 
-    // Find any planned workout for this date
-    const plannedWorkout = await prisma.workout.findFirst({
+    // An attached activity grants no access to the scheduled workout.
+    const plannedWorkout = options?.accessTrainingPlan === true && await prisma.workout.findFirst({
         where: {
             goal: { userId: activity.userId },
             scheduledDate: {

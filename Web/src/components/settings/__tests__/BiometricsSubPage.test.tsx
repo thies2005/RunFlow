@@ -43,6 +43,7 @@ describe('canonical biometric editing', () => {
     it('displays 70 kg/175 cm in imperial units without modifying measurements on a preference-only save', async () => {
         mount();
         await loaded();
+        expect(screen.getByRole('switch', { name: 'Enable health features' })).toHaveAttribute('aria-checked');
         toggle();
         expect(screen.getByLabelText('Weight (lbs)')).toHaveValue(154.32);
         expect(screen.getByLabelText('Height (in)')).toHaveValue(68.9);

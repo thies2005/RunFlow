@@ -76,11 +76,10 @@ export default function VerificationModal({ isOpen, onClose, email, onVerified }
     };
 
     return (
-        <Modal isOpen={isOpen} onClose={onClose} maxWidth="md" hideCloseButton>
+        <Modal isOpen={isOpen} onClose={onClose} maxWidth="md" title="Verify email" hideCloseButton>
             <div className="text-center mb-6">
-                <h2 className="text-2xl font-bold text-foreground">Verify Code</h2>
                 <p className="text-foreground-secondary mt-2">
-                    We sent a 6-digit code to <span className="font-medium text-foreground">{email}</span>
+                    We sent a 6-character code to <span className="font-medium text-foreground">{email}</span>
                 </p>
             </div>
 
@@ -91,10 +90,12 @@ export default function VerificationModal({ isOpen, onClose, email, onVerified }
                             key={i}
                             ref={(el) => { inputRefs.current[i] = el; }}
                             type="text"
+                            aria-label={`Verification character ${i + 1} of 6`}
+                            autoComplete={i === 0 ? 'one-time-code' : 'off'}
                             value={code[i] || ''}
                             onChange={(e) => handleCodeChange(i, e.target.value)}
                             onKeyDown={(e) => handleKeyDown(i, e)}
-                            className="w-12 h-14 text-center font-mono text-2xl font-semibold bg-background-secondary border border-line rounded-md focus:ring-2 focus:ring-accent-orange outline-hidden uppercase transition-colors"
+                            className="min-w-0 w-12 h-14 text-center font-mono text-2xl font-semibold bg-background-secondary border border-line rounded-md focus:ring-2 focus:ring-accent-orange outline-hidden uppercase transition-colors"
                             maxLength={6}
                         />
                     ))}

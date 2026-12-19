@@ -112,15 +112,16 @@ it('virtualizes a large selectable activity list and keeps selection and detail 
         expect(rows.getAllByRole('button').length).toBeLessThan(20);
 
         const checkbox = rows.getByRole('checkbox', { name: 'Select Run 0' });
+        expect(checkbox).toHaveClass("h-6", "w-6");
         checkbox.focus();
         await user.keyboard(' ');
         expect(onSelectionChange).toHaveBeenCalledWith('run-0', true);
         expect(checkbox).toBeChecked();
-        await user.click(rows.getByRole('button', { name: 'View details for Run 0' }));
+        await user.click(rows.getByRole('button', { name: /View details for .*Run 0\b/ }));
         expect(screen.getByRole('dialog')).toHaveTextContent('Run 0');
 
         fireEvent.scroll(viewport, { target: { scrollTop: 5600 } });
-        expect(rows.getByRole('button', { name: 'View details for Run 100' })).toBeInTheDocument();
+        expect(rows.getByRole('button', { name: /View details for .*Run 100\b/ })).toBeInTheDocument();
         expect(rows.queryByRole('checkbox', { name: 'Select Run 0' })).toBeNull();
 
         fireEvent.scroll(viewport, { target: { scrollTop: 0 } });

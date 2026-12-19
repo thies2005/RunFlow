@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Key, ShieldCheck } from 'lucide-react';
 import {
     DASHBOARD_LAYOUT_MODE_OPTIONS,
@@ -39,7 +38,6 @@ import { DangerShortcut, DangerSection } from './DangerSection';
 
 export function AppSettingsSubPage({ onBack: _onBack }: { onBack: () => void }) {
     const [section, setSection] = useState<'main' | 'api' | 'privacy' | 'danger'>('main');
-    const [healthTrackingEnabled, setHealthTrackingEnabled] = useState(false);
     const [dashboardLayoutMode, setDashboardLayoutMode] = useState<DashboardStatusLayoutMode>('COMBINED_STRIP');
     const [selectedCyclingMetrics, setSelectedCyclingMetrics] = useState<CyclingDashboardMetricId[]>(DEFAULT_CYCLING_METRICS);
     const [selectedRunningMetrics, setSelectedRunningMetrics] = useState<RunningDashboardMetricId[]>(DEFAULT_RUNNING_METRICS);
@@ -48,22 +46,6 @@ export function AppSettingsSubPage({ onBack: _onBack }: { onBack: () => void }) 
     const [effortCardMode, setEffortCardMode] = useState<EffortCardMode>('WEEK_AND_MONTH');
     const [calendarWeeksMode, setCalendarWeeksMode] = useState<CalendarWeeksMode>('4_WEEKS');
     const [primaryLoadMetric, setPrimaryLoadMetric] = useState<PrimaryLoadMetricMode>('TSS');
-
-    const { data: settingsData } = useQuery({
-        queryKey: ['user-settings'],
-        queryFn: async () => {
-            const res = await fetch('/api/settings/update-vdot');
-            if (!res.ok) throw new Error('Failed');
-            return res.json();
-        },
-        refetchOnWindowFocus: false,
-    });
-
-    useEffect(() => {
-        if (settingsData?.healthTrackingEnabled !== undefined) {
-            setHealthTrackingEnabled(settingsData.healthTrackingEnabled);
-        }
-    }, [settingsData]);
 
     useEffect(() => {
         const syncDashboardPrefs = () => {
@@ -167,7 +149,7 @@ export function AppSettingsSubPage({ onBack: _onBack }: { onBack: () => void }) 
     };
 
     if (section === 'api') return <ApiSection onBack={() => setSection('main')} />;
-    if (section === 'privacy') return <PrivacySection healthTrackingEnabled={healthTrackingEnabled} onBack={() => setSection('main')} />;
+    if (section === 'privacy') return <PrivacySection onBack={() => setSection('main')} />;
     if (section === 'danger') return <DangerSection onBack={() => setSection('main')} />;
 
     return (

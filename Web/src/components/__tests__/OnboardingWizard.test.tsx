@@ -62,6 +62,7 @@ it('skips import and analysis for an email-only account and proceeds to plan set
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(screen.getByRole('heading', { name: 'Build Your Plan' })).toBeInTheDocument();
+    expect(screen.getByText('Step 5 of 5')).toHaveClass('whitespace-nowrap');
     expect(screen.getByText('Starting VDOT 0')).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/settings/profile', '/api/integrations/intervals/connection']);
 

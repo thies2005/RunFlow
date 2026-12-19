@@ -165,6 +165,99 @@ describe('POST /api/ai/chat', () => {
         });
     });
 
+    async function readEvents(response: Response) {
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let data = '';
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) return data + decoder.decode();
+            data += decoder.decode(value, { stream: true });
+        }
+    }
+
+    const send = async (message: string, extra = {}) => POST(new NextRequest('http://localhost/api/ai/chat', {
+        method: 'POST', body: JSON.stringify({ message, ...extra }),
+    }));
+
+    it.each([
+        ['AI features are not enabled for your account', 'AI_DISABLED'],
+        ['Add your own API key to use AI features', 'NOT_CONFIGURED'],
+    ])('returns 403 before creating a session for %s', async (reason, errorCode) => {
+        (reserveUsageSlot as jest.Mock).mockResolvedValueOnce({ allowed: false, claimed: false, reason });
+        const response = await send('Hello');
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ errorCode });
+        expect(prisma.chatSession.create).not.toHaveBeenCalled();
+        expect(streamChat).not.toHaveBeenCalled();
+    });
+
+    it('saves both sides of an attachment thread under the same primary activity', async () => {
+        const response = await send('Compare', { activityIds: ['a', 'b'] });
+        expect(await readEvents(response)).toContain('[DONE]');
+        expect((prisma.chatMessage.create as jest.Mock).mock.calls.map(([{ data }]) => data.activityId)).toEqual(['a', 'a']);
+    });
+
+    it('reports a failed assistant save instead of sending DONE, and meters the reply once', async () => {
+        (prisma.chatMessage.create as jest.Mock).mockResolvedValueOnce({ id: 'm1' }).mockRejectedValueOnce(new Error('private database details'));
+        const body = await readEvents(await send('Hello'));
+        expect(body).toContain('SAVE_FAILED');
+        expect(body).not.toContain('private database details');
+        expect(body).not.toContain('[DONE]');
+        expect(incrementUsage).toHaveBeenCalledTimes(1);
+        expect(releaseUsageReservation).not.toHaveBeenCalled();
+    });
+
+    it.each(['Should I eat more protein?', 'Do not log my breakfast', 'Add a workout'])(
+        'does not persist provider-suggested meals for "%s"', async message => {
+            (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue({ accessNutritionLogs: true });
+            (streamChat as jest.Mock).mockImplementationOnce(async function* () {
+                yield 'Advice <!-- MEAL_LOGGED_WIDGET: {"name":"Apple","calories":50} -->';
+            });
+            expect(await readEvents(await send(message))).not.toContain('confirmedWidgets');
+            expect(prisma.nutritionLog.create).not.toHaveBeenCalled();
+        }
+    );
+
+    describe('native tool loop', () => {
+        const executor = jest.requireMock('@/lib/ai/executor');
+        const targetUsed = { providerId: 'p1', model: 'test-model' };
+        beforeEach(() => {
+            executor.executeWithToolsFallback = jest.fn();
+            (prisma.userAiSettings.findUnique as jest.Mock).mockResolvedValue({ accessNutritionLogs: true });
+        });
+        afterEach(() => {
+            delete executor.executeWithToolsFallback;
+        });
+
+        it('deduplicates parallel and subsequent logging calls with reordered arguments', async () => {
+            const call = (id: string, args: object) => ({ id, name: 'log_meal', arguments: args });
+            executor.executeWithToolsFallback.mockResolvedValue({
+                targetUsed, result: { toolCalls: [
+                    call('first', { name: 'Rice', calories: 200 }),
+                    call('second', { calories: 200, name: ' Rice ', date: '2026-12-10', mealType: 'snack', protein: 0 }),
+                ] },
+            });
+            const body = await readEvents(await send('I ate rice', { clientLocalDate: '2026-12-10' }));
+            expect(body).toContain('[DONE]');
+            expect(body).toContain('confirmedWidgets');
+            expect(prisma.chatMessage.create).toHaveBeenLastCalledWith({
+                data: expect.objectContaining({ metadata: { cards: [], confirmedWidgets: [expect.stringContaining('MEAL_LOGGED_WIDGET')] } }),
+            });
+            expect(prisma.nutritionLog.create).toHaveBeenCalledTimes(1);
+            expect(incrementUsage).toHaveBeenCalledTimes(1);
+        });
+
+        it('reports failure when saving a native reply before completion', async () => {
+            executor.executeWithToolsFallback.mockResolvedValue({ targetUsed, result: { content: 'hello', toolCalls: [] } });
+            (prisma.chatMessage.create as jest.Mock).mockResolvedValueOnce({ id: 'm1' }).mockRejectedValueOnce(new Error());
+            const body = await readEvents(await send('Hello'));
+            expect(body).toContain('SAVE_FAILED');
+            expect(body).not.toContain('[DONE]');
+            expect(incrementUsage).toHaveBeenCalledTimes(1);
+        });
+    });
+
     it('should handle successful request', async () => {
         const mockRequest = new NextRequest('http://localhost:3000/api/ai/chat', {
             method: 'POST',
@@ -436,7 +529,7 @@ describe('POST /api/ai/chat', () => {
             while (!(result = await reader.read()).done);
         }
 
-        expect(buildActivityContext).toHaveBeenCalledWith('act-1', 'user-1', { accessHeartRateData: false });
+        expect(buildActivityContext).toHaveBeenCalledWith('act-1', 'user-1', { accessHeartRateData: false, accessTrainingPlan: false });
 
         // The activity block reaches the model input for the session user only.
         const systemMessage = (streamChat as jest.Mock).mock.calls[0][1].find(

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useConfirmAction from '@/hooks/useConfirmAction';
 import { IntervalsConnectionCard } from './IntervalsConnectionCard';
 import { signIn } from 'next-auth/react';
@@ -17,7 +17,11 @@ export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) 
     const [copiedMcpUrl, setCopiedMcpUrl] = useState(false);
     const [showMcpDocs, setShowMcpDocs] = useState(false);
 
-    const mcpEndpointUrl = typeof window !== 'undefined' ? `${window.location.origin}/mcp` : 'https://runflow.schuelken.uk/mcp';
+    // Keep server and initial client markup identical on every self-hosted origin.
+    const [mcpEndpointUrl, setMcpEndpointUrl] = useState('/mcp');
+    useEffect(() => {
+        setMcpEndpointUrl(`${window.location.origin}/mcp`);
+    }, []);
 
     const { data: mcpTokensData, refetch: refetchMcpTokens, isLoading: isLoadingMcpTokens } = useQuery({
         queryKey: ['mcp-tokens'],
@@ -138,6 +142,7 @@ export function ConnectionsSubPage({ onBack: _onBack }: { onBack: () => void }) 
                         </code>
                         <button
                             type="button"
+                            disabled={mcpEndpointUrl === '/mcp'}
                             onClick={() => {
                                 navigator.clipboard.writeText(mcpEndpointUrl);
                                 setCopiedMcpUrl(true);

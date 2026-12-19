@@ -47,6 +47,7 @@ export default function ActivitiesPage() {
         fetchNextPage,
         hasNextPage,
         isFetchingNextPage,
+        isError,
         isLoading,
         refetch,
         isRefetching
@@ -123,8 +124,9 @@ export default function ActivitiesPage() {
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div className="flex items-center gap-4">
                                 <button
+                                    aria-label="Go back"
                                     onClick={() => router.back()}
-                                    className="flex items-center text-foreground-muted hover:text-foreground transition-colors gap-2"
+                                    className="flex min-h-9 min-w-9 items-center justify-center text-foreground-muted hover:text-foreground transition-colors gap-2"
                                 >
                                     <ArrowLeft className="w-5 h-5" />
                                 </button>
@@ -190,9 +192,15 @@ export default function ActivitiesPage() {
                         </div>
 
                         <div className="glass-card p-6">
-                            <p className="text-foreground-muted mb-4 text-sm">
+                            {isError && (
+                                <div className="mb-4 text-negative" role="alert">
+                                    Could not load activities. {data && 'Showing previously loaded activities.'}
+                                    <button type="button" className="underline px-2 py-1" onClick={() => refetch()}>Retry</button>
+                                </div>
+                            )}
+                            {(!isError || data) && <p className="text-foreground-muted mb-4 text-sm">
                                 Showing {allActivities.length} of {totalCount} {filter.toLowerCase() === 'all' ? 'activities' : filter.toLowerCase() + 's'}.
-                            </p>
+                            </p>}
                             <div className="flex flex-wrap items-center gap-4 mb-4">
                                 <label className="text-sm text-foreground" htmlFor="activity-source">Source</label>
                                 <select id="activity-source" disabled={deleting} value={source} onChange={event => { setSource(event.target.value); setSelectedIds(new Set()); }} className="bg-surface text-foreground border border-line rounded-md p-2">
@@ -214,7 +222,7 @@ export default function ActivitiesPage() {
                                 </button>
                             </div>
                             {deleteError && <p role="alert" className="text-red-500 mb-4">{deleteError}</p>}
-                            <ActivityList
+                            {(!isError || data) && <ActivityList
                                 selectionDisabled={deleting}
                                 selectedIds={selectedIds}
                                 onSelectionChange={(id, selected) => setSelectedIds(previous => {
@@ -226,7 +234,7 @@ export default function ActivitiesPage() {
                                 isLoading={isLoading}
                                 userHrMax={userHrMax}
                                 vdotCorrectionFactor={statsData?.vdotCorrectionFactor}
-                            />
+                            />}
 
                             {hasNextPage && (
                                 <div className="mt-8 flex justify-center">
@@ -253,6 +261,10 @@ export default function ActivitiesPage() {
                 <Suspense fallback={null}>
                     <ManualActivityModal
                         isOpen={isManualModalOpen}
+                        onSaved={() => {
+                            changeFilter('ALL');
+                            setSource('all');
+                        }}
                         onClose={() => setIsManualModalOpen(false)}
                     />
                 </Suspense>

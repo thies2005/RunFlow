@@ -23,12 +23,12 @@ export default function CookieBanner() {
     if (!isVisible) return null;
 
     return (
-        <div className="fixed bottom-0 left-0 right-0 sm:left-auto sm:right-4 sm:bottom-4 sm:max-w-lg z-50 p-4 bg-background-secondary border-t sm:border border-line sm:rounded-md">
+        <div className="fixed bottom-0 [body:has([data-mobile-nav])_&]:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-0 right-0 sm:left-auto sm:right-4 sm:bottom-4 sm:max-w-lg z-50 p-4 bg-background-secondary border-t sm:border border-line sm:rounded-md">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex-1 text-xs sm:text-sm text-foreground-muted">
                     <p>
                         We use strictly necessary cookies to keep you logged in and secure your session.
-                        Read our <Link href="/privacy" className="text-accent-orange hover:underline">Privacy Policy</Link> to learn more.
+                        Read our <Link href="/privacy" className="text-accent-orange-text hover:underline">Privacy Policy</Link> to learn more.
                     </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

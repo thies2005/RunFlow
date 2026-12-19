@@ -9,7 +9,7 @@ import { activitySchema } from '@/lib/validation/schemas';
 import { handleError } from '@/lib/errors/handler';
 import { logger } from '@/lib/logging/logger';
 import { recordMetric } from '@/lib/monitoring/metrics';
-import { MINUTE_MS } from '@/lib/constants';
+import { findDuplicateActivity, lockActivityImportUser } from '@/lib/activities/dedupe';
 import { calculateAge, calculateCalories } from '@/lib/metrics/calories';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
         const [activities, total] = await Promise.all([
             prisma.activity.findMany({
                 where,
-                orderBy: { startDate: 'desc' },
+                orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
                 take: limit,
                 skip: offset,
                 select: {
@@ -238,32 +238,6 @@ export async function POST(request: NextRequest) {
         const parsedHr = hr;
         const activityType = type || 'RUN';
 
-        // === Duplicate Check ===
-        // Check if an activity with the same start date (within 5 minutes) and type already exists
-        const activityTimestamp = parsedDate.getTime();
-        const fiveMinutes = 5 * MINUTE_MS;
-
-        const existingActivity = await prisma.activity.findFirst({
-            where: {
-                userId: session.user.id,
-                type: activityType as ActivityType,
-                startDate: {
-                    gte: new Date(activityTimestamp - fiveMinutes),
-                    lte: new Date(activityTimestamp + fiveMinutes),
-                }
-            }
-        });
-
-        if (existingActivity) {
-            // Return the existing activity instead of creating a duplicate
-            return NextResponse.json({
-                ...existingActivity,
-                stravaId: existingActivity.stravaId?.toString() ?? null,
-                duplicate: true,
-                message: 'Activity already exists'
-            });
-        }
-
         // Calories: manual entries carry none at input — compute them the same
         // way the Strava import and mobile upload paths do (Keytel HR formula
         // when an average HR was given, MET estimate otherwise), so manually
@@ -290,16 +264,30 @@ export async function POST(request: NextRequest) {
             // calorie computation is best-effort; the activity still saves
         }
 
-        const activity = await prisma.$transaction(async (tx) => {
+        const { activity, duplicate } = await prisma.$transaction(async (tx) => {
             await lockHealthDataUser(tx, session.user.id);
+            await lockActivityImportUser(tx, session.user.id);
             if (await healthDataConsentWithdrawn(session.user.id, tx)) {
                 throw new HealthDataWithdrawnError();
             }
-            return tx.activity.create({
+            // Serialize the lookup with other imports. Two nearby efforts can differ substantially.
+            const match = await findDuplicateActivity(tx, {
+                userId: session.user.id,
+                type: activityType,
+                startDate: parsedDate,
+                distance: parsedDistance * 1000,
+                movingTime: parsedDuration * 60,
+            });
+            if (match) {
+                const existing = await tx.activity.findFirst({ where: { id: match.id, userId: session.user.id } });
+                if (existing) return { activity: existing, duplicate: true };
+            }
+            const created = await tx.activity.create({
                 data: {
                     userId: session.user.id,
                     stravaId: null,
                     source: 'MANUAL',
+                    sportType: activityType === 'RUN' ? validation.data.sportType : undefined,
                     name: name.trim().substring(0, 200), // Sanitize
                     type: activityType as ActivityType,
                     startDate: parsedDate,
@@ -323,7 +311,17 @@ export async function POST(request: NextRequest) {
                     totalElevation: 0,
                 },
             });
+            return { activity: created, duplicate: false };
         });
+
+        if (duplicate) {
+            return NextResponse.json({
+                ...activity,
+                stravaId: activity.stravaId?.toString() ?? null,
+                duplicate: true,
+                message: 'Activity already exists',
+            });
+        }
 
         // Refresh the DailyFitness cache so CTL/ATL/TSB reflect this activity
         await updateFitnessCache(session.user.id, [{ startDate: activity.startDate }]);

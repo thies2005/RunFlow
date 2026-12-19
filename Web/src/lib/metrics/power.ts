@@ -37,7 +37,7 @@ export function calculateCogganPowerZones(
     ftpWatts: number,
     weightKg?: number | null
 ): CogganPowerZone[] {
-    if (!ftpWatts || ftpWatts <= 0) {
+    if (!Number.isFinite(ftpWatts) || ftpWatts <= 0) {
         return [];
     }
 
@@ -132,7 +132,7 @@ export function calculateNormalizedPower(
     fallbackWeightedAvg?: number | null,
     fallbackAvg?: number | null
 ): number | null {
-    if (!wattsStream || wattsStream.length === 0) {
+    if (!wattsStream || wattsStream.length === 0 || !wattsStream.every(Number.isFinite)) {
         return fallbackWeightedAvg ?? fallbackAvg ?? null;
     }
 
@@ -259,7 +259,7 @@ export function calculatePowerCurve(
     wattsStream: number[],
     timeStream?: number[]
 ): { durationSec: number; peakWatts: number }[] {
-    if (!wattsStream || wattsStream.length === 0) {
+    if (!wattsStream || wattsStream.length === 0 || !wattsStream.every(Number.isFinite)) {
         return [];
     }
 
@@ -447,7 +447,8 @@ export function calculateCyclingVo2Max(params: {
     avgHr?: number | null;
     maxHr?: number | null;
 }): number | null {
-    const weight = params.weightKg && params.weightKg > 0 ? params.weightKg : 75;
+    const weight = params.weightKg;
+    if (weight == null || !Number.isFinite(weight) || weight <= 0) return null;
     const ftp = params.ftpWatts && params.ftpWatts > 0 ? params.ftpWatts : null;
     const peak5m = params.peak5MinWatts && params.peak5MinWatts > 0 ? params.peak5MinWatts : null;
 
@@ -468,7 +469,8 @@ export function calculateCyclingVo2Max(params: {
                 return Math.min(90, Math.max(20, Number(est.toFixed(1))));
             }
         }
-        mapWatts = params.rideWatts / 0.833;
+        // Ride power alone is not a threshold test.
+        return null;
     }
 
     if (!mapWatts || mapWatts <= 0) return null;
@@ -556,16 +558,8 @@ export function calculatePowerZoneTimes(
     ftpWatts?: number | null
 ): number[] {
     const zones = [0, 0, 0, 0, 0, 0, 0];
-    if (!ftpWatts || ftpWatts <= 0 || !wattsStream || wattsStream.length === 0) {
-        return zones;
-    }
-
-    const z1Max = ftpWatts * 0.55;
-    const z2Max = ftpWatts * 0.75;
-    const z3Max = ftpWatts * 0.90;
-    const z4Max = ftpWatts * 1.05;
-    const z5Max = ftpWatts * 1.20;
-    const z6Max = ftpWatts * 1.50;
+    if (!ftpWatts || !Number.isFinite(ftpWatts) || ftpWatts <= 0 || !wattsStream?.length) return zones;
+    const limits = calculateCogganPowerZones(ftpWatts).map(zone => zone.maxWatts);
 
     const n = wattsStream.length;
     for (let i = 0; i < n; i++) {
@@ -574,13 +568,10 @@ export function calculatePowerZoneTimes(
             : 1;
 
         const w = wattsStream[i];
-        if (w <= z1Max) zones[0] += duration;
-        else if (w <= z2Max) zones[1] += duration;
-        else if (w <= z3Max) zones[2] += duration;
-        else if (w <= z4Max) zones[3] += duration;
-        else if (w <= z5Max) zones[4] += duration;
-        else if (w <= z6Max) zones[5] += duration;
-        else zones[6] += duration;
+        if (!Number.isFinite(w) || w < 0 || !Number.isFinite(duration)) continue;
+        let zone = 0;
+        while (zone < 6 && w > limits[zone]) zone++;
+        zones[zone] += duration;
     }
 
     return zones.map(z => Math.round(z));

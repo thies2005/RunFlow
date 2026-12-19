@@ -171,6 +171,19 @@ export async function PUT(request: NextRequest) {
             }, { status: 403 });
         }
 
+        // A saved secret belongs to the provider endpoint it was entered for.
+        if (body.customApiKey === undefined && body.customBaseUrl !== undefined && currentSettings?.customApiKey) {
+            const defaultUrl = 'https://api.openai.com/v1';
+            const savedUrl = currentSettings.customBaseUrl?.trim() || defaultUrl;
+            if ((body.customBaseUrl?.trim() || defaultUrl) !== savedUrl) {
+                return NextResponse.json({
+                    error: 'Enter the API key for the new provider URL or remove your saved key first.',
+                }, { status: 400 });
+            }
+            // Avoid overwriting a concurrent key rotation with the old URL.
+            delete body.customBaseUrl;
+        }
+
         // Only update API key if provided (encrypt it)
         if (body.customApiKey !== undefined) {
             if (body.customApiKey) {

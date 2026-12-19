@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
             const totalDistanceMeters = g.initialDistanceMeters + stat.distance;
             const totalKm = totalDistanceMeters / 1000;
             const wearPct = g.maxDistanceMeters && g.maxDistanceMeters > 0
-                ? Math.round((totalDistanceMeters / g.maxDistanceMeters) * 100)
+                ? Math.floor((totalDistanceMeters * 100) / g.maxDistanceMeters)
                 : null;
             const costPerKm = g.purchasePrice != null && totalKm > 0
                 ? Math.round((g.purchasePrice / totalKm) * 100) / 100
@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
             const components = g.components.map((c) => {
                 const compMeters = Math.max(0, totalDistanceMeters - c.installedDistanceMeters);
                 const compWearPct = c.maxDistanceMeters && c.maxDistanceMeters > 0
-                    ? Math.round((compMeters / c.maxDistanceMeters) * 100)
+                    ? Math.floor((compMeters * 100) / c.maxDistanceMeters)
                     : null;
                 return {
                     ...c,

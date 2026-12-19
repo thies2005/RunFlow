@@ -138,21 +138,6 @@ function applyEstimatedMmpPoints(
     }
 }
 
-/**
- * Returns the Coggan zone (0-based index 0..6) whose range contains the given
- * watts, using the standard FTP multipliers (0.55/0.75/0.90/1.05/1.20/1.50).
- */
-function cogganZoneIndexForWatts(watts: number, ftp: number): number {
-    const ratio = watts / ftp;
-    if (ratio < 0.55) return 0;
-    if (ratio < 0.75) return 1;
-    if (ratio < 0.90) return 2;
-    if (ratio <= 1.05) return 3;
-    if (ratio <= 1.20) return 4;
-    if (ratio <= 1.50) return 5;
-    return 6;
-}
-
 export async function getCyclingAnalytics(
     userId: string,
     range: string = '90d',
@@ -405,8 +390,7 @@ export async function getCyclingAnalytics(
             // attribute the whole moving time to the Coggan zone matching the
             // sustained power so the 7-zone distribution is not all zeros.
             if (powerZone1Time == null && npWatts != null && resolvedFtp > 0) {
-                const zTimes = [0, 0, 0, 0, 0, 0, 0];
-                zTimes[cogganZoneIndexForWatts(npWatts, resolvedFtp)] += r.movingTime;
+                const zTimes = calculatePowerZoneTimes([npWatts], undefined, resolvedFtp).map(seconds => seconds * r.movingTime);
                 powerZone1Time = zTimes[0];
                 powerZone2Time = zTimes[1];
                 powerZone3Time = zTimes[2];

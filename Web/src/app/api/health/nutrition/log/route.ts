@@ -1,3 +1,5 @@
+import { isValidIsoDate } from '@/lib/readiness/serialization';
+import { nutritionSnapshot } from '@/lib/health/nutrition';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
@@ -18,6 +20,10 @@ export async function POST(request: Request) {
 
         const body = await request.json();
         const { date, mealType, quantity, foodItem } = body;
+
+        if (!isValidIsoDate(date) || typeof mealType !== 'string' || !mealType.trim()) {
+            return NextResponse.json({ error: 'Invalid date or meal type' }, { status: 400 });
+        }
 
         if (
             typeof quantity !== 'number' ||
@@ -52,88 +58,32 @@ export async function POST(request: Request) {
             if (await healthDataConsentWithdrawn(userId, tx)) {
                 throw new HealthDataWithdrawnError();
             }
-        let dbFoodItem;
-        if (foodItem.barcode) {
-            const existing = await tx.foodItem.findUnique({
+            const existing = foodItem.barcode ? await tx.foodItem.findUnique({
                 where: { barcode: String(foodItem.barcode) },
-            });
-            if (existing && (!existing.userId || existing.userId === userId)) {
-                dbFoodItem = existing;
-            } else {
-                dbFoodItem = await tx.foodItem.create({
+            }) : null;
+            const dbFoodItem = existing && (!existing.userId || existing.userId === userId)
+                ? existing
+                : await tx.foodItem.create({
                     data: {
                         userId,
                         name: foodItem.name,
                         brand: foodItem.brand,
                         barcode: null,
-                        calories: foodItem.calories,
-                        protein: foodItem.protein,
-                        carbs: foodItem.carbs,
-                        fats: foodItem.fats,
                         servingSize: foodItem.servingSize,
-                        // Micronutrients
-                        fiber: foodItem.fiber,
-                        sugar: foodItem.sugar,
-                        saturatedFat: foodItem.saturatedFat,
-                        sodium: foodItem.sodium,
-                        potassium: foodItem.potassium,
-                        cholesterol: foodItem.cholesterol,
-                        calcium: foodItem.calcium,
-                        iron: foodItem.iron,
-                    }
+                        ...nutritionSnapshot(foodItem, 1),
+                    },
                 });
-            }
-        } else {
-            dbFoodItem = await tx.foodItem.create({
+
+            return tx.nutritionLog.create({
                 data: {
                     userId,
-                    name: foodItem.name,
-                    brand: foodItem.brand,
-                    barcode: null,
-                    calories: foodItem.calories,
-                    protein: foodItem.protein,
-                    carbs: foodItem.carbs,
-                    fats: foodItem.fats,
-                    servingSize: foodItem.servingSize,
-                    // Micronutrients
-                    fiber: foodItem.fiber,
-                    sugar: foodItem.sugar,
-                    saturatedFat: foodItem.saturatedFat,
-                    sodium: foodItem.sodium,
-                    potassium: foodItem.potassium,
-                    cholesterol: foodItem.cholesterol,
-                    calcium: foodItem.calcium,
-                    iron: foodItem.iron,
-                }
+                    date,
+                    mealType,
+                    quantity,
+                    ...nutritionSnapshot(dbFoodItem, quantity),
+                    foodItemId: dbFoodItem.id,
+                },
             });
-        }
-
-        // Create the user's log record with snapshot macros and micronutrients based on quantity
-        const log = await tx.nutritionLog.create({
-            data: {
-                userId,
-                date,
-                mealType,
-                quantity,
-                calories: dbFoodItem.calories * quantity,
-                protein: dbFoodItem.protein * quantity,
-                carbs: dbFoodItem.carbs * quantity,
-                fats: dbFoodItem.fats * quantity,
-                // Micronutrients scaled by quantity
-                fiber: dbFoodItem.fiber ? dbFoodItem.fiber * quantity : null,
-                sugar: dbFoodItem.sugar ? dbFoodItem.sugar * quantity : null,
-                saturatedFat: dbFoodItem.saturatedFat ? dbFoodItem.saturatedFat * quantity : null,
-                sodium: dbFoodItem.sodium ? dbFoodItem.sodium * quantity : null,
-                potassium: dbFoodItem.potassium ? dbFoodItem.potassium * quantity : null,
-                cholesterol: dbFoodItem.cholesterol ? dbFoodItem.cholesterol * quantity : null,
-                calcium: dbFoodItem.calcium ? dbFoodItem.calcium * quantity : null,
-                iron: dbFoodItem.iron ? dbFoodItem.iron * quantity : null,
-                foodItemId: dbFoodItem.id,
-            }
-        });
-
-
-            return log;
         });
 
         return NextResponse.json(log);

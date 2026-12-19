@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Heart, HeartPulse, Moon, Activity, Zap, RefreshCw, AlertTriangle, MessageSquare, Check } from 'lucide-react';
 import { getCurrentUtcDayKey, toUtcDayKey } from '@/lib/health/dates';
+import { hasReadinessScore } from '@/lib/readiness/score';
 import { useCoachDrawer } from '@/components/providers/CoachDrawerProvider';
 
 interface DailyReadiness {
@@ -110,19 +111,10 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         staleTime: 60_000,
     });
 
-    const isScoredRecord = (rec: DailyReadiness | null | undefined): rec is DailyReadiness =>
-        Boolean(
-            rec &&
-            rec.state?.toLowerCase() !== 'unavailable' &&
-            typeof rec.compositeScore === 'number' &&
-            Number.isFinite(rec.compositeScore) &&
-            rec.compositeScore > 0
-        );
-
-    const latestScoredHistory = [...history].reverse().find(isScoredRecord) ?? null;
-    const effectiveDaily: DailyReadiness | null = isScoredRecord(daily)
+    const latestScoredHistory = [...history].reverse().find(hasReadinessScore) ?? null;
+    const effectiveDaily: DailyReadiness | null = hasReadinessScore(daily)
         ? daily
-        : latestScoredHistory;
+        : daily ? null : latestScoredHistory;
     const effectiveDateKey = effectiveDaily?.date?.slice(0, 10) ?? null;
     const isFromPriorDay = Boolean(effectiveDateKey && effectiveDateKey !== today);
 
@@ -139,7 +131,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
             }
         },
         retry: false,
-        enabled: Boolean(effectiveDaily),
+        enabled: hasReadinessScore(daily),
     });
 
     const adaptMutation = useMutation({
@@ -174,7 +166,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         },
     });
 
-    if (isLoading || (!isScoredRecord(daily) && isHistoryLoading)) {
+    if (isLoading || (!hasReadinessScore(daily) && isHistoryLoading)) {
         return (
             <div className="glass-card p-5">
                 <div className="flex items-center gap-2 mb-4">
@@ -219,6 +211,15 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                         </button>
                     </div>
                 </div>
+            </div>
+        );
+    }
+
+    if (daily && !effectiveDaily) {
+        return (
+            <div className="glass-card p-5">
+                <h4 className="text-xs font-semibold text-foreground-muted">Readiness</h4>
+                <p className="text-sm mt-2">Insufficient data for today’s readiness score.</p>
             </div>
         );
     }
@@ -313,7 +314,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
         null;
 
     const chartData = history
-        .filter(isScoredRecord)
+        .filter(hasReadinessScore)
         .map((r) => ({
             date: r.date.slice(5),
             score: r.compositeScore,
@@ -415,7 +416,7 @@ export default function ReadinessCard({ tsb = null, workloadRatio = null, hasLoa
                 );
             })()}
 
-            {adaptation && (
+            {hasReadinessScore(daily) && adaptation && (
                 <div className="border border-line rounded-[3px] p-3 bg-background-tertiary mb-3">
                     <div className="flex items-center justify-between gap-2 mb-2">
                         <div className="flex items-center gap-2">

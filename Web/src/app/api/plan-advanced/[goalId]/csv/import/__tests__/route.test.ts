@@ -204,7 +204,15 @@ describe('POST /api/plan-advanced/[goalId]/csv/import', () => {
         expect(prisma.workout.create).toHaveBeenCalledTimes(1);
     });
 
-    it.each([CSV_HEADER, runflowCsv(1) + '\n2026-01-02,EASY,BASE,"unclosed', runflowCsv(1) + '\ninvalid,EASY'])('refuses unsafe replacement', async csv => {
+    it('requires boolean confirmation before consuming a replacement preview', async () => {
+        const { previewId } = await (await upload(runflowCsv(1))).json();
+        const result = await POST(jsonRequest({ previewId, confirm: 'false', mode: 'replace' }), CTX);
+        expect(result.status).toBe(400);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(getPreview(previewId)).toBeTruthy();
+    });
+
+    it.each(['date,notes\n2026-01-02,Other', 'date,workout_type\n2026-02-30,EASY', CSV_HEADER, runflowCsv(1) + '\n2026-01-02,EASY,BASE,"unclosed', runflowCsv(1) + '\ninvalid,EASY'])('refuses unsafe replacement', async csv => {
         const { previewId } = await (await upload(csv)).json();
         const result = await POST(jsonRequest({ previewId, confirm: true, mode: 'replace' }), CTX);
         expect(result.status).toBe(400);

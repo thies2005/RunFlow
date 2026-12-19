@@ -198,7 +198,10 @@ describe('WeeklyView Minimal Pills', () => {
         expect(screen.getByText('TSS 80')).toBeInTheDocument();
 
         // Planned workout pills: target chip + planned TSS
-        expect(screen.getByText('Interval Ride')).toBeInTheDocument();
+        const details = screen.getByRole('button', { name: 'Interval Ride' });
+        expect(details).toHaveClass('text-foreground');
+        expect(details).toHaveAttribute('aria-roledescription', 'draggable');
+        expect(details.parentElement?.closest('[role=button],button')).toBeNull();
         expect(screen.getByText('220-250W')).toBeInTheDocument();
         expect(screen.getByText('TSS 75')).toBeInTheDocument();
 

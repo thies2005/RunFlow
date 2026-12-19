@@ -234,6 +234,14 @@ describe('AI Coach tool registry (tools.ts)', () => {
         expect(mockPrisma.nutritionLog.create).not.toHaveBeenCalled();
     });
 
+    it('reports the committed water delta at the daily limit', async () => {
+        mockPrisma.dailyHealthLog.findUnique.mockResolvedValue({ waterIntake: 7900 });
+        mockPrisma.dailyHealthLog.upsert.mockResolvedValue({ waterIntake: 8000 });
+        const out = await executeCoachTool('log_water', { amountMl: 500 }, { userId: 'user-1', settings: makeSettings() });
+        expect(out.result).toMatchObject({ amountMl: 100, totalMl: 8000, limitMl: 8000 });
+        expect(out.widgetMarker).toContain('"amount":0.1');
+    });
+
     it('log_water safely adds to NULL existing waterIntake and emits liters in WATER_LOGGED_WIDGET', async () => {
         mockPrisma.dailyHealthLog.findUnique.mockResolvedValue({ waterIntake: null });
         mockPrisma.dailyHealthLog.upsert.mockResolvedValue({ waterIntake: 500 });

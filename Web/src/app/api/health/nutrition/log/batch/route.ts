@@ -1,3 +1,4 @@
+import { isValidIsoDate } from '@/lib/readiness/serialization';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
@@ -5,7 +6,6 @@ import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib
 import { lockHealthDataUser } from '@/lib/readiness/write';
 
 const MAX_BATCH_NUTRITION_ITEMS = 50;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function isValidNonNegativeNumber(v: unknown, max: number): v is number {
     return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { date, mealType, items } = body;
 
-        if (typeof date !== 'string' || !DATE_PATTERN.test(date) || typeof mealType !== 'string' || !mealType.trim() || !Array.isArray(items) || items.length === 0) {
+        if (!isValidIsoDate(date) || typeof mealType !== 'string' || !mealType.trim() || !Array.isArray(items) || items.length === 0) {
             return NextResponse.json({ error: 'Missing required fields or empty items list' }, { status: 400 });
         }
 

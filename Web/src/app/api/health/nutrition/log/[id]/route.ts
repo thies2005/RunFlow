@@ -1,3 +1,4 @@
+import { nutritionSnapshot } from '@/lib/health/nutrition';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
@@ -82,10 +83,7 @@ export async function PUT(
                 data: {
                     quantity: newQty,
                     mealType,
-                    calories: food.calories * newQty,
-                    protein: food.protein * newQty,
-                    carbs: food.carbs * newQty,
-                    fats: food.fats * newQty,
+                    ...nutritionSnapshot(food, newQty),
                 }
             });
         });

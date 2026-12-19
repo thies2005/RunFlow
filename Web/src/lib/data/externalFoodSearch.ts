@@ -1,3 +1,4 @@
+import { openFoodFactsNutrition } from './openFoodFacts';
 import { prisma } from '@/lib/db';
 
 let fatsecretAccessToken: string | null = null;
@@ -112,8 +113,11 @@ export async function searchOpenFoodFacts(query: string): Promise<Array<Record<s
 
         if (cacheEntry) {
             const ageInMs = Date.now() - cacheEntry.updatedAt.getTime();
-            if (ageInMs < NINETY_DAYS_MS) {
-                return cacheEntry.results as unknown as Array<Record<string, unknown>>;
+            // Older OFF entries mixed package labels with per-100g nutrients
+            // and stored minerals in grams. Refresh them before reuse.
+            const cached = cacheEntry.results as unknown as Array<Record<string, unknown>>;
+            if (ageInMs < NINETY_DAYS_MS && cached.every(item => item.source !== 'off' || item.nutritionVersion === 2)) {
+                return cached;
             }
         }
     } catch {
@@ -150,19 +154,8 @@ export async function searchOpenFoodFacts(query: string): Promise<Array<Record<s
                     name: p.product_name || 'Unknown',
                     brand: p.brands || '',
                     barcode: p.code ? String(p.code) : null,
-                    calories: parseFloat(String(nutriments['energy-kcal_100g'] || nutriments['energy-kcal_value'] || 0)),
-                    protein: parseFloat(String(nutriments.proteins_100g || nutriments.proteins_value || 0)),
-                    carbs: parseFloat(String(nutriments.carbohydrates_100g || nutriments.carbohydrates_value || 0)),
-                    fats: parseFloat(String(nutriments.fat_100g || nutriments.fat_value || 0)),
-                    fiber: parseFloat(String(nutriments.fiber_100g || nutriments.fiber_value || 0)),
-                    sugar: parseFloat(String(nutriments.sugars_100g || nutriments.sugars_value || 0)),
-                    saturatedFat: parseFloat(String(nutriments['saturated-fat_100g'] || nutriments['saturated-fat_value'] || 0)),
-                    sodium: parseFloat(String(nutriments.sodium_100g || nutriments.sodium_value || 0)),
-                    potassium: parseFloat(String(nutriments.potassium_100g || nutriments.potassium_value || 0)),
-                    cholesterol: parseFloat(String(nutriments.cholesterol_100g || nutriments.cholesterol_value || 0)),
-                    calcium: parseFloat(String(nutriments.calcium_100g || nutriments.calcium_value || 0)),
-                    iron: parseFloat(String(nutriments.iron_100g || nutriments.iron_value || 0)),
-                    servingSize: p.serving_quantity ? String(p.serving_quantity) : '100g',
+                    ...openFoodFactsNutrition(nutriments),
+                    nutritionVersion: 2,
                     source: 'off'
                 };
             });

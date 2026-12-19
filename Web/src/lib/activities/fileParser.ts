@@ -1,4 +1,6 @@
 import type { ActivityType } from '@/generated/prisma/browser';
+import { computeFitCrc } from '../fit-crc';
+import { decodeXmlEntities } from '../xml-entities';
 import { normalizeActivitySport } from '@/lib/activities/sport';
 
 export const MAX_ACTIVITY_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
@@ -105,16 +107,18 @@ function isTagNameChar(ch: string): boolean {
 function* iterateXmlElements(
     xml: string,
     localTagName: string,
-    maxCount: number
+    maxCount: number,
+    rejectOverflow = false,
 ): Generator<{ attrs: string; body: string }> {
-    const lowerXml = xml.toLowerCase();
+    // Lowercase only ASCII markup. Unicode case expansion can shift offsets into the original text.
+    const lowerXml = xml.includes('İ') ? xml.replace(/İ/g, 'i').toLowerCase() : xml.toLowerCase();
     const targetLower = localTagName.toLowerCase();
     const len = lowerXml.length;
     let pos = 0;
     let yielded = 0;
     const missingCloseTags = new Set<string>();
 
-    while (pos < len && yielded < maxCount) {
+    while (pos < len && (rejectOverflow || yielded < maxCount)) {
         const lt = lowerXml.indexOf('<', pos);
         if (lt === -1) break;
 
@@ -178,6 +182,7 @@ function* iterateXmlElements(
             continue;
         }
 
+        if (yielded === maxCount) throw new Error(`Activity exceeds the ${maxCount} ${localTagName} limit.`);
         const body = xml.slice(gt + 1, closeIdx);
         yielded++;
         yield { attrs, body };
@@ -185,7 +190,8 @@ function* iterateXmlElements(
     }
 }
 
-function stripCdata(text: string): string {
+function stripCdata(text: string, decode = false): string {
+    const plain = (value: string) => decode ? decodeXmlEntities(value) : value;
     const openMarker = '<![CDATA[';
     const closeMarker = ']]>';
     let pos = 0;
@@ -193,16 +199,16 @@ function stripCdata(text: string): string {
     while (pos < text.length) {
         const start = text.indexOf(openMarker, pos);
         if (start === -1) {
-            out += text.slice(pos);
+            out += plain(text.slice(pos));
             break;
         }
         const contentStart = start + openMarker.length;
         const end = text.indexOf(closeMarker, contentStart);
         if (end === -1) {
-            out += text.slice(pos);
+            out += plain(text.slice(pos));
             break;
         }
-        out += text.slice(pos, start) + text.slice(contentStart, end);
+        out += plain(text.slice(pos, start)) + text.slice(contentStart, end);
         pos = end + closeMarker.length;
     }
     return out;
@@ -294,7 +300,7 @@ function stripTrackElements(lapBody: string): string {
 
 function extractTagText(block: string, tagName: string): string | null {
     for (const el of iterateXmlElements(block, tagName, 1)) {
-        const text = stripCdata(el.body).trim();
+        const text = stripCdata(el.body, tagName === 'name' || tagName === 'Notes').trim();
         return text.length > 0 ? text : null;
     }
     return null;
@@ -575,7 +581,7 @@ export function parseGpxContent(xml: string, fallbackName = 'GPX Activity'): Par
         cad?: number;
     }> = [];
 
-    for (const { attrs, body } of iterateXmlElements(xml, 'trkpt', MAX_ACTIVITY_RECORDS)) {
+    for (const { attrs, body } of iterateXmlElements(xml, 'trkpt', MAX_ACTIVITY_RECORDS, true)) {
         const latRaw = extractAttr(attrs, 'lat');
         const lonRaw = extractAttr(attrs, 'lon');
         const timeStr = extractTagText(body, 'time');
@@ -620,7 +626,7 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
         dist?: number;
     }> = [];
 
-    for (const { body } of iterateXmlElements(xml, 'Trackpoint', MAX_ACTIVITY_RECORDS)) {
+    for (const { body } of iterateXmlElements(xml, 'Trackpoint', MAX_ACTIVITY_RECORDS, true)) {
         const timeStr = extractTagText(body, 'Time');
         const timeMs = timeStr ? Date.parse(timeStr) : NaN;
         if (!Number.isFinite(timeMs)) continue;
@@ -638,7 +644,7 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
     }
 
     const laps: ParsedLap[] = [];
-    for (const { attrs, body: lapBody } of iterateXmlElements(xml, 'Lap', MAX_ACTIVITY_LAPS)) {
+    for (const { attrs, body: lapBody } of iterateXmlElements(xml, 'Lap', MAX_ACTIVITY_LAPS, true)) {
         const startStr = extractAttr(attrs, 'StartTime');
         const startDate = startStr ? new Date(startStr) : new Date(NaN);
         // Strip <Track>...</Track> (including optional namespace prefixes) so we read
@@ -648,11 +654,12 @@ export function parseTcxContent(xml: string, fallbackName = 'TCX Activity'): Par
         const dist = parseNumberTag(lapWithoutTracks, 'DistanceMeters') ?? 0;
         const avgHr = extractNestedTagNumber(lapWithoutTracks, 'AverageHeartRateBpm', 'Value');
         const avgWatts = parseNumberTag(lapWithoutTracks, 'AvgWatts');
-        if (Number.isNaN(startDate.getTime()) && totalTime <= 0 && dist <= 0) continue;
+        if (Number.isNaN(startDate.getTime())) throw new Error('Invalid TCX lap start time.');
+        if (totalTime < 0 || dist < 0) throw new Error('Invalid TCX lap duration or distance.');
 
         laps.push({
             index: laps.length + 1,
-            startDate: Number.isNaN(startDate.getTime()) ? new Date() : startDate,
+            startDate,
             elapsedTime: Math.round(totalTime),
             movingTime: Math.round(totalTime),
             distance: dist,
@@ -769,11 +776,17 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
 
     const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     const dataSize = view.getUint32(4, true);
-    const endOffset = Math.min(buffer.byteLength, headerSize + dataSize);
+    const endOffset = headerSize + dataSize;
+    if (endOffset + 2 !== buffer.byteLength) throw new Error('Invalid FIT file length.');
+    // A 14-byte header may use zero in lieu of a header CRC. The trailing file CRC is mandatory.
+    if (headerSize === 14 && view.getUint16(12, true) !== 0 && computeFitCrc(buffer, 0, 14) !== 0) {
+        throw new Error('Invalid FIT header CRC.');
+    }
+    if (computeFitCrc(buffer) !== 0) throw new Error('Invalid FIT file CRC.');
 
     const defs = new Map<number, FitMesgDef>();
     let offset = headerSize;
-    let lastTimestamp = 0;
+    let lastTimestamp: number | undefined;
 
     let hasSession = false;
     let sessionSport: number | null = null;
@@ -823,9 +836,12 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             if (fieldMap.has(21)) sessionMaxWatts = fieldMap.get(21)!;
             if (fieldMap.has(22)) sessionAscent = fieldMap.get(22)!;
             if (fieldMap.has(11)) sessionCalories = fieldMap.get(11)!;
-        } else if (def.globalMesgNum === 19 && laps.length < MAX_ACTIVITY_LAPS) {
+        } else if (def.globalMesgNum === 19) {
+            if (laps.length >= MAX_ACTIVITY_LAPS) throw new Error('FIT lap limit exceeded.');
             // Lap
-            const lapStart = fieldMap.has(2) ? new Date(FIT_EPOCH_MS + fieldMap.get(2)! * 1000) : new Date(FIT_EPOCH_MS + lastTimestamp * 1000);
+            const lapTimestamp = fieldMap.get(2) ?? lastTimestamp;
+            if (lapTimestamp == null) throw new Error('FIT lap has no timestamp.');
+            const lapStart = new Date(FIT_EPOCH_MS + lapTimestamp * 1000);
             const lapElapsed = (fieldMap.get(7) ?? 0) / 1000;
             const lapMoving = (fieldMap.get(8) ?? fieldMap.get(7) ?? 0) / 1000;
             const lapDist = (fieldMap.get(9) ?? 0) / 100;
@@ -843,6 +859,7 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
         } else if (def.globalMesgNum === 20 && records.length < MAX_ACTIVITY_RECORDS) {
             // Record
             const recTs = fieldMap.get(253) ?? lastTimestamp;
+            if (recTs == null) throw new Error('FIT record has no timestamp.');
             const latRaw = fieldMap.get(0);
             const lonRaw = fieldMap.get(1);
             const altRaw = fieldMap.get(78) ?? fieldMap.get(2); // enhanced_altitude or altitude
@@ -868,14 +885,14 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
         if (isCompressedTs) {
             const localMesgNum = (recordHeader >> 5) & 0x03;
             const timeOffset = recordHeader & 0x1f;
+            if (lastTimestamp == null) throw new Error('FIT compressed timestamp has no reference.');
             lastTimestamp = (lastTimestamp & ~0x1f) + timeOffset + (timeOffset < (lastTimestamp & 0x1f) ? 0x20 : 0);
             const def = defs.get(localMesgNum);
-            if (!def) break;
-            if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) break;
+            if (!def) throw new Error('Invalid FIT message.');
+            if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) throw new Error('Invalid FIT message.');
 
             if (def.globalMesgNum === 20 && records.length >= MAX_ACTIVITY_RECORDS) {
-                offset += def.totalFieldBytes + def.devFieldBytes;
-                continue;
+                throw new Error('FIT record limit exceeded.');
             }
 
             const fieldMap = new Map<number, number>();
@@ -899,14 +916,14 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
         const localMesgNum = recordHeader & 0x0f;
 
         if (isDefinition) {
-            if (offset + 5 > endOffset) break;
+            if (offset + 5 > endOffset) throw new Error('Invalid FIT message.');
             offset++; // reserved
             const arch = buffer[offset++];
             const littleEndian = arch === 0;
             const globalMesgNum = view.getUint16(offset, littleEndian);
             offset += 2;
             const numFields = buffer[offset++];
-            if (offset + numFields * 3 > endOffset) break;
+            if (offset + numFields * 3 > endOffset) throw new Error('Invalid FIT message.');
 
             const fields: FitFieldDef[] = [];
             let totalFieldBytes = 0;
@@ -922,9 +939,9 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             }
             let devFieldBytes = 0;
             if (hasDevFields) {
-                if (offset >= endOffset) break;
+                if (offset >= endOffset) throw new Error('Invalid FIT message.');
                 const numDevFields = buffer[offset++];
-                if (offset + numDevFields * 3 > endOffset) break;
+                if (offset + numDevFields * 3 > endOffset) throw new Error('Invalid FIT message.');
                 for (let i = 0; i < numDevFields; i++) {
                     devFieldBytes += buffer[offset + 1];
                     offset += 3;
@@ -933,12 +950,11 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
             defs.set(localMesgNum, { globalMesgNum, littleEndian, fields, totalFieldBytes, devFieldBytes });
         } else {
             const def = defs.get(localMesgNum);
-            if (!def) break;
-            if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) break;
+            if (!def) throw new Error('Invalid FIT message.');
+            if (offset + def.totalFieldBytes + def.devFieldBytes > endOffset) throw new Error('Invalid FIT message.');
 
             if (def.globalMesgNum === 20 && records.length >= MAX_ACTIVITY_RECORDS) {
-                offset += def.totalFieldBytes + def.devFieldBytes;
-                continue;
+                throw new Error('FIT record limit exceeded.');
             }
 
             const fieldMap = new Map<number, number>();
@@ -967,7 +983,8 @@ export function parseFitBuffer(buffer: Uint8Array, fallbackName = 'FIT Activity'
 
     const startMs =
         sessionStartMs ??
-        (records.length > 0 ? FIT_EPOCH_MS + records[0].ts * 1000 : laps[0]?.startDate.getTime() ?? Date.now());
+        (records.length > 0 ? FIT_EPOCH_MS + records[0].ts * 1000 : laps[0]?.startDate.getTime());
+    if (startMs == null) throw new Error('Missing FIT activity start time.');
     const startTs = records.length > 0 ? records[0].ts : Math.floor((startMs - FIT_EPOCH_MS) / 1000);
 
     const timeArr: number[] = [];

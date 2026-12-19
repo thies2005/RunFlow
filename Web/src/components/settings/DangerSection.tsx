@@ -1,19 +1,30 @@
 'use client';
 
 import { useState } from 'react';
-import { signOut } from 'next-auth/react';
+import { signOut, useSession } from 'next-auth/react';
 import { useMutation } from '@tanstack/react-query';
 import { ChevronLeft, Trash2, AlertCircle } from 'lucide-react';
 import { evictAuthBoundCaches } from '@/lib/pwa/authCacheEviction';
 
 export function DangerShortcut() {
+    const { data: session } = useSession();
+    const userId = session?.user?.id;
+    return userId ? <AccountDeletion key={userId} userId={userId} /> : null;
+}
+
+function AccountDeletion({ userId }: { userId: string }) {
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
     const [message, setMessage] = useState('');
 
     const deleteMutation = useMutation({
         mutationFn: async () => {
-            const res = await fetch('/api/user/delete', { method: 'DELETE' });
+            const res = await fetch('/api/user/delete', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ confirm: 'DELETE_MY_ACCOUNT', expectedUserId: userId }),
+            });
+            if (res.status === 409) throw new Error('Account changed. Reload this page before deleting.');
             if (!res.ok) throw new Error('Failed to delete account');
             return res.json();
         },
@@ -23,8 +34,8 @@ export function DangerShortcut() {
             await evictAuthBoundCaches();
             await signOut({ callbackUrl: '/' });
         },
-        onError: () => {
-            setMessage('Error deleting account.');
+        onError: (error) => {
+            setMessage(error.message);
             setIsDeleting(false);
         },
     });
@@ -46,7 +57,7 @@ export function DangerShortcut() {
                         Are you sure? This will permanently delete your account, activities, and goals.
                     </p>
                     <div className="flex gap-3">
-                        <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-background-tertiary text-foreground text-xs rounded-md hover:bg-surface-hover">Cancel</button>
+                        <button disabled={isDeleting} onClick={() => setShowDeleteConfirm(false)} className="flex-1 py-2 bg-background-tertiary text-foreground text-xs rounded-md hover:bg-surface-hover">Cancel</button>
                         <button
                             onClick={() => { setIsDeleting(true); deleteMutation.mutate(); }}
                             disabled={isDeleting}
@@ -58,7 +69,7 @@ export function DangerShortcut() {
                     </div>
                 </div>
             )}
-            {message && <p className="text-xs text-negative mt-2">{message}</p>}
+            {message && <p role="alert" className="text-xs text-negative mt-2">{message}</p>}
         </div>
     );
 }

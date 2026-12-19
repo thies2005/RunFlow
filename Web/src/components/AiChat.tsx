@@ -74,7 +74,7 @@ interface ChatMessage {
     thinking?: string;
     toolStatuses?: ToolStatusItem[];
     cards?: CoachVisualCardData[];
-    metadata?: { cards?: CoachVisualCardData[] } | null;
+    metadata?: { cards?: CoachVisualCardData[]; confirmedWidgets?: string[] } | null;
 }
 
 const getLocalDateString = (): string => {
@@ -122,15 +122,6 @@ const parseMealLoggedData = (content: string): { mealName: string; calories: num
             }
         }
 
-        // Fallback: JSON code fence that explicitly contains a "MEAL_LOGGED" key
-        const jsonMatch = content.match(/```json\n([\s\S]*?)\n```/);
-        if (jsonMatch && jsonMatch[1]) {
-            const data = JSON.parse(jsonMatch[1]);
-            const mealName = data.mealName || data.name;
-            if (data.MEAL_LOGGED && mealName && typeof data.calories === 'number') {
-                return { mealName, calories: data.calories, protein: data.protein ?? 0, carbs: data.carbs ?? 0, fats: data.fats ?? data.fat ?? 0, items: data.items };
-            }
-        }
     } catch {
         // Stream might be incomplete, return null and wait for more data
         return null;
@@ -423,7 +414,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         if (e) e.preventDefault();
 
         const userMessage = (overrideText || input).trim();
-        if (!userMessage || isStreaming) return;
+        if (!userMessage || isStreaming || abortControllerRef.current) return;
 
         const workoutsToSend = attachedWorkouts;
         isNearBottomRef.current = true;
@@ -500,6 +491,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                 throw new Error(message);
             }
 
+            if (controller.signal.aborted) return;
             setMessages((prev) => [...prev, { role: 'assistant', content: '' }]);
 
             const reader = response.body?.getReader();
@@ -566,6 +558,15 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                             return updated;
                         });
                     }
+                    if (Array.isArray(json.confirmedWidgets)) {
+                        setMessages((prev) => {
+                            const last = prev[prev.length - 1];
+                            if (last?.role !== 'assistant') return prev;
+                            return [...prev.slice(0, -1), {
+                                ...last, metadata: { ...last.metadata, confirmedWidgets: json.confirmedWidgets },
+                            }];
+                        });
+                    }
                     if (json.card) {
                         const card = json.card as CoachVisualCardData;
                         setMessages((prev) => {
@@ -614,6 +615,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
             while (true) {
                 const { done, value } = await reader.read();
+                if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
                 if (done) {
                     buffer += decoder.decode();
                     if (buffer.trim()) {
@@ -636,13 +638,13 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             setMessages(markToolsStopped);
 
             if (!receivedDone) {
-                console.warn('AI Chat: Stream ended without [DONE] signal');
-                // We don't necessarily throw here as some proxies might strip the last line
+                setError('The response was interrupted. Check your history and any logged items before retrying.');
             }
             if (resolvedSessionId) {
                 queryClient.invalidateQueries({ queryKey: ['chat-history', activityId, resolvedSessionId] });
             }
         } catch (err) {
+            if (abortControllerRef.current !== controller) return;
             if ((err as Error).name === 'AbortError') {
                 setMessages(markToolsStopped);
                 return;
@@ -650,8 +652,8 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
             setError(formatAiErrorMessage((err as Error)?.message, 'Failed to send message'));
             setMessages(markToolsStopped);
         } finally {
-            setIsStreaming(false);
             if (abortControllerRef.current === controller) {
+                setIsStreaming(false);
                 abortControllerRef.current = null;
             }
         }
@@ -855,8 +857,8 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                                                         <span>Thinking...</span>
                                                     </div>
                                                 ) : (() => {
-                                                    const mealData = parseMealLoggedData(cleanedContent);
-                                                    const waterData = parseWaterLoggedData(cleanedContent);
+                                                    // A marker in prose alone cannot prove a diary write succeeded.
+                                                    const confirmed = msg.role === 'assistant' ? msg.metadata?.confirmedWidgets ?? [] : [];
                                                     const displayContent = stripWidgetComments(cleanedContent);
                                                     const msgCards = msg.cards?.length ? msg.cards : (msg.metadata?.cards ?? []);
                                                     const runningTools = (msg.toolStatuses || []).filter((t) => t.status === 'running');
@@ -913,20 +915,8 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                                                                         ul: ({ node: _node, ...props }) => <ul className="list-disc ml-5 mb-3 space-y-1" {...props} />,
                                                                         ol: ({ node: _node, ...props }) => <ol className="list-decimal ml-5 mb-3 space-y-1" {...props} />,
                                                                         li: ({ node: _node, ...props }) => <li className="pl-1" {...props} />,
-                                                                        code: ({ node: _node, inline, className, children, ...props }: React.HTMLAttributes<HTMLElement> & { node?: unknown; inline?: boolean }) => {
-                                                                            const _match = /language-(\w+)/.exec(className || '');
-                                                                            return !inline ? (
-                                                                                <pre className="bg-background-tertiary p-3 rounded-md my-3 overflow-x-auto border border-line font-mono">
-                                                                                    <code className={className} {...props}>
-                                                                                        {children}
-                                                                                    </code>
-                                                                                </pre>
-                                                                            ) : (
-                                                                                <code className="bg-background-tertiary rounded-sm px-1.5 py-0.5 font-mono text-xs" {...props}>
-                                                                                    {children}
-                                                                                </code>
-                                                                            );
-                                                                        },
+                                                                        pre: ({ node: _node, ...props }) => <pre className="bg-background-tertiary p-3 rounded-md my-3 overflow-x-auto border border-line font-mono" {...props} />,
+                                                                        code: ({ node: _node, ...props }) => <code className="bg-background-tertiary rounded-sm px-1.5 py-0.5 font-mono text-xs" {...props} />,
                                                                         table: ({ node: _node, ...props }) => <div className="overflow-x-auto my-4"><table className="min-w-full divide-y divide-line border border-line rounded-md" {...props} /></div>,
                                                                         thead: ({ node: _node, ...props }) => <thead className="bg-background-tertiary" {...props} />,
                                                                         th: ({ node: _node, ...props }) => <th className="px-3 py-2 text-left text-xs font-semibold text-foreground-muted" {...props} />,
@@ -938,8 +928,12 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                                                                     {DOMPurify.sanitize(displayContent)}
                                                                 </ReactMarkdown>
                                                             )}
-                                                            {mealData && <MacroLoggedWidget {...mealData} onEditMacros={() => router.push('/health')} />}
-                                                            {waterData && <WaterLoggedWidget {...waterData} />}
+                                                            {confirmed.map((marker, index) => {
+                                                                const meal = parseMealLoggedData(marker);
+                                                                if (meal) return <MacroLoggedWidget key={index} {...meal} onEditMacros={() => router.push('/health')} />;
+                                                                const water = parseWaterLoggedData(marker);
+                                                                return water && <WaterLoggedWidget key={index} {...water} />;
+                                                            })}
                                                         </>
                                                     );
                                                 })()}

@@ -1,25 +1,13 @@
-/**
- * Client-side eviction of auth-bound service-worker runtime caches.
- *
- * The PWA service worker (generated from the runtimeCaching entries in
- * next.config.mjs) persists same-origin GET /api/** responses in the Cache
- * Storage bucket named 'apis' (NetworkFirst with an offline fallback). Those
- * responses are cookie-authenticated per-user data keyed by URL only, so the
- * bucket must never survive a sign-out or account switch: without eviction,
- * user A's dashboard/activities/plan payloads can be replayed into user B's
- * session through the offline fallback path.
- *
- * Call this from every signOut() call site (logout AND account switches)
- * BEFORE the sign-out navigation begins.
- */
+// Evict personal data cached by older workers before navigating on sign-out.
+// The current worker uses network-only routes for private APIs and documents.
 
 /**
  * Cache Storage buckets that can hold personalized (auth-bound) content.
  * Must stay in sync with the runtimeCaching cacheName entries in
- * next.config.mjs (only 'apis' is auth-bound today; static asset caches are
- * account-independent).
+ * next.config.mjs and public/sw-auth-guard.js. Static asset caches are
+ * account-independent.
  */
-export const AUTH_BOUND_RUNTIME_CACHES = ['apis', 'pages', 'next-data'];
+export const AUTH_BOUND_RUNTIME_CACHES = ['apis', 'pages', 'next-data', 'start-url'];
 
 /** Message type understood by the sw-auth-guard.js service-worker script. */
 export const EVICT_AUTH_CACHES_MESSAGE = 'RUNFLOW_EVICT_AUTH_CACHES';

@@ -192,6 +192,7 @@ describe('POST /api/auth/reset-password', () => {
 
         expect(response.status).toBe(400);
         expect(data).toHaveProperty('error');
+        expect(verifyAuthCode).not.toHaveBeenCalled();
     });
 
     it('should enforce rate limiting', async () => {

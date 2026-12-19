@@ -83,6 +83,24 @@ function finiteNonNegative(val: unknown, max: number): number {
     return Math.min(n, max);
 }
 
+function mealArguments(args: Record<string, unknown>, clientLocalDate?: string) {
+    const mealName = clampString(typeof args.name === 'string' ? args.name : 'Logged Meal', 120) || 'Logged Meal';
+    const calories = finiteNonNegative(args.calories, 10000);
+    const protein = finiteNonNegative(args.protein, 1000);
+    const carbs = finiteNonNegative(args.carbs, 1000);
+    const fats = finiteNonNegative(args.fats, 1000);
+    const rawMealType = typeof args.mealType === 'string' ? args.mealType.trim().toUpperCase() : 'SNACK';
+    const mealType = VALID_MEAL_TYPES.has(rawMealType) ? rawMealType : 'SNACK';
+    const dateStr = getEffectiveDateString(args.date, clientLocalDate);
+    return { mealName, calories, protein, carbs, fats, mealType, dateStr };
+}
+
+export function diaryWriteKey(name: 'log_meal' | 'log_water', args: Record<string, unknown>, clientLocalDate?: string) {
+    return name + JSON.stringify(name === 'log_meal'
+        ? mealArguments(args, clientLocalDate)
+        : [getEffectiveDateString(args.date, clientLocalDate), Math.min(Math.round(Number(args.amountMl)), 10000)]);
+}
+
 function safeWidgetJson(payload: Record<string, unknown>): string {
     return JSON.stringify(payload).replace(/-->/g, '--\\u003e');
 }
@@ -1222,14 +1240,7 @@ export async function executeCoachTool(
             if (await healthDataConsentWithdrawn(userId)) {
                 return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
-            const mealName = clampString(typeof args.name === 'string' ? args.name : 'Logged Meal', 120) || 'Logged Meal';
-            const calories = finiteNonNegative(args.calories, 10000);
-            const protein = finiteNonNegative(args.protein, 1000);
-            const carbs = finiteNonNegative(args.carbs, 1000);
-            const fats = finiteNonNegative(args.fats, 1000);
-            const rawMealType = typeof args.mealType === 'string' ? args.mealType.trim().toUpperCase() : 'SNACK';
-            const mealType = VALID_MEAL_TYPES.has(rawMealType) ? rawMealType : 'SNACK';
-            const dateStr = getEffectiveDateString(args.date, clientLocalDate);
+            const { mealName, calories, protein, carbs, fats, mealType, dateStr } = mealArguments(args, clientLocalDate);
 
             const savedMeal = await prisma.$transaction(async (tx) => {
                 await lockHealthDataUser(tx, userId);
@@ -1289,7 +1300,7 @@ export async function executeCoachTool(
             const dateStr = getEffectiveDateString(args.date, clientLocalDate);
             const dateObj = new Date(`${dateStr}T00:00:00.000Z`);
 
-            const newTotal = await prisma.$transaction(async (tx) => {
+            const receipt = await prisma.$transaction(async (tx) => {
                 await lockHealthDataUser(tx, userId);
                 if (await healthDataConsentWithdrawn(userId, tx)) {
                     return null;
@@ -1298,23 +1309,29 @@ export async function executeCoachTool(
                     where: { userId_date: { userId, date: dateObj } },
                     select: { waterIntake: true },
                 });
-                const nextWater = Math.min(8000, Math.max(0, (existing?.waterIntake ?? 0) + amountMl));
+                const previous = existing?.waterIntake ?? 0;
+                if (previous >= 8000 || amountMl < 1) return { added: 0, total: previous };
+                const nextWater = Math.min(8000, previous + amountMl);
                 const updated = await tx.dailyHealthLog.upsert({
                     where: { userId_date: { userId, date: dateObj } },
                     create: { userId, date: dateObj, waterIntake: nextWater },
                     update: { waterIntake: nextWater },
                 });
-                return updated?.waterIntake ?? nextWater;
+                const total = updated?.waterIntake ?? nextWater;
+                return { added: total - previous, total };
             });
 
-            if (newTotal === null) {
+            if (receipt === null) {
                 return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
 
+            if (!receipt.added) {
+                return { result: { error: 'Water unchanged. Log at least 1 mL and stay within the 8,000 mL daily limit.' } };
+            }
             // WaterLoggedWidget expects `amount` in liters
-            const widgetPayload = { amount: Math.round((amountMl / 1000) * 1000) / 1000, total: newTotal };
+            const widgetPayload = { amount: receipt.added / 1000, total: receipt.total };
             return {
-                result: { logged: true, date: dateStr, amountMl, totalMl: newTotal },
+                result: { logged: true, date: dateStr, amountMl: receipt.added, totalMl: receipt.total, ...(receipt.added < amountMl && { limitMl: 8000 }) },
                 widgetMarker: `<!-- WATER_LOGGED_WIDGET: ${safeWidgetJson(widgetPayload)} -->`,
             };
         }

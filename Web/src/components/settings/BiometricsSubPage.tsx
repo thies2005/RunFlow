@@ -189,7 +189,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
             </fieldset>
 
             <div className="space-y-3 pt-2 border-t border-line">
-                <h4 className="text-xs text-accent-orange font-semibold">Marathon Shape</h4>
+                <h4 className="text-xs text-accent-orange-text font-semibold">Marathon Shape</h4>
                 <div className="flex items-center justify-between p-3 rounded-md bg-surface border border-line">
                     <div>
                         <p className="text-sm text-foreground">Include Cross-Training</p>
@@ -208,7 +208,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
             </div>
 
             <div className="space-y-3 pt-2 border-t border-line">
-                <h4 className="text-xs text-accent-orange font-semibold">Running Fitness · Race Predictions</h4>
+                <h4 className="text-xs text-accent-orange-text font-semibold">Running Fitness · Race Predictions</h4>
 
                 <div className="p-3 rounded-md bg-surface border border-line space-y-2">
                     <div className="flex items-center justify-between">
@@ -244,7 +244,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                             type="button"
                             onClick={() => vdotCorrectionMutation.mutate({ manualEffectiveVo2maxFactor: effectiveVo2maxCorrectionFactor })}
                             disabled={vdotCorrectionMutation.isPending}
-                            className="px-3 py-1.5 rounded-md bg-accent-blue text-white text-xs font-medium disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-md bg-[var(--primary-button-bg)] text-[var(--primary-button-fg)] text-xs font-medium disabled:opacity-50"
                         >
                             {vdotCorrectionMutation.isPending ? 'Saving...' : 'Save Factor'}
                         </button>
@@ -285,7 +285,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                             type="button"
                             onClick={() => vdotCorrectionMutation.mutate({ manualFactor: vdotCorrectionFactor, correctionFactor: vdotCorrectionFactor })}
                             disabled={vdotCorrectionMutation.isPending}
-                            className="px-3 py-1.5 rounded-md bg-accent-blue text-white text-xs font-medium disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-md bg-[var(--primary-button-bg)] text-[var(--primary-button-fg)] text-xs font-medium disabled:opacity-50"
                         >
                             {vdotCorrectionMutation.isPending ? 'Saving...' : 'Save Factor'}
                         </button>
@@ -294,7 +294,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
             </div>
 
             <div className="space-y-3 pt-2 border-t border-line">
-                <h4 className="text-xs text-accent-orange font-semibold">Display</h4>
+                <h4 className="text-xs text-accent-orange-text font-semibold">Display</h4>
                 <div className="flex items-center justify-between p-3 rounded-md bg-surface border border-line">
                     <div>
                         <p className="text-sm text-foreground">Use Imperial Units</p>
@@ -326,6 +326,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                     </div>
                     <button
                         type="button"
+                        role="switch" aria-label="Enable health features" aria-checked={healthTrackingEnabled}
                         onClick={() => healthToggleMutation.mutate(!healthTrackingEnabled)}
                         disabled={healthToggleMutation.isPending}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${healthTrackingEnabled ? 'bg-positive' : 'bg-line-strong'} ${healthToggleMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''}`}

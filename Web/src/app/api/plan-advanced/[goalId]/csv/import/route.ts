@@ -73,10 +73,13 @@ export async function POST(req: Request, ctx: RouteContext) {
             if (!formData) {
                 return NextResponse.json({ error: `CSV file exceeds the ${MAX_CSV_BYTES / (1024 * 1024)}MB limit` }, { status: 413 });
             }
-            const file = formData.get('file') as File | null;
-            const formatHint = formData.get('formatHint') as string | null;
+            const file = formData.get('file');
+            const formatHint = formData.get('formatHint');
 
-            if (!file) {
+            if (formatHint !== null && typeof formatHint !== 'string') {
+                return NextResponse.json({ error: 'Invalid formatHint' }, { status: 400 });
+            }
+            if (!file || typeof file === 'string') {
                 return NextResponse.json({ error: 'file is required' }, { status: 400 });
             }
 
@@ -139,10 +142,10 @@ export async function POST(req: Request, ctx: RouteContext) {
             });
         }
 
-        const body = await req.json();
-        const { previewId, confirm } = body;
+        const body = await req.json().catch(() => null);
+        const { previewId, confirm } = body ?? {};
 
-        if (confirm && previewId) {
+        if (confirm === true && typeof previewId === 'string' && previewId) {
             const consumed = consumePreview<PreviewData>(
                 previewId,
                 (data) => data.goalId === goalId && data.userId === session.user.id

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { DAY_MS } from '@/lib/constants';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { calculateMarathonShape, calculateWeightedEffectiveVO2max, type ActivityForShape } from '@/lib/metrics/runalyze';
@@ -16,19 +17,10 @@ export async function GET(request: Request) {
 
         const userId = session.user.id;
 
-        // Fetch user settings and calibration factor
-        const [user, activeGoal] = await Promise.all([
-            prisma.user.findUnique({
-                where: { id: userId },
-                select: { hrMax: true, includeCrossTraining: true, effectiveVo2maxCorrectionFactor: true }
-            }),
-            prisma.goal.findFirst({
-                where: { userId, isActive: true },
-                select: { marathonShapeFactor: true }
-            })
-        ]);
-
-        const calibrationFactor = activeGoal?.marathonShapeFactor || 1.0;
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { hrMax: true, includeCrossTraining: true, effectiveVo2maxCorrectionFactor: true }
+        });
         const maxHR = user?.hrMax || 185;
         const includeCrossTraining = user?.includeCrossTraining ?? false;
         const effectiveVo2maxCorrectionFactor = user?.effectiveVo2maxCorrectionFactor ?? 1.0;
@@ -52,16 +44,16 @@ export async function GET(request: Request) {
         // cache writer. The legacy inline incremental writer that used to live here wrote
         // bike-blind rows (ctlBike/atlBike/tsbBike/bikeTss = 0) that won the insert race
         // and poisoned the multi-sport PMC series.
-        const sixMonthsAgo = new Date();
-        sixMonthsAgo.setDate(sixMonthsAgo.getDate() - 180);
-        const minDate = cutoff < sixMonthsAgo ? cutoff : sixMonthsAgo;
+        // The oldest weekly point also needs a full 26 weeks of history.
+        const trendStart = new Date(now.getTime() - (11 * 7 + 182) * DAY_MS);
+        const minDate = cutoff < trendStart ? cutoff : trendStart;
 
         const [, allActivities] = await Promise.all([
             ensureFitnessCacheUpToDate(userId),
             prisma.activity.findMany({
                 where: {
                     userId,
-                    startDate: { gte: minDate }
+                    startDate: { gte: minDate, lte: now }
                 },
                 select: {
                     startDate: true,
@@ -79,10 +71,12 @@ export async function GET(request: Request) {
                     averageHr: true,
                     hasHeartrate: true,
                 },
-                orderBy: { startDate: 'asc' },
+                orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
                 take: 2000,
             }),
         ]);
+
+        allActivities.reverse(); // Ascending for the sliding windows below.
 
         // --- 2. Fetch Fitness Trends from Cache (now updated) ---
         const cachedFitness = await prisma.dailyFitness.findMany({
@@ -139,9 +133,9 @@ export async function GET(request: Request) {
             const date = new Date(a.startDate);
             // Week grouping
             const weekDate = new Date(date);
-            const day = weekDate.getDay();
+            const day = weekDate.getUTCDay();
             const diff = day === 0 ? -6 : 1 - day;
-            weekDate.setDate(weekDate.getDate() + diff);
+            weekDate.setUTCDate(weekDate.getUTCDate() + diff);
             const weekKey = weekDate.toISOString().split('T')[0];
 
             // Summaries (Runs only for consistency)
@@ -167,14 +161,14 @@ export async function GET(request: Request) {
         const weeklyVolume = Object.entries(weeklyVolumeMap)
             .sort((a, b) => a[0].localeCompare(b[0]))
             .map(([date, km]) => ({
-                date: new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+                date: new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
                 km: Math.round(km)
             }));
 
         const zoneTrend = Object.entries(weeklyZonesMap)
             .sort((a, b) => a[0].localeCompare(b[0]))
             .map(([date, zones]) => ({
-                date: new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+                date: new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
                 Z1: Math.round(zones.z1),
                 Z2: Math.round(zones.z2),
                 Z3: Math.round(zones.z3),
@@ -187,8 +181,8 @@ export async function GET(request: Request) {
         const vdotTrend = viewActivities
             .filter(a => a.estimatedVdot && a.estimatedVdot > 0)
             .map(a => ({
-                date: new Date(a.startDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-                vdot: Math.round(a.estimatedVdot! * calibrationFactor * 10) / 10,
+                date: new Date(a.startDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+                vdot: Math.round(a.estimatedVdot! * effectiveVo2maxCorrectionFactor * 10) / 10,
             }));
 
         const averagePace = totalDistance > 0 ? (totalMovingTime / totalDistance) * 1000 : 0; // sec/km
@@ -196,7 +190,7 @@ export async function GET(request: Request) {
         // --- C. Calculate Marathon Shape & VO2max Trends ---
 
         // Filter for Shape
-        const allActivitiesForShape = allActivities.filter(a => new Date(a.startDate) >= sixMonthsAgo);
+        const allActivitiesForShape = allActivities.filter(a => new Date(a.startDate) >= trendStart);
 
         // Map to ActivityForShape type
         const runActivitiesForShape: ActivityForShape[] = allActivitiesForShape
@@ -230,7 +224,7 @@ export async function GET(request: Request) {
         // Calculate weekly shape trend (last 12 weeks)
         const shapeTrend: { week: string; shape: number }[] = [];
         const vo2Trend: { week: string; vo2: number }[] = [];
-        const now2 = new Date();
+
 
         let runStartIdx = 0;
         let runEndIdx = 0;
@@ -238,7 +232,7 @@ export async function GET(request: Request) {
         let crossEndIdx = 0;
 
         for (let i = 11; i >= 0; i--) {
-            const weekEnd = new Date(now2.getTime() - i * 7 * 24 * 60 * 60 * 1000);
+            const weekEnd = new Date(now.getTime() - i * 7 * 24 * 60 * 60 * 1000);
             const weekStart = new Date(weekEnd.getTime() - 182 * 24 * 60 * 60 * 1000); // 6 month lookback for each point
 
             // Optimized sliding window for runs
@@ -264,14 +258,16 @@ export async function GET(request: Request) {
 
             // Calculate raw VO2 and apply the effective VO2max correction factor
             // (matching stats API: aerobicVo2max = rawVO2max * effectiveVo2maxCorrectionFactor)
-            const rawVO2 = calculateWeightedEffectiveVO2max(weekRuns, maxHR);
+            const rawVO2 = calculateWeightedEffectiveVO2max(weekRuns, maxHR, 1, weekEnd);
             const effectiveVO2 = rawVO2 ? rawVO2 * effectiveVo2maxCorrectionFactor : 0;
 
             // Respect user's cross-training preference
             const tempShape = calculateMarathonShape(
                 weekRuns,
                 effectiveVO2 || 40, // fallback VO2 for calculation
-                includeCrossTraining ? weekCrossTraining : undefined
+                includeCrossTraining ? weekCrossTraining : undefined,
+                undefined,
+                weekEnd,
             );
 
             const weekLabel = weekEnd.toISOString().split('T')[0];

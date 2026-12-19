@@ -101,11 +101,18 @@ export async function PUT(request: NextRequest) {
         for (const key of allowedStrings) {
             if (typeof body[key] === 'string') {
                 // Validate time format HH:MM
-                if (key !== 'timezone' && !/^\d{2}:\d{2}$/.test(body[key])) {
+                if (key !== 'timezone' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(body[key])) {
                     return NextResponse.json(
                         { error: `Invalid time format for ${key}: must be HH:MM` },
                         { status: 400 }
                     );
+                }
+                if (key === 'timezone') {
+                    try {
+                        new Intl.DateTimeFormat('en-US', { timeZone: body[key] });
+                    } catch {
+                        return NextResponse.json({ error: 'Invalid timezone' }, { status: 400 });
+                    }
                 }
                 data[key] = body[key];
             }

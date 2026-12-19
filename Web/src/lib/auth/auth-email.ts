@@ -5,9 +5,10 @@
  */
 
 import bcrypt from 'bcryptjs';
+import { PASSWORD_POLICY } from '@/lib/constants';
 
 const SALT_ROUNDS = 12;
-const MIN_PASSWORD_LENGTH = 12;
+const MIN_PASSWORD_LENGTH = PASSWORD_POLICY.MIN_LENGTH;
 
 /**
  * Hash a password using bcrypt

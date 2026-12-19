@@ -48,12 +48,13 @@ export const DISTANCES: Record<RaceDistance, number> = {
  */
 export function calculateVdot(input: RaceInput): number {
     // Avoid division by zero or invalid time
-    if (input.timeSeconds <= 0) return 0;
+    if (!Number.isFinite(input.timeSeconds) || input.timeSeconds <= 0) return 0;
 
     const distanceMeters = typeof input.distance === 'number'
         ? input.distance
         : DISTANCES[input.distance];
 
+    if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return 0;
     const timeMinutes = input.timeSeconds / 60;
 
     // Velocity in meters per minute
@@ -73,7 +74,7 @@ export function calculateVdot(input: RaceInput): number {
     const vdot = vo2 / percentVO2max;
 
     // Clamp to 0.0 to avoid negative values for very slow efforts
-    return Math.max(0, Math.round(vdot * 10) / 10);
+    return Number.isFinite(vdot * 10) ? Math.max(0, Math.round(vdot * 10) / 10) : 0;
 }
 
 /**

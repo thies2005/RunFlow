@@ -1,3 +1,4 @@
+import { openFoodFactsNutrition } from '@/lib/data/openFoodFacts';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { auth } from '@/auth';
@@ -92,21 +93,7 @@ export async function GET(request: Request) {
             name: p.product_name || 'Unknown Food',
             brand: p.brands ? p.brands.split(',')[0] : null,
             barcode: barcode,
-            servingSize: p.serving_size || '100g',
-            // Default to 100g values if per-serving values aren't cleanly available
-            calories: parseFloat(String(nutriments['energy-kcal_100g'] || nutriments['energy-kcal_value'] || nutriments['energy_100g'] || 0)),
-            protein: parseFloat(String(nutriments.proteins_100g || nutriments.proteins_value || 0)),
-            carbs: parseFloat(String(nutriments.carbohydrates_100g || nutriments.carbohydrates_value || 0)),
-            fats: parseFloat(String(nutriments.fat_100g || nutriments.fat_value || 0)),
-            // Micronutrients
-            fiber: parseFloat(String(nutriments.fiber_100g || nutriments.fiber_value || 0)),
-            sugar: parseFloat(String(nutriments.sugars_100g || nutriments.sugars_value || 0)),
-            saturatedFat: parseFloat(String(nutriments['saturated-fat_100g'] || nutriments['saturated-fat_value'] || 0)),
-            sodium: parseFloat(String(nutriments.sodium_100g || nutriments.sodium_value || 0)),
-            potassium: parseFloat(String(nutriments.potassium_100g || nutriments.potassium_value || 0)),
-            cholesterol: parseFloat(String(nutriments.cholesterol_100g || nutriments.cholesterol_value || 0)),
-            calcium: parseFloat(String(nutriments.calcium_100g || nutriments.calcium_value || 0)),
-            iron: parseFloat(String(nutriments.iron_100g || nutriments.iron_value || 0)),
+            ...openFoodFactsNutrition(nutriments),
         };
 
         return NextResponse.json(standardData);

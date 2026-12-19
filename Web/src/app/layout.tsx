@@ -5,7 +5,6 @@ import { Providers } from './providers';
 import { auth } from '@/auth';
 import AdaptiveLayout from './adaptive-layout';
 import ConsentBanners from '@/components/layout/ConsentBanners';
-import { PendingConsentHandler } from '@/components/PendingConsentHandler';
 
 const archivo = Archivo({
     subsets: ['latin'],
@@ -75,7 +74,6 @@ export default async function RootLayout({
                     <main id="main-content" role="main">
                         <AdaptiveLayout>{children}</AdaptiveLayout>
                     </main>
-                    <PendingConsentHandler />
                     <ConsentBanners />
                 </Providers>
             </body>

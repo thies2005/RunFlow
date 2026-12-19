@@ -1,5 +1,7 @@
+import { generateMyWhooshZwoXml } from '../zwoExporter';
 import { workoutToZwo } from '../zwo-export';
-import type { StructuredWorkoutV2, StepNode } from '../structured';
+import { parseZwoXmlToStructuredV2 } from '@/lib/mywhoosh/parser';
+import { flattenStructuredWorkout, type StructuredWorkoutV2, type StepNode } from '../structured';
 
 /**
  * Helper: parse the ZWO string and assert it is well-formed XML (jsdom ships a
@@ -196,15 +198,18 @@ describe('workoutToZwo — canonical v2', () => {
 
         const intervals = doc.querySelector('workout IntervalsT');
         expect(intervals).not.toBeNull();
-        expect(intervals?.getAttribute('Repeat')).toBe('4');
+        expect(flattenStructuredWorkout(parseZwoXmlToStructuredV2(xml)).map(step => step.duration)).toEqual(
+            flattenStructuredWorkout({ version: 2, source: 'engine', steps }).map(step => step.duration)
+        );
+        expect(intervals?.getAttribute('Repeat')).toBe('3');
         expect(intervals?.getAttribute('OnDuration')).toBe('300');
         expect(intervals?.getAttribute('OnPower')).toBe('0.98');
         expect(intervals?.getAttribute('OffDuration')).toBe('180');
         expect(intervals?.getAttribute('OffPower')).toBe('0.65');
 
-        // warmup + intervals + cooldown, nothing flattened out
+        // The last effort has no trailing set rest.
         expect(Array.from(doc.querySelectorAll('workout > *')).map(el => el.tagName)).toEqual([
-            'Warmup', 'IntervalsT', 'Cooldown',
+            'Warmup', 'IntervalsT', 'SteadyState', 'Cooldown',
         ]);
     });
 
@@ -295,4 +300,20 @@ describe('workoutToZwo — canonical v2', () => {
             parseFloat(steadyStates[1].getAttribute('Power') || '0'),
         );
     });
+});
+
+it('keeps explicit off-power and final recovery in a local catalog interval pair', () => {
+    const xml = generateMyWhooshZwoXml({
+        name: 'Local bike', description: '', targetDurationSeconds: 180, workoutType: 'RIDE_INTERVALS',
+        matchedWorkout: {
+            id: 'fixture', name: 'Local bike', durationSeconds: 180, category: 'test', intensityFactor: 0.8,
+            tss: 3, zoneSeconds: {}, stepsSummary: '', mywhooshWebLibraryUrl: '',
+            steps: [{ type: 'interval', durationSeconds: 60, repeatCount: 2, powerLowPct: 1, powerHighPct: 1,
+                offDurationSeconds: 30, offPowerPct: 0.55 }],
+        },
+    });
+    expect(parseXml(xml).querySelector('sportType')?.textContent).toBe('bike');
+    const steps = flattenStructuredWorkout(parseZwoXmlToStructuredV2(xml));
+    expect(steps.map(step => step.duration)).toEqual([60, 30, 60, 30].map(seconds => ({ type: 'time', seconds })));
+    expect(steps.map(step => step.target)).toEqual([100, 55, 100, 55].map(ftpPercent => ({ type: 'power', ftpPercent })));
 });

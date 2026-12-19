@@ -7,7 +7,7 @@ export default function OfflinePage() {
             <p className="text-foreground-muted mb-8">
                 It looks like you lost your internet connection.
                 <br />
-                You can still view pages you have visited previously.
+                Reconnect to load your training data.
             </p>
             <button
                 onClick={() => window.location.reload()}

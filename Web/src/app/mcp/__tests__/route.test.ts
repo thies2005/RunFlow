@@ -842,6 +842,16 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
                     annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
                 }),
                 expect.objectContaining({
+                    name: 'swap_workouts',
+                    annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false },
+                }),
+                ...['import_plan_workouts_batch', 'restore_plan_snapshot', 'save_weekly_coaching_summary'].map(name =>
+                    expect.objectContaining({
+                        name,
+                        annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: true },
+                    }),
+                ),
+                expect.objectContaining({
                     name: 'preview_plan_change',
                     annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
                 }),

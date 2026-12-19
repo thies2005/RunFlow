@@ -215,19 +215,14 @@ function LoginForm() {
                             <div className="flex justify-center">
                                 <ConnectWithStravaButton
                                     onClick={() => {
-                                        // Store pending consent in localStorage before OAuth redirect
-                                        localStorage.setItem('pendingConsent', JSON.stringify({
-                                            types: ['TERMS', 'PRIVACY', 'HEALTH_DATA', 'AGE_REQUIREMENT'],
-                                            action: 'GRANTED',
-                                            timestamp: new Date().toISOString(),
-                                        }));
+                                        // The authenticated policy dialog records grants for the resolved account.
                                         signIn('strava', { callbackUrl });
                                     }}
                                     disabled={!stravaTermsAccepted || !stravaHealthAccepted || !stravaAgeAccepted}
                                 />
                             </div>
                             <p className="text-sm text-foreground-muted">
-                                We&apos;ll sync your activities to provide personalized training insights
+                                After connecting, confirm any missing permissions for your account.
                             </p>
                         </div>
                     )}

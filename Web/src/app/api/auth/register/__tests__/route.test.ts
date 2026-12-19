@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 
+import { POLICY_VERSIONS } from '@/lib/policyVersion';
 import { GET, POST } from '../route';
 import { NextRequest } from 'next/server';
 
@@ -98,6 +99,22 @@ describe('POST /api/auth/register', () => {
         });
         expect(data).not.toHaveProperty('user');
     });
+
+    it.each([POLICY_VERSIONS, undefined, { ...POLICY_VERSIONS, TERMS: 'old' }])(
+        'records grants with the new account only for an explicitly accepted current set (%j)', async acceptedPolicies => {
+            await POST(new NextRequest('http://localhost/api/auth/register', {
+                method: 'POST',
+                headers: { 'x-forwarded-for': '127.0.0.1' },
+                body: JSON.stringify({ email: 'new@example.org', password: 'valid', acceptedPolicies }),
+            }));
+            const data = (prisma.user.create as jest.Mock).mock.calls[0][0].data;
+            if (acceptedPolicies !== POLICY_VERSIONS) {
+                expect(data.consents).toBeUndefined();
+                return;
+            }
+            expect(data.consents.create).toEqual(Object.entries(POLICY_VERSIONS).map(([consentType, policyVersion]) =>
+                expect.objectContaining({ consentType, policyVersion, action: 'GRANTED', ipAddress: '127.0.0.1' })));
+        });
 
     it('should require email', async () => {
         const mockRequest = new NextRequest('http://localhost:3000/api/auth/register', {

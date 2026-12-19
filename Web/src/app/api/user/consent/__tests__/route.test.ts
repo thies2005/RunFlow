@@ -149,6 +149,14 @@ function buildRequest(payload: unknown): Request {
 }
 
 describe('POST /api/user/consent HEALTH_DATA withdrawal cascade', () => {
+    it('does not apply a policy prompt from an earlier account after another tab signs in', async () => {
+        const response = await POST(buildRequest({
+            expectedUserId: 'earlier-user', consentType: 'HEALTH_DATA', action: 'GRANTED',
+        }));
+        expect(response.status).toBe(409);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     beforeEach(() => {
         jest.clearAllMocks();
         ENGINE.__reset();

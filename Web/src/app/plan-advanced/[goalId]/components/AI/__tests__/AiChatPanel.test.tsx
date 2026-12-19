@@ -237,3 +237,12 @@ it('preserves the draft and textarea while minimized', () => {
     expect(screen.getByPlaceholderText(/Ask or upload a calendar screenshot/)).toBe(input);
     expect(input).toHaveValue('Plan next week');
 });
+
+it('links to new plan setup without claiming to save or clear the current plan', () => {
+    render(<QueryClientProvider client={new QueryClient()}>
+        <AiChatPanel goalId="goal-1" isOpen onClose={() => {}} />
+    </QueryClientProvider>);
+    expect(screen.getByRole('link', { name: 'Start New Plan' })).toHaveAttribute('href', '/plan-generator');
+    expect(screen.queryByRole('button', { name: 'Save Plan' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+});

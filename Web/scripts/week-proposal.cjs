@@ -63,12 +63,32 @@ module.exports = async function proposal({ context, page, db, user, out }) {
     await page.reload({ waitUntil: 'networkidle' });
     const recovered = await undo(page).isVisible();
     console.log('After lost response and retry, Undo available on reload:', recovered);
+    // Keep the applied conversation in this tab's query cache while the other
+    // tab undoes it. A full page reload here would hide stale local card state.
+    await page.getByRole('button', { name: 'New chat', exact: true }).first().click();
+    await page.waitForURL(url => url.pathname === '/chat' && !url.search);
+    await undo(page).waitFor({ state: 'hidden' });
     const afterUndo = historyRefresh();
     await undo(peer).click();
     assert((await (await afterUndo).json()).messages.some(m => m.metadata?.cards?.[0]?.data?.undone));
     await peer.getByText(/Change undone/).waitFor();
     assert.deepEqual(await workout(), { ...original, revision: original.revision + 2 });
     assert((await receipts())[0].editMetadata.undoResult);
+    const refresh = Promise.withResolvers();
+    await page.route('**/api/ai/chat/history?*', async route => {
+        await refresh.promise;
+        await route.continue();
+    }, { times: 1 });
+    try {
+        await page.locator(`a[href="${path}"]`).first().click();
+        await undo(page).waitFor();
+    } finally {
+        refresh.resolve();
+    }
+    await page.getByText('Change undone.', { exact: true }).waitFor();
+    assert.equal(await undo(page).count(), 0);
+    assert.equal(await approve(page).count(), 0);
+    console.log('Reopened cached proposal reflects undo from another tab');
     const replay = await request.post(endpoint + 'apply', { data: {
         operations, expectedPlanRevision: data.basePlanRevision, proposalHash: data.proposalHash, idempotencyKey,
     } });

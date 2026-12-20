@@ -1,79 +1,22 @@
 'use client';
 
-import { useState } from 'react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
-import type { Activity } from '@/lib/types';
 
 interface ZoneDistributionSectionProps {
-    activities: Activity[];
+    zones: number[];
+    range: string;
     userData: any;
 }
 
-export default function ZoneDistributionSection({ activities, userData }: ZoneDistributionSectionProps) {
-    const [zonesTimeRange, setZonesTimeRange] = useState<'1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL'>('1Y');
-
-    const now = new Date();
-    const cutoff = new Date();
-    switch (zonesTimeRange) {
-        case '1Y': cutoff.setFullYear(now.getFullYear() - 1); break;
-        case '6M': cutoff.setMonth(now.getMonth() - 6); break;
-        case '3M': cutoff.setMonth(now.getMonth() - 3); break;
-        case '1M': cutoff.setMonth(now.getMonth() - 1); break;
-        case '1W': cutoff.setDate(now.getDate() - 7); break;
-        default: cutoff.setTime(0); // ALL
-    }
-
-    const filteredActivities = zonesTimeRange === 'ALL'
-        ? activities
-        : activities.filter(a => new Date(a.startDate) >= cutoff);
-
-    // Get HR zone thresholds from userData (needed for the averageHr fallback below)
+export default function ZoneDistributionSection({ zones, range, userData }: ZoneDistributionSectionProps) {
+    const [Z1 = 0, Z2 = 0, Z3 = 0, Z4 = 0, Z5 = 0, Z6 = 0, Z7 = 0] = zones;
+    const zoneTotals = { Z1, Z2, Z3, Z4, Z5, Z6, Z7 };
     const z1Max = userData?.hrZone1Max || 130;
     const z2Max = userData?.hrZone2Max || 148;
     const z3Max = userData?.hrZone3Max || 160;
     const z4Max = userData?.hrZone4Max || 170;
     const z5Max = userData?.hrZone5Max || 178;
     const z6Max = userData?.hrZone6Max || 187;
-
-    // Zone containing a given average HR (used when no per-zone stream data exists)
-    const zoneForHr = (hr: number): keyof typeof zoneTotals => {
-        if (hr < z1Max) return 'Z1';
-        if (hr < z2Max) return 'Z2';
-        if (hr < z3Max) return 'Z3';
-        if (hr < z4Max) return 'Z4';
-        if (hr < z5Max) return 'Z5';
-        if (hr <= z6Max) return 'Z6';
-        return 'Z7';
-    };
-
-    // Aggregate zone times; fall back to attributing the whole moving time to the
-    // averageHr zone for activities imported without second-by-second HR streams.
-    const zoneTotals = filteredActivities.reduce((acc, activity) => {
-        const zones = {
-            Z1: activity.hrZone1Time || 0,
-            Z2: activity.hrZone2Time || 0,
-            Z3: activity.hrZone3Time || 0,
-            Z4: activity.hrZone4Time || 0,
-            Z5: activity.hrZone5Time || 0,
-            Z6: activity.hrZone6Time || 0,
-            Z7: activity.hrZone7Time || 0,
-        };
-        const hasZoneData = Object.values(zones).some(v => v > 0);
-
-        if (!hasZoneData && activity.averageHr && activity.averageHr > 0 && activity.movingTime > 0) {
-            zones[zoneForHr(activity.averageHr)] += activity.movingTime;
-        }
-
-        return {
-            Z1: acc.Z1 + zones.Z1,
-            Z2: acc.Z2 + zones.Z2,
-            Z3: acc.Z3 + zones.Z3,
-            Z4: acc.Z4 + zones.Z4,
-            Z5: acc.Z5 + zones.Z5,
-            Z6: acc.Z6 + zones.Z6,
-            Z7: acc.Z7 + zones.Z7,
-        };
-    }, { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0, Z6: 0, Z7: 0 });
 
     const total = Object.values(zoneTotals).reduce((sum, v) => sum + v, 0);
 
@@ -109,8 +52,6 @@ export default function ZoneDistributionSection({ activities, userData }: ZoneDi
     const easyPct = total > 0 ? Math.round((easyTime / total) * 100) : 0;
     const hardPct = 100 - easyPct;
 
-    const zonesRanges: ('1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL')[] = ['1W', '1M', '3M', '6M', '1Y', 'ALL'];
-
     return (
         <div className="glass-card p-6">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
@@ -122,20 +63,7 @@ export default function ZoneDistributionSection({ activities, userData }: ZoneDi
                         </span>
                     )}
                 </div>
-                <div className="flex bg-background-secondary rounded-md p-1 border border-line">
-                    {zonesRanges.map(range => (
-                        <button
-                            key={range}
-                            onClick={() => setZonesTimeRange(range)}
-                            className={`px-2 py-1 text-xs font-medium rounded transition-colors ${zonesTimeRange === range
-                                ? 'bg-background-tertiary text-foreground'
-                                : 'text-foreground-muted hover:text-foreground'
-                                }`}
-                        >
-                            {range}
-                        </button>
-                    ))}
-                </div>
+                <span className="text-xs text-foreground-muted">Runs · {range} · Average HR estimated when zone times are unavailable</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="h-64 min-h-[256px] w-full relative">

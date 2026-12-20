@@ -53,9 +53,13 @@ export default function ManualActivityModal({ isOpen, onClose, onSaved }: Manual
             if (result.duplicate) toast.info('A matching activity already exists. No duplicate was added.');
             else toast.success('Activity saved');
             onSaved();
+            queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
+            queryClient.invalidateQueries({ queryKey: ['cycling-analytics'] });
+            queryClient.invalidateQueries({ queryKey: ['all-activities'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             queryClient.invalidateQueries({ queryKey: ['activities'] });
             queryClient.invalidateQueries({ queryKey: ['recent-activities'] });
+            queryClient.invalidateQueries({ queryKey: ['analytics-history'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             onClose();
             // Reset form

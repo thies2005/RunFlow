@@ -94,7 +94,7 @@ export default function ActivitiesPage() {
             if (!res.ok) throw new Error('Could not delete the selected activities. Please try again.');
             setSelectedIds(new Set());
             setIsDeleteConfirmOpen(false);
-            await Promise.all(['activities', 'dashboard', 'analytics-stats', 'plan', 'plans', 'plan-advanced'].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
+            await Promise.all(['activities', 'dashboard', 'dashboard-data', 'all-activities', 'analytics-history', 'cycling-analytics', 'analytics-stats', 'plan', 'plans', 'plan-advanced'].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
         } catch (error) {
             setDeleteError(error instanceof Error ? error.message : 'Could not delete the selected activities.');
             setIsDeleteConfirmOpen(false);

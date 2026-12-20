@@ -1,3 +1,4 @@
+import { Prisma } from '@/generated/prisma/client';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { prisma } from '@/lib/db';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
@@ -65,6 +66,11 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             return NextResponse.json(revisionRequired, { status: 428 });
         }
 
+        // Studio sends its whole form, including the revision at which it was opened.
+        // Partial legacy callers may omit it. Enrolled plans still require the contract above.
+        if (body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision < 0)) {
+            return NextResponse.json({ error: 'Invalid workout revision' }, { status: 400 });
+        }
         const allowedFields = [
             'scheduledDate', 'workoutType', 'description', 'displayDesc', 'phase', 'order', 'notes',
             'targetDistance', 'targetDuration', 'targetPace', 'targetPaceMinSecondsPerKm', 'targetPaceMaxSecondsPerKm',
@@ -197,7 +203,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
             await createSnapshot(goalId, 'Before workout update', 'update_workout', tx);
 
             const saved = await tx.workout.update({
-                where: { id: workoutId },
+                where: { id: workoutId, goalId, revision: body.revision ?? workout.revision },
                 data: updateData,
             });
             return { status: 200 as const, saved };
@@ -216,6 +222,10 @@ export async function PATCH(req: Request, ctx: RouteContext) {
 
         return NextResponse.json({ workout: updated, warnings });
     } catch (error) {
+        // The conditional update and its undo snapshot roll back together.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            return NextResponse.json({ error: 'Workout changed. Reload the plan to review it.' }, { status: 409 });
+        }
         console.error('Advanced plan workout update error:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

@@ -414,10 +414,10 @@ export default function WorkoutScheduleCard({
                                 'EEE d',
                             );
                             return (
-                                <p className="text-foreground-muted truncate">
+                                <p className="text-foreground-muted break-words">
                                     Rest day · Next up:{' '}
                                     <span className="text-foreground font-medium">{nextTitle}</span>{' '}
-                                    <span className="font-mono">({nextDateLabel})</span>
+                                    <span className="font-mono whitespace-nowrap">({nextDateLabel})</span>
                                 </p>
                             );
                         })()

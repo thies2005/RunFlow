@@ -160,6 +160,7 @@ export default function ShapeCalibrationModal({
         onSuccess: () => {
             setActionError(null);
             queryClient.invalidateQueries({ queryKey: ['goals'] });
+            queryClient.invalidateQueries({ queryKey: ['analytics-history'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             queryClient.invalidateQueries({ queryKey: ['all-activities'] });
             onClose();
@@ -195,6 +196,7 @@ export default function ShapeCalibrationModal({
             return res.json();
         },
         onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['analytics-history'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             queryClient.invalidateQueries({ queryKey: ['all-activities'] });
             onClose();

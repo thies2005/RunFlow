@@ -14,9 +14,9 @@ var SENSITIVE_PATHS = [
     '/mcp'
 ];
 
-// Previous versions cached authenticated homepage HTML in this bucket.
+// Clean up private responses left by installed versions, even before logout.
 self.addEventListener('activate', function (event) {
-    event.waitUntil(caches.delete('start-url'));
+    event.waitUntil(Promise.all(AUTH_BOUND_CACHE_NAMES.map(function (name) { return caches.delete(name); })));
 });
 
 self.addEventListener('message', function (event) {

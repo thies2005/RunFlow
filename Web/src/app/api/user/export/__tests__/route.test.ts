@@ -24,7 +24,7 @@ it('downloads a v2 archive with the original payload, accurate counts, and crede
         dailyHealthLogs: [],
         dailyReadinessRecords: [{ date: new Date('2026-12-01T00:00:00.000Z') }],
         consents: [{ action: 'GRANTED', tokenHash: 'fixture-secret' }],
-        apiKey: [{ name: 'Laptop', keyPrefix: 'prefix' }],
+        apiKey: { name: 'Laptop', keyPrefix: 'prefix' },
     } as unknown as NonNullable<Awaited<ReturnType<typeof prisma.user.findUnique>>>);
 
     const res = await GET();

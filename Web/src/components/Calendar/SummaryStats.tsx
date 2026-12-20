@@ -28,7 +28,7 @@ export function SummaryStats({ period, fitness }: SummaryStatsProps) {
 
     const cells = [
         {
-            label: 'Planned vs. actual TSS',
+            label: 'Recorded / planned TSS',
             value: `${actualTss.toFixed(0)} / ${plannedTss.toFixed(0)}`,
             detail: loadPct == null ? 'No planned load' : `${loadPct}% of planned load`,
         },

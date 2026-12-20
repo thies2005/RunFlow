@@ -657,7 +657,9 @@ export async function applyPlanChange(input: Proposal & {
             if (prior.goalId !== goalId || prior.scope !== scope || prior.requestHash !== requestHash) {
                 return failure(422, 'IDEMPOTENCY_KEY_REUSED');
             }
-            return receiptSchema.parse(prior.result);
+            const receipt = receiptSchema.parse(prior.result);
+            const edit = prior.editMetadata as Record<string, unknown> | null;
+            return edit?.undoResult ? { ...receipt, undone: true } : receipt;
         }
         const { planRevision } = await currentRevision(tx, goalId);
         if (expectedPlanRevision !== planRevision) return {

@@ -17,7 +17,8 @@ import type { ChatMessage } from '@/lib/ai';
 import { executeCompletionWithFallback, executeStreamWithFallback, executeWithToolsFallback } from '@/lib/ai/executor';
 import type { AiToolLoopMessage } from '@/lib/ai/providers';
 import { diaryWriteKey, executeCoachTool, getAllowedToolsForUser, getToolProgressLabel, type CoachVisualCard } from '@/lib/ai/tools';
-import type { UserAiSettings } from '@/generated/prisma/client';
+import { identifyCoachRequest, claimCoachRequest, type CoachClaim } from './coachReceipt';
+import type { Prisma, UserAiSettings } from '@/generated/prisma/client';
 import { AiProviderError, toSafeUserError } from '@/lib/ai/errors';
 import { checkRateLimitAsync } from '@/lib/rateLimit';
 import { handleError } from '@/lib/errors/handler';
@@ -230,6 +231,7 @@ function hasExplicitNutritionLogIntent(userMessage: string, kind: 'meal' | 'wate
 }
 
 async function persistWidgetLogs(
+    tx: Prisma.TransactionClient,
     userId: string,
     sessionId: string,
     fullResponse: string,
@@ -238,70 +240,43 @@ async function persistWidgetLogs(
     userMessage = ''
 ): Promise<string[]> {
     const confirmed: string[] = [];
-    if (!accessNutritionLogs || await healthDataConsentWithdrawn(userId)) return confirmed;
+    if (!accessNutritionLogs || await healthDataConsentWithdrawn(userId, tx)) return confirmed;
 
     if (fullResponse.includes('<!-- MEAL_LOGGED_WIDGET:') && hasExplicitNutritionLogIntent(userMessage, 'meal')) {
         const parsedRaw = extractWidgetJson(fullResponse, '<!-- MEAL_LOGGED_WIDGET:');
         if (parsedRaw != null) {
-            try {
-                const result = mealWidgetSchema.safeParse(parsedRaw);
-                if (!result.success) {
-                    logger.warn('AI Chat: MEAL_LOGGED_WIDGET payload failed validation', {
-                        userId,
-                        sessionId,
-                        issues: result.error.issues,
-                    });
-                } else {
-                    const parsed = result.data;
-                    const todayStr =
-                        clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(clientLocalDate)
-                            ? clientLocalDate
-                            : new Date().toISOString().split('T')[0];
+            const result = mealWidgetSchema.safeParse(parsedRaw);
+            if (!result.success) {
+                logger.warn('AI Chat: MEAL_LOGGED_WIDGET payload failed validation', {
+                    userId,
+                    sessionId,
+                    issues: result.error.issues,
+                });
+            } else {
+                const parsed = result.data;
+                const todayStr =
+                    clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(clientLocalDate)
+                        ? clientLocalDate
+                        : new Date().toISOString().split('T')[0];
 
-                    const normalizedMealType = normalizeMealType(parsed.mealType);
+                const normalizedMealType = normalizeMealType(parsed.mealType);
 
-                    const saved = await prisma.$transaction(async (tx) => {
-                        await lockHealthDataUser(tx, userId);
-                        if (await healthDataConsentWithdrawn(userId, tx)) {
-                            return false;
-                        }
-                        if (parsed.items && parsed.items.length > 0) {
-                            for (const item of parsed.items) {
-                                const dbFoodItem = await tx.foodItem.create({
-                                    data: {
-                                        userId,
-                                        name: item.name,
-                                        calories: item.calories,
-                                        protein: item.protein,
-                                        carbs: item.carbs,
-                                        fats: item.fats,
-                                        servingSize: item.estimatedGrams ? `${item.estimatedGrams}g` : '100g',
-                                    },
-                                });
-                                await tx.nutritionLog.create({
-                                    data: {
-                                        userId,
-                                        date: todayStr,
-                                        mealType: normalizedMealType,
-                                        quantity: 1.0,
-                                        calories: dbFoodItem.calories,
-                                        protein: dbFoodItem.protein,
-                                        carbs: dbFoodItem.carbs,
-                                        fats: dbFoodItem.fats,
-                                        foodItemId: dbFoodItem.id,
-                                    },
-                                });
-                            }
-                        } else {
+                const saved = await (async () => {
+                    await lockHealthDataUser(tx, userId);
+                    if (await healthDataConsentWithdrawn(userId, tx)) {
+                        return false;
+                    }
+                    if (parsed.items && parsed.items.length > 0) {
+                        for (const item of parsed.items) {
                             const dbFoodItem = await tx.foodItem.create({
                                 data: {
                                     userId,
-                                    name: parsed.name || 'Logged Meal',
-                                    calories: parsed.calories ?? 0,
-                                    protein: parsed.protein ?? 0,
-                                    carbs: parsed.carbs ?? 0,
-                                    fats: parsed.fats ?? 0,
-                                    servingSize: '1 serving',
+                                    name: item.name,
+                                    calories: item.calories,
+                                    protein: item.protein,
+                                    carbs: item.carbs,
+                                    fats: item.fats,
+                                    servingSize: item.estimatedGrams ? `${item.estimatedGrams}g` : '100g',
                                 },
                             });
                             await tx.nutritionLog.create({
@@ -318,15 +293,38 @@ async function persistWidgetLogs(
                                 },
                             });
                         }
-                        return true;
-                    });
-                    if (saved) {
-                        confirmed.push(`<!-- MEAL_LOGGED_WIDGET: ${JSON.stringify(parsed)} -->`);
-                        logger.info('AI Chat: Handled conversational food logging successfully', { userId, sessionId });
+                    } else {
+                        const dbFoodItem = await tx.foodItem.create({
+                            data: {
+                                userId,
+                                name: parsed.name || 'Logged Meal',
+                                calories: parsed.calories ?? 0,
+                                protein: parsed.protein ?? 0,
+                                carbs: parsed.carbs ?? 0,
+                                fats: parsed.fats ?? 0,
+                                servingSize: '1 serving',
+                            },
+                        });
+                        await tx.nutritionLog.create({
+                            data: {
+                                userId,
+                                date: todayStr,
+                                mealType: normalizedMealType,
+                                quantity: 1.0,
+                                calories: dbFoodItem.calories,
+                                protein: dbFoodItem.protein,
+                                carbs: dbFoodItem.carbs,
+                                fats: dbFoodItem.fats,
+                                foodItemId: dbFoodItem.id,
+                            },
+                        });
                     }
+                    return true;
+                })();
+                if (saved) {
+                    confirmed.push(`<!-- MEAL_LOGGED_WIDGET: ${JSON.stringify(parsed)} -->`);
+                    logger.info('AI Chat: Handled conversational food logging successfully', { userId, sessionId });
                 }
-            } catch (e) {
-                logger.error('AI Chat: Failed to parse conversational food log JSON', { error: String(e) });
             }
         }
     }
@@ -334,67 +332,63 @@ async function persistWidgetLogs(
     if (fullResponse.includes('<!-- WATER_LOGGED_WIDGET:') && hasExplicitNutritionLogIntent(userMessage, 'water')) {
         const parsedRaw = extractWidgetJson(fullResponse, '<!-- WATER_LOGGED_WIDGET:');
         if (parsedRaw != null) {
-            try {
-                const result = waterWidgetSchema.safeParse(parsedRaw);
-                if (!result.success) {
-                    logger.warn('AI Chat: WATER_LOGGED_WIDGET payload failed validation', {
+            const result = waterWidgetSchema.safeParse(parsedRaw);
+            if (!result.success) {
+                logger.warn('AI Chat: WATER_LOGGED_WIDGET payload failed validation', {
+                    userId,
+                    sessionId,
+                    issues: result.error.issues,
+                });
+            } else {
+                const amountLiters = result.data.amount ?? 0.25;
+                const amountMl = Math.min(Math.round(amountLiters * 1000), 8000);
+                let date: Date;
+                if (clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(clientLocalDate)) {
+                    const [yr, mo, dy] = clientLocalDate.split('-').map(Number);
+                    date = new Date(Date.UTC(yr, mo - 1, dy));
+                } else {
+                    const today = new Date();
+                    date = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
+                }
+
+                const newAmount = await (async () => {
+                    await lockHealthDataUser(tx, userId);
+                    if (await healthDataConsentWithdrawn(userId, tx)) {
+                        return null;
+                    }
+                    const existing = await tx.dailyHealthLog.findUnique({
+                        where: {
+                            userId_date: { userId, date },
+                        },
+                    });
+
+                    const previous = existing?.waterIntake ?? 0;
+                    if (previous >= 8000 || amountMl < 1) return null;
+                    const computedAmount = Math.min(8000, previous + amountMl);
+
+                    await tx.dailyHealthLog.upsert({
+                        where: {
+                            userId_date: { userId, date },
+                        },
+                        update: {
+                            waterIntake: computedAmount,
+                        },
+                        create: {
+                            userId,
+                            date,
+                            waterIntake: computedAmount,
+                        },
+                    });
+                    return computedAmount - previous;
+                })();
+                if (newAmount !== null) {
+                    confirmed.push(`<!-- WATER_LOGGED_WIDGET: ${JSON.stringify({ amount: newAmount / 1000 })} -->`);
+                    logger.info('AI Chat: Handled conversational water logging successfully', {
                         userId,
                         sessionId,
-                        issues: result.error.issues,
+                        amount: newAmount,
                     });
-                } else {
-                    const amountLiters = result.data.amount ?? 0.25;
-                    const amountMl = Math.min(Math.round(amountLiters * 1000), 8000);
-                    let date: Date;
-                    if (clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(clientLocalDate)) {
-                        const [yr, mo, dy] = clientLocalDate.split('-').map(Number);
-                        date = new Date(Date.UTC(yr, mo - 1, dy));
-                    } else {
-                        const today = new Date();
-                        date = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-                    }
-
-                    const newAmount = await prisma.$transaction(async (tx) => {
-                        await lockHealthDataUser(tx, userId);
-                        if (await healthDataConsentWithdrawn(userId, tx)) {
-                            return null;
-                        }
-                        const existing = await tx.dailyHealthLog.findUnique({
-                            where: {
-                                userId_date: { userId, date },
-                            },
-                        });
-
-                        const previous = existing?.waterIntake ?? 0;
-                        if (previous >= 8000 || amountMl < 1) return null;
-                        const computedAmount = Math.min(8000, previous + amountMl);
-
-                        await tx.dailyHealthLog.upsert({
-                            where: {
-                                userId_date: { userId, date },
-                            },
-                            update: {
-                                waterIntake: computedAmount,
-                            },
-                            create: {
-                                userId,
-                                date,
-                                waterIntake: computedAmount,
-                            },
-                        });
-                        return computedAmount - previous;
-                    });
-                    if (newAmount !== null) {
-                        confirmed.push(`<!-- WATER_LOGGED_WIDGET: ${JSON.stringify({ amount: newAmount / 1000 })} -->`);
-                        logger.info('AI Chat: Handled conversational water logging successfully', {
-                            userId,
-                            sessionId,
-                            amount: newAmount,
-                        });
-                    }
                 }
-            } catch (e) {
-                logger.error('AI Chat: Failed to parse water log JSON', { error: String(e) });
             }
         }
     }
@@ -418,9 +412,20 @@ export async function executeAiChatPipeline({
 
     let sessionId: string | undefined;
     let createdNewSession = false;
-    let createdUserMessageId: string | null = null;
     let usageReservedAt: Date | undefined;
     let upstreamLlmSpent = false;
+
+    let claim: CoachClaim | undefined;
+    const abandonRequest = async () => {
+        if (claim) {
+            try {
+                await prisma.coachReceipt.deleteMany({ where: { ...claim, replyId: null } });
+            } catch {
+                logger.warn('Failed to release Coach request lease');
+            }
+        }
+        await cleanupEmptySession();
+    };
 
     const cleanupPreFirstToken = async () => {
         const claimedAt = usageReservedAt;
@@ -436,10 +441,13 @@ export async function executeAiChatPipeline({
             }
         }
 
+        await abandonRequest();
+    };
+
+    const cleanupEmptySession = async () => {
         if (createdNewSession && sessionId) {
             try {
-                await prisma.chatMessage.deleteMany({ where: { sessionId } });
-                await prisma.chatSession.delete({ where: { id: sessionId } });
+                await prisma.chatSession.deleteMany({ where: { id: sessionId, userId, messages: { none: {} } } });
                 logger.info('Cleaned up empty session after pre-first-token failure', { sessionId });
             } catch (cleanupError) {
                 logger.warn('Failed to cleanup empty session', {
@@ -447,20 +455,9 @@ export async function executeAiChatPipeline({
                     error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
                 });
             }
-        } else if (createdUserMessageId) {
-            try {
-                await prisma.chatMessage.deleteMany({ where: { id: createdUserMessageId } });
-            } catch (cleanupError) {
-                logger.warn('Failed to cleanup orphaned user message', {
-                    sessionId,
-                    messageId: createdUserMessageId,
-                    error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-                });
-            }
         }
 
         createdNewSession = false;
-        createdUserMessageId = null;
     };
 
     try {
@@ -537,8 +534,20 @@ export async function executeAiChatPipeline({
             );
         }
 
+        let key: ReturnType<typeof identifyCoachRequest>;
+        try {
+            key = identifyCoachRequest(userId, body);
+        } catch {
+            return wrap(NextResponse.json({ error: 'Check the signed-in account and send again.' }, { status: 409 }));
+        }
+        if (key) {
+            const result = await claimCoachRequest(key);
+            if (result instanceof Response) return wrap(result);
+            claim = result;
+        }
         const reservation = await reserveUsageSlot(userId);
         if (!reservation.allowed) {
+            await abandonRequest();
             return safeJsonErrorResponse(buildReservationError(reservation.reason), applyHeaders);
         }
         usageReservedAt = reservation.claimed ? reservation.claimedAt : undefined;
@@ -615,10 +624,8 @@ export async function executeAiChatPipeline({
             priorMessages = boundedReversed.reverse();
         }
 
-        const createdUserMessage = await prisma.chatMessage.create({
-            data: { userId, role: 'user', content: message, activityId: primaryActivityId, sessionId },
-        });
-        createdUserMessageId = createdUserMessage?.id ?? null;
+        const prompt = { userId, role: 'user', content: message, activityId: primaryActivityId, sessionId, createdAt: new Date() };
+        const pending: Array<{ id: string; name: string; label: string; args: Record<string, unknown> }> = [];
 
         const [globalSettings, userSettings] = await Promise.all([
             prisma.globalAiSettings.findUnique({ where: { id: 'singleton' } }),
@@ -714,30 +721,54 @@ export async function executeAiChatPipeline({
             usage: { inputTokens: number; outputTokens: number },
             providerId: string | undefined,
             model: string,
-            cards: CoachVisualCard[] = [],
-            toolWidgets?: string[]
+            cards: CoachVisualCard[] = []
         ) {
             let saved = false;
             try {
-                const confirmedWidgets = toolWidgets ?? await persistWidgetLogs(
-                    userId, sessionId!, content, clientLocalDate, Boolean(settingsAccess?.accessNutritionLogs), message
-                );
-                if (confirmedWidgets.length) {
-                    try {
-                        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ confirmedWidgets })}\n\n`));
-                    } catch {
-                        // The diary write has committed. Keep saving the reply on disconnect.
+                // Do not hold a DB transaction open while waiting for the provider.
+                const { confirmedWidgets, suffix } = await prisma.$transaction(async tx => {
+                    request.signal?.throwIfAborted();
+                    await tx.chatMessage.create({ data: prompt });
+                    const confirmedWidgets = pending.length ? [] : await persistWidgetLogs(
+                        tx, userId, sessionId!, content, clientLocalDate, Boolean(settingsAccess?.accessNutritionLogs), message
+                    );
+                    for (const call of pending) {
+                        const out = await executeCoachTool(call.name, call.args, {
+                            userId, settings: userSettings!, clientLocalDate, diaryTransaction: tx,
+                        });
+                        if (!out.widgetMarker) throw new Error('Diary entry was not accepted');
+                        confirmedWidgets.push(out.widgetMarker);
                     }
-                }
-                await prisma.chatMessage.create({
-                    data: {
-                        userId, role: 'assistant', content, activityId: primaryActivityId, sessionId,
-                        metadata: cards.length || confirmedWidgets.length ? ({ cards, confirmedWidgets } as any) : undefined,
-                    },
+                    const suffix = pending.length ? '\n\n' + confirmedWidgets.join('\n') : '';
+                    const reply = await tx.chatMessage.create({
+                        data: {
+                            userId, role: 'assistant', content: content + suffix, activityId: primaryActivityId, sessionId,
+                            metadata: cards.length || confirmedWidgets.length
+                                ? { cards, confirmedWidgets } as unknown as Prisma.InputJsonValue : undefined,
+                        },
+                    });
+                    if (claim) {
+                        const committed = await tx.coachReceipt.updateMany({
+                            where: { ...claim, replyId: null },
+                            data: { replyId: reply.id, claimId: null },
+                        });
+                        if (!committed.count) throw new Error('Coach request lease expired');
+                    }
+                    await tx.chatSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
+                    request.signal?.throwIfAborted();
+                    return { confirmedWidgets, suffix };
                 });
                 saved = true;
-                await prisma.chatSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
+                try {
+                    const emit = (event: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+                    for (const { id, name, label } of pending) emit({ toolStatus: { id, name, label, status: 'done' } });
+                    if (suffix) emit({ token: suffix });
+                    if (confirmedWidgets.length) emit({ confirmedWidgets });
+                } catch {
+                    // A retry can recover the committed reply after disconnect.
+                }
             } catch {
+                await abandonRequest();
                 logger.error('Failed to save AI response or update session', { sessionId, saved });
             }
             try {
@@ -823,6 +854,7 @@ export async function executeAiChatPipeline({
                         if (!firstTokenSent) {
                             await cleanupPreFirstToken();
                         } else {
+                            await abandonRequest();
                             try {
                                 const outputTokens = countTokens(fullResponse, targetUsed.model);
                                 await incrementUsage(
@@ -879,7 +911,6 @@ export async function executeAiChatPipeline({
                 let lastModel = 'unknown';
                 const collectedCards: CoachVisualCard[] = [];
                 const diaryWrites = new Set<string>();
-                const collectedWidgetMarkers: string[] = [];
 
                 const enqueueEvent = (payload: Record<string, unknown>) => {
                     try {
@@ -998,6 +1029,11 @@ export async function executeAiChatPipeline({
                                                 };
                                             }
                                             diaryWrites.add(key);
+                                            pending.push({ id: tc.id, name: tc.name, label, args: tc.arguments });
+                                            return {
+                                                toolCallId: tc.id, name: tc.name,
+                                                content: JSON.stringify({ pending: true, note: 'Do not claim success or repeat this call. The app will confirm the amount after saving.' }),
+                                            };
                                         }
                                         const out = await executeCoachTool(tc.name, tc.arguments, {
                                             userId,
@@ -1007,9 +1043,6 @@ export async function executeAiChatPipeline({
                                         if (out.card) {
                                             collectedCards.push(out.card);
                                             enqueueEvent({ card: out.card });
-                                        }
-                                        if (out.widgetMarker) {
-                                            collectedWidgetMarkers.push(out.widgetMarker);
                                         }
                                         enqueueEvent({
                                             toolStatus: { id: tc.id, name: tc.name, label, status: out.result.error ? 'error' : 'done' },
@@ -1119,17 +1152,10 @@ export async function executeAiChatPipeline({
                         }
                     }
 
-                    // Append server-generated widget markers (from log_meal / log_water tools) for frontend card rendering
-                    if (collectedWidgetMarkers.length > 0) {
-                        const suffix = `\n\n${collectedWidgetMarkers.join('\n')}`;
-                        fullResponse += suffix;
-                        enqueueEvent({ token: suffix });
-                    }
-
                     request.signal?.throwIfAborted();
                     await finishReply(controller, fullResponse,
                         { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
-                        lastProviderId, lastModel, collectedCards, diaryWrites.size ? collectedWidgetMarkers : undefined);
+                        lastProviderId, lastModel, collectedCards);
                     if (heartbeat) clearInterval(heartbeat);
                 } catch (error) {
                     const safe = toSafeUserError(error);
@@ -1143,7 +1169,10 @@ export async function executeAiChatPipeline({
 
                     if (!firstTokenSent && !upstreamLlmSpent) {
                         await cleanupPreFirstToken();
-                    } else if (totalInputTokens > 0 || totalOutputTokens > 0) {
+                    } else {
+                        await abandonRequest();
+                    }
+                    if (totalInputTokens > 0 || totalOutputTokens > 0) {
                         try {
                             await incrementUsage(
                                 userId,

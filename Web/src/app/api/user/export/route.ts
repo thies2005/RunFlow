@@ -61,6 +61,7 @@ export async function GET() {
                 autoRevolvingCalculatedAt: true,
                 includeCrossTraining: true,
                 useImperial: true,
+                trainingTimezone: true,
                 ftpWatts: true,
                 autoEstimateFtp: true,
                 matchToMyWhoosh: true,
@@ -99,6 +100,10 @@ export async function GET() {
                         workouts: {
                             select: {
                                 scheduledDate: true,
+                                notes: true,
+                                structuredSteps: true,
+                                sport: true,
+                                customName: true,
                                 workoutType: true,
                                 description: true,
                                 phase: true,
@@ -151,6 +156,8 @@ export async function GET() {
                     select: {
                         date: true,
                         steps: true,
+                        waterIntake: true,
+                        activeCalories: true,
                         weight: true,
                     },
                     orderBy: { date: 'desc' }
@@ -391,7 +398,11 @@ export async function GET() {
             return NextResponse.json({ error: 'User not found' }, { status: 404 });
         }
 
-        const payload = redactSensitiveFields(safeUserData);
+        // Prisma exposes one optional key. The archive accepts only a list of
+        // explicitly allowlisted metadata records, never a credential object.
+        const payload = redactSensitiveFields({
+            ...safeUserData, apiKey: safeUserData.apiKey ? [safeUserData.apiKey] : [],
+        });
         const manifest = buildArchiveManifest(getArchiveSections(payload));
         const filename = `runflow-data-export-${manifest.exportedAt.slice(0, 10)}.json`;
 

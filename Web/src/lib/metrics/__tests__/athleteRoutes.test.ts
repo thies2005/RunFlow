@@ -111,3 +111,39 @@ it.each([0, 20])('includes outstanding work on an open day with %i recorded TSS 
         expect(curve[0]).toMatchObject({ actualTss: recorded, plannedTss: 100, plannedAtl: expected });
     }
 });
+
+it('counts every matching run and ride from March 1, keeping February only for rolling calculations', async () => {
+    jest.setSystemTime(new Date('2026-03-31T23:59Z'));
+    const run = { type: 'RUN', distance: 5000, movingTime: 1500, averageHr: 140 };
+    (prisma.activity.findMany as jest.Mock).mockResolvedValue([
+        ...Array.from({ length: 2001 }, () => ({ ...run, startDate: new Date('2026-03-15') })),
+        { type: 'RIDE', startDate: new Date('2026-03-01'), distance: 18000, movingTime: 3600 },
+        { ...run, startDate: new Date('2026-02-28') },
+    ]);
+    const result = await (await history(new Request('http://localhost/metrics?range=1_MONTH'))).json();
+    expect((prisma.activity.findMany as jest.Mock).mock.calls[0][0]).not.toHaveProperty('take');
+    expect(result.rangeStart).toBe('2026-03-01');
+    expect(result.summary).toEqual({ runCount: 2001, bikeCount: 1, totalActivities: 2002,
+        runDistanceM: 2001 * 5000, bikeDistanceM: 18000, movingTimeSec: 2001 * 1500 + 3600 });
+    expect(result.runningZones).toEqual([0, 2001 * 1500, 0, 0, 0, 0, 0]);
+    expect(result.daily[0]).toMatchObject({ date: '2026-02-28', volume: 5 });
+});
+
+it('uses the same running fatigue on both sides of the visible weekly boundary', async () => {
+    (prisma.activity.findMany as jest.Mock).mockResolvedValue([]);
+    const series = Array.from({ length: 8 }, (_, i) => ({
+        date: at(7 - i), runningTss: i === 0 ? 100 : 0, ctlRunning: 18,
+        ctl: 18, atl: 12, tsb: 6, ctlBike: 0, atlBike: 0, tsbBike: 0, bikeTss: 0, trimp: 0,
+    }));
+    (prisma.dailyFitness.findMany as jest.Mock).mockResolvedValue(series);
+    const get = async (range: string) =>
+        (await (await history(new Request('http://localhost/metrics?range=' + range))).json()).fitnessTrend;
+    const week = await get('1_WEEK');
+    expect(week).toHaveLength(7);
+    expect(week).toEqual((await get('ALL')).slice(-7));
+    const expected = 100 * (1 - Math.exp(-1 / 7)) * Math.exp(-1 / 7);
+    expect(week[0].atlRunning).toBeCloseTo(expected, 2);
+    const cycling = await getCyclingAnalytics('a', '1w');
+    expect(cycling.pmcSeries).toHaveLength(7);
+    expect(cycling.pmcSeries[0].atlRunning).toBeCloseTo(expected, 1);
+});

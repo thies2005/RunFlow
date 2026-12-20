@@ -12,7 +12,31 @@ export const AUTH_BOUND_RUNTIME_CACHES = ['apis', 'pages', 'next-data', 'start-u
 /** Message type understood by the sw-auth-guard.js service-worker script. */
 export const EVICT_AUTH_CACHES_MESSAGE = 'RUNFLOW_EVICT_AUTH_CACHES';
 
+export function clearAccountPreferences() {
+    try {
+        for (const store of [sessionStorage, localStorage]) {
+            for (const key of Object.keys(store)) {
+                if (/^runflow-(consent-ok|units|units-synced):/.test(key)) store.removeItem(key);
+            }
+        }
+    } catch { /* Browser storage can be disabled. */ }
+}
+
+// BroadcastChannel also delivers to a separate listener in the sending document.
+export const privacySource = typeof window === 'undefined' ? '' : crypto.randomUUID?.() ?? String(Math.random());
+
+export function notifyPrivacyChange(type: 'signout' | 'withdrawal', userId?: string) {
+    clearAccountPreferences();
+    if (typeof BroadcastChannel === 'undefined') return;
+    try {
+        const channel = new BroadcastChannel('runflow-privacy');
+        channel.postMessage({ type, userId, source: privacySource });
+        channel.close();
+    } catch { /* Cross-tab messaging may be disabled. */ }
+}
+
 export async function evictAuthBoundCaches(): Promise<void> {
+    notifyPrivacyChange('signout');
     if (typeof window === 'undefined' || typeof caches === 'undefined') {
         return;
     }

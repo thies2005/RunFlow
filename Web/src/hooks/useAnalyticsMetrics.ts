@@ -55,7 +55,15 @@ export function useAnalyticsMetrics(
         const factor = statsData?.effectiveVo2maxCorrectionFactor || 1.0;
         const serverFitnessTrend = historyData?.fitnessTrend || [];
 
-        activities.forEach((activity: any) => {
+        // The compact daily series covers the requested range, including runs
+        // outside the recent activity picker. Fall back only for older servers.
+        if (historyData?.daily) {
+            for (const point of historyData.daily) {
+                dailyVolumeMap.set(point.date, point.volume);
+                dailyTimeMap.set(point.date, point.trainingTime);
+                if (point.vo2max) dailyVO2Map.set(point.date, { values: [point.vo2max] });
+            }
+        } else activities.forEach((activity: any) => {
             const dateKey = new Date(activity.startDate).toISOString().split('T')[0];
 
             // Always add to Training Time (minutes) - All Activity Types
@@ -91,11 +99,13 @@ export function useAnalyticsMetrics(
         };
 
         // Build combined data array - INCLUDE server fitness dates (for rest days)
-        const fitnessDateSet = new Set<string>(serverFitnessTrend.map((f: { date: string }) => normalizeDate(f.date)));
+        const fitnessByDate = new Map<string, { ctl?: number; atl?: number; tsb?: number }>(
+            serverFitnessTrend.map((f: { date: string }) => [normalizeDate(f.date), f])
+        );
         const allDates = new Set<string>([
             ...Array.from(dailyVolumeMap.keys()),
             ...Array.from(dailyTimeMap.keys()),
-            ...Array.from(fitnessDateSet)
+            ...Array.from(fitnessByDate.keys())
         ]);
 
         // Fill a contiguous daily range from the earliest known date through today,
@@ -112,7 +122,7 @@ export function useAnalyticsMetrics(
         }
 
         const combinedDataRaw = Array.from(allDates).sort().map((date: string) => {
-            const fitnessEntry = serverFitnessTrend.find((f: { date: string }) => normalizeDate(f.date) === date);
+            const fitnessEntry = fitnessByDate.get(date);
             return {
                 date,
                 volume: dailyVolumeMap.get(date) || 0,
@@ -149,7 +159,7 @@ export function useAnalyticsMetrics(
                 volumeRolling: Math.round(volSum * 10) / 10,
                 trainingTimeRolling: Math.round(timeSum)
             };
-        });
+        }).filter(point => !historyData?.rangeStart || point.date >= historyData.rangeStart);
 
         return {
             runalyzeMetrics: {

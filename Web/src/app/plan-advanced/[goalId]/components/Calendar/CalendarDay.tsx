@@ -32,7 +32,7 @@ export function CalendarDay({ date, workouts, raceDate, selectedDate, onClick }:
                 w-full h-7 text-xs
             `}
         >
-            <span className={`text-[10px] leading-none font-mono tabular-nums ${today ? 'text-accent-orange font-bold' : ''}`}>
+            <span className={`text-[10px] leading-none font-mono tabular-nums ${today ? 'text-foreground font-bold' : ''}`}>
                 {dayNumber}
             </span>
             {isRaceDay ? (

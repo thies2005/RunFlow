@@ -22,7 +22,7 @@ import { format } from 'date-fns';
 import { BarChart2, Layers } from 'lucide-react';
 
 export type PmcViewMode = 'combined' | 'running' | 'cycling' | 'split';
-export type PmcRange = '42d' | '90d' | '180d' | '1y' | 'all';
+export type PmcRange = '1w' | '1m' | '3m' | '6m' | '42d' | '90d' | '180d' | '1y' | 'all';
 
 export interface SplitPmcDataPoint {
     date: string;
@@ -104,7 +104,7 @@ function CustomPmcTooltip({ active, payload, label, viewMode }: CustomTooltipPro
 
     return (
         <div className={`${chartTooltip.panelClassName} space-y-1.5 min-w-[200px]`}>
-            <div className="font-semibold text-foreground border-b border-line pb-1 flex justify-between items-center">
+            <div className="font-semibold text-foreground border-b border-line pb-1 flex flex-wrap gap-x-3 gap-y-1 justify-between items-center">
                 <span>{dateFormatted}</span>
                 {tsbVal !== null && viewMode !== 'split' && (
                     <span className={`text-[11px] font-medium ${tsbClass}`}>
@@ -160,7 +160,7 @@ function SplitPmcChartComponent({
     // Filter by time range if data wasn't already sliced by API
     const filteredData = useMemo(() => {
         if (!data || data.length === 0) return [];
-        if (activeRange === 'all') return data;
+        if (hideRangeSelector || activeRange === 'all' || ['1w', '1m', '3m', '6m'].includes(activeRange)) return data;
 
         const now = new Date();
         const cutoff = new Date();
@@ -183,7 +183,7 @@ function SplitPmcChartComponent({
             if (!d.date) return true;
             return new Date(d.date) >= cutoff;
         });
-    }, [data, activeRange]);
+    }, [data, activeRange, hideRangeSelector]);
 
     const dataSpanDays = useMemo(() => {
         if (filteredData.length < 2) return 0;
@@ -199,13 +199,6 @@ function SplitPmcChartComponent({
     const chartData = useMemo(() => {
         const points: Array<Record<string, string | number | undefined>> = filteredData.map(d => {
             const rawDateKey = d.date ? d.date.slice(0, 10) : '';
-            let label = rawDateKey;
-            try {
-                label = format(toLocalCalendarDate(rawDateKey), useMonthYearTicks ? "MMM ''yy" : 'MMM d');
-            } catch {
-                // Ignore parse errors
-            }
-
             const ctlComb = d.ctlCombined ?? d.ctl ?? 0;
             const atlComb = d.atlCombined ?? d.atl ?? 0;
             const tsbComb = d.tsbCombined ?? d.tsb ?? (ctlComb - atlComb);
@@ -224,7 +217,6 @@ function SplitPmcChartComponent({
 
             return {
                 rawDate: rawDateKey,
-                dateFormatted: label,
                 // Combined
                 ctlCombined: ctlComb,
                 atlCombined: atlComb,
@@ -254,14 +246,13 @@ function SplitPmcChartComponent({
                 if (Number.isFinite(daysAhead) && daysAhead > 0 && daysAhead <= 120) {
                     points.push({
                         rawDate: raceKey,
-                        dateFormatted: format(raceDt, 'MMM d'),
                     });
                 }
             }
         }
 
         return points;
-    }, [filteredData, useMonthYearTicks, raceDate]);
+    }, [filteredData, raceDate]);
 
     const raceMarkerKey = useMemo(() => {
         if (!raceDate) return undefined;
@@ -270,10 +261,9 @@ function SplitPmcChartComponent({
     }, [raceDate, chartData]);
 
     if (isLoading) {
+        // Match the dynamic import placeholder while the history request finishes.
         return (
-            <div className="glass-card p-6 h-80 flex flex-col items-center justify-center">
-                <div className="text-foreground-muted text-sm">Loading PMC curves...</div>
-            </div>
+            <div role="status" className="glass-card min-h-[410px] p-6 text-foreground-muted">Loading fitness chart…</div>
         );
     }
 

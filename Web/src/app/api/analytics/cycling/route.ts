@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
         }
 
         const rawRange = request.nextUrl.searchParams.get('range') || '90d';
-        const allowedRanges = ['42d', '90d', '180d', '365d', '1y', 'all'];
+        const allowedRanges = ['1w', '1m', '3m', '6m', '42d', '90d', '180d', '365d', '1y', 'all'];
         const range = allowedRanges.includes(rawRange.toLowerCase()) ? rawRange.toLowerCase() : '90d';
         const analytics = await getCyclingAnalytics(userId, range);
 

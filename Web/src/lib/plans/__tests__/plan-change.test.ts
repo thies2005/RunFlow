@@ -228,13 +228,15 @@ test('rejects unowned, completed, mixed-dimension and subminimum targets', async
 });
 
 test('undo restores the exact timestamp and reduction before-image while preserving unrelated edits', async () => {
-    await applyPlanChange(await applyInput());
+    const request = await applyInput();
+    await applyPlanChange(request);
     const unrelated = workouts[1] = { ...workouts[1], revision: 8, description: 'Edited separately' };
     revision++;
     const input = { ...identity, receiptId: 'receipt' };
     expect(await undoPlanChange(input)).toEqual({ status: 200, receiptId: 'receipt', undoneCount: 1, planRevision: 17 });
     expect(workouts[0]).toEqual({ ...originalWorkout(), revision: 9 });
     expect(workouts[1]).toBe(unrelated);
+    expect(await applyPlanChange(request)).toMatchObject({ receiptId: 'receipt', undone: true });
     // Replaying an already-undone receipt returns the recorded undo result without touching the workout,
     // even if a later edit moves or modifies the workout again.
     workouts[0] = { ...workouts[0], revision: 10, description: 'Later independent edit' };

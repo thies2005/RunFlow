@@ -27,7 +27,7 @@ jest.mock('@/lib/plans/adapt', () => ({ adaptPlanFromRecentActivities: jest.fn()
 
 const goal = { id: 'goal-1', userId: 'owner' };
 const workout = {
-    id: 'w-1', goalId: goal.id, goal, workoutType: 'EASY',
+    id: 'w-1', revision: 3, goalId: goal.id, goal, workoutType: 'EASY',
     isCompleted: false, completedAt: null, targetDistance: 5000, targetPace: 300, targetDuration: 1500,
 };
 const params = Promise.resolve({ id: workout.id, goalId: goal.id, workoutId: workout.id });
@@ -52,7 +52,7 @@ it.each([
     expect(response.status).toBe(200);
     expect(prisma.workout.update).toHaveBeenCalledTimes(1);
     expect(prisma.workout.update).toHaveBeenCalledWith({
-        where: { id: workout.id },
+        where: handler === patchPlannedWorkout ? { id: workout.id, goalId: goal.id, revision: 3 } : { id: workout.id },
         data: expect.objectContaining({ isCompleted: true, completedAt: expect.any(Date) }),
     });
     expect(adaptPlanFromRecentActivities).not.toHaveBeenCalled();

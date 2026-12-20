@@ -25,8 +25,8 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
 
     const isAuthedAndEnabled = status === 'authenticated' && enabled;
 
-    const { data: activitiesData, isLoading } = useQuery({
-        queryKey: ['all-activities'],
+    const { data: activitiesData } = useQuery({
+        queryKey: ['all-activities', userKey],
         staleTime: 2 * 60 * 1000,
         refetchOnWindowFocus: false,
         queryFn: async () => {
@@ -34,7 +34,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
             if (!res.ok) throw new Error('Failed to fetch activities');
             return res.json();
         },
-        enabled: status === 'authenticated' && (enabled || isCalibrationOpen),
+        enabled: status === 'authenticated' && isCalibrationOpen,
     });
 
     const { data: userData } = useQuery({
@@ -48,7 +48,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     });
 
     const { data: goalsData } = useQuery({
-        queryKey: ['goals'],
+        queryKey: ['goals', userKey],
         queryFn: async () => {
             const res = await fetch('/api/goals');
             if (!res.ok) throw new Error('Failed to fetch goals');
@@ -58,7 +58,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     });
 
     const { data: statsData } = useQuery({
-        queryKey: ['analytics-stats'],
+        queryKey: ['analytics-stats', userKey],
         queryFn: async () => {
             const res = await fetch('/api/analytics/stats');
             if (!res.ok) throw new Error('Failed to fetch stats');
@@ -67,17 +67,18 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
         enabled: isAuthedAndEnabled,
     });
 
-    const { data: historyData } = useQuery({
-        queryKey: ['analytics-history', timeRange],
-        queryFn: async () => {
+    const { data: historyData, isFetching, isError } = useQuery({
+        queryKey: ['analytics-history', userKey, timeRange],
+        queryFn: async ({ signal }) => {
             const rangeMap: Record<string, string> = {
                 ALL: 'ALL',
                 '1Y': '1_YEAR',
                 '6M': '6_MONTHS',
-                '3M': '12_WEEKS',
-                '1M': '4_WEEKS',
+                '3M': '3_MONTHS',
+                '1M': '1_MONTH',
+                '1W': '1_WEEK',
             };
-            const res = await fetch(`/api/analytics/history?range=${rangeMap[timeRange] || '1_YEAR'}`);
+            const res = await fetch(`/api/analytics/history?range=${rangeMap[timeRange] || '1_YEAR'}`, { signal, cache: 'no-store' });
             if (!res.ok) throw new Error('Failed to fetch history');
             return res.json();
         },
@@ -85,16 +86,9 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     });
 
     const { data: cyclingData } = useQuery({
-        queryKey: ['cycling-analytics', timeRange],
-        queryFn: async () => {
-            const rangeMap: Record<string, string> = {
-                ALL: 'all',
-                '1Y': '1y',
-                '6M': '180d',
-                '3M': '90d',
-                '1M': '42d',
-            };
-            const res = await fetch(`/api/analytics/cycling?range=${rangeMap[timeRange] || '90d'}`);
+        queryKey: ['cycling-analytics', userKey, timeRange.toLowerCase()],
+        queryFn: async ({ signal }) => {
+            const res = await fetch(`/api/analytics/cycling?range=${timeRange.toLowerCase()}`, { signal, cache: 'no-store' });
             if (!res.ok) return null;
             return res.json();
         },
@@ -116,7 +110,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     });
 
     const analyticsMetrics = useAnalyticsMetrics(
-        enabled ? activitiesData : undefined,
+        undefined, // The calibration picker is never a fallback for chart totals.
         enabled ? goalsData : undefined,
         enabled ? statsData : undefined,
         enabled ? historyData : undefined,
@@ -128,7 +122,8 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
         userData,
         statsData,
         cyclingData,
-        isLoading,
+        isLoading: !historyData && !isError && isFetching && timeRange === '1Y' && !goalsData,
+        history: { ...historyData, isFetching, isError },
         timeRange,
         setTimeRange,
         isCalibrationOpen,

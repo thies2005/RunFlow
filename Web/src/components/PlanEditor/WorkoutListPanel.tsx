@@ -31,7 +31,8 @@ import { useSelection } from '@/app/plan-advanced/[goalId]/components/MassEdit/S
 import { WeekSummaryBar } from '@/app/plan-advanced/[goalId]/components/Editor/WeekSummaryBar';
 import type { PlanPhase } from '@/app/plan-advanced/[goalId]/components/Editor/PhaseSelector';
 import type { Workout } from './WorkoutDetailPanel';
-import { calculateWorkoutPlannedTss, calculateProjectedFitness, type PlannedDailyLoad } from '@/lib/metrics/plannedTss';
+import { computeWeekEffort, plannedEffort } from './weekEffort';
+import { calculateProjectedFitness, type PlannedDailyLoad } from '@/lib/metrics/plannedTss';
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -85,64 +86,55 @@ function DraggableWorkoutItem({
         <div
             ref={setNodeRef}
             style={style}
-            role="button"
-            tabIndex={0}
-            onClick={onClick}
-            onKeyDown={(e) => {
-                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    onClick(e as unknown as React.MouseEvent);
-                }
-            }}
             className={`flex flex-wrap min-w-0 max-w-full items-center gap-1.5 px-2 py-1 rounded-md text-xs cursor-pointer select-none transition-all ${
                 isSelected
                     ? `${colors.bg} ring-1 ring-foreground-muted`
                     : `${colors.bg} hover:brightness-125`
             } ${isDragging ? 'opacity-50 ring-2 ring-accent-blue scale-105' : ''}`}
         >
-            <div
+            <button
+                type="button"
                 {...attributes}
                 {...listeners}
-                className="cursor-grab active:cursor-grabbing p-0.5 text-foreground-muted hover:text-foreground shrink-0"
+                aria-label={`Move ${name}`}
+                className="cursor-grab active:cursor-grabbing size-6 inline-grid place-items-center text-foreground hover:text-foreground-secondary shrink-0"
                 onClick={(e) => e.stopPropagation()}
             >
-                <GripVertical className="w-3 h-3" />
-            </div>
+                <GripVertical className="w-4 h-4" />
+            </button>
+            <button
+                type="button"
+                aria-pressed={isSelected}
+                onClick={onClick}
+                className="flex flex-1 flex-wrap min-w-0 min-h-6 items-center gap-1.5 text-left"
+            >
+                <span className={`w-2 h-2 rounded-full shrink-0 ${colors.dot}`} />
+                {workout.isCompleted && (
+                    <span className="text-positive font-bold text-xs shrink-0" title="Completed">✓</span>
+                )}
+                <span className={`min-w-0 break-words max-w-full sm:max-w-[280px] font-medium text-foreground`}>{name}</span>
 
-            <div className={`w-2 h-2 rounded-full shrink-0 ${colors.dot}`} />
-            {workout.isCompleted && (
-                <span className="text-positive font-bold text-xs shrink-0" title="Completed">✓</span>
-            )}
-            <span className={`min-w-0 break-words max-w-full sm:max-w-[280px] font-medium ${colors.text}`}>{name}</span>
+                {workout.description && (
+                    <span className="text-foreground-muted truncate max-w-[130px] hidden sm:inline">
+                        {workout.description}
+                    </span>
+                )}
 
-            {workout.description && (
-                <span className="text-foreground-muted truncate max-w-[130px] hidden sm:inline">
-                    {workout.description}
-                </span>
-            )}
+                {workout.targetDistance != null && workout.targetDistance > 0 && (
+                    <span className="text-foreground-muted font-mono shrink-0">
+                        {workout.targetDistance >= 1000
+                            ? `${(workout.targetDistance / 1000).toFixed(1)}k`
+                            : `${workout.targetDistance}m`}
+                    </span>
+                )}
 
-            {workout.targetDistance != null && workout.targetDistance > 0 && (
-                <span className="text-foreground-muted font-mono shrink-0">
-                    {workout.targetDistance >= 1000
-                        ? `${(workout.targetDistance / 1000).toFixed(1)}k`
-                        : `${workout.targetDistance}m`}
-                </span>
-            )}
-
-            {workout.plannedTss != null && workout.plannedTss > 0 && (
-                <span className="text-workout-tempo/80 font-mono text-xs shrink-0">
-                    {workout.plannedTss} TSS
-                </span>
-            )}
-
-            {isSelected && (
-                <input
-                    type="checkbox"
-                    checked
-                    readOnly
-                    className="w-3 h-3 rounded border-foreground/30 bg-foreground/15 text-foreground-secondary shrink-0"
-                />
-            )}
+                {workout.plannedTss != null && workout.plannedTss > 0 && (
+                    <span className="text-foreground font-mono text-xs shrink-0">
+                        {workout.plannedTss} TSS
+                    </span>
+                )}
+                {isSelected && <span aria-hidden="true" className="text-foreground">✓</span>}
+            </button>
         </div>
     );
 }
@@ -269,8 +261,7 @@ export function WorkoutListPanel({
     let swimDistance = 0;
     let bikeDuration = 0;
     let strengthDuration = 0;
-    let totalPlannedTss = 0;
-    let actualWeekTss = 0;
+    const { plannedTss: totalPlannedTss, actualTss: actualWeekTss } = computeWeekEffort(week.workouts);
 
     for (const w of week.workouts) {
         const isBike =
@@ -292,16 +283,6 @@ export function WorkoutListPanel({
             strengthDuration += w.targetDuration || 0;
         } else if (w.workoutType !== 'CROSS_TRAINING' && w.workoutType !== 'REST') {
             runDistance += w.targetDistance || 0;
-        }
-
-        const tss = w.plannedTss ?? calculateWorkoutPlannedTss(w as any);
-        if (tss) totalPlannedTss += tss;
-
-        if (w.isCompleted) {
-            const actTss =
-                (w as any).actualTss ??
-                (w.plannedTss ?? (isStrength ? Math.round(((w.targetDuration || 3000) / 3600) * 36) : (tss || 40)));
-            actualWeekTss += actTss;
         }
     }
 
@@ -482,8 +463,7 @@ export function WorkoutListPanel({
             const dayWorkouts = week.workouts.filter((w) => isSameDay(calendarDate(w.scheduledDate), d));
             let planned = 0;
             for (const w of dayWorkouts) {
-                const tss = w.plannedTss ?? calculateWorkoutPlannedTss(w as any);
-                if (tss) planned += tss;
+                planned += plannedEffort(w);
             }
             return {
                 date: d,

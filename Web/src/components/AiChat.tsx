@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
+import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Send, MessageSquare, Square, Loader2, AlertCircle, Settings2, Book, Plus, Camera, Menu, SquarePen, X, Zap, Brain, ChevronDown, ChevronRight, GitCompare, Check, Wrench } from 'lucide-react';
@@ -230,6 +231,8 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     const abortControllerRef = useRef<AbortController | null>(null);
     const autoSentRef = useRef(false);
 
+    const { data: session } = useSession();
+    const retryRef = useRef<{ body: string; message: string; start: number } | null>(null);
     const activeSessionIdRef = useRef<string | undefined>(sessionId);
 
     // Reset state (and abort any in-flight stream) whenever the user navigates to a different session or New Chat
@@ -240,6 +243,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                 abortControllerRef.current = null;
             }
             activeSessionIdRef.current = sessionId;
+            retryRef.current = null;
             setMessages([]);
             setError(null);
             setAttachedWorkouts([]);
@@ -269,7 +273,8 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
     // Fetch Chat History
     const { data: historyData, isLoading: historyLoading } = useQuery({
-        queryKey: ['chat-history', activityId, sessionId],
+        queryKey: ['chat-history', activityId, sessionId, session?.user?.id],
+        staleTime: 0,
         queryFn: async () => {
             const params = new URLSearchParams();
             if (activityId) params.append('activityId', activityId);
@@ -281,6 +286,21 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         },
         enabled: !!settingsData && (!!sessionId || !!activityId),
     });
+
+    // A cached conversation may have been approved or undone in another tab.
+    // Update just the receipts, preserving any local or interrupted response.
+    const proposals = useMemo(() => {
+        const latest = new Map<string, CoachVisualCardData>();
+        for (const message of (historyData?.messages ?? []) as ChatMessage[]) {
+            if (message.role !== 'assistant') continue;
+            for (const card of message.metadata?.cards ?? []) {
+                if (card.type === 'plan_change_proposal' && typeof card.data?.proposalHash === 'string' && card.data.receiptId) {
+                    latest.set(card.data.proposalHash, card);
+                }
+            }
+        }
+        return latest;
+    }, [historyData]);
 
     // Load history into messages on initial load or session switch; never overwrite active/aborted local stream messages
     useEffect(() => {
@@ -316,7 +336,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     }, [selectedModel, availableModels]);
 
     const { data: pickerActivities = [], isLoading: pickerLoading } = useQuery({
-        queryKey: ['chat-picker-activities'],
+        queryKey: ['chat-picker-activities', session?.user?.id],
         queryFn: async () => {
             const res = await fetch('/api/activities?limit=20');
             if (!res.ok) return [];
@@ -338,7 +358,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
     // --- PROACTIVE WIDGET DATA FETCHING ---
     const { data: recentActivity } = useQuery({
-        queryKey: ['proactiveActivity', accessActivityLogs],
+        queryKey: ['proactiveActivity', accessActivityLogs, session?.user?.id],
         queryFn: async () => {
             if (!accessActivityLogs) return null;
             const res = await fetch('/api/activities?limit=5');
@@ -364,7 +384,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     });
 
     const { data: nutritionTargetData } = useQuery({
-        queryKey: ['proactiveNutrition', accessNutritionLogs],
+        queryKey: ['proactiveNutrition', accessNutritionLogs, session?.user?.id],
         queryFn: async () => {
             if (!accessNutritionLogs) return null;
             const targetRes = await fetch('/api/health/nutrition/target');
@@ -410,19 +430,22 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         abortControllerRef.current?.abort();
     };
 
-    const handleSend = async (e?: React.FormEvent | React.MouseEvent | null, overrideText?: string) => {
+    const handleSend = async (e?: React.FormEvent | React.MouseEvent | null, overrideText?: string, retry = false) => {
         if (e) e.preventDefault();
 
-        const userMessage = (overrideText || input).trim();
+        const previous = retry ? retryRef.current : null;
+        const userMessage = previous?.message ?? (overrideText || input).trim();
         if (!userMessage || isStreaming || abortControllerRef.current) return;
 
         const workoutsToSend = attachedWorkouts;
         isNearBottomRef.current = true;
-        setInput('');
+        if (!previous) {
+            setInput('');
+            setAttachedWorkouts([]);
+        }
         setError(null);
         setShowWorkoutPicker(false);
-        setAttachedWorkouts([]);
-        setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
+        setMessages((prev) => [...(previous ? prev.slice(0, previous.start) : prev), { role: 'user', content: userMessage }]);
         setIsStreaming(true);
 
         const controller = new AbortController();
@@ -450,18 +473,21 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                 (selectedModel && availableModels.some((m) => m.id === selectedModel) ? selectedModel : '') ||
                 modeDefaults[chatMode] ||
                 undefined;
+            const body = previous?.body ?? JSON.stringify({
+                message: userMessage,
+                activityId,
+                activityIds: workoutsToSend.length > 0 ? workoutsToSend.map((w) => w.id) : undefined,
+                sessionId: resolvedSessionId,
+                clientLocalDate: getLocalDateString(),
+                mode: chatMode,
+                modelOverride: effectiveModelOverride,
+                ...(session?.user?.id && { requestId: crypto.randomUUID(), athleteId: session.user.id }),
+            });
+            retryRef.current = previous ?? (session?.user?.id ? { body, message: userMessage, start: messages.length } : null);
             const response = await fetch('/api/ai/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    message: userMessage,
-                    activityId,
-                    activityIds: workoutsToSend.length > 0 ? workoutsToSend.map((w) => w.id) : undefined,
-                    sessionId: resolvedSessionId,
-                    clientLocalDate: getLocalDateString(),
-                    mode: chatMode,
-                    modelOverride: effectiveModelOverride,
-                }),
+                body,
                 signal: controller.signal,
             });
 
@@ -538,10 +564,6 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                     }
                     if (json.toolStatus) {
                         const ts = json.toolStatus as ToolStatusItem;
-                        if (ts.status === 'done' && (ts.name === 'log_meal' || ts.name === 'log_water')) {
-                            queryClient.invalidateQueries({ queryKey: ['daily-health'] });
-                            queryClient.invalidateQueries({ queryKey: ['proactiveNutrition'] });
-                        }
                         setMessages((prev) => {
                             const updated = [...prev];
                             const lastIdx = updated.length - 1;
@@ -559,6 +581,10 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                         });
                     }
                     if (Array.isArray(json.confirmedWidgets)) {
+                        if (json.confirmedWidgets.length) {
+                            queryClient.invalidateQueries({ queryKey: ['daily-health'] });
+                            queryClient.invalidateQueries({ queryKey: ['proactiveNutrition'] });
+                        }
                         setMessages((prev) => {
                             const last = prev[prev.length - 1];
                             if (last?.role !== 'assistant') return prev;
@@ -639,6 +665,8 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
 
             if (!receivedDone) {
                 setError('The response was interrupted. Check your history and any logged items before retrying.');
+            } else {
+                retryRef.current = null;
             }
             if (resolvedSessionId) {
                 queryClient.invalidateQueries({ queryKey: ['chat-history', activityId, resolvedSessionId] });
@@ -646,6 +674,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         } catch (err) {
             if (abortControllerRef.current !== controller) return;
             if ((err as Error).name === 'AbortError') {
+                retryRef.current = null;
                 setMessages(markToolsStopped);
                 return;
             }
@@ -860,7 +889,9 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                                                     // A marker in prose alone cannot prove a diary write succeeded.
                                                     const confirmed = msg.role === 'assistant' ? msg.metadata?.confirmedWidgets ?? [] : [];
                                                     const displayContent = stripWidgetComments(cleanedContent);
-                                                    const msgCards = msg.cards?.length ? msg.cards : (msg.metadata?.cards ?? []);
+                                                    const msgCards = (msg.cards?.length ? msg.cards : (msg.metadata?.cards ?? [])).map(card =>
+                                                        card.type === 'plan_change_proposal' && typeof card.data?.proposalHash === 'string'
+                                                            ? proposals.get(card.data.proposalHash) ?? card : card);
                                                     const runningTools = (msg.toolStatuses || []).filter((t) => t.status === 'running');
                                                     const doneTools = (msg.toolStatuses || []).filter((t) => t.status === 'done');
                                                     const isThinkingExpanded = expandedThinking[i] ?? (isStreaming && i === messages.length - 1 && !displayContent);
@@ -962,6 +993,10 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
                         <div className="flex items-start gap-2 min-w-0">
                             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                             <span className="break-words">{error}</span>
+                            {retryRef.current && (
+                                <button type="button" className="underline font-semibold shrink-0"
+                                    onClick={() => handleSend(null, undefined, true)}>Retry</button>
+                            )}
                         </div>
                         <button
                             type="button"

@@ -124,3 +124,19 @@ it('uses elapsed timestamps in activity power and withholds unsupported FTP-deri
     const { result } = renderHook(() => useActivityPowerMetrics({ activity, detailedActivity, cyclingSettings: null, name: 'Ride' }));
     expect(result.current.powerMetrics).toMatchObject({ npWatts: 200, ftp: null, intensityFactor: null, bikeTss: null, cyclingVo2max: null });
 });
+
+it('includes the preceding six UTC days in the first visible rolling point without displaying them', () => {
+    const { result } = renderHook(() => useAnalyticsMetrics(undefined, undefined, undefined, {
+        rangeStart: '2026-11-02',
+        daily: [
+            { date: '2026-10-26', volume: 99, trainingTime: 480 },
+            { date: '2026-10-27', volume: 7, trainingTime: 42 },
+            { date: '2026-11-02', volume: 5, trainingTime: 30 },
+        ],
+    }, undefined));
+    expect(result.current.combinedData).toHaveLength(2);
+    expect(result.current.combinedData[0]).toMatchObject({
+        date: '2026-11-02', volume: 5, volumeRolling: 12, trainingTimeRolling: 72,
+    });
+    expect(result.current.combinedData[1].volumeRolling).toBe(5);
+});

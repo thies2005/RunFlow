@@ -13,6 +13,7 @@ export default function AnalyticsPage() {
     const router = useRouter();
 
     const {
+        history,
         activitiesData,
         userData,
         statsData,
@@ -49,7 +50,7 @@ export default function AnalyticsPage() {
                 combinedData={analyticsMetrics.combinedData}
                 trainingPaces={analyticsMetrics.trainingPaces}
                 userData={userData}
-                activitiesData={activitiesData}
+                history={history}
                 cyclingData={cyclingData}
                 timeRange={timeRange}
                 setTimeRange={setTimeRange}

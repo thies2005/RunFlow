@@ -1,5 +1,7 @@
 'use client';
 
+import { historyCutoff, lastSevenDays } from '@/lib/metrics/historyRange';
+
 import { useState, useMemo, useCallback, memo } from 'react';
 import { Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, ComposedChart, Bar } from 'recharts';
 import { chartAxis, chartGrid, SERIES_COLORS } from '@/components/charts/chartTheme';
@@ -18,7 +20,7 @@ interface DataPoint {
     trainingTimeRolling?: number; // minutes
 }
 
-export type TimeRange = 'ALL' | '1Y' | '6M' | '3M' | '1M';
+export type TimeRange = '1W' | 'ALL' | '1Y' | '6M' | '3M' | '1M';
 
 interface CombinedAnalyticsChartProps {
     hideRangeSelector?: boolean;
@@ -89,7 +91,7 @@ const TimeRangeButtons = memo(({
     timeRange: TimeRange;
     onTimeRangeChange: (_range: TimeRange) => void;
 }) => {
-    const ranges: TimeRange[] = ['1M', '3M', '6M', '1Y', 'ALL'];
+    const ranges: TimeRange[] = ['1W', '1M', '3M', '6M', '1Y', 'ALL'];
 
     return (
         <div role="group" aria-label="Analytics history range" className="flex bg-background-secondary rounded-md p-1 border border-line">
@@ -119,9 +121,9 @@ const useDateFormatter = (timeRange: TimeRange, dataSpanDays: number) => {
             const date = new Date(val);
             if (Number.isNaN(date.getTime())) return val;
             if (dataSpanDays <= 120 || timeRange === '1M' || timeRange === '3M') {
-                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                return date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
             }
-            return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+            return date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: '2-digit' });
         };
     }, [timeRange, dataSpanDays]);
 };
@@ -146,20 +148,14 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
 
     // Filter data based on Time Range
     const filteredData = useMemo(() => {
-        if (timeRange === 'ALL') return data;
+        if (hideRangeSelector || timeRange === 'ALL') return data;
 
         const now = new Date();
-        const cutoff = new Date();
-
-        switch (timeRange) {
-            case '1Y': cutoff.setFullYear(now.getFullYear() - 1); break;
-            case '6M': cutoff.setMonth(now.getMonth() - 6); break;
-            case '3M': cutoff.setMonth(now.getMonth() - 3); break;
-            case '1M': cutoff.setMonth(now.getMonth() - 1); break;
-        }
+        const cutoff = timeRange === '1W' ? lastSevenDays(now)
+            : historyCutoff(now, timeRange === '1Y' ? 12 : Number(timeRange[0]));
 
         return data.filter(d => new Date(d.date) >= cutoff);
-    }, [data, timeRange]);
+    }, [data, timeRange, hideRangeSelector]);
 
     const firstMs = filteredData.length > 0 ? new Date(filteredData[0].date).getTime() : NaN;
     const lastMs = filteredData.length > 0 ? new Date(filteredData[filteredData.length - 1].date).getTime() : NaN;
@@ -292,7 +288,7 @@ function CombinedAnalyticsChart({ data, timeRange, onTimeRangeChange, hideRangeS
                                 tickFormatter={(val) => Number(val).toFixed(0)}
                             />
 
-                            <Tooltip content={<ChartTooltip labelFormatter={(label: any) => new Date(label).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} formatter={(value: any) => typeof value === 'number' ? value.toFixed(1) : value} />} />
+                            <Tooltip content={<ChartTooltip labelFormatter={(label: any) => new Date(label).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })} formatter={(value: any) => typeof value === 'number' ? value.toFixed(1) : value} />} />
 
                             {/* VO2max Rolling Average (Smooth Line) */}
                             {visibleSeries.vo2max && (

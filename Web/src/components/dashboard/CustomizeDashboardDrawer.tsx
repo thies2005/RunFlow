@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
+import { useLayoutEffect, useId, useRef } from 'react';
 import { ArrowDown, ArrowUp, X, Activity, Bike, Layers } from 'lucide-react';
 import {
     DASHBOARD_DENSITIES,
@@ -75,7 +75,8 @@ export default function CustomizeDashboardDrawer({
     const layoutName = useId();
     const metricName = useId();
 
-    useEffect(() => {
+    // Close before React detaches the dialog so the browser can restore focus.
+    useLayoutEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog) return;
         dialog.showModal();

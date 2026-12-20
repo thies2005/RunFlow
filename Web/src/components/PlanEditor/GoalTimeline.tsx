@@ -201,14 +201,14 @@ export function GoalTimeline({
                                 title={`${block.phase} (W${block.startWeek}-W${block.endWeek}) — ${block.weeklyRunKmTarget} km/wk, ${block.targetTss ?? 0} TSS/wk. Click to edit.`}
                             >
                                 <div className="flex items-center justify-between gap-1 leading-tight">
-                                    <span className={`text-[10px] font-bold truncate ${colorScheme.text}`}>
+                                    <span className={`text-[10px] font-bold truncate text-foreground`}>
                                         {block.phase}
                                     </span>
-                                    <span className="text-[9px] font-mono text-foreground-muted shrink-0">
+                                    <span className="text-[9px] font-mono text-foreground shrink-0">
                                         W{block.startWeek}-{block.endWeek}
                                     </span>
                                 </div>
-                                <div className="flex items-center gap-1.5 text-[8px] font-mono text-foreground-muted truncate">
+                                <div className="flex items-center gap-1.5 text-[8px] font-mono text-foreground truncate">
                                     {block.weeklyRunKmTarget > 0 && (
                                         <span>{block.weeklyRunKmTarget}k run</span>
                                     )}
@@ -277,7 +277,7 @@ export function GoalTimeline({
                                         key={pill.weekNumber}
                                         className={`px-1.5 py-0.5 rounded text-[9px] font-mono border ${
                                             pill.isCurrentWeek
-                                                ? 'bg-accent-orange/15 border-accent-orange/50 text-accent-orange font-bold'
+                                                ? 'bg-accent-orange/15 border-accent-orange/50 text-foreground font-bold'
                                                 : 'bg-background-secondary border-glass-border text-foreground-muted'
                                         }`}
                                         title={`Week ${pill.weekNumber}: ${pill.actualTss} / ${pill.plannedTss} TSS`}

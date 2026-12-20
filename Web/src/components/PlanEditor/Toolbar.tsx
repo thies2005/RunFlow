@@ -16,6 +16,7 @@ export interface ToolbarProps {
     goalId: string;
     planName: string;
     returnTo?: string;
+    canLeave?: () => boolean;
     mode: PlanCreationMode;
     onModeChange: (_mode: PlanCreationMode) => void;
     onNameChange?: (_name: string) => void;
@@ -40,6 +41,7 @@ export function Toolbar({
     goalId,
     planName,
     returnTo = '/',
+    canLeave,
     mode,
     onModeChange,
     onNameChange,
@@ -133,7 +135,7 @@ export function Toolbar({
             <div className="min-h-14 border-b border-line flex flex-wrap items-center px-3 py-2 gap-2 shrink-0 bg-background-secondary">
                 <button
                     type="button"
-                    onClick={() => router.push(returnTo)}
+                    onClick={() => { if (canLeave?.() !== false) router.push(returnTo); }}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-background-tertiary transition-colors"
                     title={returnTo === '/' ? 'Back to Dashboard' : 'Back to previous page'}
                 >

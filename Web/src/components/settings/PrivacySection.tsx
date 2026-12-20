@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { notifyPrivacyChange } from '@/lib/pwa/authCacheEviction';
 import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ShieldCheck, ShieldOff } from 'lucide-react';
@@ -88,7 +89,7 @@ function AccountPrivacy({ userId, onBack }: { userId: string; onBack: () => void
                                     try {
                                         const res = await fetch('/api/user/consent', {
                                             method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
+                                            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
                                             body: JSON.stringify({ consentType: 'HEALTH_DATA', action: 'WITHDRAWN', expectedUserId: userId }),
                                         });
                                         if (res.status === 409) {
@@ -96,22 +97,23 @@ function AccountPrivacy({ userId, onBack }: { userId: string; onBack: () => void
                                             return;
                                         }
                                         if (!res.ok) throw new Error('Failed');
-                                        try {
-                                            for (let i = sessionStorage.length - 1; i >= 0; i--) {
-                                                const k = sessionStorage.key(i);
-                                                if (k && k.startsWith('runflow-consent-ok:')) {
-                                                    sessionStorage.removeItem(k);
-                                                }
-                                            }
-                                        } catch {
-                                            // Ignore storage errors
-                                        }
+                                        notifyPrivacyChange('withdrawal', userId);
                                         queryClient.setQueryData(queryKey, { ...consent.data, HEALTH_DATA: false });
                                         setShowWithdrawConfirm(false);
                                         setMessage('Consent withdrawn. Health data deleted.');
                                         queryClient.invalidateQueries();
-                                    } catch { setMessage('Failed to withdraw consent.'); }
-                                    finally { setIsWithdrawing(false); }
+                                    } catch {
+                                        const latest = await consent.refetch();
+                                        if (latest.isSuccess && !latest.data.HEALTH_DATA) {
+                                            notifyPrivacyChange('withdrawal', userId);
+                                            void queryClient.invalidateQueries();
+                                        }
+                                        setMessage(latest.isSuccess && !latest.data.HEALTH_DATA
+                                            ? 'Consent withdrawn. Health data deleted.'
+                                            : 'Unable to confirm withdrawal. Check your connection and retry.');
+                                    } finally {
+                                        setIsWithdrawing(false);
+                                    }
                                 }}
                                 disabled={isWithdrawing}
                                 className="flex-1 py-2 bg-accent-orange hover:bg-accent-orange/90 text-white text-xs rounded-lg flex items-center justify-center gap-1 font-medium"

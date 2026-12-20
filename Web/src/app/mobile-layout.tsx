@@ -282,6 +282,7 @@ export function MobileLayout() {
     } = useDashboardData({ status, userId: session?.user?.id });
 
     const {
+        history,
         activitiesData,
         userData,
         statsData: analyticsStatsData,
@@ -366,7 +367,7 @@ export function MobileLayout() {
                             combinedData={analyticsMetrics.combinedData}
                             trainingPaces={analyticsMetrics.trainingPaces}
                             userData={userData}
-                            activitiesData={activitiesData}
+                            history={history}
                             cyclingData={cyclingData}
                             timeRange={timeRange}
                             setTimeRange={setTimeRange}

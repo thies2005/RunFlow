@@ -113,12 +113,13 @@ export function PlanChangeReviewBar({
         try {
             if (action === 'apply') {
                 const { preview, key } = proposal;
-                const result = await postPlanChange<{ receiptId: string }>(endpoint, action, {
+                const result = await postPlanChange<{ receiptId: string; undone?: boolean }>(endpoint, action, {
                     operations: preview.operations,
                     expectedPlanRevision: preview.basePlanRevision,
                     proposalHash: preview.proposalHash,
                 }, { idempotencyKey: key });
                 setReceiptId(result.receiptId);
+                setUndone(result.undone === true);
             } else {
                 await postPlanChange(endpoint, action, { receiptId });
                 setUndone(true);

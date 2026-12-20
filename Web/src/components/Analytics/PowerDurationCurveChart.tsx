@@ -81,7 +81,7 @@ function CustomPowerTooltip({ active, payload }: CustomTooltipProps) {
             <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-foreground-muted">
                     <span className={`${chartTooltip.swatchClassName} bg-workout-long-run`} />
-                    All-Time Best:
+                    Best in sample
                 </span>
                 <span className="font-mono tabular-nums font-medium text-foreground-muted">
                     {allTimePower > 0 ? `${allTimePower} ${unit}` : '-'}
@@ -161,7 +161,7 @@ export default function PowerDurationCurveChart({
                         </h3>
                     </div>
                     <p className="text-xs text-foreground-muted mt-1">
-                        Mean Maximal Power across standard durations vs. all-time record
+                        Mean Maximal Power across standard durations vs. best in sample
                     </p>
                 </div>
 
@@ -264,7 +264,7 @@ export default function PowerDurationCurveChart({
                             <Line
                                 type="monotone"
                                 dataKey="allTimePower"
-                                name="All-Time Record"
+                                name="Best in sample"
                                 stroke="var(--workout-long-run)"
                                 strokeWidth={2}
                                 strokeDasharray="3 3"

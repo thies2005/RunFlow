@@ -1,5 +1,6 @@
 'use client';
 
+import { coachProposalKey } from '@/lib/plans/coach-proposal';
 import type { PlanChangeOperation } from '@/lib/plans/plan-change';
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
@@ -324,6 +325,8 @@ interface PlanChangeProposalPayload {
     operations: PlanChangeOperation[];
     basePlanRevision: number;
     proposalHash: string;
+    receiptId?: string;
+    undone?: boolean;
     changes: PlanChangeEntry[];
     safetyAdvisories?: Array<{ code?: string; message?: string; severity?: string }>;
 }
@@ -331,8 +334,10 @@ interface PlanChangeProposalPayload {
 function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
     const queryClient = useQueryClient();
     const inFlightRef = useRef(false);
-    const [status, setStatus] = useState<'idle' | 'applying' | 'applied' | 'undoing' | 'undone' | 'error'>('idle');
-    const [receiptId, setReceiptId] = useState<string | null>(null);
+    const [status, setStatus] = useState<'idle' | 'applying' | 'applied' | 'undoing' | 'undone' | 'error'>(
+        data?.undone ? 'undone' : data?.receiptId ? 'applied' : 'idle'
+    );
+    const [receiptId, setReceiptId] = useState<string | null>(data?.receiptId ?? null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     if (!data?.goalId || !Array.isArray(data.operations) || !data.proposalHash) return null;
@@ -345,6 +350,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
             queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
             queryClient.invalidateQueries({ queryKey: ['plan-advanced', data.goalId] }),
+            queryClient.invalidateQueries({ queryKey: ['chat-history'] }),
         ]);
     }
 
@@ -361,7 +367,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                     operations: data.operations,
                     expectedPlanRevision: data.basePlanRevision,
                     proposalHash: data.proposalHash,
-                    idempotencyKey: `chat-${data.proposalHash.slice(0, 48)}`,
+                    idempotencyKey: coachProposalKey(data.proposalHash),
                 }),
             });
             const body = await res.json().catch(() => ({}));
@@ -376,11 +382,11 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                 return;
             }
             setReceiptId(body.receiptId ?? body.receipt?.id ?? null);
-            setStatus('applied');
+            setStatus(body.undone ? 'undone' : 'applied');
             await invalidatePlanCaches();
         } catch {
             setStatus('error');
-            setErrorMsg('Network error applying plan change.');
+            setErrorMsg('Could not confirm the change. Retry this proposal safely or reload to check its status.');
         } finally {
             inFlightRef.current = false;
         }
@@ -510,12 +516,12 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
             )}
 
             {errorMsg && (
-                <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-700 dark:text-rose-300">
+                <div role="alert" className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-700 dark:text-rose-300">
                     {errorMsg}
                 </div>
             )}
 
-            <div className="flex items-center gap-2 pt-1">
+            <div aria-live="polite" className="flex items-center gap-2 pt-1">
                 {status === 'applied' || status === 'undoing' ? (
                     <>
                         <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
@@ -527,7 +533,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                                 type="button"
                                 disabled={status === 'undoing'}
                                 onClick={handleUndo}
-                                className="ml-auto inline-flex items-center gap-1 rounded border border-line px-2.5 py-1 text-[11px] text-foreground-muted hover:text-foreground hover:bg-surface-hover disabled:opacity-50"
+                                className="ml-auto min-h-8 inline-flex items-center gap-1 rounded border border-line px-2.5 py-1 text-[11px] text-foreground-muted hover:text-foreground hover:bg-surface-hover disabled:opacity-50"
                             >
                                 <Undo2 className="w-3 h-3" />
                                 {status === 'undoing' ? 'Undoing...' : 'Undo'}
@@ -535,7 +541,7 @@ function PlanChangeProposalCard({ data }: { data: PlanChangeProposalPayload }) {
                         )}
                     </>
                 ) : status === 'undone' ? (
-                    <span className="text-foreground-muted">Change undone — original plan restored.</span>
+                    <span className="text-foreground-muted">Change undone.</span>
                 ) : (
                     <button
                         type="button"
@@ -684,7 +690,7 @@ export default function CoachVisualCards({ cards }: { cards: CoachVisualCardData
                 }
                 if (card.type === 'plan_change_proposal') {
                     const proposal = card.data as unknown as PlanChangeProposalPayload;
-                    return <PlanChangeProposalCard key={`plan-${proposal?.proposalHash ?? idx}`} data={proposal} />;
+                    return <PlanChangeProposalCard key={`plan-${proposal?.proposalHash ?? idx}-${proposal?.receiptId ?? "pending"}-${!!proposal?.undone}`} data={proposal} />;
                 }
                 if (card.type === 'advanced_plan_editor') {
                     return <AdvancedPlanEditorCard key={`adv-${idx}`} data={card.data as unknown as AdvancedEditorPayload} />;

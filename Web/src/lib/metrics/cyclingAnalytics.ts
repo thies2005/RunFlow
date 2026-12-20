@@ -1,7 +1,8 @@
+import { historyCutoff, lastSevenDays } from './historyRange';
 import { resolveActiveFtp } from './activeFtp';
 import { prisma } from '@/lib/db';
 import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
-import { ATL_TIME_CONSTANT, stepEwma } from '@/lib/metrics/fitness';
+import { fitnessInRange } from './runningFatigue';
 import { calculateTrimpFromZones } from '@/lib/metrics/trimp';
 import {
     CogganPowerZone,
@@ -147,6 +148,14 @@ export async function getCyclingAnalytics(
     let cutoff: Date;
 
     switch (range?.toLowerCase()) {
+        case '1w':
+            cutoff = lastSevenDays(now);
+            break;
+        case '1m':
+        case '3m':
+        case '6m':
+            cutoff = historyCutoff(now, Number(range[0]));
+            break;
         case '42d':
             cutoff = new Date(now.getTime() - 42 * 24 * 60 * 60 * 1000);
             break;
@@ -154,12 +163,14 @@ export async function getCyclingAnalytics(
             cutoff = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000);
             break;
         case '1y':
-        case '365d':
         case '1_year':
+            cutoff = historyCutoff(now, 12);
+            break;
+        case '365d':
             cutoff = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
             break;
         case 'all':
-            cutoff = new Date(now.getTime() - 1095 * 24 * 60 * 60 * 1000);
+            cutoff = new Date(0);
             break;
         case '90d':
         default:
@@ -225,7 +236,7 @@ export async function getCyclingAnalytics(
             hrZone6Time: true,
             hrZone7Time: true,
         },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
     });
     const allRides = allRidesDesc.reverse();
 
@@ -527,17 +538,8 @@ export async function getCyclingAnalytics(
 
     // Daily fitness series (PMC)
     await ensureFitnessCacheUpToDate(userId);
-    const dailyFitnessRecords = await prisma.dailyFitness.findMany({
-        where: {
-            userId,
-            date: { gte: cutoff },
-        },
-        orderBy: { date: 'asc' },
-    });
-
-    let currentAtlRun = dailyFitnessRecords.length > 0 ? (dailyFitnessRecords[0].ctlRunning || 0) : 0;
-    const pmcSeries = dailyFitnessRecords.map(df => {
-        currentAtlRun = stepEwma(currentAtlRun, df.runningTss || 0, ATL_TIME_CONSTANT);
+    const dailyFitnessRecords = await fitnessInRange(userId, cutoff);
+    const pmcSeries = dailyFitnessRecords.map(({ row: df, atlRunning: currentAtlRun }) => {
         const atlRun = Number(currentAtlRun.toFixed(1));
         const tsbRun = Number((df.ctlRunning - currentAtlRun).toFixed(1));
         return {

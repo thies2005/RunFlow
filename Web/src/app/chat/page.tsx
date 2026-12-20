@@ -58,7 +58,7 @@ function ChatContent() {
         : false;
 
     const { data: dashboardData } = useQuery({
-        queryKey: ['coach-dashboard-context'],
+        queryKey: ['coach-dashboard-context', session?.user?.id],
         staleTime: 60_000,
         enabled: !!session?.user?.id,
         queryFn: async () => {
@@ -282,6 +282,8 @@ function ChatContent() {
 }
 
 export default function ChatPage() {
+    const { data: session } = useSession();
+    if (!session?.user?.id) return null;
     return (
         <Suspense fallback={<div className="flex h-screen items-center justify-center bg-background text-foreground-muted">Loading coach...</div>}>
             <ChatContent />

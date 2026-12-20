@@ -16,13 +16,21 @@ const db = new Client({ connectionString: DATABASE_URL });
 
 async function run(browser) {
     await db.connect();
+    if (['--proposal', '--profile', '--controls'].some(flag => process.argv.includes(flag))) {
+        const { rows: [server] } = await db.query(`SELECT current_database() db, inet_server_addr()::text host,
+            inet_server_port() port, current_setting('data_directory') dir`);
+        assert.deepEqual(server, {db:'runflow_qa',host:'127.0.0.1/32',port:Number(dbUrl.port),dir:process.env.QA_PGDATA});
+    }
     await fs.mkdir(QA_OUT, { recursive: true });
     const { rows: [user] } = await db.query(
         `SELECT u.id, (SELECT id FROM "Goal" WHERE "userId"=u.id LIMIT 1) goal,
          (SELECT id FROM "Activity" WHERE "userId"=u.id ORDER BY "startDate" DESC LIMIT 1) activity
          FROM "User" u WHERE email='qa@runflow.local'`);
     assert(user?.goal && user.activity, 'Run seed-design-qa first');
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: origin, timezoneId: 'UTC', serviceWorkers: 'block' });
+    // Keep distinct synthetic browser workloads in separate loopback rate-limit buckets.
+    const scenarioIndex = ['--proposal','--controls','--axe','--profile','--journey'].findIndex(flag => process.argv.includes(flag));
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: origin, timezoneId: 'UTC', serviceWorkers: 'block',
+        extraHTTPHeaders: { 'X-Forwarded-For': '127.0.0.' + (40 + scenarioIndex) } });
     await context.route('**/*', route =>
         new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
@@ -58,6 +66,11 @@ async function run(browser) {
         await button('Accept & Continue').click();
         await dialog.waitFor({ state: 'hidden' });
         assert.equal(Number(await grants()), Number(before) + 4);
+    }
+    const scenario = ['proposal', 'profile', 'controls'].find(key => process.argv.includes('--' + key));
+    if (scenario) {
+        assert.equal(new URL(origin).protocol, 'https:');
+        return require('./week-' + scenario + '.cjs')({ browser, context, page, db, user, origin, out: QA_OUT });
     }
     if (process.argv.includes('--axe')) {
         await page.setViewportSize({ width: 683, height: 384 });

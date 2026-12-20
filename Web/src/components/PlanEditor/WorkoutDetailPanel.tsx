@@ -53,6 +53,7 @@ const SPORTS = ['RUN', 'BIKE', 'SWIM', 'STRENGTH'] as const;
 const CYCLING_WORKOUT_TYPES = new Set(['RIDE', 'LONG_RIDE', 'RIDE_INTERVALS', 'BRICK']);
 
 export interface Workout {
+    revision?: number;
     id: string;
     scheduledDate: string | Date;
     workoutType: string;
@@ -87,6 +88,7 @@ export interface Workout {
 }
 
 interface WorkoutDetailPanelProps {
+    canLeaveEditor?: React.Ref<() => boolean>;
     workout: Workout;
     goalId: string;
     onClose: () => void;
@@ -147,7 +149,7 @@ function parseMmSsToSec(val: string): number | null {
     return null;
 }
 
-export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: WorkoutDetailPanelProps) {
+export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate, canLeaveEditor }: WorkoutDetailPanelProps) {
     const queryClient = useQueryClient();
     const planData = queryClient.getQueryData(['plan-advanced', goalId]) as any;
     const currentVdot = planData?.goal?.currentVdot ?? planData?.plan?.currentVdot ?? 45;
@@ -174,6 +176,12 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
         ...workout,
         sport: workout.sport || resolveWorkoutSport(workout.workoutType, workout.sport),
     });
+    const latestSave = useRef(0);
+    const mounted = useRef(true);
+    const [saveError, setSaveError] = useState('');
+    // Each open draft has its own revision chain. Only our own acknowledged saves
+    // may advance it, never a background refetch or a different open workout.
+    const draft = useRef({ revision: workout.revision });
     const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [showStructuredEditor, setShowStructuredEditor] = useState(true);
@@ -212,14 +220,24 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
     }, [form.targetPace, paceZoneOptions]);
 
     const saveMutation = useMutation({
-        mutationFn: async ({ workoutId, patch }: { workoutId: string; patch: Partial<Workout> }) => {
+        scope: { id: 'studio-' + goalId },
+        mutationFn: async ({ workoutId, patch, base }: {
+            sequence: number; workoutId: string; patch: Partial<Workout>; base: { revision?: number };
+        }) => {
             const res = await fetch(`/api/plan-advanced/${goalId}/workouts/${workoutId}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(patch),
+                body: JSON.stringify({ ...patch, revision: base.revision }),
             });
-            if (!res.ok) throw new Error('Save failed');
-            return res.json();
+            if (res.status === 409) throw new Error('This workout changed elsewhere. Copy your edits before reloading the plan.');
+            if (res.status === 401) throw new Error('Session expired. Sign in again in another tab, then retry.');
+            if (!res.ok) {
+                const details = res.status === 400 ? await res.json().catch(() => null) : null;
+                throw new Error(details?.error || 'Check your connection and retry.');
+            }
+            const result = await res.json();
+            base.revision = result.workout?.revision ?? base.revision;
+            return result;
         },
         onMutate: ({ workoutId }) => {
             if (savedTimerRef.current) {
@@ -230,9 +248,10 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                 setSaveState('saving');
             }
         },
-        onSuccess: (data, { workoutId, patch }) => {
+        onSuccess: (data, { workoutId, patch, base, sequence }) => {
             queryClient.invalidateQueries({ queryKey: ['plan-advanced', goalId] });
-            if (workoutId === currentWorkoutIdRef.current) {
+            if (mounted.current && base === draft.current && sequence === latestSave.current) {
+                setSaveError('');
                 onUpdate(data.workout ?? { ...latestFormRef.current, ...patch, id: workoutId });
                 if (!isDirtyRef.current) {
                     setSaveState('saved');
@@ -246,11 +265,13 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                 }
             }
         },
-        onError: (_err, { workoutId }) => {
-            if (workoutId === currentWorkoutIdRef.current) {
+        onError: (err, { base, sequence }) => {
+            if (!mounted.current || base !== draft.current) {
+                toast.error('Failed to save workout');
+            } else if (sequence === latestSave.current) {
+                setSaveError(err.message);
                 setSaveState('idle');
             }
-            toast.error('Failed to save workout');
         },
     });
     const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -265,13 +286,15 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
         if (!isDirtyRef.current) return;
         isDirtyRef.current = false;
         const { id: _ignoredId, ...patch } = latestFormRef.current;
-        saveMutationRef.current.mutate({ workoutId: currentWorkoutIdRef.current, patch });
+        saveMutationRef.current.mutate({ sequence: ++latestSave.current, workoutId: currentWorkoutIdRef.current, patch, base: draft.current });
     }, []);
 
     useEffect(() => {
         if (currentWorkoutIdRef.current !== workout.id) {
             flushPendingSave();
             currentWorkoutIdRef.current = workout.id;
+            draft.current = { revision: workout.revision };
+            setSaveError('');
         }
         const nextForm: Workout = {
             ...workout,
@@ -314,8 +337,31 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
         },
     });
 
+    // Close, Escape and choosing a different workout share this guard.
+    React.useImperativeHandle(canLeaveEditor, () => () => {
+        if (isDirtyRef.current || saveMutation.isPending) {
+            flushPendingSave();
+            toast.info('Saving changes. Wait for the save to finish before leaving.');
+            return false;
+        }
+        return !saveError || window.confirm('Discard unsaved workout changes?');
+    }, [flushPendingSave, saveError, saveMutation.isPending]);
+
     useEffect(() => {
+        const warnOnExit = (event: BeforeUnloadEvent) => {
+            if (isDirtyRef.current || saveMutationRef.current.isPending || saveError) {
+                event.preventDefault();
+                event.returnValue = true;
+            }
+        };
+        window.addEventListener('beforeunload', warnOnExit);
+        return () => window.removeEventListener('beforeunload', warnOnExit);
+    }, [saveError]);
+
+    useEffect(() => {
+        mounted.current = true;
         return () => {
+            mounted.current = false;
             if (savedTimerRef.current) {
                 clearTimeout(savedTimerRef.current);
                 savedTimerRef.current = null;
@@ -333,12 +379,13 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
             if (!isDirtyRef.current || targetWorkoutId !== currentWorkoutIdRef.current) return;
             isDirtyRef.current = false;
             const { id: _ignoredId, ...patch } = latestFormRef.current;
-            saveMutationRef.current.mutate({ workoutId: targetWorkoutId, patch });
+            saveMutationRef.current.mutate({ sequence: ++latestSave.current, workoutId: targetWorkoutId, patch, base: draft.current });
         }, 600);
     }, []);
 
     useEffect(() => {
         if (isDirtyRef.current) {
+            setSaveState(state => state === 'saved' ? 'idle' : state);
             triggerAutoSave();
         }
     }, [form, triggerAutoSave]);
@@ -350,7 +397,7 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
         }
         isDirtyRef.current = false;
         const { id: _ignoredId, ...patch } = latestFormRef.current;
-        saveMutationRef.current.mutate({ workoutId: currentWorkoutIdRef.current, patch });
+        saveMutationRef.current.mutate({ sequence: ++latestSave.current, workoutId: currentWorkoutIdRef.current, patch, base: draft.current });
     }, []);
 
     // Handle Structured Steps Update & Auto-sync summaries
@@ -420,6 +467,11 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                 </div>
             </div>
 
+            {saveError && (
+                <p role="alert" className="shrink-0 p-3 text-sm text-negative bg-negative/10">
+                    Unsaved changes. {saveError}
+                </p>
+            )}
             {/* Scrollable Form Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-sans">
                 {/* Custom Name */}
@@ -901,7 +953,7 @@ export function WorkoutDetailPanel({ workout, goalId, onClose, onUpdate }: Worko
                     ) : (
                         <Save className="w-3.5 h-3.5" />
                     )}
-                    Save
+                    {saveError ? 'Retry save' : 'Save'}
                 </button>
 
                 {showDeleteConfirm ? (

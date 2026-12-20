@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { fitnessInRange } from '@/lib/metrics/runningFatigue';
 import { DAY_MS } from '@/lib/constants';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
-import { calculateMarathonShape, calculateWeightedEffectiveVO2max, type ActivityForShape } from '@/lib/metrics/runalyze';
+import { historyCutoff, lastSevenDays } from '@/lib/metrics/historyRange';
+import { calculateEffectiveVO2max, calculateMarathonShape, calculateWeightedEffectiveVO2max, type ActivityForShape } from '@/lib/metrics/runalyze';
 import { cachedResponse } from '@/lib/api/apiResponse';
 import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 
@@ -19,7 +21,8 @@ export async function GET(request: Request) {
 
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { hrMax: true, includeCrossTraining: true, effectiveVo2maxCorrectionFactor: true }
+            select: { hrMax: true, hrZone1Max: true, hrZone2Max: true, hrZone3Max: true,
+                hrZone4Max: true, hrZone5Max: true, hrZone6Max: true, includeCrossTraining: true, effectiveVo2maxCorrectionFactor: true }
         });
         const maxHR = user?.hrMax || 185;
         const includeCrossTraining = user?.includeCrossTraining ?? false;
@@ -33,10 +36,13 @@ export async function GET(request: Request) {
         let cutoff = new Date(now);
         switch (range) {
             case 'ALL': cutoff = new Date(0); break;
-            case '6_MONTHS': cutoff.setMonth(now.getMonth() - 6); break;
+            case '1_WEEK': cutoff = lastSevenDays(now); break;
+            case '1_MONTH': cutoff = historyCutoff(now, 1); break;
+            case '3_MONTHS': cutoff = historyCutoff(now, 3); break;
+            case '6_MONTHS': cutoff = historyCutoff(now, 6); break;
             case '12_WEEKS': cutoff.setDate(now.getDate() - 84); break;
             case '4_WEEKS': cutoff.setDate(now.getDate() - 28); break;
-            case '1_YEAR': default: cutoff.setFullYear(now.getFullYear() - 1); break;
+            case '1_YEAR': default: cutoff = historyCutoff(now, 12); break;
         }
 
         // --- 1. Ensure the DailyFitness cache is up to date & fetch activities in parallel ---
@@ -46,7 +52,8 @@ export async function GET(request: Request) {
         // and poisoned the multi-sport PMC series.
         // The oldest weekly point also needs a full 26 weeks of history.
         const trendStart = new Date(now.getTime() - (11 * 7 + 182) * DAY_MS);
-        const minDate = cutoff < trendStart ? cutoff : trendStart;
+        const rollingStart = new Date(cutoff.getTime() - 6 * DAY_MS);
+        const minDate = rollingStart < trendStart ? rollingStart : trendStart;
 
         const [, allActivities] = await Promise.all([
             ensureFitnessCacheUpToDate(userId),
@@ -72,30 +79,14 @@ export async function GET(request: Request) {
                     hasHeartrate: true,
                 },
                 orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
-                take: 2000,
             }),
         ]);
 
         allActivities.reverse(); // Ascending for the sliding windows below.
 
         // --- 2. Fetch Fitness Trends from Cache (now updated) ---
-        const cachedFitness = await prisma.dailyFitness.findMany({
-            where: {
-                userId,
-                date: { gte: cutoff }
-            },
-            orderBy: { date: 'asc' }
-        });
-
-        // Full PMC fallback: include multi-sport fields so SplitPmcChart can render
-        // from this route even when /api/analytics/cycling has no data yet.
-        // atlRunning/tsbRunning are derived here via EMA over runningTss (the
-        // DailyFitness table has no columns for them), matching the derivation
-        // in cyclingAnalytics.ts so the running view stays internally consistent.
-        const atlRunDecay = Math.exp(-1 / 7);
-        let currentAtlRun = cachedFitness.length > 0 ? (cachedFitness[0].ctlRunning || 0) : 0;
-        const filteredFitness = cachedFitness.map(h => {
-            currentAtlRun = currentAtlRun * atlRunDecay + (h.runningTss || 0) * (1 - atlRunDecay);
+        const cachedFitness = await fitnessInRange(userId, cutoff);
+        const filteredFitness = cachedFitness.map(({ row: h, atlRunning: currentAtlRun }) => {
             return {
                 date: h.date.toISOString().split('T')[0],
                 ctl: Number(h.ctl.toFixed(2)),
@@ -129,6 +120,33 @@ export async function GET(request: Request) {
         let totalMovingTime = 0;
         let totalActivities = 0;
 
+        const summary = { totalActivities: viewActivities.length, runCount: 0, bikeCount: 0,
+            runDistanceM: 0, bikeDistanceM: 0, movingTimeSec: 0 };
+        const runningZones = [0, 0, 0, 0, 0, 0, 0];
+        const thresholds = [user?.hrZone1Max ?? 130, user?.hrZone2Max ?? 148, user?.hrZone3Max ?? 160,
+            user?.hrZone4Max ?? 170, user?.hrZone5Max ?? 178, user?.hrZone6Max ?? 187];
+        const days = new Map<string, { minutes: number; km: number; vo2: number; count: number }>();
+
+        // Seed the first visible rolling week without counting those days in the cards.
+        for (const a of allActivities) {
+            const date = new Date(a.startDate);
+            if (date < rollingStart) continue;
+            const key = date.toISOString().slice(0, 10);
+            const daily = days.get(key) ?? { minutes: 0, km: 0, vo2: 0, count: 0 };
+            days.set(key, daily);
+            daily.minutes += a.movingTime / 60;
+            if (a.type === 'RUN') {
+                daily.km += a.distance / 1000;
+                if (a.hasHeartrate && a.averageHr && a.distance >= 3000) {
+                    const value = calculateEffectiveVO2max(a.distance, a.movingTime, a.averageHr, maxHR);
+                    if (value > 0) {
+                        daily.vo2 += value * effectiveVo2maxCorrectionFactor;
+                        daily.count++;
+                    }
+                }
+            }
+        }
+
         viewActivities.forEach(a => {
             const date = new Date(a.startDate);
             // Week grouping
@@ -138,8 +156,23 @@ export async function GET(request: Request) {
             weekDate.setUTCDate(weekDate.getUTCDate() + diff);
             const weekKey = weekDate.toISOString().split('T')[0];
 
-            // Summaries (Runs only for consistency)
+            summary.movingTimeSec += a.movingTime;
+            if (a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE') {
+                summary.bikeCount++;
+                summary.bikeDistanceM += a.distance;
+            }
+
+            // Preserve run-only totals for existing consumers.
             if (a.type === 'RUN') {
+                const zones = [a.hrZone1Time, a.hrZone2Time, a.hrZone3Time, a.hrZone4Time, a.hrZone5Time, a.hrZone6Time, a.hrZone7Time];
+                if (zones.some(v => v && v > 0)) {
+                    zones.forEach((v, i) => { runningZones[i] += v ?? 0; });
+                } else if (a.averageHr && a.averageHr > 0) {
+                    // Same whole-run average HR estimate used by the zone chart.
+                    const hr = a.averageHr;
+                    const i = thresholds.findIndex((max, index) => index === 5 ? hr <= max : hr < max);
+                    runningZones[i < 0 ? 6 : i] += a.movingTime;
+                }
                 totalDistance += a.distance;
                 totalMovingTime += a.movingTime;
                 totalActivities++;
@@ -279,6 +312,13 @@ export async function GET(request: Request) {
         }
 
         return cachedResponse({
+            rangeStart: cutoff.toISOString().slice(0, 10),
+            summary: { ...summary, runCount: totalActivities, runDistanceM: totalDistance },
+            runningZones,
+            daily: Array.from(days, ([date, day]) => ({
+                date, volume: day.km, trainingTime: day.minutes,
+                vo2max: day.count ? Math.round(day.vo2 / day.count * 10) / 10 : undefined,
+            })),
             weeklyVolume,
             zoneTrend,
             fitnessTrend: filteredFitness,

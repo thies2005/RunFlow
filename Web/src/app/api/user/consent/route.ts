@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
@@ -95,6 +96,13 @@ export async function POST(req: Request) {
         const ipAddress = req.headers.get('x-forwarded-for') || req.headers.get('remote-addr') || 'unknown';
         const userAgent = req.headers.get('user-agent') || 'unknown';
 
+        // A transport retry of the same confirmation must never repeat the
+        // deletion cascade (especially after an intervening re-grant).
+        const requestKey = req.headers.get('Idempotency-Key');
+        const withdrawalId = requestKey && !Array.isArray(consents) && consentType === 'HEALTH_DATA' && action === 'WITHDRAWN'
+            ? createHash('sha256').update(JSON.stringify([session.user.id, 'withdraw', requestKey])).digest('hex')
+            : undefined;
+
         // Prepare database operations
         const operations: Prisma.PrismaPromise<unknown>[] = [];
 
@@ -108,6 +116,7 @@ export async function POST(req: Request) {
              operations.push(prisma.userConsent.create({
                 data: {
                     userId: session.user.id,
+                    ...(withdrawalId && { id: withdrawalId }),
                     consentType: update.consentType,
                     action: update.action,
                     policyVersion: update.action === 'GRANTED' ? POLICY_VERSIONS[update.consentType as keyof typeof POLICY_VERSIONS] : null,
@@ -188,7 +197,15 @@ export async function POST(req: Request) {
         }
 
         // Execute all operations in a single transaction
-        const results = await prisma.$transaction(operations);
+        const results = await prisma.$transaction(operations).catch(async (err: unknown) => {
+            if (withdrawalId && (err as { code?: string })?.code === 'P2002') {
+                const previous = await prisma.userConsent.findFirst({
+                    where: { userId: session.user.id, id: withdrawalId, action: 'WITHDRAWN', consentType: 'HEALTH_DATA' },
+                });
+                if (previous) return [previous];
+            }
+            throw err;
+        });
 
         if (updates.some((u) => u.consentType === 'HEALTH_DATA' && u.action === 'WITHDRAWN')) {
             await invalidateUserDashboardCache(session.user.id).catch(() => {});

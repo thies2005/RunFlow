@@ -115,3 +115,11 @@ it('undoes an applied change with its receipt and refreshes again', async () => 
     }));
     expect(onChanged).toHaveBeenCalledTimes(2);
 });
+
+it('shows the recorded undo when another tab replays the original approval', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ receiptId: 'receipt-1', undone: true }));
+    renderReview();
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply changes' }));
+    expect(await screen.findByText('Plan changes undone.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+});

@@ -26,14 +26,10 @@ import { GuidedTipCard } from '@/app/plan-advanced/[goalId]/components/AI/Guided
 import { GuidedWeekSuggest } from '@/app/plan-advanced/[goalId]/components/AI/GuidedWeekSuggest';
 import { AiSuggestionCard } from '@/app/plan-advanced/[goalId]/components/AI/AiSuggestionCard';
 import { startOfWeek, addDays, endOfDay, format, differenceInCalendarWeeks, differenceInCalendarDays } from 'date-fns';
-import { estimateWorkoutTssWithFallback } from '@/lib/metrics/plannedTss';
+import { computeWeekEffort } from './weekEffort';
 import type { PlanPhase } from '@/app/plan-advanced/[goalId]/components/Editor/PhaseSelector';
 import type { Goal } from '@/app/plan-advanced/[goalId]/components/Progression/types';
 import type { PhaseBlock } from '@/lib/plans';
-
-function estimateWorkoutTss(w: Workout): number {
-    return estimateWorkoutTssWithFallback(w as any);
-}
 
 export function detectEffectivePlanSport(params: {
     planName?: string;
@@ -136,6 +132,7 @@ function EditorContent({
     const returnTo = safeRelativePath(searchParams.get('returnTo'));
     const initialWorkoutSelected = useRef(false);
     const [calendarOpen, setCalendarOpen] = useState(false);
+    const canLeaveEditor = useRef<(() => boolean) | null>(null);
     const [selectedWorkout, setSelectedWorkout] = useState<Workout | null>(null);
     useEffect(() => {
         if (!initialWorkoutId || initialWorkoutSelected.current) return;
@@ -249,11 +246,11 @@ function EditorContent({
     }, []);
 
     const handleWorkoutClick = useCallback((workout: Workout) => {
-        setSelectedWorkout(workout);
+        if (canLeaveEditor.current?.() !== false) setSelectedWorkout(workout);
     }, []);
 
     const handleClosePanel = useCallback(() => {
-        setSelectedWorkout(null);
+        if (canLeaveEditor.current?.() !== false) setSelectedWorkout(null);
     }, []);
 
     const handleWorkoutUpdate = useCallback(
@@ -652,38 +649,6 @@ function EditorContent({
         return workouts.some((w) => w.workoutType === 'STRENGTH' || w.sport === 'STRENGTH');
     }, [workouts]);
 
-    const computeWeekEffort = useCallback((weekWorkouts: Workout[]) => {
-        let plannedTss = 0;
-        let actualTss = 0;
-        let plannedDurationSec = 0;
-        let actualDurationSec = 0;
-
-        for (const w of weekWorkouts) {
-            if (w.workoutType === 'REST') continue;
-            const wPlannedTss = w.plannedTss && w.plannedTss > 0 ? w.plannedTss : estimateWorkoutTss(w);
-            const wPlannedDur = w.targetDuration || 0;
-            plannedTss += Math.round(wPlannedTss);
-            plannedDurationSec += wPlannedDur;
-
-            if (w.isCompleted || w.linkedActivity) {
-                const linkedTss = w.linkedActivity
-                    ? (w.linkedActivity.bikeTss || w.linkedActivity.runningTss || w.linkedActivity.trimp || 0)
-                    : 0;
-                actualTss += linkedTss > 0 ? Math.round(linkedTss) : Math.round(wPlannedTss);
-                actualDurationSec += (w.linkedActivity?.movingTime && w.linkedActivity.movingTime > 0)
-                    ? w.linkedActivity.movingTime
-                    : wPlannedDur;
-            }
-        }
-
-        return {
-            plannedTss,
-            actualTss,
-            plannedDurationSec,
-            actualDurationSec,
-        };
-    }, []);
-
     const currentWeekEffort = useMemo(() => {
         const wk = weeks.find((w) => w.weekNumber === currentWeek) || weeks.find((w) => {
             const now = new Date();
@@ -701,7 +666,7 @@ function EditorContent({
             });
         }
         return computeWeekEffort(wkWorkouts);
-    }, [weeks, workouts, currentWeek, timelineStart, computeWeekEffort]);
+    }, [weeks, workouts, currentWeek, timelineStart]);
 
     const totalWeeks = Math.max(1, Math.ceil((timelineEnd.getTime() - timelineStart.getTime()) / (7 * 86400000)));
     const blockStartWeek = Math.floor((currentWeek - 1) / 4) * 4 + 1;
@@ -731,7 +696,12 @@ function EditorContent({
             });
         }
         return list;
-    }, [weeks, workouts, blockStartWeek, blockEndWeek, currentWeek, timelineStart, computeWeekEffort]);
+    }, [weeks, workouts, blockStartWeek, blockEndWeek, currentWeek, timelineStart]);
+
+    // A tablet can fit the week and editor, but not a third fixed-width pane.
+    const calendarLayout = calendarCollapsed ? 'md:hidden' : selectedWorkout
+        ? 'md:hidden lg:static lg:flex lg:flex-col lg:shadow-none'
+        : 'md:static md:flex md:flex-col md:shadow-none';
 
     return (
         <div className="h-screen flex flex-col bg-background text-foreground">
@@ -739,6 +709,7 @@ function EditorContent({
                 goalId={goalId}
                 planName={planName}
                 returnTo={returnTo}
+                canLeave={() => canLeaveEditor.current?.() !== false}
                 mode={mode}
                 onModeChange={setMode}
                 onImportCsv={() => setCsvImportOpen(true)}
@@ -812,7 +783,7 @@ function EditorContent({
                                 </button>
                             </div>
                         )}
-                        <div className={`${calendarOpen ? 'block absolute z-20 top-10 left-0 shadow-xl bg-background-secondary' : 'hidden'} ${calendarCollapsed ? 'md:hidden' : 'md:static md:flex md:flex-col md:shadow-none'} w-64 border-r border-glass-border overflow-y-auto shrink-0`}>
+                        <div className={`${calendarOpen ? 'block absolute z-20 top-10 left-0 shadow-xl bg-background-secondary' : 'hidden'} ${calendarLayout} w-64 border-r border-glass-border overflow-y-auto shrink-0`}>
                             <div className="hidden md:flex items-center justify-between px-3 h-9 border-b border-glass-border shrink-0">
                                 <span className="text-[11px] font-semibold text-foreground-secondary flex items-center gap-1.5">
                                     <Calendar className="w-3.5 h-3.5 text-accent-blue" />
@@ -888,6 +859,7 @@ function EditorContent({
 
                 {selectedWorkout && (
                     <WorkoutDetailPanel
+                        canLeaveEditor={canLeaveEditor}
                         workout={selectedWorkout}
                         goalId={goalId}
                         onClose={handleClosePanel}

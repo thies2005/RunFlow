@@ -1,6 +1,8 @@
 'use client';
 
+import { formatDistance, getDistanceUnit, useUnits } from '@/lib/units';
 import { memo, useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Settings, Activity as ActivityIcon, Zap, Layers, TrendingUp, ChevronRight } from 'lucide-react';
 import { AppTopBar } from '@/components/layout/AppTopBar';
@@ -12,7 +14,10 @@ const CombinedAnalyticsChart = dynamic(() => import('@/components/CombinedAnalyt
 const RunningTrendCharts = dynamic(() => import('@/components/Analytics/RunningTrendCharts'), { ssr: false });
 const RacePredictionChart = dynamic(() => import('@/components/RacePredictionChart'), { ssr: false });
 const RacePredictionTimeChart = dynamic(() => import('@/components/RacePredictionTimeChart'), { ssr: false });
-const SplitPmcChart = dynamic(() => import('@/components/Analytics/SplitPmcChart'), { ssr: false });
+const SplitPmcChart = dynamic(() => import('@/components/Analytics/SplitPmcChart'), {
+    ssr: false,
+    loading: () => <div role="status" className="glass-card min-h-[410px] p-6 text-foreground-muted">Loading fitness chart…</div>,
+});
 const ZoneDistributionSection = dynamic(() => import('@/components/Analytics/ZoneDistributionSection'), { ssr: false });
 const CyclingAnalyticsSection = dynamic(() => import('@/components/Analytics/CyclingAnalyticsSection'), { ssr: false });
 import { Footer } from '@/components/Footer';
@@ -64,9 +69,9 @@ type SelectedSport = 'COMBINED' | 'RUNNING' | 'CYCLING';
 
 // Maps the page TimeRange to the equivalent PMC/cycling range
 const timeRangeToPmcRange = (range: TimeRange): PmcRange =>
-    range === '1M' ? '42d'
-        : range === '3M' ? '90d'
-            : range === '6M' ? '180d'
+    range === '1W' ? '1w' : range === '1M' ? '1m'
+        : range === '3M' ? '3m'
+            : range === '6M' ? '6m'
                 : range === '1Y' ? '1y'
                     : 'all';
 
@@ -92,7 +97,12 @@ interface AnalyticsViewProps {
     combinedData: DataPoint[];
     trainingPaces: TrainingPaces | null;
     userData: Record<string, unknown>;
-    activitiesData: any;
+    history: {
+        summary?: { runDistanceM: number; bikeDistanceM: number; movingTimeSec: number; totalActivities: number; runCount: number; bikeCount: number };
+        runningZones?: number[];
+        isFetching: boolean;
+        isError: boolean;
+    };
     cyclingData?: any;
     timeRange: TimeRange;
     setTimeRange: (_range: TimeRange) => void;
@@ -110,7 +120,7 @@ export function AnalyticsView({
     combinedData,
     trainingPaces,
     userData,
-    activitiesData,
+    history,
     cyclingData,
     timeRange,
     setTimeRange,
@@ -121,8 +131,9 @@ export function AnalyticsView({
 }: AnalyticsViewProps) {
     const [selectedSport, setSelectedSport] = useState<SelectedSport>('COMBINED');
 
+    const { data: session } = useSession();
     const { data: activeGoalData } = useQuery({
-        queryKey: ['goals'],
+        queryKey: ['goals', session?.user?.id || session?.user?.email || null],
         queryFn: async () => {
             const res = await fetch('/api/goals');
             if (!res.ok) throw new Error('Failed to fetch goals');
@@ -139,45 +150,21 @@ export function AnalyticsView({
 
     const pmcRange = timeRangeToPmcRange(timeRange);
 
-    // Combined multi-sport overview stats (mirrors desktop analytics page)
-    const combinedSportStats = useMemo(() => {
-        const activities: any[] = activitiesData?.activities || [];
-        let runDistM = 0;
-        let bikeDistM = 0;
-        let totalMovingSec = 0;
-        let runCount = 0;
-        let bikeCount = 0;
-
-        activities.forEach(a => {
-            totalMovingSec += a.movingTime ?? 0;
-            if (a.type === 'RUN') {
-                runDistM += a.distance ?? 0;
-                runCount++;
-            } else if (a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE') {
-                bikeDistM += a.distance ?? 0;
-                bikeCount++;
-            }
-        });
-
-        const latestPmc = cyclingData?.pmcSeries?.[cyclingData.pmcSeries.length - 1];
-        const lastFitness = fitnessData?.[fitnessData.length - 1];
-        const rawCtl = latestPmc?.ctlCombined ?? lastFitness?.ctl ?? 0;
-        const rawAtl = latestPmc?.atlCombined ?? lastFitness?.atl ?? 0;
-        const ctlRounded = Math.round(rawCtl);
-        const atlRounded = Math.round(rawAtl);
-
-        return {
-            runDistKm: (runDistM / 1000).toFixed(1),
-            bikeDistKm: (bikeDistM / 1000).toFixed(1),
-            totalHours: (totalMovingSec / 3600).toFixed(1),
-            totalActivities: activities.length,
-            runCount,
-            bikeCount,
-            ctlCombined: ctlRounded,
-            atlCombined: atlRounded,
-            tsbCombined: ctlRounded - atlRounded,
-        };
-    }, [activitiesData, cyclingData, fitnessData]);
+    const { useImperial } = useUnits();
+    const unit = getDistanceUnit(useImperial);
+    const summary = history.summary;
+    const latest = fitnessData.at(-1);
+    const combinedSportStats = {
+        runDist: summary ? formatDistance(summary.runDistanceM, useImperial, 1) : '—',
+        bikeDist: summary ? formatDistance(summary.bikeDistanceM, useImperial, 1) : '—',
+        totalHours: summary ? (summary.movingTimeSec / 3600).toFixed(1) : '—',
+        totalActivities: summary?.totalActivities ?? '—',
+        runCount: summary?.runCount ?? '—',
+        bikeCount: summary?.bikeCount ?? '—',
+        ctlCombined: Math.round(latest?.ctl ?? 0),
+        atlCombined: Math.round(latest?.atl ?? 0),
+        tsbCombined: Math.round(latest?.tsb ?? 0),
+    };
 
     return (
         <div className="min-h-screen bg-background">
@@ -224,50 +211,45 @@ export function AnalyticsView({
                                 <Layers className="w-4 h-4" />
                                 Combined
                             </button>
-                            {combinedSportStats.runCount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedSport('RUNNING')}
-                                    aria-pressed={selectedSport === 'RUNNING'}
-                                    className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
-                                        selectedSport === 'RUNNING'
-                                            ? 'bg-accent-blue text-white font-semibold shadow-xs'
-                                            : 'text-foreground-muted hover:text-foreground'
-                                    }`}
-                                >
-                                    <ActivityIcon className="w-4 h-4" />
-                                    Running
-                                </button>
-                            )}
-                            {combinedSportStats.bikeCount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedSport('CYCLING')}
-                                    aria-pressed={selectedSport === 'CYCLING'}
-                                    className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
-                                        selectedSport === 'CYCLING'
-                                            ? 'bg-accent-orange text-white font-semibold shadow-xs'
-                                            : 'text-foreground-muted hover:text-foreground'
-                                    }`}
-                                >
-                                    <Zap className="w-4 h-4" />
-                                    Cycling
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                onClick={() => setSelectedSport('RUNNING')}
+                                aria-pressed={selectedSport === 'RUNNING'}
+                                className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
+                                    selectedSport === 'RUNNING'
+                                        ? 'bg-accent-blue text-white font-semibold shadow-xs'
+                                        : 'text-foreground-muted hover:text-foreground'
+                                }`}
+                            >
+                                <ActivityIcon className="w-4 h-4" />
+                                Running
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedSport('CYCLING')}
+                                aria-pressed={selectedSport === 'CYCLING'}
+                                className={`flex items-center gap-2 px-3 py-2 font-medium rounded-md transition-all ${
+                                    selectedSport === 'CYCLING'
+                                        ? 'bg-accent-orange text-white font-semibold shadow-xs'
+                                        : 'text-foreground-muted hover:text-foreground'
+                                }`}
+                            >
+                                <Zap className="w-4 h-4" />
+                                Cycling
+                            </button>
                         </div>
 
                         {/* Range Selector */}
                         <div role="group" aria-label="Analytics history range" className="inline-flex self-start rounded-lg bg-background-tertiary p-1 border border-line text-xs">
-                            {(['42d', '90d', '180d', '1y', 'all'] as const).map((r) => {
-                                const mappedRange: TimeRange = r === '42d' ? '1M' : r === '90d' ? '3M' : r === '180d' ? '6M' : r === '1y' ? '1Y' : 'ALL';
+                            {(['1W', '1M', '3M', '6M', '1Y', 'ALL'] as const).map((mappedRange) => {
                                 const isActive = timeRange === mappedRange;
                                 return (
                                     <button
-                                        key={r}
+                                        key={mappedRange}
                                         type="button"
                                         onClick={() => setTimeRange(mappedRange)}
                                         aria-pressed={isActive}
-                                        className={`px-3 py-1.5 uppercase font-medium rounded-md transition-all ${
+                                        className={`px-2 sm:px-3 py-1.5 uppercase font-medium rounded-md transition-all ${
                                             isActive
                                                 ? 'bg-surface-hover text-foreground font-semibold'
                                                 : 'text-foreground-muted hover:text-foreground'
@@ -281,6 +263,8 @@ export function AnalyticsView({
                     </div>
                 </div>
 
+                {history.isError && <p role="alert">Could not load this training history. Reload to try again.</p>}
+                {history.isFetching && !summary && <span className="sr-only" role="status">Loading training history…</span>}
                 {/* === COMBINED SPORT VIEW === */}
                 {selectedSport === 'COMBINED' && (
                     <div className="space-y-8">
@@ -291,12 +275,12 @@ export function AnalyticsView({
                                     <ActivityIcon className="w-3.5 h-3.5 text-positive" /> Combined Fitness
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-foreground">
-                                    {combinedSportStats.ctlCombined.toFixed(0)} <span className="text-xs text-foreground-muted font-normal">CTL</span>
+                                    {latest ? combinedSportStats.ctlCombined.toFixed(0) : '—'} <span className="text-xs text-foreground-muted font-normal">CTL</span>
                                 </div>
                                 <div className="text-xs text-foreground-muted mt-1 flex items-center gap-2">
-                                    <span>ATL: {combinedSportStats.atlCombined.toFixed(0)}</span>
+                                    <span>ATL: {latest ? combinedSportStats.atlCombined.toFixed(0) : '—'}</span>
                                     <span>TSB: <span className={combinedSportStats.tsbCombined >= 0 ? 'text-positive' : 'text-negative'}>
-                                        {combinedSportStats.tsbCombined >= 0 ? `+${combinedSportStats.tsbCombined.toFixed(0)}` : combinedSportStats.tsbCombined.toFixed(0)}
+                                        {!latest ? '—' : combinedSportStats.tsbCombined >= 0 ? `+${combinedSportStats.tsbCombined.toFixed(0)}` : combinedSportStats.tsbCombined.toFixed(0)}
                                     </span></span>
                                 </div>
                             </div>
@@ -306,10 +290,10 @@ export function AnalyticsView({
                                     <ActivityIcon className="w-3.5 h-3.5 text-accent-blue" /> Running Volume
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-foreground">
-                                    {combinedSportStats.runDistKm} <span className="text-xs text-foreground-muted font-normal">km</span>
+                                    {combinedSportStats.runDist} <span className="text-xs text-foreground-muted font-normal">{unit}</span>
                                 </div>
                                 <div className="text-xs text-foreground-muted mt-1">
-                                    {combinedSportStats.runCount} runs recorded
+                                    {combinedSportStats.runCount} {combinedSportStats.runCount === 1 ? 'run' : 'runs'} recorded
                                 </div>
                             </div>
 
@@ -318,10 +302,10 @@ export function AnalyticsView({
                                     <Zap className="w-3.5 h-3.5 text-accent-orange" /> Cycling Distance
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-foreground">
-                                    {combinedSportStats.bikeDistKm} <span className="text-xs text-foreground-muted font-normal">km</span>
+                                    {combinedSportStats.bikeDist} <span className="text-xs text-foreground-muted font-normal">{unit}</span>
                                 </div>
                                 <div className="text-xs text-foreground-muted mt-1">
-                                    {combinedSportStats.bikeCount} rides recorded
+                                    {combinedSportStats.bikeCount} {combinedSportStats.bikeCount === 1 ? 'ride' : 'rides'} recorded
                                 </div>
                             </div>
 
@@ -333,14 +317,15 @@ export function AnalyticsView({
                                     {combinedSportStats.totalHours} <span className="text-xs text-foreground-muted font-normal">hrs</span>
                                 </div>
                                 <div className="text-xs text-foreground-muted mt-1">
-                                    {combinedSportStats.totalActivities} total activities
+                                    {combinedSportStats.totalActivities} total {combinedSportStats.totalActivities === 1 ? 'activity' : 'activities'}
                                 </div>
                             </div>
                         </div>
 
                         {/* Multi-Sport PMC */}
                         <SplitPmcChart
-                            data={cyclingData?.pmcSeries?.length ? cyclingData.pmcSeries : fitnessData}
+                            data={fitnessData}
+                            isLoading={history.isFetching && !summary}
                             initialView="combined"
                             title="Multi-Sport Performance Management (PMC)"
                             hideRangeSelector
@@ -415,7 +400,7 @@ export function AnalyticsView({
                                         <div className="p-3 bg-background-tertiary rounded-lg border border-line">
                                             <span className="text-foreground-muted block mb-1">Period Bike TSS</span>
                                             <span className="text-lg font-mono font-bold text-foreground">
-                                                {cyclingData?.summary?.totalBikeTss ? cyclingData.summary.totalBikeTss.toLocaleString() : '0'}
+                                                {cyclingData?.summary?.totalBikeTss?.toLocaleString() ?? '—'}
                                             </span>
                                         </div>
                                         <div className="p-3 bg-background-tertiary rounded-lg border border-line">
@@ -426,6 +411,7 @@ export function AnalyticsView({
                                         </div>
                                     </div>
                                     <p className="text-xs text-foreground-muted">
+                                        Based on up to the latest 1,000 rides in the last 3 years.<br />
                                         Mechanical energy output: <span className="font-mono text-foreground font-medium">{cyclingData?.summary?.totalKilojoules ? `${Math.round(cyclingData.summary.totalKilojoules).toLocaleString()} kJ` : '-'}</span>
                                     </p>
                                 </div>
@@ -503,7 +489,8 @@ export function AnalyticsView({
 
                         {/* Running PMC */}
                         <SplitPmcChart
-                            data={cyclingData?.pmcSeries?.length ? cyclingData.pmcSeries : fitnessData}
+                            data={fitnessData}
+                            isLoading={history.isFetching && !summary}
                             initialView="running"
                             title="Running Fitness & Fatigue (rTSS PMC)"
                             hideRangeSelector
@@ -516,7 +503,7 @@ export function AnalyticsView({
                         <LazyChartWrapper autoHeight height="24rem">
                             <CombinedAnalyticsChart
                                 hideRangeSelector
-                                title="Running Volume, Time & Efficiency"
+                                title="Running Volume, All-Sport Time & Efficiency"
                                 data={combinedData}
                                 timeRange={timeRange}
                                 onTimeRangeChange={setTimeRange}
@@ -525,7 +512,7 @@ export function AnalyticsView({
 
                         {/* Time in Zones */}
                         <ZoneDistributionSection
-                            activities={(activitiesData?.activities || []).filter((a: any) => a.type === 'RUN')}
+                            zones={history.runningZones ?? []} range={timeRange}
                             userData={userData}
                         />
 

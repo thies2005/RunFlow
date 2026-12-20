@@ -1,5 +1,6 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -24,6 +25,7 @@ interface ChatSidebarProps {
 
 export default function ChatSidebar({ sessionId, className = '', onCloseMobile, onNewChat, isAiPending }: ChatSidebarProps) {
     const router = useRouter();
+    const { data: session } = useSession();
     const queryClient = useQueryClient();
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [confirmTarget, setConfirmTarget] = useState<
@@ -35,7 +37,7 @@ export default function ChatSidebar({ sessionId, className = '', onCloseMobile, 
 
     // Fetch sessions
     const { data: sessionsData, isLoading } = useQuery({
-        queryKey: ['chat-sessions'],
+        queryKey: ['chat-sessions', session?.user?.id],
         queryFn: async () => {
             const res = await fetch('/api/ai/chat/sessions');
             if (!res.ok) throw new Error('Failed to fetch sessions');

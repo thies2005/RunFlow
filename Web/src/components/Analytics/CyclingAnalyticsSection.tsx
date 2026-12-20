@@ -1,5 +1,7 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
+
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -143,11 +145,12 @@ export default function CyclingAnalyticsSection({
     const [autoEstimate, setAutoEstimate] = useState<boolean>(true);
     const [editError, setEditError] = useState<string | null>(null);
 
+    const { data: session } = useSession();
     // Fetch cycling analytics
     const { data, isLoading, error } = useQuery<CyclingApiResponse>({
-        queryKey: ['cycling-analytics', activeRange],
-        queryFn: async () => {
-            const res = await fetch(`/api/analytics/cycling?range=${activeRange}`);
+        queryKey: ['cycling-analytics', session?.user?.id || session?.user?.email || null, activeRange],
+        queryFn: async ({ signal }) => {
+            const res = await fetch(`/api/analytics/cycling?range=${activeRange}`, { signal, cache: 'no-store' });
             if (!res.ok) throw new Error('Failed to fetch cycling analytics');
             return res.json();
         },
@@ -292,6 +295,9 @@ export default function CyclingAnalyticsSection({
             {!hideRangeSelector && (
                 <p className="text-sm text-foreground-muted">Cycling detail range: {activeRange.toUpperCase()}. Change it using the PMC date range below; the page history range is separate.</p>
             )}
+            <p className="text-sm text-foreground-muted">
+                Ride statistics and power records use up to the latest 1,000 rides in the last 3 years. Fitness uses daily training history.
+            </p>
             {/* === HERO KPI STRIP === */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 {/* Active FTP */}

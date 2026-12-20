@@ -121,6 +121,7 @@ export function HrZonesSubPage({ onBack: _onBack }: { onBack: () => void }) {
             queryClient.invalidateQueries({ queryKey: ['user-settings'] });
             queryClient.invalidateQueries({ queryKey: ['cycling-settings'] });
             queryClient.invalidateQueries({ queryKey: ['cycling-analytics'] });
+            queryClient.invalidateQueries({ queryKey: ['analytics-history'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
             setTimeout(() => setMessage(''), 2000);

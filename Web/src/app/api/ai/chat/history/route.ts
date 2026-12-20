@@ -1,6 +1,7 @@
 
 import { NextRequest } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
+import { hydrateCoachProposals } from '@/lib/ai/coachReceipt';
 import { prisma } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest) {
 
         // Reverse to show oldest first (chronological)
         const messages = messagesStart.reverse();
+
+        await hydrateCoachProposals(userId, messages);
 
         return new Response(JSON.stringify({ messages }), {
             status: 200,

@@ -26,7 +26,7 @@ import {
     offlineReverseGeocode,
 } from '@/lib/metrics/offlineGeocode';
 import { calculateAerobicDecoupling, calculateEfficiencyFactor, calculateNormalizedPower } from '@/lib/metrics/power';
-import type { UserAiSettings } from '@/generated/prisma/client';
+import type { Prisma, UserAiSettings } from '@/generated/prisma/client';
 import { ActivityType } from '@/generated/prisma/client';
 import { previewPlanChange } from '@/lib/plans/plan-change';
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
@@ -40,6 +40,7 @@ export interface CoachVisualCard {
 export interface ToolExecutionContext {
     userId: string;
     settings: UserAiSettings;
+    diaryTransaction?: Prisma.TransactionClient;
     clientLocalDate?: string;
 }
 
@@ -456,7 +457,9 @@ export async function executeCoachTool(
     args: Record<string, unknown>,
     ctx: ToolExecutionContext
 ): Promise<ToolExecutionOutput> {
-    const { userId, settings, clientLocalDate } = ctx;
+    const { userId, settings, clientLocalDate, diaryTransaction } = ctx;
+    const write = <T>(run: (tx: Prisma.TransactionClient) => Promise<T>) =>
+        diaryTransaction ? run(diaryTransaction) : prisma.$transaction(run);
 
     switch (name) {
         case 'search_activities': {
@@ -1237,12 +1240,12 @@ export async function executeCoachTool(
             if (!settings.accessNutritionLogs) {
                 return { result: { error: 'Nutrition logging access is disabled in AI Settings.' } };
             }
-            if (await healthDataConsentWithdrawn(userId)) {
+            if (await healthDataConsentWithdrawn(userId, diaryTransaction)) {
                 return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
             const { mealName, calories, protein, carbs, fats, mealType, dateStr } = mealArguments(args, clientLocalDate);
 
-            const savedMeal = await prisma.$transaction(async (tx) => {
+            const savedMeal = await write(async (tx) => {
                 await lockHealthDataUser(tx, userId);
                 if (await healthDataConsentWithdrawn(userId, tx)) {
                     return null;
@@ -1289,7 +1292,7 @@ export async function executeCoachTool(
             if (!settings.accessNutritionLogs) {
                 return { result: { error: 'Nutrition logging access is disabled in AI Settings.' } };
             }
-            if (await healthDataConsentWithdrawn(userId)) {
+            if (await healthDataConsentWithdrawn(userId, diaryTransaction)) {
                 return { result: { error: HEALTH_DATA_WITHDRAWN_MESSAGE } };
             }
             const rawAmount = Number(args.amountMl);
@@ -1300,7 +1303,7 @@ export async function executeCoachTool(
             const dateStr = getEffectiveDateString(args.date, clientLocalDate);
             const dateObj = new Date(`${dateStr}T00:00:00.000Z`);
 
-            const receipt = await prisma.$transaction(async (tx) => {
+            const receipt = await write(async (tx) => {
                 await lockHealthDataUser(tx, userId);
                 if (await healthDataConsentWithdrawn(userId, tx)) {
                     return null;

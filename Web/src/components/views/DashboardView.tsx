@@ -350,6 +350,11 @@ export function DashboardView({
                         </div>
                     </div>
 
+                    {isLoading && (hasTrainingStatusWidget || visibleWidgets.some(w => w.id === 'plan')) && (
+                        <div role="status" className="alpine-kpi-strip mb-6 h-[195px] sm:h-[203px] lg:h-[102px] motion-safe:animate-pulse">
+                            <span className="sr-only">Loading training summary…</span>
+                        </div>
+                    )}
                     {!isLoading && (statsData || activeGoal) && (() => {
                         const showPlanSummary = visibleWidgets.some(({ id }) => id === 'plan');
                         const showTrainingSummary = visibleWidgets.some(({ id }) => id === 'training_status');
@@ -530,6 +535,9 @@ export function DashboardView({
 
                     <div className={`dashboard-widget-grid grid grid-cols-1 ${gridColsClass} gap-6 items-stretch`}>
                         {visibleWidgets.map(({ id }) => {
+                            if (isLoading && id === 'schedule') {
+                                return <div key={id} aria-hidden="true" className={`glass-card min-h-[365px] motion-safe:animate-pulse ${useBalanced12Col ? 'lg:col-span-4 lg:min-h-[500px]' : ''}`} />;
+                            }
                             switch (id) {
                                 case 'schedule':
                                     return (
@@ -624,7 +632,7 @@ export function DashboardView({
                                     );
                                 case 'performance_load':
                                     return (
-                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${useBalanced12Col ? 'lg:col-span-4' : ''}`}>
+                                        <div key={id} className={`dashboard-widget h-full flex flex-col ${useBalanced12Col ? 'lg:col-span-4' : ''} ${isLoading ? 'glass-card motion-safe:animate-pulse [&>*]:invisible' : ''}`}>
                                             <PerformanceLoadCard layoutMode={dashboardLayoutMode} />
                                         </div>
                                     );

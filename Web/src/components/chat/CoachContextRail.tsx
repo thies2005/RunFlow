@@ -45,7 +45,7 @@ const PLAYBOOKS: Array<{ title: string; subtitle: string; prompt: string }> = [
 export default function CoachContextRail({ onSelectPrompt, className = '', isAiPending }: CoachContextRailProps) {
     const { data: session } = useSession();
     const { data, isLoading } = useQuery<DashboardSnapshot>({
-        queryKey: ['coach-dashboard-context'],
+        queryKey: ['coach-dashboard-context', session?.user?.id],
         queryFn: async () => {
             const res = await fetch('/api/dashboard');
             if (!res.ok) throw new Error('Failed to fetch athlete context');

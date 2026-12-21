@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -30,7 +31,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
         staleTime: 2 * 60 * 1000,
         refetchOnWindowFocus: false,
         queryFn: async () => {
-            const res = await fetch('/api/activities?limit=500', { cache: 'no-store' });
+            const res = await fetch('/api/activities?limit=500', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch activities');
             return res.json();
         },
@@ -60,7 +61,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     const { data: statsData } = useQuery({
         queryKey: ['analytics-stats', userKey],
         queryFn: async () => {
-            const res = await fetch('/api/analytics/stats');
+            const res = await fetch('/api/analytics/stats', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },
@@ -78,7 +79,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
                 '1M': '1_MONTH',
                 '1W': '1_WEEK',
             };
-            const res = await fetch(`/api/analytics/history?range=${rangeMap[timeRange] || '1_YEAR'}`, { signal, cache: 'no-store' });
+            const res = await fetch(`/api/analytics/history?range=${rangeMap[timeRange] || '1_YEAR'}`, athleteRead(session?.user?.id, signal));
             if (!res.ok) throw new Error('Failed to fetch history');
             return res.json();
         },
@@ -88,7 +89,7 @@ export function useAnalyticsPageData({ status, enabled = true }: UseAnalyticsPag
     const { data: cyclingData } = useQuery({
         queryKey: ['cycling-analytics', userKey, timeRange.toLowerCase()],
         queryFn: async ({ signal }) => {
-            const res = await fetch(`/api/analytics/cycling?range=${timeRange.toLowerCase()}`, { signal, cache: 'no-store' });
+            const res = await fetch(`/api/analytics/cycling?range=${timeRange.toLowerCase()}`, athleteRead(session?.user?.id, signal));
             if (!res.ok) return null;
             return res.json();
         },

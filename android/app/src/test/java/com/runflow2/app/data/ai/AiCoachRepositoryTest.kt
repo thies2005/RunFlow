@@ -10,6 +10,7 @@ import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.AuthResponse
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.NetworkClientObserverRule
 import com.runflow2.app.data.net.UserDto
 import com.runflow2.app.data.repo.RunFlowRepository
 import com.runflow2.app.data.repo.SettingsRepository
@@ -31,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,6 +41,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class AiCoachRepositoryTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     private lateinit var ctx: Context
     private lateinit var db: AppDatabase
     private lateinit var server: MockWebServer
@@ -60,7 +64,7 @@ class AiCoachRepositoryTest {
         auth = AuthStore(ctx)
         auth.state.first { it.initialized }
         auth.saveSession(AuthResponse("qa-token", "qa-refresh", user = UserDto("user1")))
-        client = NetworkClient(auth, settings = settings)
+        client = NetworkClient(auth, settings = settings, scope = networkObservers.scope)
         client.awaitReady()
         coach = AiCoachRepository(db, client, settings)
     }

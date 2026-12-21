@@ -1,16 +1,19 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useQuery } from '@tanstack/react-query';
+import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 export default function PlanAdvancedPage() {
     const router = useRouter();
 
-    const { data, isLoading } = useQuery<{ goals: Array<{ id: string; isActive: boolean; deletedAt?: string | null }> }>({
-        queryKey: ['plans', { parentOnly: true }],
-        queryFn: async () => {
-            const res = await fetch('/api/plans?parentOnly=true', { cache: 'no-store' });
+    const { data: session } = useSession();
+    const { data, isError } = useQuery<{ goals: Array<{ id: string; isActive: boolean; deletedAt?: string | null }> }>({
+        queryKey: ['plans', { parentOnly: true }, session?.user?.id],
+        queryFn: async ({ signal }) => {
+            const res = await fetch('/api/plans?parentOnly=true', athleteRead(session?.user?.id, signal));
             if (!res.ok) throw new Error('Failed to fetch plans');
             return res.json();
         },
@@ -30,6 +33,8 @@ export default function PlanAdvancedPage() {
             }
         }
     }, [data, router]);
+
+    if (isError) return <p role="alert">Could not load plans. Check your account and reload the page.</p>;
 
     return (
         <div className="min-h-screen bg-background flex items-center justify-center">

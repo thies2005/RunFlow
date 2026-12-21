@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDistanceWithUnit, useUnits } from '@/lib/units';
 import { interpretTsb } from '@/lib/metrics/fitness';
 
 interface SummaryStatsProps {
@@ -14,6 +15,7 @@ interface SummaryStatsProps {
 }
 
 export function SummaryStats({ period, fitness }: SummaryStatsProps) {
+    const { useImperial } = useUnits();
     const { plannedTss, tss: actualTss } = period;
     const loadPct = plannedTss > 0 ? Math.round((actualTss / plannedTss) * 100) : null;
     const isFresh = fitness != null && fitness.tsb >= 0;
@@ -34,7 +36,7 @@ export function SummaryStats({ period, fitness }: SummaryStatsProps) {
         },
         {
             label: 'Period volume',
-            value: `Run ${((period.runDistance ?? 0) / 1000).toFixed(1)} km`,
+            value: `Run ${formatDistanceWithUnit(period.runDistance ?? 0, useImperial, 1)}`,
             detail: `Bike ${((period.bikeDuration ?? 0) / 3600).toFixed(1)}h`,
         },
         {

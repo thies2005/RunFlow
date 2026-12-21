@@ -11,6 +11,7 @@ import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.AuthResponse
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.NetworkClientObserverRule
 import com.runflow2.app.data.net.UserDto
 import com.runflow2.app.data.repo.SettingsRepository
 import java.io.ByteArrayOutputStream
@@ -26,6 +27,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +36,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [30])
 class WorkspaceIsolationTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
@@ -136,7 +140,7 @@ class WorkspaceIsolationTest {
                 val authA = AuthStore(context, restoreOnInit = false)
                 authA.saveSession(AuthResponse("access-a", "refresh-a", user = UserDto("a")), originA)
                 val clientA = NetworkClient(authA, initialBaseUrl = originA, settings = settings,
-                    serverUrlFlow = null, workspaceBound = true, workspaceUserId = "a")
+                    scope = networkObservers.scope, serverUrlFlow = null, workspaceBound = true, workspaceUserId = "a")
 
                 serverA.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
                 val requestA = Request.Builder().url(serverA.url("/api/plans")).build()
@@ -159,7 +163,7 @@ class WorkspaceIsolationTest {
                     assertEquals("b", restoredB.state.value.userId)
                     assertEquals(originB, restoredB.state.value.origin)
                     val clientB = NetworkClient(restoredB, initialBaseUrl = originB, settings = settings,
-                        serverUrlFlow = null, workspaceBound = true, workspaceUserId = "b")
+                        scope = networkObservers.scope, serverUrlFlow = null, workspaceBound = true, workspaceUserId = "b")
                     serverB.enqueue(MockResponse().setBody("ok"))
                     val requestB = Request.Builder().url(serverB.url("/api/plans")).build()
                     clientB.okHttp.newCall(requestB).execute().use { assertEquals(200, it.code) }

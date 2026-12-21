@@ -1,3 +1,4 @@
+import { activityAccountChanged } from '@/lib/activities/account';
 import { resolveActiveFtp } from '@/lib/metrics/activeFtp';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
@@ -9,7 +10,8 @@ import { getCyclingAnalytics } from '@/lib/metrics/cyclingAnalytics';
 import { startOfWeek, endOfWeek, subDays, addDays, format } from 'date-fns';
 import { getSyncStatus } from '@/lib/strava/sync';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
-import { ensureFitnessCacheUpToDate, resolveActivityEffectiveTss } from '@/lib/metrics/fitnessCache';
+import { activityLoad } from '@/lib/metrics/activityLoad';
+import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
 import { estimateFallbackWorkoutTss } from '@/lib/plans/sportDetection';
 import { handleError } from '@/lib/errors/handler';
@@ -37,6 +39,10 @@ export async function GET(req: NextRequest) {
         }
 
         const userId = session.user.id;
+
+        if (activityAccountChanged(req, userId)) {
+            return NextResponse.json({ error: 'Account changed. Reload to continue.' }, { status: 409 });
+        }
 
         // Parse 'date' query param to anchor "current week"
         const url = new URL(req.url);
@@ -102,6 +108,7 @@ export async function GET(req: NextRequest) {
                 hrMax: true,
                 weight: true,
                 ftpWatts: true,
+                thresholdPace: true,
                 vdotCorrectionFactor: true,
                 effectiveVo2maxCorrectionFactor: true,
                 includeCrossTraining: true,
@@ -236,7 +243,6 @@ export async function GET(req: NextRequest) {
                 hrZone7Time: true,
             },
             orderBy: { startDate: 'desc' },
-            take: 2000,
         });
 
         // 4. Sync Status
@@ -495,16 +501,6 @@ export async function GET(req: NextRequest) {
         let monthlyPlannedDurationSec = 0;
         let monthlyActualDurationSec = 0;
 
-        const getEffectiveTss = typeof resolveActivityEffectiveTss === 'function'
-            ? resolveActivityEffectiveTss
-            : (a: any, rTss: number, bTss: number, trimp: number) => {
-                const type = (a.type || '').toUpperCase();
-                if (type === 'RIDE' || type === 'VIRTUAL_RIDE') return bTss > 0 ? bTss : Math.round(trimp * 0.85);
-                if (type === 'RUN') return rTss > 0 ? rTss : Math.round(trimp * 0.85);
-                if (type === 'WORKOUT' || type === 'STRENGTH') return Math.max(trimp, Math.round(((a.movingTime || 0) / 3600) * 36));
-                return trimp > 0 ? Math.round(trimp * 0.85) : Math.round(((a.movingTime || 0) / 3600) * 40);
-            };
-
         const getWorkoutPlannedTss = typeof calculateWorkoutPlannedTss === 'function'
             ? calculateWorkoutPlannedTss
             : (_w: any) => 0;
@@ -550,10 +546,10 @@ export async function GET(req: NextRequest) {
             const countedActivityIds = new Set(weekActs.map(a => a.id));
 
             for (const a of weekActs) {
-                const effTss = getEffectiveTss(a, a.runningTss ?? 0, a.bikeTss ?? 0, a.trimp ?? 0);
-                wActualTss += effTss;
+                const load = activityLoad(a, user);
+                wActualTss += load.tss;
                 wActualDur += a.movingTime || 0;
-                wActualTrimp += a.trimp ? Math.round(a.trimp) : (a.movingTime ? Math.round((a.movingTime / 60) * 2.5) : 0);
+                wActualTrimp += load.trimp;
             }
 
             // Include completed workouts that don't already have a counted activity in this week
@@ -645,6 +641,7 @@ export async function GET(req: NextRequest) {
         // Serialize BigInt for recent activities
         const serializedActivities = recentActivities.map(a => ({
             ...a,
+            load: activityLoad(a, user),
             stravaId: (a.stravaId?.toString() ?? null)
         }));
 

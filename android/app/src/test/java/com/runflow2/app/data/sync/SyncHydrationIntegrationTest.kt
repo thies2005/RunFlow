@@ -10,6 +10,7 @@ import com.runflow2.app.data.db.SyncQueueEntity
 import com.runflow2.app.data.net.AuthResponse
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.NetworkClientObserverRule
 import com.runflow2.app.data.net.UserDto
 import com.runflow2.app.data.repo.RunFlowRepository
 import com.runflow2.app.data.repo.SettingsRepository
@@ -20,6 +21,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +31,8 @@ import java.util.Collections
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class SyncHydrationIntegrationTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     @Test fun `authenticated sync hydrates profile and web plan while 429 preserves backlog and cooldown`() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val server = MockWebServer()
@@ -90,7 +94,7 @@ class SyncHydrationIntegrationTest {
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_GOAL_DELETE, localId = "deleted-goal", payloadJson = "{}"))
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_WORKOUT_DELETE, localId = "deleted-workout", payloadJson = "{\"goalId\":\"goal1\"}"))
             db.syncQueueDao().insert(SyncQueueEntity(entityType = SyncManager.TYPE_ACTIVITY_DELETE, localId = "local-deleted", payloadJson = "{\"activityId\":\"deleted-activity\"}"))
-            client = NetworkClient(auth, settings = settings)
+            client = NetworkClient(auth, settings = settings, scope = networkObservers.scope)
             val repo = RunFlowRepository(db, db.activityDao(), db.goalDao(), db.workoutDao(), db.profileDao(), db.syncQueueDao(), db.planSnapshotDao(), db.dailyEntryDao(), auth, client, settings)
             val manager = SyncManager(db, client, auth, settings, repo)
             manager.syncNow("integration")

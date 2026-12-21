@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDistanceWithUnit, useUnits } from '@/lib/units';
 import { useMemo } from 'react';
 import { addDays, format, isSameMonth, isToday, startOfMonth, endOfMonth, startOfWeek } from 'date-fns';
 import { useDroppable, useDraggable } from '@dnd-kit/core';
@@ -109,6 +110,7 @@ function DayCell({
     onWorkoutClick?: (_workout: MockWorkout) => void;
     onActivityClick?: (_activity: MockActivity) => void;
 }) {
+    const { useImperial } = useUnits();
     const key = format(day, 'yyyy-MM-dd');
     const dayStatusTags = statusTags.filter((t) => {
         const s = (t.startDate || '').slice(0, 10);
@@ -193,7 +195,7 @@ function DayCell({
                             >
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.dot}`} />
                                 <span className="truncate">{a.name}</span>
-                                {a.distance > 0 && <span className="opacity-70 shrink-0 font-mono">{fmtKm(a.distance)}</span>}
+                                {a.distance > 0 && <span className="opacity-70 shrink-0 font-mono">{useImperial ? formatDistanceWithUnit(a.distance, true, 1) : fmtKm(a.distance)}</span>}
                             </button>
                         );
                     })}

@@ -11,6 +11,7 @@ jest.mock('@/auth', () => ({
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        user: { findUnique: jest.fn().mockResolvedValue(null) },
         deletedStravaActivity: { createMany: jest.fn() },
         activity: {
             findMany: jest.fn(),
@@ -84,6 +85,15 @@ describe('GET /api/activities', () => {
         });
     });
 
+    it('rejects a stale read before querying the new account', async () => {
+        const response = await GET(new NextRequest('http://localhost/api/activities?offset=1000', {
+            headers: { 'X-RunFlow-Athlete': 'other' },
+        }));
+        expect(response.status).toBe(409);
+        expect(prisma.activity.findMany).not.toHaveBeenCalled();
+        expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
     it('should handle successful request', async () => {
         const mockActivities = [
             {
@@ -132,6 +142,17 @@ describe('GET /api/activities', () => {
                 orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
             })
         );
+    });
+
+    it.each([
+        ['type=RIDE', 'RIDE'],
+        ['type=RIDE&includeVirtual=true', { in: ['RIDE', 'VIRTUAL_RIDE'] }],
+        ['type=RUN&includeVirtual=true', 'RUN'],
+    ])('applies %s to rows and count before pagination', async (query, type) => {
+        await GET(new NextRequest('http://localhost/api/activities?source=manual&' + query));
+        const where = { userId: 'user-1', type, source: 'MANUAL' };
+        expect(prisma.activity.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+        expect(prisma.activity.count).toHaveBeenCalledWith({ where });
     });
 
     it('should handle type filter', async () => {
@@ -206,6 +227,15 @@ describe('POST /api/activities', () => {
             type: 'RUN',
             startDate: new Date(),
         });
+    });
+
+    it('rejects a stale athlete before validating or writing a manual activity', async () => {
+        const response = await POST(new NextRequest('http://localhost/api/activities', {
+            method: 'POST', headers: { 'X-RunFlow-Athlete': 'other' },
+        }));
+        expect(response.status).toBe(409);
+        expect(validateBody).not.toHaveBeenCalled();
+        expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('should handle successful request', async () => {

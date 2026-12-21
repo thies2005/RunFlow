@@ -1,3 +1,5 @@
+import { activityLoad } from '@/lib/metrics/activityLoad';
+import { ACCOUNT_CHANGED, activityAccountChanged } from '@/lib/activities/account';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
@@ -19,7 +21,7 @@ import { lockHealthDataUser } from '@/lib/readiness/write';
 // Type for Prisma where clause with optional filters
 type ActivityWhereClause = {
     userId: string;
-    type?: ActivityType;
+    type?: ActivityType | { in: ActivityType[] };
     distance?: { gte: number };
     startDate?: { gte?: Date; lte?: Date };
     stravaId?: { gt?: bigint; lt?: bigint };
@@ -48,6 +50,10 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
+        if (activityAccountChanged(request, session.user.id)) {
+            return NextResponse.json({ error: 'Account changed. Reload to continue.' }, { status: 409 });
+        }
+
         const { searchParams } = new URL(request.url);
         const rawLimit = parseInt(searchParams.get('limit') || '20', 10);
         const rawOffset = parseInt(searchParams.get('offset') || '0', 10);
@@ -73,7 +79,8 @@ export async function GET(request: NextRequest) {
             const validTypes: ActivityType[] = ['RUN', 'VIRTUAL_RIDE', 'RIDE', 'WALK', 'HIKE', 'SWIM', 'WORKOUT', 'OTHER'];
             const upperType = type.toUpperCase() as ActivityType;
             if (validTypes.includes(upperType)) {
-                where.type = upperType;
+                where.type = upperType === 'RIDE' && searchParams.get('includeVirtual') === 'true'
+                    ? { in: ['RIDE', 'VIRTUAL_RIDE'] } : upperType;
             }
         }
 
@@ -105,7 +112,7 @@ export async function GET(request: NextRequest) {
             where.startDate = { gte: sixMonthsAgo };
         }
 
-        const [activities, total] = await Promise.all([
+        const [activities, total, settings] = await Promise.all([
             prisma.activity.findMany({
                 where,
                 orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
@@ -137,6 +144,7 @@ export async function GET(request: NextRequest) {
                     runningTss: true,
                     bikeTss: true,
                     averageWatts: true,
+                    weightedAverageWatts: true,
                     npWatts: true,
                     estimatedVdot: true,
                     trainingType: true,
@@ -166,6 +174,10 @@ export async function GET(request: NextRequest) {
                 },
             }),
             prisma.activity.count({ where }),
+            prisma.user.findUnique({
+                where: { id: session.user.id },
+                select: { thresholdPace: true, ftpWatts: true },
+            }),
         ]);
 
         const activityIds = activities.map(a => a.id);
@@ -180,6 +192,7 @@ export async function GET(request: NextRequest) {
         // Convert BigInt to string and add isLinked flag
         const serialized = activities.map(a => ({
             ...a,
+            load: activityLoad(a, settings),
             stravaId: a.stravaId?.toString() ?? null,
             isLinked: linkedActivityIds.has(a.id)
         }));
@@ -219,6 +232,10 @@ export async function POST(request: NextRequest) {
         const session = await auth();
         if (!session?.user?.id) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (activityAccountChanged(request, session.user.id)) {
+            return NextResponse.json({ error: ACCOUNT_CHANGED }, { status: 409 });
         }
 
         if (await healthDataConsentWithdrawn(session.user.id)) {

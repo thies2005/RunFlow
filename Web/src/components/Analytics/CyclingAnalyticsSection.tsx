@@ -1,7 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useSession } from 'next-auth/react';
-
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -150,7 +150,7 @@ export default function CyclingAnalyticsSection({
     const { data, isLoading, error } = useQuery<CyclingApiResponse>({
         queryKey: ['cycling-analytics', session?.user?.id || session?.user?.email || null, activeRange],
         queryFn: async ({ signal }) => {
-            const res = await fetch(`/api/analytics/cycling?range=${activeRange}`, { signal, cache: 'no-store' });
+            const res = await fetch(`/api/analytics/cycling?range=${activeRange}`, athleteRead(session?.user?.id, signal));
             if (!res.ok) throw new Error('Failed to fetch cycling analytics');
             return res.json();
         },

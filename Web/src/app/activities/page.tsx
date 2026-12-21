@@ -1,5 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { invalidateActivityQueries } from '@/lib/activities/invalidate';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { RefreshCw, ArrowLeft, Plus, Upload } from 'lucide-react';
@@ -18,7 +20,7 @@ const ManualActivityModal = lazy(() => import('@/components/ManualActivityModal'
 import { ActivityFileUploadModal } from '@/components/activities/ActivityFileUploadModal';
 
 export default function ActivitiesPage() {
-    const { status } = useSession();
+    const { data: session, status } = useSession();
     const router = useRouter();
     const queryClient = useQueryClient();
     const [source, setSource] = useState('all');
@@ -33,7 +35,7 @@ export default function ActivitiesPage() {
     const { data: statsData } = useQuery<AnalyticsStats>({
         queryKey: ['analytics-stats'],
         queryFn: async () => {
-            const res = await fetch('/api/analytics/stats');
+            const res = await fetch('/api/analytics/stats', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },
@@ -55,8 +57,9 @@ export default function ActivitiesPage() {
         queryKey: ['activities', 'infinite', filter, source],
         queryFn: async ({ pageParam = 0 }) => {
             const param = pageParam as number;
-            const typeParam = filter !== 'ALL' ? `&type=${filter}` : '';
-            const res = await fetch(`/api/activities?limit=50&offset=${param}${typeParam}&source=${source}`, { cache: 'no-store' });
+            const typeParam = filter === 'RIDE' ? '&type=RIDE&includeVirtual=true'
+                : filter === 'RUN' ? '&type=RUN' : '';
+            const res = await fetch(`/api/activities?limit=50&offset=${param}${typeParam}&source=${source}`, athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch activities');
             return res.json();
         },
@@ -94,20 +97,12 @@ export default function ActivitiesPage() {
             if (!res.ok) throw new Error('Could not delete the selected activities. Please try again.');
             setSelectedIds(new Set());
             setIsDeleteConfirmOpen(false);
-            await Promise.all(['activities', 'dashboard', 'dashboard-data', 'all-activities', 'analytics-history', 'cycling-analytics', 'analytics-stats', 'plan', 'plans', 'plan-advanced'].map(key => queryClient.invalidateQueries({ queryKey: [key] })));
+            void invalidateActivityQueries(queryClient);
         } catch (error) {
             setDeleteError(error instanceof Error ? error.message : 'Could not delete the selected activities.');
             setIsDeleteConfirmOpen(false);
         } finally { setDeleting(false); }
     };
-
-    if (isLoading) {
-        return (
-            <div className="min-h-screen bg-background flex items-center justify-center">
-                <div className="text-foreground-muted">Loading...</div>
-            </div>
-        );
-    }
 
     if (status === 'unauthenticated') {
         if (typeof window !== 'undefined') window.location.href = '/login';
@@ -198,7 +193,7 @@ export default function ActivitiesPage() {
                                     <button type="button" className="underline px-2 py-1" onClick={() => refetch()}>Retry</button>
                                 </div>
                             )}
-                            {(!isError || data) && <p className="text-foreground-muted mb-4 text-sm">
+                            {!isLoading && (!isError || data) && <p className="text-foreground-muted mb-4 text-sm">
                                 Showing {allActivities.length} of {totalCount} {filter.toLowerCase() === 'all' ? 'activities' : filter.toLowerCase() + 's'}.
                             </p>}
                             <div className="flex flex-wrap items-center gap-4 mb-4">
@@ -282,10 +277,13 @@ export default function ActivitiesPage() {
                 <Footer />
                 </div>
             </div>
-                        <ActivityFileUploadModal
+                <ActivityFileUploadModal
                     isOpen={isUploadModalOpen}
                     onClose={() => setIsUploadModalOpen(false)}
-                    onUploaded={() => { void refetch(); }}
+                    onUploaded={() => {
+                        changeFilter('ALL');
+                        setSource('all');
+                    }}
                 />
             </ErrorBoundary>
     );

@@ -13,6 +13,7 @@ import type { WorkoutType, ActivityListItem } from '@/lib/types';
 import dynamic from 'next/dynamic';
 
 const ActivityDetailsModal = dynamic(() => import('./ActivityDetailsModal'), { ssr: false });
+import { formatDistanceWithUnit, formatSpeed, formatSpeedAsPace, useUnits } from '@/lib/units';
 import { resolveActivityEffectiveTss } from '@/lib/metrics/effectiveTss';
 
 export function getDisplayActivityName(activity: {
@@ -80,14 +81,6 @@ const activityIcons: Record<string, React.ReactNode> = {
     WORKOUT: <Zap className="w-4 h-4" aria-hidden="true" />,
     OTHER: <Activity className="w-4 h-4" aria-hidden="true" />,
 };
-
-function formatPace(speedMs: number | null | undefined): string {
-    if (speedMs === null || speedMs === undefined || !Number.isFinite(speedMs) || speedMs <= 0) return '—';
-    const totalSecs = Math.round(1000 / speedMs);
-    const mins = Math.floor(totalSecs / 60);
-    const secs = totalSecs % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}/km`;
-}
 
 function formatDuration(seconds: number | null | undefined): string {
     if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return '0:00';
@@ -201,7 +194,9 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
     const rideWatts = crossTraining
         ? (rawAny.npWatts ?? rawAny.averageWatts ?? extractWattsFromTitle(activity.name))
         : null;
-    const unifiedTss = resolveActivityEffectiveTss(
+    const { useImperial } = useUnits();
+    const distance = formatDistanceWithUnit(activity.distance, useImperial, 1);
+    const unifiedTss = activity.load?.tss ?? resolveActivityEffectiveTss(
         activity,
         activity.runningTss || 0,
         rawAny.bikeTss || 0,
@@ -235,10 +230,10 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
         ? (rideWatts && rideWatts > 0
             ? `${Math.round(rideWatts)} W`
             : effectiveSpeed !== null
-                ? `${(effectiveSpeed * 3.6).toFixed(1)} km/h`
+                ? `${formatSpeed(effectiveSpeed, useImperial)} ${useImperial ? 'mph' : 'km/h'}`
                 : '—')
         : activity.type === 'RUN' && effectiveSpeed !== null
-            ? formatPace(effectiveSpeed)
+            ? formatSpeedAsPace(effectiveSpeed, useImperial)
             : '—';
 
     return (
@@ -265,7 +260,7 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
                 </div>
 
                 <div className="text-right font-mono tabular-nums text-xs text-foreground whitespace-nowrap">
-                    {activity.distance > 0 ? `${(activity.distance / 1000).toFixed(1)} km` : '—'}
+                    {activity.distance > 0 ? distance : '—'}
                 </div>
 
                 <div className="text-right font-mono tabular-nums text-xs text-foreground-secondary whitespace-nowrap">
@@ -305,7 +300,7 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
 
                 <div className="text-right font-mono tabular-nums text-xs whitespace-nowrap">
                     {unifiedTss > 0 ? (
-                        <span className="text-foreground font-semibold">{Math.round(unifiedTss)} TSS</span>
+                        <span className="text-foreground font-semibold">{activity.load?.estimated ? '≈' : ''}{Math.round(unifiedTss)} TSS</span>
                     ) : estimatedLoad !== null ? (
                         <span className="text-foreground-secondary" title="Estimated from duration and average HR">{estimatedLoad} est.</span>
                     ) : activity.trimp ? (
@@ -336,7 +331,7 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-foreground-secondary pl-6">
                     <div className="flex items-center gap-3">
-                        {activity.distance > 0 && <span>{(activity.distance / 1000).toFixed(1)} km</span>}
+                        {activity.distance > 0 && <span>{distance}</span>}
                         <span>{formatDuration(activity.movingTime)}</span>
                         {primaryMetric !== '—' && (
                             <span className={crossTraining && rideWatts ? 'text-accent-blue font-semibold' : ''}>
@@ -348,7 +343,7 @@ const ActivityRow = memo(function ActivityRow({ activity }: { activity: Activity
                         )}
                     </div>
                     {unifiedTss > 0 ? (
-                        <span className="text-foreground font-semibold">{Math.round(unifiedTss)} TSS</span>
+                        <span className="text-foreground font-semibold">{activity.load?.estimated ? '≈' : ''}{Math.round(unifiedTss)} TSS</span>
                     ) : estimatedLoad !== null ? (
                         <span className="text-foreground-muted" title="Estimated from duration and average HR">
                             {estimatedLoad} est.

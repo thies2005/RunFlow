@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -138,7 +139,7 @@ export default function OnboardingWizard() {
     const { data: statsData } = useQuery({
         queryKey: ['analytics-stats'],
         queryFn: async () => {
-            const res = await fetch('/api/analytics/stats');
+            const res = await fetch('/api/analytics/stats', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },
@@ -148,7 +149,7 @@ export default function OnboardingWizard() {
     // Fetch activities for analysis display
     const { data: activitiesData } = useQuery({
         queryKey: ['activities', 'run'],
-        queryFn: async () => { const res = await fetch('/api/activities?limit=100'); if (!res.ok) throw new Error('Failed to fetch activities'); return res.json(); },
+        queryFn: async () => { const res = await fetch('/api/activities?limit=100', athleteRead(session?.user?.id)); if (!res.ok) throw new Error('Failed to fetch activities'); return res.json(); },
         enabled: step >= 2 && !skipHistory,
     });
 

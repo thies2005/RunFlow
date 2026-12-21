@@ -1,3 +1,4 @@
+import { activityAccountChanged } from '@/lib/activities/account';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { prisma } from '@/lib/db';
@@ -25,6 +26,10 @@ export async function GET(request: NextRequest) {
         const userId = await authenticate(request);
         if (!userId) {
             return errorResponses.unauthorized();
+        }
+
+        if (activityAccountChanged(request, userId)) {
+            return NextResponse.json({ error: 'Account changed. Reload to continue.' }, { status: 409 });
         }
 
         const url = new URL(request.url);

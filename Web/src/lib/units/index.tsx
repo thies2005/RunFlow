@@ -141,7 +141,13 @@ export function useUnits(): UnitContextType {
 }
 
 // Conversion constants
-const KM_TO_MILES = 0.621371;
+export const KM_PER_MILE = 1.609344;
+const KM_TO_MILES = 1 / KM_PER_MILE;
+
+export function formatSpeed(speedMs: number, useImperial: boolean): string {
+    return (speedMs * 3.6 * (useImperial ? KM_TO_MILES : 1)).toFixed(1);
+}
+
 const METERS_TO_FEET = 3.28084;
 
 /**

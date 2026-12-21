@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useState, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, startOfWeek, endOfWeek } from 'date-fns';
@@ -28,7 +29,7 @@ export function useDashboardData({ status, userId }: UseDashboardDataOptions) {
         refetchOnWindowFocus: true,
         queryFn: async () => {
             const todayStr = format(new Date(), 'yyyy-MM-dd');
-            const res = await fetch(`/api/dashboard?date=${todayStr}`, { cache: 'no-store' });
+            const res = await fetch(`/api/dashboard?date=${todayStr}`, athleteRead(userId));
             if (!res.ok) {
                 const errorData = await res.json().catch(() => ({}));
                 throw new Error(errorData.error || 'Failed to load dashboard');

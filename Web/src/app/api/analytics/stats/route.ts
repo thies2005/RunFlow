@@ -1,3 +1,4 @@
+import { activityAccountChanged } from '@/lib/activities/account';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
@@ -31,6 +32,10 @@ export async function GET(req: Request) {
         }
 
         const userId = session.user.id;
+
+        if (activityAccountChanged(req, userId)) {
+            return NextResponse.json({ error: 'Account changed. Reload to continue.' }, { status: 409 });
+        }
 
         // 1. Fetch User Settings & Active Goal
         const [user, activeGoal] = await Promise.all([

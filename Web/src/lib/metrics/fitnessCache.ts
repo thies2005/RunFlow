@@ -2,16 +2,14 @@ import { healthWrite, type SyncLease } from '@/lib/strava/write';
 
 import { prisma } from '@/lib/db';
 import { Activity } from '@/generated/prisma/browser';
-import { calculateTrimpFromZones } from './trimp';
+import { activityLoad } from './activityLoad';
 import { DAY_MS } from '@/lib/constants';
 import { logger } from '@/lib/logging/logger';
 import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 import {
     ATL_TIME_CONSTANT,
     CTL_TIME_CONSTANT,
-    calculateRunningTss,
     decayEwma,
-    getActivityContribution,
     stepEwma,
 } from './fitness';
 
@@ -44,16 +42,6 @@ function getDateKey(date: Date): string {
     return date.toISOString().split('T')[0];
 }
 
-/**
- * Resolves unified effective TSS for any activity across Run, Bike, Swim, Strength, and other cardio.
- *
- * Rules:
- * - Rides (RIDE / VIRTUAL_RIDE): bikeTss > 0 ? bikeTss : Math.round(trimp * 0.85)
- * - Runs (RUN): runningTss > 0 ? runningTss : Math.round(trimp * 0.85)
- * - Strength (WORKOUT / STRENGTH): Math.max(trimp, Math.round(((activity.movingTime || 0) / 3600) * 36))
- * - Other cardio (SWIM, HIKE, WALK, OTHER): trimp > 0 ? Math.round(trimp * 0.85) : Math.round(((activity.movingTime || 0) / 3600) * 40)
- */
-import { resolveActivityEffectiveTss } from './effectiveTss';
 export { resolveActivityEffectiveTss } from './effectiveTss';
 
 /**
@@ -162,8 +150,6 @@ export async function updateFitnessCache(
                 }
             })
         ]);
-        const userFtp = user?.ftpWatts;
-        const userThresholdPace = user?.thresholdPace;
 
         // 5. Iterate Day by Day
         const today = toUtcMidnight(new Date());
@@ -204,57 +190,11 @@ export async function updateFitnessCache(
             let dailyCombinedLoad = 0;
 
             for (const a of dailyActivities) {
-                // TRIMP: Prefer stored value, fallback to zone calculation, then duration estimate
-                let trimp = a.trimp ?? 0;
-
-                if (trimp === 0 || trimp === null) {
-                    // Try zone-based calculation
-                    trimp = calculateTrimpFromZones(
-                        a.hrZone1Time, a.hrZone2Time, a.hrZone3Time,
-                        a.hrZone4Time, a.hrZone5Time, a.hrZone6Time,
-                        a.hrZone7Time
-                    );
-                }
-
-                if (trimp === 0 && a.movingTime > 0) {
-                    // Fallback: duration-based estimate
-                    trimp = (a.movingTime / 60) * 2.5;
-                }
-
-                // Running TSS: prefer the stored per-activity value (computed at import
-                // time with enrichment) and only recompute when it is missing.
-                const contribution = getActivityContribution(a.type);
-                const runningTss = contribution.contributesToRunningTss && a.type === 'RUN' && a.distance > 0
-                    ? (a.runningTss && a.runningTss > 0
-                        ? a.runningTss
-                        : calculateRunningTss(a.movingTime, a.distance, userThresholdPace || 300))
-                    : 0;
-
-                // Cycling Bike TSS
-                const isRide = a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE';
-                let bikeTss = 0;
-                if (isRide) {
-                    if (a.bikeTss && a.bikeTss > 0) {
-                        bikeTss = a.bikeTss;
-                    } else {
-                        const np = a.npWatts ?? a.weightedAverageWatts ?? a.averageWatts;
-                        if (np && np > 0) {
-                            const ftp = userFtp || 200;
-                            const ifFactor = np / ftp;
-                            bikeTss = Math.round(((a.movingTime * np * ifFactor) / (ftp * 3600)) * 100);
-                        } else {
-                            bikeTss = trimp || 0;
-                        }
-                    }
-                }
-
-                dailyTrimp += trimp;
-                dailyRunningTss += runningTss;
-                dailyBikeTss += bikeTss;
-
-                // Combined load uses unified resolveActivityEffectiveTss
-                const activityCombinedLoad = resolveActivityEffectiveTss(a, runningTss, bikeTss, trimp);
-                dailyCombinedLoad += activityCombinedLoad;
+                const load = activityLoad(a, user);
+                dailyTrimp += load.trimp;
+                dailyRunningTss += load.runningTss;
+                dailyBikeTss += load.bikeTss;
+                dailyCombinedLoad += load.tss;
             }
 
             // Apply EMA formula: newValue = oldValue * decay + todayLoad * (1 - decay)

@@ -1,3 +1,4 @@
+import { activityAccountChanged } from '@/lib/activities/account';
 import { NextResponse } from 'next/server';
 import { fitnessInRange } from '@/lib/metrics/runningFatigue';
 import { DAY_MS } from '@/lib/constants';
@@ -18,6 +19,10 @@ export async function GET(request: Request) {
         }
 
         const userId = session.user.id;
+
+        if (activityAccountChanged(request, userId)) {
+            return NextResponse.json({ error: 'Account changed. Reload to continue.' }, { status: 409 });
+        }
 
         const user = await prisma.user.findUnique({
             where: { id: userId },

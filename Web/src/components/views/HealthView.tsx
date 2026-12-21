@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -188,7 +189,7 @@ export default function HealthView({ showHeader = true }: HealthViewProps) {
     const { data: dashboardData } = useQuery({
         queryKey: ['dashboard-data'],
         queryFn: async () => {
-            const res = await fetch(`/api/dashboard?date=${localDateStr}`);
+            const res = await fetch(`/api/dashboard?date=${localDateStr}`, athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch dashboard context');
             return res.json();
         },

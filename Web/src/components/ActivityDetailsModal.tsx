@@ -3,10 +3,12 @@
 import { X, Calendar, TrendingUp, Activity as ActivityIcon, Heart, Zap, BarChart2, Tag, Edit2, Check, MessageSquare, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { canUploadSource, isStravaLinked } from '@/lib/strava/uploadEligibility';
 import { format } from 'date-fns';
+import { formatSpeedAsPace, useUnits } from '@/lib/units';
 import Link from 'next/link';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useContext } from 'react';
 import { createPortal } from 'react-dom';
-import { useRouter } from 'next/navigation';
+import { QueryClientContext } from '@tanstack/react-query';
+import { invalidateActivityQueries } from '@/lib/activities/invalidate';
 import { toast } from 'sonner';
 import type { ActivityListItem, WorkoutType, Activity } from '@/lib/types';
 import InteractiveStreamsChart from './InteractiveStreamsChart';
@@ -91,7 +93,8 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     const [isLoadingFeedback, setIsLoadingFeedback] = useState(false);
     const [isGeneratingFeedback, setIsGeneratingFeedback] = useState(false);
     const [feedbackError, setFeedbackError] = useState<string | null>(null);
-    const router = useRouter();
+    const queryClient = useContext(QueryClientContext);
+    const { useImperial } = useUnits();
 
     useEffect(() => {
         setMounted(true);
@@ -220,6 +223,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                 const errData = await res.json().catch(() => null);
                 throw new Error(errData?.error || 'Failed to update workout type');
             }
+            if (queryClient) void invalidateActivityQueries(queryClient, 'metadata');
         } catch (error) {
             console.error('Failed to update training type:', error);
             setTrainingType(previousType); // Revert on error
@@ -229,7 +233,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
         } finally {
             setIsUpdatingType(false);
         }
-    }, [activity, trainingType]);
+    }, [activity, trainingType, queryClient]);
 
     const handleSaveName = useCallback(async () => {
         if (!activity || !name.trim()) return;
@@ -249,7 +253,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
             }
 
             setIsEditingName(false);
-            router.refresh(); // Refresh server components to show new name globally
+            if (queryClient) void invalidateActivityQueries(queryClient, 'metadata');
         } catch (error) {
             console.error('Failed to update name:', error);
             const msg = error instanceof Error ? error.message : 'Failed to update activity name';
@@ -258,7 +262,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
         } finally {
             setIsSavingName(false);
         }
-    }, [activity, name, router]);
+    }, [activity, name, queryClient]);
 
     const formatFeedbackError = useCallback(
         (
@@ -384,10 +388,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
     // Helper to format pace
     const formatPace = (speedMs: number | null | undefined) => {
         if (typeof speedMs !== 'number' || !Number.isFinite(speedMs) || speedMs <= 0) return '-';
-        const totalSecs = Math.round(1000 / speedMs);
-        const mins = Math.floor(totalSecs / 60);
-        const secs = totalSecs % 60;
-        return `${mins}:${secs.toString().padStart(2, '0')}/km`;
+        return formatSpeedAsPace(speedMs, useImperial);
     };
 
     // Safe date formatting

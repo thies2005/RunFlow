@@ -269,9 +269,14 @@ async function run(browser) {
         await selected.waitFor({state:'hidden'});
         await button('Add manual activity entry').click();
         await modal.getByLabel('Title *').fill('Unsaved draft');
-        await page.reload();
-        await button('Go back').waitFor();
-        console.log('Draft dialog after refresh:', await modal.isVisible());
+        const warning = page.waitForEvent('dialog');
+        await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+        const prompt = await warning;
+        assert.equal(prompt.type(), 'beforeunload');
+        await prompt.dismiss();
+        assert.equal(await modal.getByLabel('Title *').inputValue(), 'Unsaved draft');
+        await button('Discard draft').click();
+        await modal.waitFor({ state: 'hidden' });
         await context.clearCookies();
         await page.reload();
         await page.waitForURL(url => url.pathname === '/login');

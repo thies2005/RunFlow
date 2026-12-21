@@ -103,3 +103,35 @@ it('resets destructive confirmations on account changes and sends the required d
     mockAccount = 'local';
     client.clear();
 });
+
+it('retains failed manual edits, protects them on reload and invalidates warm training queries after retry', async () => {
+    const client = new QueryClient();
+    const keys = ['dashboard-pmc-12w', 'calendar-fitness-history', 'analytics-history', 'activities', 'cycling-analytics',
+        'recent-activities', 'race-activities', 'chat-picker-activities', 'proactiveActivity', 'coach-dashboard-context'];
+    for (const key of keys) client.setQueryData([key, 'local', '1Y'], { old: true });
+    const saved = jest.fn();
+    const closed = jest.fn();
+    global.fetch = jest.fn()
+        .mockRejectedValueOnce(new TypeError('Network interrupted'))
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ duplicate: true }) });
+    render(<QueryClientProvider client={client}>
+        <ManualActivityModal isOpen onClose={closed} onSaved={saved} />
+    </QueryClientProvider>);
+    const warnsOnReload = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(warnsOnReload()).toBe(false);
+    for (const [label, value] of [['Title *', 'Manual run'], ['Dist (km) *', '5'], ['Dur (min) *', '25']]) {
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByText('Save Activity'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/retry this entry/);
+    expect(closed).not.toHaveBeenCalled();
+    expect(warnsOnReload()).toBe(true);
+    expect(screen.getByLabelText('Title *')).toHaveValue('Manual run');
+    fireEvent.click(screen.getByText('Save Activity'));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect((global.fetch as jest.Mock).mock.calls[0][1].headers['X-RunFlow-Athlete']).toBe('local');
+    expect((global.fetch as jest.Mock).mock.calls[0][1].body).toBe((global.fetch as jest.Mock).mock.calls[1][1].body);
+    for (const key of keys) expect(client.getQueryState([key, 'local', '1Y'])?.isInvalidated).toBe(true);
+    expect(warnsOnReload()).toBe(false);
+    client.clear();
+});

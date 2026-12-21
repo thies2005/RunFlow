@@ -237,6 +237,8 @@ export interface Workout {
  * Lightweight activity for list displays (dashboard, activity list)
  */
 export interface ActivityListItem {
+    load?: { tss: number; trimp: number; estimated: boolean };
+    bikeTss?: number | null;
     id: string;
     source?: string | null;
     stravaId: string | null;

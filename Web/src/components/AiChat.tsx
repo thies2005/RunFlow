@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
@@ -338,7 +339,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
     const { data: pickerActivities = [], isLoading: pickerLoading } = useQuery({
         queryKey: ['chat-picker-activities', session?.user?.id],
         queryFn: async () => {
-            const res = await fetch('/api/activities?limit=20');
+            const res = await fetch('/api/activities?limit=20', athleteRead(session?.user?.id));
             if (!res.ok) return [];
             const json = await res.json();
             return Array.isArray(json.activities) ? (json.activities as PickerActivity[]) : [];
@@ -361,7 +362,7 @@ function AiChatInner({ activityId, sessionId, mode = 'page', initialPrompt, auto
         queryKey: ['proactiveActivity', accessActivityLogs, session?.user?.id],
         queryFn: async () => {
             if (!accessActivityLogs) return null;
-            const res = await fetch('/api/activities?limit=5');
+            const res = await fetch('/api/activities?limit=5', athleteRead(session?.user?.id));
             if (!res.ok) return null;
             const data = await res.json();
             if (data.activities && data.activities.length > 0) {

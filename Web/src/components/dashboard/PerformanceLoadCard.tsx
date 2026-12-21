@@ -1,5 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { useSession } from 'next-auth/react';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
@@ -268,10 +270,11 @@ export default function PerformanceLoadCard({
     layoutMode = 'COMBINED_STRIP',
     className = '',
 }: PerformanceLoadCardProps) {
+    const { data: session } = useSession();
     const { data, isLoading, isError } = useQuery<HistoryResponse>({
         queryKey: ['dashboard-pmc-12w'],
         queryFn: async () => {
-            const res = await fetch('/api/analytics/history?range=12_WEEKS');
+            const res = await fetch('/api/analytics/history?range=12_WEEKS', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to load performance history');
             return res.json();
         },

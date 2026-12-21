@@ -1,5 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { useSession } from 'next-auth/react';
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
@@ -42,7 +44,7 @@ import { buildDays, buildWeeks, buildMonth, fillFitness, type FitnessHistoryPoin
 import type { MockActivity, MockWorkout, WorkoutType } from '@/components/Calendar/mockData';
 import { SeasonTimelineCard } from '@/components/plan/SeasonTimelineCard';
 import { analyzeSeason, type SeasonGoal } from '@/lib/plans/season';
-import type { ActivityListItem } from '@/lib/types';
+import type { ActivityListItem, ActivitiesResponse } from '@/lib/types';
 import dynamic from 'next/dynamic';
 const CalendarWorkoutDetailDrawer = dynamic(
     () => import('@/components/Calendar/CalendarWorkoutDetailDrawer').then((m) => ({ default: m.CalendarWorkoutDetailDrawer })),
@@ -137,6 +139,7 @@ interface CalendarViewProps {
 
 export function CalendarView({ showHeader: _showHeader = true }: CalendarViewProps) {
     const queryClient = useQueryClient();
+    const { data: session } = useSession();
     const [mode, setMode] = useState<CalendarViewMode>('week');
     const [cursor, setCursor] = useState<Date>(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
     const [calendarWeeksMode, setCalendarWeeksMode] = useState<CalendarWeeksMode>('4_WEEKS');
@@ -182,10 +185,10 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     );
 
     // 1. Active goal (to know which plan's workouts to fetch)
-    const { data: goalsData, isError: goalsError, refetch: refetchGoals } = useQuery<GoalsResponse>({
+    const { data: goalsData, isPending: goalsLoading, isError: goalsError, refetch: refetchGoals } = useQuery<GoalsResponse>({
         queryKey: ['plans', 'parentOnly'],
         queryFn: async () => {
-            const res = await fetch('/api/plans?parentOnly=true');
+            const res = await fetch('/api/plans?parentOnly=true', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to load plans');
             return res.json();
         },
@@ -203,7 +206,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     }, [goalsData, today]);
 
     // 2. Plan workouts (planned training) — only if there's an active goal
-    const { data: planData, isError: planError, refetch: refetchPlan } = useQuery<PlanResponse>({
+    const { data: planData, isPending: planLoading, isError: planError, refetch: refetchPlan } = useQuery<PlanResponse>({
         ...calendarPlanQuery<PlanResponse>(activeGoal?.id),
         // Workout links can change in the Android app while this view is idle.
         staleTime: 0,
@@ -215,38 +218,42 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     const revisionedMove = useRevisionedCalendarMove(plan, activeGoal?.id);
     const isEnrolled = plan?.requireWorkoutRevisions === true || plan?.revisionedMoveAvailable === true;
 
-    // 3. Activities (completed training) — fetch a wide window that expands dynamically with cursor
-    const defaultFrom = useMemo(() => {
-        const d = subMonths(new Date(), 6);
-        return startOfWeek(d, { weekStartsOn: 1 });
-    }, []);
-    const defaultTo = useMemo(() => {
-        const d = addMonths(new Date(), 3);
-        return endOfWeek(d, { weekStartsOn: 1 });
-    }, []);
+    // Reuse a single bounded window for adjacent periods. Jump to the cursor
+    // for distant history instead of downloading every intervening year.
+    const todayAnchor = useMemo(() => new Date(), []);
+    const anchor = cursor >= subMonths(todayAnchor, 3) && cursor <= addMonths(todayAnchor, 1)
+        ? todayAnchor : cursor;
+    const from = useMemo(() => startOfWeek(subMonths(anchor, 6), { weekStartsOn: 1 }), [anchor]);
+    const to = useMemo(() => endOfWeek(addMonths(anchor, 3), { weekStartsOn: 1 }), [anchor]);
 
-    const from = useMemo(() => {
-        const cursorFrom = startOfWeek(subMonths(cursor, 2), { weekStartsOn: 1 });
-        return cursorFrom < defaultFrom ? cursorFrom : defaultFrom;
-    }, [cursor, defaultFrom]);
-    const to = useMemo(() => {
-        const cursorTo = endOfWeek(addMonths(cursor, 2), { weekStartsOn: 1 });
-        return cursorTo > defaultTo ? cursorTo : defaultTo;
-    }, [cursor, defaultTo]);
-
-    const { data: activitiesData, isLoading: activitiesLoading, isError: activitiesError, refetch: refetchActivities } = useQuery<{ activities: ActivityListItem[] }>({
+    const { data: activitiesData, isPending: activitiesLoading, isError: activitiesError, refetch: refetchActivities } = useQuery<{ activities: ActivityListItem[] }>({
         queryKey: ['activities', 'calendar', from.toISOString(), to.toISOString()],
         staleTime: 0,
         refetchOnWindowFocus: true,
-        queryFn: async () => {
+        queryFn: async ({ signal }) => {
             const params = new URLSearchParams({
                 limit: '1000',
                 startDate: from.toISOString(),
                 endDate: to.toISOString(),
             });
-            const res = await fetch(`/api/activities?${params.toString()}`, { cache: 'no-store' });
-            if (!res.ok) throw new Error('Failed to load activities');
-            return res.json();
+            const activities: ActivityListItem[] = [];
+            let total: number | undefined;
+            do {
+                params.set('offset', String(activities.length));
+                const res = await fetch(`/api/activities?${params}`, athleteRead(session?.user?.id, signal));
+                if (!res.ok) throw new Error('Failed to load activities');
+                const page: ActivitiesResponse = await res.json();
+                if (total !== undefined && total !== page.total) throw new Error('Activity history changed while loading');
+                total = page.total;
+                if (!page.activities.length && activities.length < total) {
+                    throw new Error('Activity history changed while loading');
+                }
+                activities.push(...page.activities);
+            } while (activities.length < total);
+            if (new Set(activities.map(a => a.id)).size !== activities.length) {
+                throw new Error('Activity history changed while loading');
+            }
+            return { activities };
         },
     });
 
@@ -254,7 +261,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         queryKey: ['calendar-status-tags'],
         staleTime: 30_000,
         queryFn: async () => {
-            const res = await fetch('/api/calendar/status-tags');
+            const res = await fetch('/api/calendar/status-tags', athleteRead(session?.user?.id));
             if (!res.ok) return { tags: [] };
             return res.json();
         },
@@ -265,7 +272,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
         queryKey: ['calendar-fitness-history'],
         staleTime: 60_000,
         queryFn: async () => {
-            const res = await fetch('/api/analytics/history?range=6_MONTHS');
+            const res = await fetch('/api/analytics/history?range=6_MONTHS', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to load fitness history');
             return res.json();
         },
@@ -290,13 +297,15 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
             distance: a.distance ?? 0,
             duration: a.movingTime ?? 0,
             averageHr: a.averageHr ?? null,
-            trimp: a.trimp ?? null,
-            tss: a.runningTss ?? null,
+            trimp: a.load?.trimp ?? a.trimp ?? null,
+            tss: a.load?.tss ?? a.runningTss ?? null,
             vdot: a.estimatedVdot ?? null,
             totalElevation: a.totalElevation ?? null,
             averageWatts: (a as unknown as { averageWatts?: number }).averageWatts ?? null,
             npWatts: (a as unknown as { npWatts?: number }).npWatts ?? null,
-            bikeTss: (a as unknown as { bikeTss?: number }).bikeTss ?? null,
+            bikeTss: a.load
+                ? (a.type === 'RIDE' || a.type === 'VIRTUAL_RIDE' ? a.load.tss : null)
+                : a.bikeTss ?? null,
             hrZone1Time: (a as unknown as { hrZone1Time?: number | null }).hrZone1Time ?? null,
             hrZone2Time: (a as unknown as { hrZone2Time?: number | null }).hrZone2Time ?? null,
             hrZone3Time: (a as unknown as { hrZone3Time?: number | null }).hrZone3Time ?? null,
@@ -513,6 +522,7 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
     }, [visibleWeeks, fitnessHistoryData]);
 
     const hasAnyData = activities.length > 0 || workouts.length > 0;
+    const loadingTotals = goalsLoading || (!!activeGoal?.id && planLoading) || activitiesLoading;
     const hasQueryError = goalsError || planError || activitiesError;
     const moveNotice = revisionedMove.feedback
         ? <CalendarMoveNotice feedback={revisionedMove.feedback} busy={revisionedMove.busy} />
@@ -558,16 +568,20 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                         </>
                     )}
                 />
-                <SummaryStats period={period} fitness={fitness} />
+                {!hasQueryError && (loadingTotals ? (
+                    <div className="alpine-kpi-strip min-h-40 lg:min-h-20 shrink-0" role="status">
+                        <span className="sr-only">Loading calendar totals…</span>
+                    </div>
+                ) : <SummaryStats period={period} fitness={fitness} />)}
                 {!selectedWorkout && moveNotice}
 
                 <div ref={calendarContent} tabIndex={-1} role="region" aria-label="Training calendar" className="flex-1 overflow-auto">
-                    {activitiesLoading && !hasAnyData ? (
+                    {loadingTotals ? (
                         <div className="flex items-center justify-center h-full text-foreground-muted text-sm">
                             <div className="w-5 h-5 border-2 border-foreground/20 border-t-foreground rounded-full animate-spin mr-2" />
                             Loading your training history…
                         </div>
-                    ) : hasQueryError && !hasAnyData ? (
+                    ) : hasQueryError ? (
                         <div className="flex flex-col items-center justify-center h-full px-6 text-center">
                             <div className="max-w-sm rounded-md border border-negative/30 bg-negative/10 p-5 space-y-3">
                                 <AlertCircle className="w-8 h-8 text-negative mx-auto" />
@@ -578,9 +592,9 @@ export function CalendarView({ showHeader: _showHeader = true }: CalendarViewPro
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        void refetchGoals();
-                                        void refetchPlan();
-                                        void refetchActivities();
+                                        if (goalsError) void refetchGoals();
+                                        if (planError) void refetchPlan();
+                                        if (activitiesError) void refetchActivities();
                                     }}
                                     className="px-4 py-2 rounded-md text-xs font-semibold bg-negative text-white hover:bg-negative/90 transition-colors"
                                 >

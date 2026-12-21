@@ -10,6 +10,7 @@ import com.runflow2.app.data.db.ProfileEntity
 import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.NetworkClientObserverRule
 import com.runflow2.app.data.repo.RunFlowRepository
 import com.runflow2.app.data.repo.SettingsRepository
 import kotlinx.coroutines.runBlocking
@@ -17,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +27,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class LocalCoachContextBuilderTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     private lateinit var ctx: Context
     private lateinit var db: AppDatabase
     private lateinit var settings: SettingsRepository
@@ -40,7 +44,7 @@ class LocalCoachContextBuilderTest {
             .build()
         settings = SettingsRepository(ctx)
         auth = AuthStore(ctx)
-        client = NetworkClient(auth, settings = settings)
+        client = NetworkClient(auth, settings = settings, scope = networkObservers.scope)
         repo = RunFlowRepository(
             db = db,
             activityDao = db.activityDao(),

@@ -1,3 +1,4 @@
+import { activityAccountChanged } from '@/lib/activities/account';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
 import { getCyclingAnalytics } from '@/lib/metrics/cyclingAnalytics';
@@ -9,6 +10,10 @@ export async function GET(request: NextRequest) {
         const userId = (await getAuthenticatedUser(request))?.id;
         if (!userId) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        if (activityAccountChanged(request, userId)) {
+            return NextResponse.json({ error: 'Account changed. Reload to continue.' }, { status: 409 });
         }
 
         const rawRange = request.nextUrl.searchParams.get('range') || '90d';

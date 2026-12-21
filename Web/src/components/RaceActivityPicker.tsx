@@ -1,7 +1,9 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
-import { format, subDays, addDays } from 'date-fns';
+import { format, subDays, addDays, startOfDay, endOfDay, parseISO } from 'date-fns';
 import { Activity, Check, Loader2, Search } from 'lucide-react';
 import { useState } from 'react';
 import { formatDistanceWithUnit, formatElevationWithUnit, formatPace, useUnits } from '@/lib/units';
@@ -31,10 +33,11 @@ function formatDuration(seconds: number): string {
 }
 
 export default function RaceActivityPicker({ raceDate, selectedId, onSelect }: RaceActivityPickerProps) {
+    const { data: session } = useSession();
     const [searchQuery, setSearchQuery] = useState('');
     const { useImperial } = useUnits();
 
-    const raceDateObj = typeof raceDate === 'string' ? new Date(raceDate) : raceDate;
+    const raceDateObj = typeof raceDate === 'string' ? parseISO(raceDate) : raceDate;
     const fromDate = subDays(raceDateObj, 7);
     const toDate = addDays(raceDateObj, 7);
 
@@ -43,11 +46,11 @@ export default function RaceActivityPicker({ raceDate, selectedId, onSelect }: R
         queryFn: async () => {
             const params = new URLSearchParams({
                 type: 'RUN',
-                fromDate: format(fromDate, 'yyyy-MM-dd'),
-                toDate: format(toDate, 'yyyy-MM-dd'),
+                startDate: startOfDay(fromDate).toISOString(),
+                endDate: endOfDay(toDate).toISOString(),
                 limit: '50',
             });
-            const res = await fetch(`/api/activities?${params}`);
+            const res = await fetch(`/api/activities?${params}`, athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch activities');
             return res.json();
         },

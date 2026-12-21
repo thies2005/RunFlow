@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { daysUntilRace, toLocalCalendarDate } from '@/lib/plans/calendar-date';
@@ -47,7 +48,7 @@ export default function CoachContextRail({ onSelectPrompt, className = '', isAiP
     const { data, isLoading } = useQuery<DashboardSnapshot>({
         queryKey: ['coach-dashboard-context', session?.user?.id],
         queryFn: async () => {
-            const res = await fetch('/api/dashboard');
+            const res = await fetch('/api/dashboard', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch athlete context');
             return res.json();
         },

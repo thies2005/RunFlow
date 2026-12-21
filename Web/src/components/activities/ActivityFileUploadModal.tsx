@@ -1,5 +1,7 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
+import { invalidateActivityQueries } from '@/lib/activities/invalidate';
 import { useState, useRef, useEffect, useId, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Upload, X, FileCheck2, AlertCircle } from 'lucide-react';
@@ -16,6 +18,8 @@ interface ActivityFileUploadModalProps {
 
 export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: ActivityFileUploadModalProps) {
     const queryClient = useQueryClient();
+    const { data: session } = useSession();
+    const userId = session?.user?.id;
     const titleId = useId();
     const nameInputId = useId();
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -46,6 +50,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
     if (!isOpen) return null;
 
     function selectFile(candidate: File | null) {
+        if (uploading) return;
         if (!candidate) return;
         if (!ALLOWED_EXT_RE.test(candidate.name)) {
             setError('Unsupported file format. Please choose a .FIT, .GPX, or .TCX file.');
@@ -68,7 +73,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
 
     async function handleUpload(e: React.FormEvent) {
         e.preventDefault();
-        if (!file) return;
+        if (!file || uploading || !userId) return;
         setUploading(true);
         setError(null);
         try {
@@ -78,9 +83,12 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
 
             const res = await fetch('/api/activities/upload', {
                 method: 'POST',
+                headers: { 'X-RunFlow-Athlete': userId },
+                signal: AbortSignal.timeout?.(120000),
                 body: fd,
             });
-            const data = await res.json().catch(() => ({}));
+            const data = await res.json().catch(() => null);
+            if (!data) throw new Error('Import could not be confirmed. Retry this file.');
             if (!res.ok) {
                 throw new Error(data.error || 'Failed to upload activity file.');
             }
@@ -92,17 +100,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                 const pairNote = data.pairedWorkouts > 0 ? ' and paired with your planned workout' : '';
                 toast.success(`Imported "${data.activity?.name || file.name}"${pairNote}`);
             }
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['activities'] }),
-                queryClient.invalidateQueries({ queryKey: ['recent-activities'] }),
-                queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-                queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
-                queryClient.invalidateQueries({ queryKey: ['analytics-stats'] }),
-                queryClient.invalidateQueries({ queryKey: ['plan'] }),
-                queryClient.invalidateQueries({ queryKey: ['plans'] }),
-                queryClient.invalidateQueries({ queryKey: ['plan-advanced'] }),
-                queryClient.invalidateQueries({ queryKey: ['calendar-fitness-history'] }),
-            ]);
+            void invalidateActivityQueries(queryClient);
             setFile(null);
             if (fileInputRef.current) fileInputRef.current.value = '';
             setCustomName('');
@@ -147,9 +145,10 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                 <form onSubmit={handleUpload} className="space-y-3">
                     <div
                         role="button"
-                        tabIndex={0}
+                        aria-disabled={uploading}
+                        tabIndex={uploading ? -1 : 0}
                         aria-label="Choose or drop a .FIT, .GPX, or .TCX activity file"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() => !uploading && fileInputRef.current?.click()}
                         onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
@@ -178,6 +177,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                         }`}
                     >
                         <input
+                            disabled={uploading}
                             ref={fileInputRef}
                             type="file"
                             accept=".fit,.gpx,.tcx"
@@ -213,6 +213,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                         <input
                             id={nameInputId}
                             type="text"
+                            disabled={uploading}
                             value={customName}
                             onChange={(e) => setCustomName(e.target.value)}
                             placeholder="Leave blank to use file title"
@@ -221,7 +222,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                     </div>
 
                     {error && (
-                        <div className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600 dark:text-rose-300">
+                        <div role="alert" className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-600 dark:text-rose-300">
                             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                             <span>{error}</span>
                         </div>
@@ -238,7 +239,7 @@ export function ActivityFileUploadModal({ isOpen, onClose, onUploaded }: Activit
                         </button>
                         <button
                             type="submit"
-                            disabled={!file || uploading}
+                            disabled={!file || uploading || !userId}
                             className="rounded-md bg-accent-blue px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                         >
                             {uploading ? 'Importing...' : 'Import Activity'}

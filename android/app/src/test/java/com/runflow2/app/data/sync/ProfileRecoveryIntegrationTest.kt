@@ -7,6 +7,7 @@ import com.runflow2.app.data.db.AppDatabase
 import com.runflow2.app.data.db.ProfileEntity
 import com.runflow2.app.data.db.SyncQueueEntity
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.NetworkClientObserverRule
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
@@ -17,6 +18,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +30,8 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class ProfileRecoveryIntegrationTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     private lateinit var ctx: Context
     private lateinit var db: AppDatabase
     private lateinit var server: MockWebServer
@@ -65,9 +69,10 @@ class ProfileRecoveryIntegrationTest {
         auth = com.runflow2.app.data.net.AuthStore(ctx)
         auth.state.first { it.initialized }
         auth.saveSession(com.runflow2.app.data.net.AuthResponse("qa-token", "qa-refresh", user = com.runflow2.app.data.net.UserDto("user1")))
-        client = NetworkClient(auth, settings = settings)
+        client = NetworkClient(auth, settings = settings, scope = networkObservers.scope)
         repo = com.runflow2.app.data.repo.RunFlowRepository(db, db.activityDao(), db.goalDao(), db.workoutDao(), db.profileDao(), db.syncQueueDao(), db.planSnapshotDao(), db.dailyEntryDao(), auth, client, settings)
         manager = SyncManager(db, client, auth, settings, repo)
+        repo.onMutationCommitted = null // These tests inspect queued edits before any background push.
     }
     @After fun tearDown() { client.retire(); db.close(); server.shutdown(); backupDir.deleteRecursively() }
 

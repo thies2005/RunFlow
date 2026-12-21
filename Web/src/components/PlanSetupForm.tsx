@@ -1,5 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { useSession } from 'next-auth/react';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -41,6 +43,7 @@ export default function PlanSetupForm({
     creationMode: propCreationMode,
     initialExperienceLevel,
 }: PlanSetupFormProps) {
+    const { data: session } = useSession();
     const queryClient = useQueryClient();
 
     // Target Race (onboarding only)
@@ -194,7 +197,7 @@ export default function PlanSetupForm({
     const { data: activitiesData } = useQuery({
         queryKey: ['race-activities'],
         queryFn: async () => {
-            const res = await fetch('/api/activities?type=RUN&limit=50&raceEligible=true');
+            const res = await fetch('/api/activities?type=RUN&limit=50&raceEligible=true', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch activities');
             return res.json();
         },
@@ -204,7 +207,7 @@ export default function PlanSetupForm({
     const { data: internalStatsData } = useQuery({
         queryKey: ['analytics-stats'],
         queryFn: async () => {
-            const res = await fetch('/api/analytics/stats');
+            const res = await fetch('/api/analytics/stats', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch stats');
             return res.json();
         },

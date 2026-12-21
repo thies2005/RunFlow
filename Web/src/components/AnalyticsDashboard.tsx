@@ -1,5 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { useSession } from 'next-auth/react';
 import { useState, memo, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -341,6 +343,7 @@ RacePredictions.displayName = 'RacePredictions';
 import { ChartErrorBoundary } from '@/components/ErrorBoundary';
 
 function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }: AnalyticsDashboardProps) {
+    const { data: session } = useSession();
     const [timeRange, setTimeRange] = useState('12_WEEKS');
     const { useImperial } = useUnits();
 
@@ -348,7 +351,7 @@ function AnalyticsDashboardInner({ currentVdot, effectiveVO2max, shapePercent }:
     const { data, isLoading } = useQuery<HistoryResponse>({
         queryKey: ['analytics-history', timeRange],
         queryFn: async () => {
-            const res = await fetch(`/api/analytics/history?range=${timeRange}`);
+            const res = await fetch(`/api/analytics/history?range=${timeRange}`, athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch analytics');
             return res.json();
         }

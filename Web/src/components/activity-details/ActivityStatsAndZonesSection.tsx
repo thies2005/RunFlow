@@ -1,6 +1,7 @@
 'use client';
 
 import { Clock, MapPin, TrendingUp, Heart, Zap } from 'lucide-react';
+import { formatDistance, formatSpeed, getDistanceUnit, getPaceUnit, useUnits } from '@/lib/units';
 import type { ActivityListItem } from '@/lib/types';
 import type { ActivityPowerMetrics, PowerStreamPoint } from './useActivityPowerMetrics';
 import CyclingPowerAnalysisPanel from './CyclingPowerAnalysisPanel';
@@ -43,6 +44,8 @@ export default function ActivityStatsAndZonesSection({
     formatDuration,
     formatPace,
 }: ActivityStatsAndZonesSectionProps) {
+    const { useImperial } = useUnits();
+    const speedUnit = useImperial ? 'mph' : 'km/h';
     const upperType = (activity.type || '').toUpperCase();
     const isSwim = upperType.includes('SWIM');
     const isRun = upperType.includes('RUN');
@@ -82,9 +85,9 @@ export default function ActivityStatsAndZonesSection({
                         <MapPin className="w-3 h-3" /> Distance
                     </div>
                     <div className="text-lg sm:text-xl font-mono tabular-nums font-semibold text-foreground">
-                        {isSwim ? Math.round(activity.distance) : (activity.distance / 1000).toFixed(2)}
+                        {isSwim ? Math.round(activity.distance) : formatDistance(activity.distance, useImperial)}
                     </div>
-                    <div className="text-xs text-foreground-muted">{isSwim ? 'm' : 'km'}</div>
+                    <div className="text-xs text-foreground-muted">{isSwim ? 'm' : getDistanceUnit(useImperial)}</div>
                 </div>
                 <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
@@ -99,12 +102,12 @@ export default function ActivityStatsAndZonesSection({
                     </div>
                     <div className="text-lg sm:text-xl font-mono tabular-nums font-semibold text-foreground whitespace-nowrap">
                         {isRide
-                            ? (effectiveSpeed ? (effectiveSpeed * 3.6).toFixed(1) : '-')
+                            ? (effectiveSpeed ? formatSpeed(effectiveSpeed, useImperial) : '-')
                             : isSwim
                                 ? formatSwimPace(effectiveSpeed)
-                                : formatPace(effectiveSpeed).replace(/\/km$/, '')}
+                                : formatPace(effectiveSpeed).replace(/\/(km|mi)$/, '')}
                     </div>
-                    <div className="text-xs text-foreground-muted">{isRide ? 'km/h' : isSwim ? '/100m' : '/km'}</div>
+                    <div className="text-xs text-foreground-muted">{isRide ? speedUnit : isSwim ? '/100m' : getPaceUnit(useImperial)}</div>
                 </div>
                 <div className="glass-card p-3 text-center">
                     <div className="text-foreground-muted text-xs mb-1 flex items-center justify-center gap-1">
@@ -162,7 +165,7 @@ export default function ActivityStatsAndZonesSection({
                         <div className="flex justify-between items-center border-t border-line pt-2 mt-2">
                             <span className="text-foreground-muted">Avg Speed</span>
                             <span className="text-positive font-medium font-mono tabular-nums">
-                                {effectiveSpeed ? `${(effectiveSpeed * 3.6).toFixed(1)} km/h` : '-'}
+                                {effectiveSpeed ? `${formatSpeed(effectiveSpeed, useImperial)} ${speedUnit}` : '-'}
                             </span>
                         </div>
                     ) : null}
@@ -173,9 +176,14 @@ export default function ActivityStatsAndZonesSection({
                     <h3 className="text-sm font-semibold text-foreground-muted border-b border-line pb-2">Training Load</h3>
                     <div className="flex justify-between items-center">
                         <span className="text-foreground-muted">TRIMP</span>
-                        <span className="text-positive font-medium font-mono tabular-nums">{activity.trimp ? activity.trimp.toFixed(0) : '-'}</span>
+                        <span className="text-positive font-medium font-mono tabular-nums">{activity.trimp ? activity.trimp.toFixed(0) : activity.load ? `≈${Math.round(activity.load.trimp)}` : '-'}</span>
                     </div>
-                    {isRide ? (
+                    {isRide && !powerMetrics?.bikeTss && activity.load?.estimated ? (
+                        <div className="flex justify-between items-center">
+                            <span className="text-foreground-muted">Estimated TSS</span>
+                            <span className="text-accent-orange font-medium font-mono tabular-nums">{activity.load.tss}</span>
+                        </div>
+                    ) : isRide ? (
                         <div className="flex justify-between items-center">
                             <span className="text-foreground-muted">Bike TSS</span>
                             <span className="text-accent-orange font-medium font-mono tabular-nums">
@@ -185,7 +193,7 @@ export default function ActivityStatsAndZonesSection({
                     ) : activity.type === 'RUN' ? (
                         <div className="flex justify-between items-center">
                             <span className="text-foreground-muted">rTSS</span>
-                            <span className="text-accent-orange font-medium font-mono tabular-nums">{activity.runningTss ? activity.runningTss.toFixed(0) : '-'}</span>
+                            <span className="text-accent-orange font-medium font-mono tabular-nums">{activity.runningTss ? activity.runningTss.toFixed(0) : activity.load ? `≈${activity.load.tss}` : '-'}</span>
                         </div>
                     ) : null}
                     <div className="flex justify-between items-center">

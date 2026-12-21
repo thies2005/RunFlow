@@ -9,6 +9,7 @@ import com.runflow2.app.data.net.Api
 import com.runflow2.app.data.net.AuthResponse
 import com.runflow2.app.data.net.AuthStore
 import com.runflow2.app.data.net.NetworkClient
+import com.runflow2.app.data.net.NetworkClientObserverRule
 import com.runflow2.app.data.net.ServerReadinessDto
 import com.runflow2.app.data.net.UserDto
 import com.runflow2.app.data.repo.RunFlowRepository
@@ -30,6 +31,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,6 +40,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [30])
 class ReadinessSyncIntegrationTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     @Test
     fun `full sync still pulls after first push and preserves edits during acknowledgment`() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -54,7 +58,7 @@ class ReadinessSyncIntegrationTest {
         val auth = AuthStore(context)
         auth.state.first { it.initialized }
         auth.saveSession(AuthResponse("test-token", "test-refresh", user = UserDto("account-a")))
-        val client = NetworkClient(auth, settings = settings)
+        val client = NetworkClient(auth, settings = settings, scope = networkObservers.scope)
         val posted = CountDownLatch(1)
         val acknowledge = CountDownLatch(1)
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

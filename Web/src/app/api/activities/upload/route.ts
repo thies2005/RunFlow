@@ -1,3 +1,4 @@
+import { ACCOUNT_CHANGED, activityAccountChanged } from '@/lib/activities/account';
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
@@ -52,6 +53,10 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         const userId = authUser.id;
+
+        if (activityAccountChanged(request, userId)) {
+            return NextResponse.json({ error: ACCOUNT_CHANGED }, { status: 409 });
+        }
 
         if (await healthDataConsentWithdrawn(userId)) {
             return NextResponse.json(

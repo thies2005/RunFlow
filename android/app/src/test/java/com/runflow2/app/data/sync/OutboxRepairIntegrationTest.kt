@@ -32,6 +32,7 @@ import okhttp3.mockwebserver.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -44,6 +45,8 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class OutboxRepairIntegrationTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var settings: SettingsRepository
@@ -72,7 +75,7 @@ class OutboxRepairIntegrationTest {
         auth = AuthStore(context)
         auth.state.first { it.initialized }
         auth.saveSession(AuthResponse("test-token", "test-refresh", user = UserDto("user1")))
-        client = NetworkClient(auth, settings = settings)
+        client = NetworkClient(auth, settings = settings, scope = networkObservers.scope)
         openDatabase()
     }
 

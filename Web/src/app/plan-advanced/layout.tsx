@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { athleteRead } from '@/lib/activities/account';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { Trophy, Zap, Calendar, Lock, ChevronRight, Brain, FileSpreadsheet, BarChart3, Layers } from 'lucide-react';
@@ -98,15 +99,15 @@ function PremiumUpsell({ isUnauthenticated = false }: { isUnauthenticated?: bool
 }
 
 export default function PlanAdvancedLayout({ children }: { children: React.ReactNode }) {
-    const { status } = useSession();
+    const { data: session, status } = useSession();
 
     const { data: userTier, isLoading } = useQuery<{ tier: string; isAdmin: boolean }>({
-        queryKey: ['user-tier'],
-        queryFn: async () => {
-            const res = await fetch('/api/plans?parentOnly=true');
+        queryKey: ['user-tier', session?.user?.id],
+        queryFn: async ({ signal }) => {
+            const res = await fetch('/api/plans?parentOnly=true', athleteRead(session?.user?.id, signal));
             if (res.status === 403) return { tier: 'none', isAdmin: false };
             if (res.ok) return { tier: 'ok', isAdmin: false };
-            return { tier: 'none', isAdmin: false };
+            throw new Error('Failed to check plan access');
         },
         staleTime: 1000 * 60 * 5,
         retry: false,
@@ -125,7 +126,9 @@ export default function PlanAdvancedLayout({ children }: { children: React.React
         return <PremiumUpsell isUnauthenticated />;
     }
 
-    if (userTier?.tier === 'none') {
+    if (!userTier) return <p role="alert">Could not check plan access. Check your account and reload the page.</p>;
+
+    if (userTier.tier === 'none') {
         return <PremiumUpsell />;
     }
 

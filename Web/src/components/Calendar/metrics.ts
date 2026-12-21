@@ -143,13 +143,13 @@ export function buildDays(
         const e = ensure(d);
         e.activities.push(a);
         e.trimp += a.trimp ?? 0;
-        const isStrength = (a as any).sport === 'STRENGTH' || a.type === 'STRENGTH' || (a.name && /strength|gym|core|weights/i.test(a.name));
+        const isStrength = a.sport ? a.sport === 'STRENGTH' : a.type === 'STRENGTH';
         const resolvedActTss = a.bikeTss ?? a.tss ?? (isStrength ? Math.round((a.duration / 3600) * 36) : a.trimp != null ? Math.round(a.trimp * 0.85) : 0);
         e.tss += resolvedActTss;
         e.distance += a.distance;
         e.duration += a.duration;
-        const isRide = a.sport === 'BIKE' || a.type === 'RIDE';
-        const isSwim = a.sport === 'SWIM' || a.type === 'SWIM';
+        const isRide = a.sport ? a.sport === 'BIKE' : a.type === 'RIDE';
+        const isSwim = a.sport ? a.sport === 'SWIM' : a.type === 'SWIM';
         const isRun = !isRide && !isSwim && !isStrength && (
             a.sport === 'RUN' ||
             (!a.sport && a.type !== 'REST' && a.type !== 'BRICK' && a.type !== 'OTHER')

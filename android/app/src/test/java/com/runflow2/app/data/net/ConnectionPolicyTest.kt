@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,6 +28,8 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class ConnectionPolicyTest {
+    @get:Rule val networkObservers = NetworkClientObserverRule()
+
     private lateinit var server: MockWebServer
     private lateinit var settings: SettingsRepository
     private lateinit var client: NetworkClient
@@ -38,7 +41,7 @@ class ConnectionPolicyTest {
         settings.setUploadActivitiesEnabled(false)
         settings.setUploadPlansEnabled(false)
         settings.setHealthMetricsSyncEnabled(false)
-        client = NetworkClient(null, settings = settings)
+        client = NetworkClient(null, settings = settings, scope = networkObservers.scope)
         client.awaitReady()
         client.awaitOrigin(settings.settings.map { it.serverUrl })
     }

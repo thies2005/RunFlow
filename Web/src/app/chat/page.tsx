@@ -1,5 +1,6 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
 import { useEffect, useRef, useState, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
@@ -62,7 +63,7 @@ function ChatContent() {
         staleTime: 60_000,
         enabled: !!session?.user?.id,
         queryFn: async () => {
-            const res = await fetch('/api/dashboard');
+            const res = await fetch('/api/dashboard', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch dashboard context');
             return res.json();
         },

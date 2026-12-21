@@ -1,5 +1,7 @@
 'use client';
 
+import { athleteRead } from '@/lib/activities/account';
+import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Activity, Check, Loader2 } from 'lucide-react';
@@ -35,10 +37,11 @@ function formatDuration(seconds: number): string {
 }
 
 export default function ActivityPicker({ selectedId, onSelect }: ActivityPickerProps) {
+    const { data: session } = useSession();
     const { data, isLoading, error } = useQuery({
         queryKey: ['recent-activities'],
         queryFn: async () => {
-            const res = await fetch('/api/activities?limit=7');
+            const res = await fetch('/api/activities?limit=7', athleteRead(session?.user?.id));
             if (!res.ok) throw new Error('Failed to fetch activities');
             return res.json();
         },

@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDistanceWithUnit, useUnits, formatSpeed, formatSpeedAsPace } from '@/lib/units';
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { addDays, endOfDay, format, isToday, startOfDay } from 'date-fns';
@@ -128,6 +129,7 @@ const PHASE_PILL_LABELS: Record<string, string> = {
 };
 
 function WeekSummary({ week }: { week: WeekEntry }) {
+    const { useImperial } = useUnits();
     const tsbPositive = week.tsb >= 0;
     const weekPhaseRaw = week.days
         .flatMap((d) => d.workouts)
@@ -162,7 +164,7 @@ function WeekSummary({ week }: { week: WeekEntry }) {
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 <Stat label="TRIMP" value={week.trimp.toFixed(0)} className="text-negative" />
-                <Stat label="Run" value={`${(week.runDistance / 1000).toFixed(1)} km`} className="text-accent-blue" />
+                <Stat label="Run" value={formatDistanceWithUnit(week.runDistance, useImperial, 1)} className="text-accent-blue" />
                 {week.bikeDuration > 0 && (
                     <Stat label="Bike" value={`${(week.bikeDuration / 3600).toFixed(1)}h`} className="text-accent-blue" />
                 )}
@@ -233,6 +235,7 @@ function DayRow({
     onWorkoutClick?: (workout: MockWorkout) => void;
     onActivityClick?: (activity: MockActivity) => void;
 }) {
+    const { useImperial } = useUnits();
     const key = format(day, 'yyyy-MM-dd');
     const { isOver, setNodeRef } = useDroppable({
         id: `day-${key}`,
@@ -259,11 +262,11 @@ function DayRow({
         >
             {/* date column */}
             <div className="w-16 shrink-0 flex flex-col items-center justify-center py-2 border-r border-line">
-                <span className="text-[10px] text-foreground-muted">{format(day, 'EEE')}</span>
+                <span className="text-[10px] text-foreground">{format(day, 'EEE')}</span>
                 <span className={`text-base font-semibold font-mono ${today ? 'text-accent-orange' : 'text-foreground'}`}>
                     {format(day, 'd')}
                 </span>
-                {trimp > 0 && <span className="text-[9px] text-foreground-muted font-mono">{trimp.toFixed(0)}</span>}
+                {trimp > 0 && <span className="text-[10px] text-foreground font-mono">{trimp.toFixed(0)}</span>}
             </div>
 
             {/* cards */}
@@ -293,9 +296,9 @@ function DayRow({
                 {/* completed activities */}
                 {activities.map((a) => {
                     const c = colorsFor(a.type);
-                    const isBike = a.type === 'RIDE' || (a.type as string) === 'VIRTUAL_RIDE' || a.sport === 'BIKE';
-                    const isSwim = a.type === 'SWIM' || a.sport === 'SWIM';
-                    const isRun = (a.type as string) === 'RUN' || a.sport === 'RUN';
+                    const isBike = a.sport ? a.sport === 'BIKE' : a.type === 'RIDE';
+                    const isSwim = a.sport ? a.sport === 'SWIM' : a.type === 'SWIM';
+                    const isRun = a.sport ? a.sport === 'RUN' : (a.type as string) === 'RUN';
 
                     let effortMetric: string | null = null;
                     if (isBike) {
@@ -305,7 +308,7 @@ function DayRow({
                         if (watts && watts > 0) {
                             effortMetric = `${Math.round(watts)}W`;
                         } else if (a.duration > 0 && a.distance > 0) {
-                            effortMetric = `${((a.distance / 1000) / (a.duration / 3600)).toFixed(1)} km/h`;
+                            effortMetric = `${formatSpeed(a.distance / a.duration, useImperial)} ${useImperial ? 'mph' : 'km/h'}`;
                         }
                     } else if (isSwim) {
                         if (a.duration > 0 && a.distance > 0) {
@@ -313,7 +316,7 @@ function DayRow({
                         }
                     } else if (isRun) {
                         if (a.duration > 0 && a.distance > 0) {
-                            effortMetric = fmtPace(a.duration / (a.distance / 1000), 'km');
+                            effortMetric = formatSpeedAsPace(a.distance / a.duration, useImperial);
                         }
                     }
 
@@ -340,7 +343,7 @@ function DayRow({
                             {a.distance > 0 ? (
                                 <span className="flex items-center gap-0.5 text-foreground-secondary font-mono">
                                     <MapPin className="w-3 h-3" />
-                                    {fmtKm(a.distance)}
+                                    {useImperial ? formatDistanceWithUnit(a.distance, true, 1) : fmtKm(a.distance)}
                                 </span>
                             ) : a.duration > 0 ? (
                                 <span className="flex items-center gap-0.5 text-foreground-secondary font-mono">

@@ -5,9 +5,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { addDays, format, startOfWeek } from 'date-fns';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CalendarView } from '../views/CalendarView';
 import { fillFitness, getComplianceBand, resolveActivityTss } from '../Calendar/metrics';
+
+jest.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { id: 'local' } } }) }));
 
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: jest.fn() }),
@@ -343,5 +345,67 @@ describe('Calendar metrics hydration & bike compliance', () => {
         expect(weeks[0].ctl).toBeGreaterThan(35);
         expect(weeks[0].atl).toBeGreaterThan(25);
         expect(weeks[0].tsb).toBe(weeks[0].ctl - weeks[0].atl);
+    });
+});
+
+describe('calendar activity history', () => {
+    const activity = {
+        id: 'run', type: 'RUN', trainingType: 'RIDE', name: 'Run to gym', startDate: new Date().toISOString(),
+        movingTime: 1500, distance: 5000, load: { tss: 42, trimp: 62.5, estimated: true },
+    };
+    function respond(secondPage: () => ReturnType<typeof jsonResponse>) {
+        fetchMock.mockImplementation(async (url: string) => {
+            if (url.startsWith('/api/plans')) return jsonResponse({ goals: [{id:'g', isActive:true}] });
+            if (url.startsWith('/api/plan-advanced/')) return jsonResponse({ plan: { id:'g', workouts: [{
+                id:'workout', workoutType:'EASY', scheduledDate: activity.startDate, plannedTss: 10,
+            }] } });
+            if (url.startsWith('/api/activities?')) {
+                const offset = new URL(url, 'http://localhost').searchParams.get('offset');
+                if (offset === '0') return jsonResponse({ activities: [activity], total: 2 });
+                if (offset === '1') return secondPage();
+                throw new Error('Invalid offset');
+            }
+            return jsonResponse({});
+        });
+    }
+
+    it('hides totals when offline pauses the first activity request', () => {
+        onlineManager.setOnline(false);
+        try {
+            const view = renderCalendar();
+            expect(screen.getByText('Loading calendar totals…')).toBeInTheDocument();
+            expect(screen.queryByRole('region', { name: 'Calendar summary' })).toBeNull();
+            expect(fetchMock).not.toHaveBeenCalled();
+            view.unmount();
+        } finally {
+            onlineManager.setOnline(true);
+        }
+    });
+
+    it('sums pages and uses sport even when the name and workout tag imply other activities', async () => {
+        respond(() => jsonResponse({ activities: [{ ...activity, id: 'second', name: 'Core', trainingType: 'STRENGTH' }], total: 2 }));
+        renderCalendar();
+        const summary = await screen.findByRole('region', { name: 'Calendar summary' });
+        expect(summary).toHaveTextContent('84 / 10');
+        expect(summary).toHaveTextContent('Run 10.0 km');
+        expect(summary).toHaveTextContent('Bike 0.0h');
+    });
+
+    it.each(['failed', 'empty', 'duplicate', 'changed'])('hides incomplete totals after a %s page and allows retry', async cause => {
+        let retry = false;
+        respond(() => {
+            if (retry) return jsonResponse({activities:[{ ...activity, id:'second' }], total:2});
+            if (cause === 'failed') return jsonResponse({}, 503);
+            if (cause === 'empty') return jsonResponse({activities:[], total:2});
+            if (cause === 'changed') return jsonResponse({activities:[activity], total:3});
+            return jsonResponse({activities:[activity], total:2});
+        });
+        renderCalendar();
+        await screen.findByText(/Could not load your training calendar/);
+        expect(screen.queryByText('Run to gym')).toBeNull();
+        expect(screen.queryByRole('region', { name:'Calendar summary' })).toBeNull();
+        retry = true;
+        fireEvent.click(screen.getByRole('button', {name:'Retry'}));
+        expect(await screen.findByRole('region', {name:'Calendar summary'})).toHaveTextContent('84 / 10');
     });
 });

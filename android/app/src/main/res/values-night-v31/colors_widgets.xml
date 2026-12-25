@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">@android:color/system_neutral1_900</color>
+    <color name="widget_card">@android:color/system_neutral1_800</color>
+    <color name="widget_card_elevated">@android:color/system_neutral2_800</color>
+    <color name="widget_primary">@android:color/system_accent1_200</color>
+    <color name="widget_on_primary">@android:color/system_accent1_900</color>
+    <color name="widget_primary_container">@android:color/system_accent1_700</color>
+    <color name="widget_on_primary_container">@android:color/system_accent1_100</color>
+    <color name="widget_pill_inactive">@android:color/system_neutral2_700</color>
+    <color name="widget_on_surface">@android:color/system_neutral1_50</color>
+    <color name="widget_on_surface_variant">@android:color/system_neutral2_200</color>
+    <color name="widget_outline_variant">@android:color/system_neutral2_700</color>
+    <color name="widget_sport_run">#FF60A5FA</color>
+    <color name="widget_sport_bike">#FFFB923C</color>
+    <color name="widget_sport_swim">#FF38BDF8</color>
+    <color name="widget_status_fresh">#FF4ADE80</color>
+</resources>

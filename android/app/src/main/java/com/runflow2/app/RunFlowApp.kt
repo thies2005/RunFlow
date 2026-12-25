@@ -1,6 +1,11 @@
 package com.runflow2.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import androidx.room.Room
 import com.runflow2.app.core.util.AppLog
 import com.runflow2.app.data.db.AppDatabase
@@ -17,6 +22,8 @@ import com.runflow2.app.data.workspace.LegacyWorkspaceRecovery
 import com.runflow2.app.data.workspace.WorkspaceHandoff
 import com.runflow2.app.data.workspace.WorkspaceKey
 import com.runflow2.app.recording.RecordingController
+import com.runflow2.app.widget.RunFlowWidgets
+import com.runflow2.app.widget.WidgetNavRequest
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -24,10 +31,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
@@ -131,6 +140,9 @@ class AppContainer internal constructor(
      */
     val analyticsTargetSection = MutableStateFlow<String?>(null)
 
+    /** One-shot navigation request dispatched when tapping a home-screen widget. */
+    val pendingWidgetNav = MutableStateFlow<WidgetNavRequest?>(null)
+
     internal fun recentLogs() = AppLog.recent().let { logs ->
         logs.drop(logs.indexOfLast { it === lastPriorLog } + 1)
     }
@@ -154,6 +166,16 @@ class AppContainer internal constructor(
             }
         }
         if (workspace is WorkspaceKey.Account) appScope.launch { syncManager.syncNow("workspace startup") }
+        // Keep home-screen widgets fresh whenever training data changes in Room.
+        appScope.launch {
+            runCatching { RunFlowWidgets.refreshAllSuspend(app) }
+            database.invalidationTracker
+                .createFlow("activities", "goals", "workouts", "daily_entries", emitInitialState = false)
+                .collectLatest {
+                    delay(450)
+                    runCatching { RunFlowWidgets.refreshAllSuspend(app) }
+                }
+        }
     }
 
     internal suspend fun close(revokeSession: Boolean = false) {
@@ -224,6 +246,19 @@ class RunFlowApp : Application() {
         connectionSettings = SettingsRepository(this)
         initializeWorkspace()
         SyncWorker.schedule(this)
+        registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    RunFlowWidgets.refreshAll(context)
+                }
+            },
+            IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED),
+        )
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        RunFlowWidgets.refreshAll(this)
     }
 
     internal fun initializeWorkspace() {

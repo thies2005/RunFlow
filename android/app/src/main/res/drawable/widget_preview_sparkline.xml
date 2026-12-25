@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="72dp"
+    android:viewportWidth="240"
+    android:viewportHeight="72">
+    <!-- Zero baseline -->
+    <path
+        android:pathData="M6,42 L234,42"
+        android:strokeColor="@color/widget_outline_variant"
+        android:strokeWidth="1.2" />
+    <!-- Smooth Form TSB curve -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,48 C34,54 54,60 80,50 C106,40 128,46 156,30 C184,14 206,24 230,18"
+        android:strokeColor="@color/widget_status_fresh"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <!-- Endpoint dot -->
+    <path
+        android:fillColor="@color/widget_status_fresh"
+        android:pathData="M230,18 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+</vector>

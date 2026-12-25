@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="92dp"
+    android:height="92dp"
+    android:viewportWidth="92"
+    android:viewportHeight="92">
+    <!-- 270 deg open track -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M21.25,70.75 A35,35 0 1,1 70.75,70.75"
+        android:strokeColor="@color/widget_outline_variant"
+        android:strokeLineCap="round"
+        android:strokeWidth="8" />
+    <!-- Active progress arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M21.25,70.75 A35,35 0 1,1 66.5,18.2"
+        android:strokeColor="@color/widget_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="8" />
+</vector>

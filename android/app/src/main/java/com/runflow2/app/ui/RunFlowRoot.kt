@@ -82,6 +82,7 @@ import com.runflow2.app.ui.screens.RecordScreen
 import com.runflow2.app.ui.screens.SettingsScreen
 import com.runflow2.app.ui.screens.StructuredEditorScreen
 import com.runflow2.app.ui.theme.RunFlowTheme
+import com.runflow2.app.widget.RunFlowWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -214,6 +215,27 @@ fun RunFlowRoot(container: AppContainer) {
                 popUpTo(Routes.DASHBOARD) { saveState = true }
                 launchSingleTop = true
                 restoreState = true
+            }
+        }
+
+        val pendingWidgetNav by container.pendingWidgetNav.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingWidgetNav, currentRoute) {
+            val req = pendingWidgetNav ?: return@LaunchedEffect
+            if (currentRoute == null || currentRoute == Routes.ONBOARDING || currentRoute == Routes.DATA_SOURCE_SETUP) {
+                return@LaunchedEffect
+            }
+            container.pendingWidgetNav.value = null
+            when (req.destination) {
+                RunFlowWidgets.DEST_PLAN -> navigateTab(Routes.PLAN)
+                RunFlowWidgets.DEST_RECORD -> {
+                    container.recording.pendingWorkoutId = req.workoutId
+                    navigateTab(Routes.RECORD)
+                }
+                RunFlowWidgets.DEST_ANALYTICS -> {
+                    container.analyticsTargetSection.value = req.analyticsSection
+                    navigateTab(Routes.ANALYTICS)
+                }
+                else -> navigateTab(Routes.DASHBOARD)
             }
         }
 

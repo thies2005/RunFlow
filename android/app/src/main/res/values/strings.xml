@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">RunFlow</string>
+
+    <!-- Home screen widget titles & descriptions -->
+    <string name="widget_weekly_tss_name">Weekly Training Load (TSS)</string>
+    <string name="widget_weekly_tss_desc">This week’s planned vs actual TSS across running, cycling, swimming, or all combined.</string>
+
+    <string name="widget_planned_workouts_name">Planned Workouts</string>
+    <string name="widget_planned_workouts_desc">Full upcoming training agenda with today’s spotlight workout, targets, and quick start.</string>
+
+    <string name="widget_form_analytics_name">Form &amp; Readiness Analytics</string>
+    <string name="widget_form_analytics_desc">Track Overall, Run, Bike, or Recovery form with live trend curves right on your home screen.</string>
+
+    <string name="widget_today_workout_name">Today’s Workout</string>
+    <string name="widget_today_workout_desc">Glanceable card for today’s scheduled session with targets and one-tap recording start.</string>
+
+    <string name="widget_race_countdown_name">Race Countdown</string>
+    <string name="widget_race_countdown_desc">Days until race day, plan progress arc, phase, target finish time, and fitness metrics.</string>
 </resources>

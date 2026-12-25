@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FFEEF1F5</color>
+    <color name="widget_card">#FFFFFFFF</color>
+    <color name="widget_card_elevated">#FFE7ECF2</color>
+    <color name="widget_primary">#FF1B4D9E</color>
+    <color name="widget_on_primary">#FFFFFFFF</color>
+    <color name="widget_primary_container">#FFD7E5FF</color>
+    <color name="widget_on_primary_container">#FF09214D</color>
+    <color name="widget_pill_inactive">#FFE0E6EE</color>
+    <color name="widget_on_surface">#FF131922</color>
+    <color name="widget_on_surface_variant">#FF434E5E</color>
+    <color name="widget_outline_variant">#FFC5CEDB</color>
+    <color name="widget_sport_run">#FF1B4D9E</color>
+    <color name="widget_sport_bike">#FFEA580C</color>
+    <color name="widget_sport_swim">#FF0284C7</color>
+    <color name="widget_status_fresh">#FF15803D</color>
+</resources>

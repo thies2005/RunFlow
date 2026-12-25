@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.runflow2.app.RunFlowApp
 import com.runflow2.app.core.util.AppLog
+import com.runflow2.app.widget.RunFlowWidgets
 import java.util.concurrent.TimeUnit
 
 /** Periodic background reconciliation: outbox push + server pull every 30 min. */
@@ -23,6 +24,7 @@ class SyncWorker(appContext: Context, params: WorkerParameters) :
         if (activation != null && activation != container.activationId) return Result.success()
         val result = container.runWorkspaceTask { container.syncManager.syncNow("worker") }
         val intervalsRetry = container.runWorkspaceTask { container.intervalsBridge.runBackgroundSyncIfDirect() }
+        runCatching { RunFlowWidgets.refreshAllSuspend(applicationContext) }
         val outcome = when {
             result.failed > 0 || result.retryable || intervalsRetry -> Result.retry()
             result.skipped -> Result.success() // not logged in / disabled — nothing to do

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_outer"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="8dp">
+
+    <ImageView
+        android:id="@+id/today_sport_icon"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@drawable/widget_bg_squircle"
+        android:contentDescription="@null"
+        android:padding="8dp"
+        android:src="@drawable/ic_widget_run"
+        android:tint="@color/widget_on_primary_container" />
+
+    <LinearLayout
+        android:id="@+id/today_card"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/today_workout_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="Threshold Tempo"
+            android:textColor="@color/widget_on_surface"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/today_workout_metrics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="10.0 km · 47m · 4:35/km"
+            android:textColor="@color/widget_primary"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/today_start_btn"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/widget_bg_pill_solid"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="11dp">
+
+        <ImageView
+            android:id="@+id/today_start_icon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_play"
+            android:tint="@color/widget_on_primary" />
+
+        <TextView
+            android:id="@+id/today_start_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Start"
+            android:textColor="@color/widget_on_primary"
+            android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

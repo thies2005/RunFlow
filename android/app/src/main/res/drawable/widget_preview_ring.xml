@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="76dp"
+    android:height="76dp"
+    android:viewportWidth="76"
+    android:viewportHeight="76">
+    <!-- Track circle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38,8 A30,30 0 1,1 37.99,8"
+        android:strokeColor="@color/widget_outline_variant"
+        android:strokeLineCap="round"
+        android:strokeWidth="7" />
+    <!-- 72% progress arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38,8 A30,30 0 1,1 8.5,43.5"
+        android:strokeColor="@color/widget_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="7" />
+</vector>

@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.runflow2.app.data.net.StravaAuth
 import com.runflow2.app.ui.RunFlowRoot
+import com.runflow2.app.widget.RunFlowWidgets
+import com.runflow2.app.widget.WidgetPrefs
+import com.runflow2.app.widget.WidgetTheme
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -63,12 +66,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val isDark = WidgetTheme.isSystemDark(this)
+        if (WidgetPrefs.lastRenderedDarkMode(this) != isDark) {
+            RunFlowWidgets.refreshAll(this)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLink(intent)
     }
 
     private fun handleDeepLink(intent: Intent?) {
+        val widgetNav = RunFlowWidgets.parseNavRequest(intent)
+        if (widgetNav != null) {
+            lifecycleScope.launch {
+                val container = runFlowApp.activeWorkspace.filterNotNull().first()
+                container.pendingWidgetNav.value = widgetNav
+            }
+            return
+        }
         val data = intent?.dataString ?: return
         val result = StravaAuth.parseCallback(data)
         if (result == StravaAuth.Callback.NotForUs) return

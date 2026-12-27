@@ -10,9 +10,6 @@ import android.os.Bundle
 import android.util.SizeF
 import android.widget.RemoteViews
 import com.runflow2.app.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -38,14 +35,7 @@ class PerformanceLoadWidgetProvider : BaseRunFlowWidgetProvider() {
             val mode = PerfLoadMode.fromWire(intent.getStringExtra(EXTRA_MODE))
             if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetPrefs.updatePerfLoadMode(context, widgetId, mode)
-                val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        RunFlowWidgets.refreshSingleWidget(context, this@PerformanceLoadWidgetProvider, widgetId)
-                    } finally {
-                        pendingResult.finish()
-                    }
-                }
+                refresh(context, intArrayOf(widgetId))
             }
             return
         }
@@ -109,7 +99,7 @@ class PerformanceLoadWidgetProvider : BaseRunFlowWidgetProvider() {
             val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140) ?: 140
             val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140) ?: 140
             when {
-                minW < 100 && minH < 100 -> tiny
+                minW < 110 || minH < 110 -> tiny
                 minH >= 225 -> tall
                 minW >= 215 -> wide
                 else -> square
@@ -153,7 +143,7 @@ class PerformanceLoadWidgetProvider : BaseRunFlowWidgetProvider() {
         val atlDeltaText = if (formSnap.hasData) WidgetChartRenderer.formatSignedOneDecimal(formSnap.atlRampRate7d) else "—"
         val openAnalyticsPi = RunFlowWidgets.openAppPendingIntent(
             context = context,
-            requestCode = appWidgetId * 10 + 50,
+            requestCode = appWidgetId * 10 + 5,
             destination = RunFlowWidgets.DEST_ANALYTICS,
             analyticsSection = mode.analyticsSection,
         )

@@ -11,9 +11,6 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import com.runflow2.app.R
 import com.runflow2.app.core.util.Format
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -38,14 +35,7 @@ class WeeklyTssWidgetProvider : BaseRunFlowWidgetProvider() {
             val sport = TssSportFilter.fromWire(intent.getStringExtra(EXTRA_SPORT))
             if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetPrefs.updateTssSport(context, widgetId, sport)
-                val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        RunFlowWidgets.refreshSingleWidget(context, this@WeeklyTssWidgetProvider, widgetId)
-                    } finally {
-                        pendingResult.finish()
-                    }
-                }
+                refresh(context, intArrayOf(widgetId))
             }
             return
         }
@@ -71,15 +61,12 @@ class WeeklyTssWidgetProvider : BaseRunFlowWidgetProvider() {
         } else {
             "0"
         }
-        val ringSub = if (progress.plannedTss > 0.0) snapshot.loadMetric else "${snapshot.loadMetric} done"
-        val ringProgress = if (progress.plannedTss > 0.0) progress.progressFraction else if (progress.actualTss > 0.0) 1f else 0f
-
         // Compact shared bitmaps keep total RemoteViews(map) parcel well under 1 MB Binder cap.
         val ringBmp = WidgetChartRenderer.renderProgressRing(
             context = context,
-            progress = ringProgress,
+            progress = progress.progressFraction,
             centerTop = ringCenter,
-            centerBottom = ringSub,
+            centerBottom = snapshot.loadMetric,
             accentColor = accent,
             palette = palette,
             sizePx = 136,
@@ -91,6 +78,7 @@ class WeeklyTssWidgetProvider : BaseRunFlowWidgetProvider() {
             palette = palette,
             widthPx = 300,
             heightPx = 128,
+            loadMetric = snapshot.loadMetric,
         )
         val dailyBmp = WidgetChartRenderer.renderDailyLoadBars(
             context = context,
@@ -163,7 +151,7 @@ class WeeklyTssWidgetProvider : BaseRunFlowWidgetProvider() {
         )
 
         val actualStr = progress.actualTss.roundToInt().toString()
-        val plannedStr = if (progress.plannedTss > 0.0) progress.plannedTss.roundToInt().toString() else "—"
+        val fraction = if (progress.plannedTss > 0.0) "$actualStr / ${progress.plannedTss.roundToInt()}" else actualStr
 
         val distText = if (progress.actualDistanceKm > 0.0) {
             if (filter == TssSportFilter.SWIM && progress.actualDistanceKm < 10.0) {
@@ -213,7 +201,7 @@ class WeeklyTssWidgetProvider : BaseRunFlowWidgetProvider() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
-            views.setTextViewText(R.id.tss_hero_fraction, "$actualStr / $plannedStr ${snapshot.loadMetric}")
+            views.setTextViewText(R.id.tss_hero_fraction, "$fraction ${snapshot.loadMetric}")
             views.setTextViewText(R.id.tss_footer_summary, sessionsText)
             views.setOnClickPendingIntent(R.id.tss_content_card, tapPi)
             views.setOnClickPendingIntent(R.id.tss_ring_image, tapPi)
@@ -230,7 +218,7 @@ class WeeklyTssWidgetProvider : BaseRunFlowWidgetProvider() {
             },
         )
         views.setTextColor(R.id.tss_hero_sub, palette.onSurfaceVariant)
-        views.setTextViewText(R.id.tss_hero_fraction, "$actualStr / $plannedStr")
+        views.setTextViewText(R.id.tss_hero_fraction, fraction)
         views.setTextViewText(
             R.id.tss_hero_sub,
             when {

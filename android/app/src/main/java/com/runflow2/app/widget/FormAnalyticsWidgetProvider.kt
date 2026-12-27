@@ -10,9 +10,6 @@ import android.os.Bundle
 import android.util.SizeF
 import android.widget.RemoteViews
 import com.runflow2.app.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -36,14 +33,7 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
             val mode = FormWidgetMode.fromWire(intent.getStringExtra(EXTRA_MODE))
             if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 WidgetPrefs.updateFormMode(context, widgetId, mode)
-                val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        RunFlowWidgets.refreshSingleWidget(context, this@FormAnalyticsWidgetProvider, widgetId)
-                    } finally {
-                        pendingResult.finish()
-                    }
-                }
+                refresh(context, intArrayOf(widgetId))
             }
             return
         }
@@ -222,7 +212,7 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
             RunFlowWidgets.setBgTint(views, R.id.form_status_pill, RunFlowWidgets.softTintedContainer(accent, palette))
             views.setTextColor(R.id.form_status_pill, accent)
 
-            val bio = if (isTall) {
+            val bio = if (isTall || rec.dateLabel != "Today") {
                 rec.dateLabel
             } else {
                 buildList {

@@ -88,6 +88,25 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
             views.setTextViewText(R.id.today_plan_name, agenda.goalName ?: "RunFlow")
         }
 
+        val openPlanPi = RunFlowWidgets.openAppPendingIntent(context, appWidgetId * 10 + 2, RunFlowWidgets.DEST_PLAN)
+        views.setOnClickPendingIntent(R.id.today_card, openPlanPi)
+        if (mode == SizeMode.TALL) {
+            val next = agenda.nextAfterToday
+            if (next != null) {
+                views.setViewVisibility(R.id.today_next_card, View.VISIBLE)
+                RunFlowWidgets.setBgTint(views, R.id.today_next_card, palette.card)
+                RunFlowWidgets.setBgTint(views, R.id.today_next_badge, palette.cardElevated)
+                views.setTextColor(R.id.today_next_badge, palette.onSurfaceVariant)
+                views.setTextViewText(R.id.today_next_badge, next.relativeDay.uppercase())
+                val compactNextMetrics = next.metricsLine.split(" · ").take(2).joinToString(" · ")
+                views.setTextViewText(R.id.today_next_text, "${next.title} · $compactNextMetrics")
+                views.setTextColor(R.id.today_next_text, palette.onSurface)
+                views.setOnClickPendingIntent(R.id.today_next_card, openPlanPi)
+            } else {
+                views.setViewVisibility(R.id.today_next_card, View.GONE)
+            }
+        }
+
         if (spotlight == null) {
             if (mode != SizeMode.COMPACT) {
                 views.setTextViewText(R.id.today_day_pill, "READY")
@@ -114,17 +133,9 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
             views.setTextColor(R.id.today_start_label, palette.onPrimary)
             views.setViewVisibility(R.id.today_start_btn, View.VISIBLE)
 
-            if (mode == SizeMode.TALL) {
-                views.setViewVisibility(R.id.today_next_card, View.GONE)
-            }
-
             views.setOnClickPendingIntent(
                 R.id.today_start_btn,
-                RunFlowWidgets.openAppPendingIntent(context, appWidgetId * 10 + 31, RunFlowWidgets.DEST_RECORD),
-            )
-            views.setOnClickPendingIntent(
-                R.id.today_card,
-                RunFlowWidgets.openAppPendingIntent(context, appWidgetId * 10 + 32, RunFlowWidgets.DEST_PLAN),
+                RunFlowWidgets.openAppPendingIntent(context, appWidgetId * 10 + 1, RunFlowWidgets.DEST_RECORD),
             )
             return views
         }
@@ -170,7 +181,7 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
         RunFlowWidgets.setIconTint(views, R.id.today_sport_icon, badgeAccent)
 
         views.setTextViewText(R.id.today_workout_title, spotlight.title)
-        val cleanMetrics = if (mode != SizeMode.COMPACT && spotlight.plannedTss != null && spotlight.plannedTss > 0.0) {
+        val cleanMetrics = if (hasFullHeader && spotlight.plannedTss != null && spotlight.plannedTss > 0.0) {
             spotlight.metricsLine.replace(Regex("""\s*·\s*\d+\s*TSS$"""), "")
         } else {
             spotlight.metricsLine
@@ -189,7 +200,7 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
             views.setTextColor(R.id.today_start_label, palette.statusFresh)
             views.setOnClickPendingIntent(
                 R.id.today_start_btn,
-                RunFlowWidgets.openAppPendingIntent(context, appWidgetId * 10 + 31, RunFlowWidgets.DEST_PLAN),
+                RunFlowWidgets.openAppPendingIntent(context, appWidgetId * 10 + 1, RunFlowWidgets.DEST_PLAN),
             )
         } else {
             views.setViewVisibility(R.id.today_start_btn, View.VISIBLE)
@@ -202,35 +213,11 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
                 R.id.today_start_btn,
                 RunFlowWidgets.openAppPendingIntent(
                     context,
-                    appWidgetId * 10 + 31,
+                    appWidgetId * 10 + 1,
                     RunFlowWidgets.DEST_RECORD,
                     workoutId = spotlight.id,
                 ),
             )
-        }
-
-        val openPlanPi = RunFlowWidgets.openAppPendingIntent(
-            context,
-            appWidgetId * 10 + 32,
-            RunFlowWidgets.DEST_PLAN,
-        )
-        views.setOnClickPendingIntent(R.id.today_card, openPlanPi)
-
-        if (mode == SizeMode.TALL) {
-            val next = agenda.nextAfterToday
-            if (next != null) {
-                views.setViewVisibility(R.id.today_next_card, View.VISIBLE)
-                RunFlowWidgets.setBgTint(views, R.id.today_next_card, palette.card)
-                RunFlowWidgets.setBgTint(views, R.id.today_next_badge, palette.cardElevated)
-                views.setTextColor(R.id.today_next_badge, palette.onSurfaceVariant)
-                views.setTextViewText(R.id.today_next_badge, next.relativeDay.uppercase())
-                val compactNextMetrics = next.metricsLine.split(" · ").take(2).joinToString(" · ")
-                views.setTextViewText(R.id.today_next_text, "${next.title} · $compactNextMetrics")
-                views.setTextColor(R.id.today_next_text, palette.onSurface)
-                views.setOnClickPendingIntent(R.id.today_next_card, openPlanPi)
-            } else {
-                views.setViewVisibility(R.id.today_next_card, View.GONE)
-            }
         }
 
         return views

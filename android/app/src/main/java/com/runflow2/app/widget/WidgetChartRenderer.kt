@@ -147,6 +147,7 @@ object WidgetChartRenderer {
         palette: WidgetPalette,
         widthPx: Int = 520,
         heightPx: Int = 216,
+        loadMetric: String = "TSS",
     ): Bitmap {
         val bmp = newBitmap(widthPx, heightPx)
         val canvas = Canvas(bmp)
@@ -160,22 +161,23 @@ object WidgetChartRenderer {
         )
 
         val rowHeight = heightPx / 3f
-        val dotRadius = 7f
-        val barHeight = 14f
+        val scale = min(1f, rowHeight / 56f)
+        val dotRadius = 7f * scale
+        val barHeight = 14f * scale
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = boldFont
-            textSize = 26f
+            textSize = 26f * scale
             color = palette.onSurface
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = regFont
-            textSize = 22f
+            textSize = 22f * scale
             color = palette.onSurfaceVariant
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = boldFont
-            textSize = 24f
+            textSize = 24f * scale
             color = palette.onSurface
             textAlign = Paint.Align.RIGHT
         }
@@ -192,7 +194,7 @@ object WidgetChartRenderer {
 
             // Sport dot
             dotPaint.color = accent
-            canvas.drawCircle(dotRadius + 2f, textY - 8f, dotRadius, dotPaint)
+            canvas.drawCircle(dotRadius + 2f, textY - 8f * scale, dotRadius, dotPaint)
 
             // Sport name + distance
             canvas.drawText(name, dotRadius * 2f + 16f, textY, labelPaint)
@@ -203,18 +205,17 @@ object WidgetChartRenderer {
                     " · ${Format.distance(data.actualDistanceKm, unit, 1)}"
                 }
             } else ""
-            if (distStr.isNotEmpty()) {
-                val nameWidth = labelPaint.measureText(name)
-                canvas.drawText(distStr, dotRadius * 2f + 16f + nameWidth, textY, subPaint)
-            }
-
             // Right-aligned actual / planned TSS
             val rightText = if (data.plannedTss > 0.0) {
                 "${data.actualTss.roundToInt()} / ${data.plannedTss.roundToInt()}"
             } else if (data.actualTss > 0.0) {
-                "${data.actualTss.roundToInt()} TSS"
+                "${data.actualTss.roundToInt()} $loadMetric"
             } else {
                 "—"
+            }
+            val distanceX = dotRadius * 2f + 16f + labelPaint.measureText(name)
+            if (distanceX + subPaint.measureText(distStr) + 10f < widthPx - valuePaint.measureText(rightText)) {
+                canvas.drawText(distStr, distanceX, textY, subPaint)
             }
             canvas.drawText(rightText, widthPx - 4f, textY, valuePaint)
 
@@ -223,11 +224,7 @@ object WidgetChartRenderer {
             val barRect = RectF(2f, barTop, widthPx - 2f, barTop + barHeight)
             canvas.drawRoundRect(barRect, barHeight / 2f, barHeight / 2f, trackPaint)
 
-            val fraction = when {
-                data.plannedTss > 0.0 -> data.progressFraction
-                data.actualTss > 0.0 -> 1f
-                else -> 0f
-            }
+            val fraction = data.progressFraction
             if (fraction > 0.01f) {
                 fillPaint.color = accent
                 val fillRight = max(2f + barHeight, 2f + (widthPx - 4f) * fraction)
@@ -302,19 +299,19 @@ object WidgetChartRenderer {
 
             // Planned ghost bar
             if (day.plannedTss > 0.0) {
-                val pH = max(barW, (day.plannedTss / maxVal).toFloat().coerceIn(0f, 1f) * chartH)
+                val pH = max(1f, (day.plannedTss / maxVal).toFloat().coerceIn(0f, 1f) * chartH)
                 val pRect = RectF(left, bottom - pH, right, bottom)
-                canvas.drawRoundRect(pRect, barW / 2f, barW / 2f, plannedPaint)
+                canvas.drawRoundRect(pRect, barW / 2f, min(barW, pH) / 2f, plannedPaint)
             }
 
             // Actual filled bar
             if (day.actualTss > 0.0) {
-                val aH = max(barW, (day.actualTss / maxVal).toFloat().coerceIn(0f, 1f) * chartH)
+                val aH = max(1f, (day.actualTss / maxVal).toFloat().coerceIn(0f, 1f) * chartH)
                 val aRect = RectF(left, bottom - aH, right, bottom)
-                canvas.drawRoundRect(aRect, barW / 2f, barW / 2f, actualPaint)
+                canvas.drawRoundRect(aRect, barW / 2f, min(barW, aH) / 2f, actualPaint)
                 canvas.drawText("${day.actualTss.roundToInt()}", cx, max(20f, bottom - aH - 10f), valPaint)
             } else if (day.plannedTss > 0.0) {
-                val pH = max(barW, (day.plannedTss / maxVal).toFloat().coerceIn(0f, 1f) * chartH)
+                val pH = max(1f, (day.plannedTss / maxVal).toFloat().coerceIn(0f, 1f) * chartH)
                 canvas.drawText("${day.plannedTss.roundToInt()}", cx, max(20f, bottom - pH - 10f), valPaint)
             }
 
@@ -368,7 +365,7 @@ object WidgetChartRenderer {
                 pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
             }
             canvas.drawLine(padL, midY, widthPx - padR, midY, linePaint)
-            canvas.drawText("Record activities to track ${snapshot.mode.label.lowercase()}", widthPx / 2f, midY - 14f, emptyPaint)
+            canvas.drawText("Log workouts", widthPx / 2f, midY - 14f, emptyPaint)
             return bmp
         }
 
@@ -473,9 +470,7 @@ object WidgetChartRenderer {
             typeface = regFont
             textSize = 20f
         }
-        canvas.drawText("28d ago", padL, heightPx - 6f, axisPaint)
-        axisPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("0 baseline · dashed = fitness", widthPx / 2f, heightPx - 6f, axisPaint)
+        canvas.drawText("${series.size - 1}d ago", padL, heightPx - 6f, axisPaint)
         axisPaint.textAlign = Paint.Align.RIGHT
         canvas.drawText("Today", widthPx - padR, heightPx - 6f, axisPaint)
 
@@ -516,8 +511,8 @@ object WidgetChartRenderer {
             }
             val midY = padT + plotH / 2f
             canvas.drawText(
-                if (validPoints.size == 1) "Log daily wellness to build a 14-day trend"
-                else "Sync sleep & HRV or log wellness for readiness",
+                if (validPoints.size == 1) "Building trend"
+                else "Log wellness",
                 widthPx / 2f,
                 midY,
                 emptyPaint,
@@ -597,9 +592,7 @@ object WidgetChartRenderer {
             typeface = regFont
             textSize = 20f
         }
-        canvas.drawText("14d ago", padL, heightPx - 6f, axisPaint)
-        axisPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("Readiness trend (0–100)", widthPx / 2f, heightPx - 6f, axisPaint)
+        canvas.drawText("${totalSlots}d ago", padL, heightPx - 6f, axisPaint)
         axisPaint.textAlign = Paint.Align.RIGHT
         canvas.drawText("Today", widthPx - padR, heightPx - 6f, axisPaint)
 
@@ -859,7 +852,7 @@ object WidgetChartRenderer {
                 textSize = 18f
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("Log workouts to plot CTL · ATL · TSB", widthPx / 2f, midY - 10f, emptyPaint)
+            canvas.drawText("Log workouts to see load", widthPx / 2f, midY - 10f, emptyPaint)
             return bmp
         }
 
@@ -963,7 +956,7 @@ object WidgetChartRenderer {
             typeface = regFont
             textSize = 15f
         }
-        canvas.drawText("28d ago", padL, heightPx - 4f, axisPaint)
+        canvas.drawText("${series.size - 1}d ago", padL, heightPx - 4f, axisPaint)
         axisPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("0 baseline", widthPx / 2f, heightPx - 4f, axisPaint)
         axisPaint.textAlign = Paint.Align.RIGHT

@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_outer"
     android:orientation="vertical"
-    android:padding="11dp">
+    android:padding="7dp">
 
     <!-- Top header: day badge + sport icon -->
     <LinearLayout
@@ -34,11 +34,11 @@
 
         <ImageView
             android:id="@+id/today_sport_icon"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:background="@drawable/widget_bg_squircle"
             android:contentDescription="@null"
-            android:padding="5dp"
+            android:padding="3dp"
             android:src="@drawable/ic_widget_run"
             android:tint="@color/widget_on_primary_container" />
     </LinearLayout>
@@ -48,12 +48,12 @@
         android:id="@+id/today_card"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="3dp"
         android:layout_weight="1"
         android:background="@drawable/widget_bg_card"
         android:orientation="vertical"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="8dp">
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="3dp">
 
         <TextView
             android:id="@+id/today_workout_title"
@@ -61,7 +61,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
-            android:maxLines="2"
+            android:maxLines="1"
             android:text="Threshold Tempo"
             android:textColor="@color/widget_on_surface"
             android:textSize="13sp" />
@@ -87,11 +87,11 @@
             android:id="@+id/today_start_btn"
             android:layout_width="match_parent"
             android:layout_height="28dp"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:background="@drawable/widget_bg_pill_solid"
             android:gravity="center"
             android:orientation="horizontal"
-            android:paddingHorizontal="10dp">
+            android:paddingHorizontal="6dp">
 
             <ImageView
                 android:id="@+id/today_start_icon"

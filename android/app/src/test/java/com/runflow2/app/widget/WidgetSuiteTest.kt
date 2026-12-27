@@ -1,15 +1,20 @@
 package com.runflow2.app.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.os.Bundle
 import android.os.Parcel
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import com.runflow2.app.R
 import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.ActivityEntity
 import com.runflow2.app.data.db.DailyEntryEntity
 import com.runflow2.app.data.db.GoalEntity
 import com.runflow2.app.data.db.WorkoutEntity
 import com.runflow2.app.data.repo.AppSettings
+import com.runflow2.app.data.repo.ThemeMode
 import com.runflow2.app.data.repo.ThemePreset
 import com.runflow2.app.domain.analytics.ActivityInput
 import com.runflow2.app.domain.analytics.AnalyticsEngine
@@ -38,7 +43,12 @@ class WidgetSuiteTest {
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
 
-    private fun sampleFixture(today: LocalDate = LocalDate.of(2026, 12, 25)): WidgetSnapshot {
+    private fun sampleFixture(
+        today: LocalDate = LocalDate.of(2026, 12, 25),
+        settings: AppSettings = AppSettings(),
+        changeGoal: (GoalEntity) -> GoalEntity = { it },
+        changeWorkouts: (List<WorkoutEntity>) -> List<WorkoutEntity> = { it },
+    ): WidgetSnapshot {
         val monday = today.with(DayOfWeek.MONDAY)
         val activities = listOf(
             ActivityEntity(
@@ -270,13 +280,141 @@ class WidgetSuiteTest {
 
         return WidgetDataLoader.buildSnapshot(
             activities = activities,
-            activeGoal = goal,
-            workouts = workouts,
+            activeGoal = changeGoal(goal),
+            workouts = changeWorkouts(workouts),
             dailyEntries = entries,
             analytics = analytics,
-            settings = AppSettings(),
+            settings = settings,
             today = today,
         )
+    }
+
+    @Test
+    fun trimpNeverUsesTssTargetsButKeepsPlannedSessions() {
+        val snap = sampleFixture(settings = AppSettings(primaryLoadMetric = "TRIMP"))
+        assertEquals("TRIMP", snap.loadMetric)
+        assertEquals(225.0, snap.weeklyTss.combined.actualTss, 0.01)
+        assertEquals(6, snap.weeklyTss.combined.plannedSessions)
+        for (sport in TssSportFilter.entries) {
+            val progress = snap.weeklyTss.forFilter(sport)
+            assertEquals(0.0, progress.plannedTss, 0.0)
+            assertFalse(progress.isEstimatedPlan)
+            assertTrue(snap.weeklyTss.dailyForFilter(sport).all { it.plannedTss == 0.0 })
+        }
+    }
+
+    @Test
+    fun agendaUsesSnapshotDateAndNeverReintroducesFilteredSessions() {
+        val snap = sampleFixture()
+        val config = WidgetConfig(agendaSport = TssSportFilter.SWIM)
+        val empty = PlannedWorkoutsWidgetProvider.selectAgenda(snap, config)
+        assertEquals(null, empty.first)
+        assertTrue(empty.second.isEmpty())
+
+        val item = snap.agenda.items.first()
+        val items = (0..14).map { day ->
+            item.copy(id = "day-$day", date = snap.today.plusDays(day.toLong()), isToday = day == 0)
+        }
+        val schedule = snap.copy(agenda = snap.agenda.copy(items = items))
+        for (days in listOf(7, 10, 14)) {
+            val (hero, rows) = PlannedWorkoutsWidgetProvider.selectAgenda(schedule, WidgetConfig(agendaDays = days))
+            assertEquals("day-0", hero?.id)
+            assertEquals((1 until days).map { "day-$it" }, rows.map { it.id })
+        }
+    }
+
+    @Test
+    fun todayPrioritizesUnfinishedWorkoutsAndKeepsFutureSessionsSeparate() {
+        val mixed = sampleFixture { workouts ->
+            val today = workouts.first { it.id == "w-today" }
+            listOf(today.copy(id = "done", isCompleted = true), today) + workouts.takeLast(2)
+        }
+        assertEquals("w-today", mixed.agenda.todaySpotlight?.id)
+        assertEquals("w-sat", mixed.agenda.nextAfterToday?.id)
+        assertEquals("w-today", PlannedWorkoutsWidgetProvider.selectAgenda(mixed, WidgetConfig()).first?.id)
+
+        val free = sampleFixture { it.takeLast(2) }
+        assertEquals(null, free.agenda.todaySpotlight)
+        assertEquals("w-sat", free.agenda.nextAfterToday?.id)
+        val rest = sampleFixture { workouts ->
+            workouts.map { if (it.id == "w-today") it.copy(workoutType = "REST") else it }
+        }
+        assertTrue(rest.agenda.todaySpotlight!!.isRest)
+        assertEquals("w-sat", PlannedWorkoutsWidgetProvider.selectAgenda(rest, WidgetConfig(agendaShowRest = false)).first?.id)
+    }
+
+    @Test
+    fun raceDayCountsButExpiredAndNonRaceGoalsShowWeeklyStats() {
+        val today = LocalDate.of(2026, 12, 25)
+        val race = sampleFixture(today, changeGoal = { it.copy(raceDateLocal = today.toString()) })
+        assertEquals(0, race.countdown.daysRemaining)
+        assertEquals(0, race.agenda.daysToRace)
+        val expired = sampleFixture(today, changeGoal = { it.copy(raceDateLocal = today.minusDays(1).toString()) })
+        val noRace = sampleFixture(today, changeGoal = { it.copy(raceType = RaceType.NONE.name) }) { emptyList() }
+        for (snap in listOf(expired, noRace)) {
+            assertFalse(snap.countdown.hasActiveRace)
+            assertEquals(null, snap.agenda.daysToRace)
+        }
+        assertEquals("3 logged", noRace.countdown.weekProgressLabel)
+        assertEquals(0f, noRace.countdown.planProgress, 0f)
+    }
+
+    @Test
+    fun restoresPreferencesWhenWidgetIdsOverlap() {
+        val run = WidgetConfig(tssSport = TssSportFilter.RUN)
+        val bike = WidgetConfig(tssSport = TssSportFilter.BIKE)
+        WidgetPrefs.save(context, 41, run)
+        WidgetPrefs.save(context, 42, bike)
+        WeeklyTssWidgetProvider().onRestored(context, intArrayOf(41, 42), intArrayOf(42, 43))
+        assertEquals(WidgetConfig(), WidgetPrefs.load(context, 41))
+        assertEquals(run, WidgetPrefs.load(context, 42))
+        assertEquals(bike, WidgetPrefs.load(context, 43))
+    }
+
+    @Test
+    fun restoreAcrossProvidersDoesNotOverwriteAnotherWidgetsSettings() {
+        val run = WidgetConfig(tssSport = TssSportFilter.RUN)
+        val form = WidgetConfig(formMode = FormWidgetMode.RECOVERY)
+        WidgetPrefs.save(context, 71, run)
+        WidgetPrefs.save(context, 72, form)
+        WeeklyTssWidgetProvider().onRestored(context, intArrayOf(71), intArrayOf(72))
+        FormAnalyticsWidgetProvider().onRestored(context, intArrayOf(72), intArrayOf(73))
+        assertEquals(run, WidgetPrefs.load(context, 72))
+        assertEquals(form, WidgetPrefs.load(context, 73))
+    }
+
+    @Test
+    fun brandFollowsAppThemeOverride() {
+        for (mode in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) {
+            val palette = WidgetTheme.resolve(context, WidgetColorStyle.RUNFLOW_BRAND, AppSettings(themeMode = mode))
+            assertEquals(mode == ThemeMode.DARK, palette.isDark)
+        }
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun legacyLayoutsApplyAndReflectEmptyFilteredAndHistoricalData() {
+        val snap = sampleFixture()
+        val parent = FrameLayout(context)
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 130)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
+        }
+        WidgetPrefs.save(context, 22, WidgetConfig(agendaSport = TssSportFilter.SWIM))
+        val agenda = PlannedWorkoutsWidgetProvider().buildRemoteViews(context, 22, snap, options).apply(context, parent)
+        assertEquals("No sessions", agenda.findViewById<TextView>(R.id.agenda_spotlight_title).text.toString())
+
+        WidgetPrefs.save(context, 23, WidgetConfig(formMode = FormWidgetMode.RECOVERY))
+        val historical = snap.copy(form = snap.form.copy(recovery = snap.form.recovery.copy(dateLabel = "Yesterday")))
+        val form = FormAnalyticsWidgetProvider().buildRemoteViews(context, 23, historical, options).apply(context, parent)
+        assertEquals("Yesterday", form.findViewById<TextView>(R.id.form_secondary_metrics).text.toString())
+
+        val empty = WidgetDataLoader.buildSnapshot(emptyList(), null, emptyList(), emptyList(), null)
+        val today = TodayWorkoutWidgetProvider().buildRemoteViews(context, 24, empty, options).apply(context, parent)
+        assertEquals("Free Session", today.findViewById<TextView>(R.id.today_workout_title).text.toString())
+        options.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 60)
+        val perf = PerformanceLoadWidgetProvider().buildRemoteViews(context, 25, empty, options)
+        assertEquals(R.layout.widget_performance_load_1x1, perf.layoutId)
     }
 
     @Test
@@ -466,7 +604,7 @@ class WidgetSuiteTest {
             )
             sizeConfigs.forEach { opts ->
                 val rv = provider.buildRemoteViews(context, 300 + idx, snap, opts)
-                assertNotNull(rv)
+                assertNotNull(rv.apply(context, FrameLayout(context)))
                 val parcel = Parcel.obtain()
                 try {
                     rv.writeToParcel(parcel, 0)

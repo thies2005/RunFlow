@@ -189,6 +189,17 @@ data class WidgetSnapshot(
     val countdown: RaceCountdownData,
 )
 
+internal fun List<PlannedWorkoutItem>.todayWorkout(): PlannedWorkoutItem? =
+    firstOrNull { it.isToday && !it.isRest && !it.isCompleted }
+        ?: firstOrNull { it.isToday && !it.isRest }
+        ?: firstOrNull { it.isToday }
+
+internal fun List<PlannedWorkoutItem>.nextSession(current: PlannedWorkoutItem?): PlannedWorkoutItem? =
+    firstOrNull { it.id != current?.id && !it.isRest && !it.isCompleted }
+
+private fun GoalEntity.upcomingRace(today: LocalDate): LocalDate? =
+    raceDay().takeIf { raceType != RaceType.NONE.name && !it.isBefore(today) }
+
 object WidgetDataLoader {
 
     suspend fun load(context: Context): WidgetSnapshot? {
@@ -265,6 +276,7 @@ object WidgetDataLoader {
         return when {
             sp == "BIKE" || sp == "CYCLING" || sp == "RIDE" || Format.isRideType(wt) -> SportCategory.BIKE
             sp == "SWIM" || sp == "SWIMMING" || Format.isSwimType(wt) -> SportCategory.SWIM
+            wt in setOf("STRENGTH", "CROSS_TRAIN", "TRANSITION_PRACTICE", "BRICK") -> SportCategory.OTHER
             sp == "RUN" || sp == "RUNNING" || wt in setOf(
                 "EASY", "LONG_RUN", "TEMPO", "INTERVALS", "FARTLEK",
                 "REPETITIONS", "RECOVERY", "RACE", "DOUBLE_DAY",
@@ -339,7 +351,7 @@ object WidgetDataLoader {
         val uniqueActs = activities.distinctBy { it.serverId ?: it.id }
             .filter {
                 val d = Format.localDate(it.startDate)
-                !d.isBefore(weekStart) && !d.isAfter(weekEnd)
+                !d.isBefore(weekStart) && !d.isAfter(today)
             }
 
         val weekWorkouts = workouts.filter { w ->
@@ -360,10 +372,13 @@ object WidgetDataLoader {
             val actualLoad = matchingActs.sumOf { effectiveActivityLoad(it, useTrimp) }
             var plannedLoad = 0.0
             var anyEstimated = false
-            for (w in matchingPlan) {
-                val (tss, est) = resolvePlannedTss(w)
-                plannedLoad += tss
-                if (est && tss > 0.0) anyEstimated = true
+            // Plans have TSS targets only. TRIMP is a different scale.
+            if (!useTrimp) {
+                for (w in matchingPlan) {
+                    val (tss, est) = resolvePlannedTss(w)
+                    plannedLoad += tss
+                    if (est && tss > 0.0) anyEstimated = true
+                }
             }
             val completedSessions = if (matchingPlan.isNotEmpty()) {
                 matchingPlan.count { it.isCompleted }
@@ -396,7 +411,7 @@ object WidgetDataLoader {
                 val aTss = uniqueActs
                     .filter { Format.localDate(it.startDate) == day && (matchCat == null || classifyActivitySport(it) == matchCat) }
                     .sumOf { effectiveActivityLoad(it, useTrimp) }
-                val pTss = weekWorkouts
+                val pTss = if (useTrimp) 0.0 else weekWorkouts
                     .filter { it.scheduledDay() == day && (matchCat == null || classifyWorkoutSport(it) == matchCat) }
                     .sumOf { resolvePlannedTss(it).first }
                 DailyLoadPoint(
@@ -430,7 +445,7 @@ object WidgetDataLoader {
         unit: DistanceUnit,
     ): PlannedAgendaData {
         val sorted = workouts.sortedWith(compareBy<WorkoutEntity> { it.scheduledDay() }.thenBy { it.sortIndex })
-        val windowEnd = today.plusDays(14)
+        val windowEnd = today.plusDays(13)
 
         val upcoming = sorted
             .filter { w ->
@@ -439,13 +454,8 @@ object WidgetDataLoader {
             }
             .map { w -> toPlannedItem(w, today, unit) }
 
-        val todayNonRest = upcoming.firstOrNull { it.isToday && !it.isRest }
-        val todayRest = upcoming.firstOrNull { it.isToday && it.isRest }
-        val nextNonRest = upcoming.firstOrNull { !it.isToday && !it.isRest && !it.isCompleted }
-        val spotlight = todayNonRest ?: nextNonRest ?: todayRest
-        val nextAfter = if (spotlight != null) {
-            upcoming.firstOrNull { it.id != spotlight.id && !it.isRest }
-        } else null
+        val spotlight = upcoming.todayWorkout()
+        val nextAfter = upcoming.nextSession(spotlight)
 
         val weekStart = today.with(DayOfWeek.MONDAY)
         val weekEnd = weekStart.plusDays(6)
@@ -458,7 +468,7 @@ object WidgetDataLoader {
             runCatching { PlanPhase.valueOf(raw).label }.getOrNull()
         }
 
-        val raceDate = activeGoal?.raceDay()
+        val raceDate = activeGoal?.upcomingRace(today)
         val daysToRace = raceDate?.let { ChronoUnit.DAYS.between(today, it).toInt() }?.takeIf { it >= 0 }
         val planStart = activeGoal?.planStartDay()
         val totalWeeks = activeGoal?.planWeeks?.takeIf { it > 0 }
@@ -655,7 +665,7 @@ object WidgetDataLoader {
         val weekEnd = weekStart.plusDays(6)
         val weekActs = activities.distinctBy { it.serverId ?: it.id }.filter {
             val d = Format.localDate(it.startDate)
-            !d.isBefore(weekStart) && !d.isAfter(weekEnd)
+            !d.isBefore(weekStart) && !d.isAfter(today)
         }
         val weekDistanceKm = weekActs.sumOf { it.distanceKm }
         val weekPlannedWorkouts = workouts.filter {
@@ -664,7 +674,8 @@ object WidgetDataLoader {
         }
         val weekDone = if (weekPlannedWorkouts.isNotEmpty()) weekPlannedWorkouts.count { it.isCompleted } else weekActs.size
 
-        if (activeGoal == null || activeGoal.raceType == RaceType.NONE.name) {
+        val raceDate = activeGoal?.upcomingRace(today)
+        if (activeGoal == null || raceDate == null) {
             return RaceCountdownData(
                 hasActiveRace = false,
                 title = activeGoal?.name ?: "This Week",
@@ -675,8 +686,9 @@ object WidgetDataLoader {
                 phaseLabel = null,
                 planProgress = if (weekPlannedWorkouts.isNotEmpty()) {
                     (weekDone.toFloat() / weekPlannedWorkouts.size.toFloat()).coerceIn(0f, 1f)
-                } else (weekDone.coerceAtMost(5) / 5f),
-                weekProgressLabel = "$weekDone / ${weekPlannedWorkouts.size.coerceAtLeast(weekDone)} sessions",
+                } else 0f,
+                weekProgressLabel = if (weekPlannedWorkouts.isEmpty()) "$weekDone logged"
+                    else "$weekDone / ${weekPlannedWorkouts.size} sessions",
                 vdot = analytics?.effectiveVdot,
                 marathonShape = analytics?.marathonShape,
                 weekDistanceKm = weekDistanceKm,
@@ -685,7 +697,6 @@ object WidgetDataLoader {
             )
         }
 
-        val raceDate = activeGoal.raceDay()
         val daysRemaining = ChronoUnit.DAYS.between(today, raceDate).toInt().coerceAtLeast(0)
         val planStart = activeGoal.planStartDay() ?: raceDate.minusWeeks(activeGoal.planWeeks.coerceAtLeast(1).toLong())
         val totalDays = ChronoUnit.DAYS.between(planStart, raceDate).coerceAtLeast(1L)

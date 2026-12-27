@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import com.runflow2.app.data.net.StravaAuth
 import com.runflow2.app.ui.RunFlowRoot
 import com.runflow2.app.widget.RunFlowWidgets
+import com.runflow2.app.widget.WidgetNavRequest
 import com.runflow2.app.widget.WidgetPrefs
 import com.runflow2.app.widget.WidgetTheme
 import kotlinx.coroutines.flow.filterNotNull
@@ -30,12 +31,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var pendingWidget: WidgetNavRequest? = null
     private val runFlowApp get() = application as RunFlowApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleDeepLink(intent)
+        if (savedInstanceState == null) {
+            handleDeepLink(intent)
+        } else {
+            val pending = savedInstanceState.getBundle("pendingWidget")
+            if (pending != null) handleDeepLink(Intent().putExtras(pending))
+            else if (RunFlowWidgets.parseNavRequest(intent) == null) handleDeepLink(intent)
+        }
         setContent {
             val active by runFlowApp.activeWorkspace.collectAsState()
             val unavailable by runFlowApp.workspaceUnavailable.collectAsState()
@@ -66,6 +74,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingWidget?.let { request ->
+            outState.putBundle("pendingWidget", Bundle().apply {
+                putString(RunFlowWidgets.EXTRA_NAV_DESTINATION, request.destination)
+                putString(RunFlowWidgets.EXTRA_NAV_ANALYTICS_SECTION, request.analyticsSection)
+                putString(RunFlowWidgets.EXTRA_NAV_WORKOUT_ID, request.workoutId)
+            })
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         val isDark = WidgetTheme.isSystemDark(this)
@@ -82,9 +101,12 @@ class MainActivity : ComponentActivity() {
     private fun handleDeepLink(intent: Intent?) {
         val widgetNav = RunFlowWidgets.parseNavRequest(intent)
         if (widgetNav != null) {
+            pendingWidget = widgetNav
             lifecycleScope.launch {
                 val container = runFlowApp.activeWorkspace.filterNotNull().first()
+                if (pendingWidget !== widgetNav) return@launch
                 container.pendingWidgetNav.value = widgetNav
+                pendingWidget = null
             }
             return
         }

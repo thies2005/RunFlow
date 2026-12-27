@@ -87,14 +87,18 @@ class WidgetConfigActivity : ComponentActivity() {
         }
 
         val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)
-        val providerClass = info?.provider?.className.orEmpty()
-        val kind = when {
-            providerClass.endsWith(WeeklyTssWidgetProvider::class.java.simpleName) -> WidgetKind.WEEKLY_TSS
-            providerClass.endsWith(PlannedWorkoutsWidgetProvider::class.java.simpleName) -> WidgetKind.PLANNED_WORKOUTS
-            providerClass.endsWith(FormAnalyticsWidgetProvider::class.java.simpleName) -> WidgetKind.FORM_ANALYTICS
-            providerClass.endsWith(PerformanceLoadWidgetProvider::class.java.simpleName) -> WidgetKind.PERFORMANCE_LOAD
-            providerClass.endsWith(TodayWorkoutWidgetProvider::class.java.simpleName) -> WidgetKind.TODAY_WORKOUT
-            else -> WidgetKind.RACE_COUNTDOWN
+        val providerClass = info?.provider?.takeIf { it.packageName == packageName }?.className
+        val kind = when (providerClass) {
+            WeeklyTssWidgetProvider::class.java.name -> WidgetKind.WEEKLY_TSS
+            PlannedWorkoutsWidgetProvider::class.java.name -> WidgetKind.PLANNED_WORKOUTS
+            FormAnalyticsWidgetProvider::class.java.name -> WidgetKind.FORM_ANALYTICS
+            PerformanceLoadWidgetProvider::class.java.name -> WidgetKind.PERFORMANCE_LOAD
+            TodayWorkoutWidgetProvider::class.java.name -> WidgetKind.TODAY_WORKOUT
+            RaceCountdownWidgetProvider::class.java.name -> WidgetKind.RACE_COUNTDOWN
+            else -> {
+                finish()
+                return
+            }
         }
 
         val initialConfig = WidgetPrefs.load(this, appWidgetId)
@@ -139,7 +143,7 @@ class WidgetConfigActivity : ComponentActivity() {
         val resultIntent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         setResult(RESULT_OK, resultIntent)
         lifecycleScope.launch {
-            runCatching { RunFlowWidgets.refreshSingleWidget(applicationContext, provider, appWidgetId) }
+            RunFlowWidgets.refreshWidgets(applicationContext, provider, intArrayOf(appWidgetId))
             finish()
         }
     }

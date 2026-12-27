@@ -37,6 +37,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
@@ -166,15 +169,18 @@ class AppContainer internal constructor(
             }
         }
         if (workspace is WorkspaceKey.Account) appScope.launch { syncManager.syncNow("workspace startup") }
-        // Keep home-screen widgets fresh whenever training data changes in Room.
+        // A unit, theme or training-load change need not invalidate any Room table.
         appScope.launch {
-            runCatching { RunFlowWidgets.refreshAllSuspend(app) }
-            database.invalidationTracker
-                .createFlow("activities", "goals", "workouts", "daily_entries", emitInitialState = false)
-                .collectLatest {
-                    delay(450)
-                    runCatching { RunFlowWidgets.refreshAllSuspend(app) }
-                }
+            val widgetSettings = settings.settings.map {
+                listOf(it.themeMode, it.themePreset, it.amoledBlack, it.useImperial, it.primaryLoadMetric,
+                    it.ftpWatts, it.autoEstimateFtp, it.includeCrossTraining, it.effectiveVo2maxCorrection)
+            }.distinctUntilChanged()
+            val trainingChanges = database.invalidationTracker
+                .createFlow("activities", "goals", "workouts", "daily_entries")
+            combine(trainingChanges, widgetSettings) { _, _ -> Unit }.collectLatest {
+                delay(450)
+                runCatching { RunFlowWidgets.refreshAllSuspend(app) }
+            }
         }
     }
 

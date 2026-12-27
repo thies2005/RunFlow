@@ -18,10 +18,12 @@ import com.runflow2.app.MainActivity
 import com.runflow2.app.R
 import com.runflow2.app.core.util.AppLog
 import com.runflow2.app.domain.model.WorkoutType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Navigation request carried from a home-screen widget tap into MainActivity/RunFlowRoot. */
 data class WidgetNavRequest(
@@ -65,7 +67,7 @@ object RunFlowWidgets {
         val manager = AppWidgetManager.getInstance(appContext)
         val activeEntries = allProviders.mapNotNull { (cls, factory) ->
             val ids = manager.getAppWidgetIds(ComponentName(appContext, cls))
-            if (ids.isEmpty()) null else Triple(cls, factory, ids)
+            if (ids.isEmpty()) null else factory to ids
         }
         if (activeEntries.isEmpty()) return
 
@@ -75,32 +77,42 @@ object RunFlowWidgets {
 
         WidgetPrefs.recordRenderedDarkMode(appContext, WidgetTheme.isSystemDark(appContext))
 
-        for ((cls, factory, ids) in activeEntries) {
-            runCatching {
-                val provider = factory()
-                for (id in ids) {
-                    val options = manager.getAppWidgetOptions(id)
-                    val views = provider.buildRemoteViews(appContext, id, snapshot, options)
-                    manager.updateAppWidget(id, views)
-                }
-            }.onFailure { AppLog.w("Widgets", "Failed updating ${cls.simpleName}", it) }
+        for ((factory, ids) in activeEntries) {
+            publish(appContext, factory(), ids, snapshot)
         }
     }
 
-    suspend fun refreshSingleWidget(
+    private fun publish(
         context: Context,
         provider: BaseRunFlowWidgetProvider,
-        appWidgetId: Int,
+        ids: IntArray,
+        snapshot: WidgetSnapshot,
     ) {
-        val appContext = context.applicationContext
-        val manager = AppWidgetManager.getInstance(appContext)
-        val snapshot = runCatching { WidgetDataLoader.load(appContext) }
-            .onFailure { AppLog.w("Widgets", "Failed loading snapshot for widget $appWidgetId", it) }
-            .getOrNull() ?: return
-        WidgetPrefs.recordRenderedDarkMode(appContext, WidgetTheme.isSystemDark(appContext))
-        val options = manager.getAppWidgetOptions(appWidgetId)
-        val views = provider.buildRemoteViews(appContext, appWidgetId, snapshot, options)
-        manager.updateAppWidget(appWidgetId, views)
+        val manager = AppWidgetManager.getInstance(context)
+        for (id in ids) {
+            try {
+                val views = provider.buildRemoteViews(context, id, snapshot, manager.getAppWidgetOptions(id))
+                manager.updateAppWidget(id, views)
+            } catch (e: Exception) {
+                AppLog.w("Widgets", "Failed updating ${provider.javaClass.simpleName} #$id", e)
+            }
+        }
+    }
+
+    suspend fun refreshWidgets(
+        context: Context,
+        provider: BaseRunFlowWidgetProvider,
+        ids: IntArray,
+    ) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        try {
+            val snapshot = WidgetDataLoader.load(context) ?: return@withContext
+            publish(context, provider, ids, snapshot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("Widgets", "Failed loading ${provider.javaClass.simpleName}", e)
+        }
     }
 
     fun openAppPendingIntent(
@@ -193,80 +205,45 @@ abstract class BaseRunFlowWidgetProvider : AppWidgetProvider() {
         options: Bundle?,
     ): RemoteViews
 
-    override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray,
-    ) {
+    protected fun refresh(context: Context, ids: IntArray) {
+        if (ids.isEmpty()) return
         val pendingResult = goAsync()
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val snapshot = runCatching { WidgetDataLoader.load(appContext) }.getOrNull() ?: return@launch
-                for (id in appWidgetIds) {
-                    val options = appWidgetManager.getAppWidgetOptions(id)
-                    val views = buildRemoteViews(appContext, id, snapshot, options)
-                    appWidgetManager.updateAppWidget(id, views)
-                }
-            } catch (e: Exception) {
-                AppLog.w("Widgets", "onUpdate failed for ${javaClass.simpleName}", e)
+                RunFlowWidgets.refreshWidgets(appContext, this@BaseRunFlowWidgetProvider, ids)
             } finally {
                 pendingResult.finish()
             }
         }
     }
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        refresh(context, appWidgetIds)
 
     override fun onAppWidgetOptionsChanged(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
         newOptions: Bundle,
-    ) {
-        val pendingResult = goAsync()
-        val appContext = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val snapshot = runCatching { WidgetDataLoader.load(appContext) }.getOrNull() ?: return@launch
-                val views = buildRemoteViews(appContext, appWidgetId, snapshot, newOptions)
-                appWidgetManager.updateAppWidget(appWidgetId, views)
-            } catch (e: Exception) {
-                AppLog.w("Widgets", "onAppWidgetOptionsChanged failed for ${javaClass.simpleName}", e)
-            } finally {
-                pendingResult.finish()
+    ) = refresh(context, intArrayOf(appWidgetId))
+
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            RunFlowWidgets.ACTION_REFRESH, Intent.ACTION_CONFIGURATION_CHANGED,
+            Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
+                val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+                val ids = if (id == AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, javaClass))
+                } else intArrayOf(id)
+                refresh(context, ids)
             }
+            else -> super.onReceive(context, intent)
         }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == RunFlowWidgets.ACTION_REFRESH ||
-            intent.action == Intent.ACTION_CONFIGURATION_CHANGED ||
-            intent.action == Intent.ACTION_DATE_CHANGED ||
-            intent.action == Intent.ACTION_TIMEZONE_CHANGED
-        ) {
-            val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-            val pendingResult = goAsync()
-            val appContext = context.applicationContext
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                        RunFlowWidgets.refreshSingleWidget(appContext, this@BaseRunFlowWidgetProvider, appWidgetId)
-                    } else {
-                        val mgr = AppWidgetManager.getInstance(appContext)
-                        val ids = mgr.getAppWidgetIds(ComponentName(appContext, this@BaseRunFlowWidgetProvider.javaClass))
-                        if (ids.isNotEmpty()) {
-                            val snapshot = runCatching { WidgetDataLoader.load(appContext) }.getOrNull() ?: return@launch
-                            for (id in ids) {
-                                val views = buildRemoteViews(appContext, id, snapshot, mgr.getAppWidgetOptions(id))
-                                mgr.updateAppWidget(id, views)
-                            }
-                        }
-                    }
-                } finally {
-                    pendingResult.finish()
-                }
-            }
-        }
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        WidgetPrefs.restore(context, oldWidgetIds, newWidgetIds)
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {

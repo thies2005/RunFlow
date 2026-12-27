@@ -108,6 +108,11 @@ class RaceCountdownWidgetProvider : BaseRunFlowWidgetProvider() {
         views.setTextViewText(R.id.countdown_title, data.title)
         views.setImageViewBitmap(R.id.countdown_arc_image, arcBmp)
 
+        if (variant != Variant.COMPACT) {
+            val hasTarget = data.hasActiveRace || data.weekWorkoutsPlanned > 0
+            views.setViewVisibility(R.id.countdown_progress_bar, if (hasTarget) View.VISIBLE else View.GONE)
+        }
+
         val phasePillText = listOfNotNull(data.phaseLabel, data.weekProgressLabel).joinToString(" · ")
             .ifBlank { if (data.hasActiveRace) "Race Plan" else "This Week" }
 
@@ -147,7 +152,7 @@ class RaceCountdownWidgetProvider : BaseRunFlowWidgetProvider() {
                         "$pctComplete% through plan",
                     ).joinToString(" · ")
                 } else {
-                    "${data.weekWorkoutsDone}/${data.weekWorkoutsPlanned.coerceAtLeast(data.weekWorkoutsDone)} sessions this week"
+                    "${data.weekProgressLabel} this week"
                 }
                 views.setTextViewText(R.id.countdown_subtitle, subtitleText)
                 views.setTextColor(R.id.countdown_subtitle, palette.onSurfaceVariant)

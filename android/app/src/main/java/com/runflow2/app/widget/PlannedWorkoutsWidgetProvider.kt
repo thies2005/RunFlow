@@ -55,13 +55,8 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_planned_workouts_compact)
         val agenda = snapshot.agenda
-        val filteredItems = filterAgendaItems(agenda.items, config)
-        val spotlight = filteredItems.firstOrNull { it.isToday && !it.isRest }
-            ?: filteredItems.firstOrNull { !it.isRest && !it.isCompleted }
-            ?: agenda.todaySpotlight
-        val nextItem = if (spotlight != null) {
-            filteredItems.firstOrNull { it.id != spotlight.id && !it.isRest }
-        } else null
+        val (spotlight, listItems) = selectAgenda(snapshot, config)
+        val nextItem = listItems.nextSession(spotlight)
 
         RunFlowWidgets.setBgTint(views, android.R.id.background, palette.background)
         RunFlowWidgets.setIconTint(views, R.id.agenda_header_icon, palette.primary)
@@ -79,7 +74,7 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
 
         val openPlanPi = RunFlowWidgets.openAppPendingIntent(
             context = context,
-            requestCode = appWidgetId * 10 + 302,
+            requestCode = appWidgetId * 10 + 2,
             destination = RunFlowWidgets.DEST_PLAN,
         )
 
@@ -130,10 +125,7 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
         val views = RemoteViews(context.packageName, R.layout.widget_planned_workouts)
 
         val agenda = snapshot.agenda
-        val filteredItems = filterAgendaItems(agenda.items, config)
-        val spotlight = filteredItems.firstOrNull { it.isToday && !it.isRest }
-            ?: filteredItems.firstOrNull { !it.isRest && !it.isCompleted }
-            ?: agenda.todaySpotlight
+        val (spotlight, listItems) = selectAgenda(snapshot, config)
 
         // Outer & header colors
         RunFlowWidgets.setBgTint(views, android.R.id.background, palette.background)
@@ -172,7 +164,7 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
             R.id.agenda_refresh_btn,
             PendingIntent.getBroadcast(
                 context,
-                appWidgetId * 10 + 301,
+                appWidgetId * 10 + 1,
                 refreshIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             ),
@@ -181,7 +173,7 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
         // Header tap -> Plan tab
         val openPlanPi = RunFlowWidgets.openAppPendingIntent(
             context = context,
-            requestCode = appWidgetId * 10 + 302,
+            requestCode = appWidgetId * 10 + 2,
             destination = RunFlowWidgets.DEST_PLAN,
         )
         views.setOnClickPendingIntent(R.id.agenda_header, openPlanPi)
@@ -223,7 +215,7 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
                     R.id.agenda_start_btn,
                     RunFlowWidgets.openAppPendingIntent(
                         context = context,
-                        requestCode = appWidgetId * 10 + 303,
+                        requestCode = appWidgetId * 10 + 3,
                         destination = RunFlowWidgets.DEST_RECORD,
                         workoutId = spotlight.id,
                     ),
@@ -232,13 +224,6 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
             views.setOnClickPendingIntent(R.id.agenda_spotlight_card, openPlanPi)
         } else {
             views.setViewVisibility(R.id.agenda_spotlight_card, View.GONE)
-        }
-
-        // Remaining list items (exclude the spotlight item so it isn't duplicated right underneath)
-        val listItems = if (spotlight != null) {
-            filteredItems.filterNot { it.id == spotlight.id }
-        } else {
-            filteredItems
         }
 
         if (listItems.isEmpty() && spotlight == null) {
@@ -264,15 +249,15 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
             }
             views.setPendingIntentTemplate(
                 R.id.agenda_list,
-                PendingIntent.getActivity(context, appWidgetId * 10 + 304, templateIntent, flags),
+                PendingIntent.getActivity(context, appWidgetId * 10 + 4, templateIntent, flags),
             )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val builder = RemoteViews.RemoteCollectionItems.Builder()
-                listItems.take(12).forEachIndexed { idx, item ->
+                listItems.forEachIndexed { idx, item ->
                     builder.addItem(idx.toLong(), buildRowViews(context, item, palette))
                 }
-                builder.setHasStableIds(true)
+                builder.setHasStableIds(false)
                 builder.setViewTypeCount(1)
                 views.setRemoteAdapter(R.id.agenda_list, builder.build())
             } else {
@@ -292,14 +277,13 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
     }
 
     companion object {
-        fun filterAgendaItems(
-            items: List<PlannedWorkoutItem>,
+        internal fun selectAgenda(
+            snapshot: WidgetSnapshot,
             config: WidgetConfig,
-        ): List<PlannedWorkoutItem> {
-            val today = items.firstOrNull()?.date?.let { minOf(it, java.time.LocalDate.now()) } ?: java.time.LocalDate.now()
-            val maxDate = today.plusDays(config.agendaDays.toLong())
-            return items.filter { item ->
-                !item.date.isAfter(maxDate) &&
+        ): Pair<PlannedWorkoutItem?, List<PlannedWorkoutItem>> {
+            val endExclusive = snapshot.today.plusDays(config.agendaDays.toLong())
+            val items = snapshot.agenda.items.filter { item ->
+                item.date >= snapshot.today && item.date < endExclusive &&
                     (config.agendaShowRest || !item.isRest) &&
                     when (config.agendaSport) {
                         TssSportFilter.ALL -> true
@@ -308,6 +292,8 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
                         TssSportFilter.SWIM -> item.sport == SportCategory.SWIM
                     }
             }
+            val spotlight = items.todayWorkout() ?: items.nextSession(null)
+            return spotlight to items.filterNot { it.id == spotlight?.id }
         }
 
         fun buildRowViews(
@@ -369,18 +355,15 @@ class PlannedWorkoutsRemoteViewsService : RemoteViewsService() {
             val config = WidgetPrefs.load(context, appWidgetId)
             val snapshot = runBlocking { runCatching { WidgetDataLoader.load(context) }.getOrNull() } ?: return
             palette = WidgetTheme.resolve(context, config.colorStyle, snapshot.settings)
-            val filtered = PlannedWorkoutsWidgetProvider.filterAgendaItems(snapshot.agenda.items, config)
-            val spotlight = filtered.firstOrNull { it.isToday && !it.isRest }
-                ?: filtered.firstOrNull { !it.isRest && !it.isCompleted }
-                ?: snapshot.agenda.todaySpotlight
-            items = if (spotlight != null) filtered.filterNot { it.id == spotlight.id } else filtered
+            val (_, listItems) = PlannedWorkoutsWidgetProvider.selectAgenda(snapshot, config)
+            items = listItems
         }
 
         override fun onDestroy() {
             items = emptyList()
         }
 
-        override fun getCount(): Int = items.size.coerceAtMost(12)
+        override fun getCount(): Int = items.size
 
         override fun getViewAt(position: Int): RemoteViews {
             val item = items.getOrNull(position) ?: return RemoteViews(context.packageName, R.layout.widget_planned_workouts_row)
@@ -390,6 +373,6 @@ class PlannedWorkoutsRemoteViewsService : RemoteViewsService() {
         override fun getLoadingView(): RemoteViews? = null
         override fun getViewTypeCount(): Int = 1
         override fun getItemId(position: Int): Long = position.toLong()
-        override fun hasStableIds(): Boolean = true
+        override fun hasStableIds(): Boolean = false
     }
 }

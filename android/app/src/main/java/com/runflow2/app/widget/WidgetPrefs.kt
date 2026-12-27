@@ -109,7 +109,23 @@ object WidgetPrefs {
         save(context, appWidgetId, load(context, appWidgetId).copy(perfLoadMode = mode))
     }
 
+    // Restore broadcasts arrive separately for each provider, but share one ID space.
+    // Keep originals displaced by an earlier provider until their callback arrives.
+    private val displaced = mutableMapOf<Int, WidgetConfig>()
+
+    fun restore(context: Context, oldIds: IntArray, newIds: IntArray) {
+        if (oldIds.size != newIds.size) return
+        val originals = oldIds.map { id ->
+            displaced.remove(id) ?: load(context, id).also { delete(context, id) }
+        }
+        newIds.forEachIndexed { index, id ->
+            if (id !in oldIds) displaced[id] = load(context, id)
+            save(context, id, originals[index])
+        }
+    }
+
     fun delete(context: Context, appWidgetId: Int) {
+        displaced.remove(appWidgetId)
         val prefix = "w_${appWidgetId}_"
         prefs(context).edit {
             remove("${prefix}tss_sport")

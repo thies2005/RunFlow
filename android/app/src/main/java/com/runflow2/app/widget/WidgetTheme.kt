@@ -5,11 +5,13 @@ import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Build
 import androidx.annotation.ColorInt
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.runflow2.app.R
 import com.runflow2.app.data.repo.AppSettings
+import com.runflow2.app.data.repo.ThemeMode
 import com.runflow2.app.data.repo.ThemePreset
 import com.runflow2.app.ui.theme.alpineCobaltDark
 import com.runflow2.app.ui.theme.alpineCobaltLight
@@ -63,9 +65,13 @@ object WidgetTheme {
         settings: AppSettings = AppSettings(),
         forceDark: Boolean? = null,
     ): WidgetPalette {
-        val dark = forceDark ?: isSystemDark(context)
-        val useDynamic = (style == WidgetColorStyle.PIXEL_DYNAMIC || settings.themePreset == ThemePreset.DYNAMIC) &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val dark = forceDark ?: when {
+            style == WidgetColorStyle.PIXEL_DYNAMIC || Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> isSystemDark(context)
+            settings.themeMode == ThemeMode.DARK -> true
+            settings.themeMode == ThemeMode.LIGHT -> false
+            else -> isSystemDark(context)
+        }
+        val useDynamic = style == WidgetColorStyle.PIXEL_DYNAMIC || settings.themePreset == ThemePreset.DYNAMIC
 
         return if (useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             resolvePixelDynamic(context, dark)
@@ -74,6 +80,7 @@ object WidgetTheme {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
     private fun resolvePixelDynamic(context: Context, dark: Boolean): WidgetPalette {
         fun sys(resId: Int): Int = ContextCompat.getColor(context, resId)
 

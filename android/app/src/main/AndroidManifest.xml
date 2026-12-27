@@ -142,7 +142,7 @@
 
         <receiver
             android:name=".widget.WeeklyTssWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_weekly_tss_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -150,6 +150,7 @@
                 <action android:name="com.runflow2.app.widget.TSS_SET_SPORT" />
                 <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
@@ -159,13 +160,14 @@
 
         <receiver
             android:name=".widget.PlannedWorkoutsWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_planned_workouts_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.runflow2.app.widget.ACTION_REFRESH" />
                 <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
@@ -180,7 +182,7 @@
 
         <receiver
             android:name=".widget.FormAnalyticsWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_form_analytics_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -188,6 +190,7 @@
                 <action android:name="com.runflow2.app.widget.FORM_SET_MODE" />
                 <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
@@ -197,13 +200,14 @@
 
         <receiver
             android:name=".widget.TodayWorkoutWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_today_workout_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.runflow2.app.widget.ACTION_REFRESH" />
                 <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
@@ -213,13 +217,14 @@
 
         <receiver
             android:name=".widget.RaceCountdownWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_race_countdown_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.runflow2.app.widget.ACTION_REFRESH" />
                 <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
@@ -229,7 +234,7 @@
 
         <receiver
             android:name=".widget.PerformanceLoadWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_performance_load_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -237,6 +242,7 @@
                 <action android:name="com.runflow2.app.widget.PERF_LOAD_SET_MODE" />
                 <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data

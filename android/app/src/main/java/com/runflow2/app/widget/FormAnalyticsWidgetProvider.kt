@@ -4,7 +4,10 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.widget.RemoteViews
 import com.runflow2.app.R
 import kotlinx.coroutines.CoroutineScope
@@ -16,9 +19,11 @@ import kotlin.math.roundToInt
  * Analytic Form & Readiness widget.
  * Configurable (and tappable right on the home screen) between:
  * Overall Form, Run Form, Bike Form, and Recovery Form.
- * Dynamically adapts its chart aspect ratio and switches to a 3-tile KPI tall layout when stretched vertically.
+ * Responsive across 2×2 compact square, 4×2 wide, and 4×3+ tall stretches.
  */
 class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
+
+    private enum class Variant { COMPACT_2X2, STANDARD_4X2, TALL }
 
     companion object {
         const val ACTION_SET_MODE = "com.runflow2.app.widget.FORM_SET_MODE"
@@ -53,35 +58,92 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
     ): RemoteViews {
         val config = WidgetPrefs.load(context, appWidgetId)
         val palette = WidgetTheme.resolve(context, config.colorStyle, snapshot.settings)
-
-        val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280) ?: 280
-        val maxWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidthDp) ?: minWidthDp
-        val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150) ?: 150
-        val maxHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeightDp) ?: minHeightDp
-        val effW = maxOf(minWidthDp, maxWidthDp).coerceIn(180, 560)
-        val effH = maxOf(minHeightDp, maxHeightDp).coerceIn(110, 480)
-        val isTall = effH >= 230
-
-        // Compute natural aspect-matched chart pixel size (zero distortion, safe under Binder cap)
-        val chartAreaW = (effW - 52).coerceAtLeast(140)
-        val chartAreaH = if (isTall) (effH - 180).coerceAtLeast(96) else (effH - 104).coerceAtLeast(72)
-        val chartPxW = 540
-        val chartPxH = ((chartPxW.toFloat() * chartAreaH) / chartAreaW).roundToInt().coerceIn(160, 300)
-
-        val views = RemoteViews(
-            context.packageName,
-            if (isTall) R.layout.widget_form_analytics_tall else R.layout.widget_form_analytics,
-        )
         val mode = config.formMode
 
-        // Surfaces & base typography
+        // Compact shared sparkline bitmaps keep total RemoteViews(map) parcel well under 1 MB.
+        val compactChart = renderChart(context, snapshot, mode, palette, widthPx = 220, heightPx = 104)
+        val wideChart = renderChart(context, snapshot, mode, palette, widthPx = 360, heightPx = 152)
+
+        val compact = buildVariant(context, appWidgetId, snapshot, mode, palette, compactChart, Variant.COMPACT_2X2)
+        val standard = buildVariant(context, appWidgetId, snapshot, mode, palette, wideChart, Variant.STANDARD_4X2)
+        val tall = buildVariant(context, appWidgetId, snapshot, mode, palette, wideChart, Variant.TALL)
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RemoteViews(
+                mapOf(
+                    SizeF(110f, 110f) to compact,
+                    SizeF(205f, 110f) to standard,
+                    SizeF(205f, 225f) to tall,
+                ),
+            )
+        } else {
+            val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280) ?: 280
+            val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150) ?: 150
+            val maxH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH) ?: minH
+            when {
+                minW < 200 -> compact
+                maxOf(minH, maxH) >= 225 -> tall
+                else -> standard
+            }
+        }
+    }
+
+    private fun renderChart(
+        context: Context,
+        snapshot: WidgetSnapshot,
+        mode: FormWidgetMode,
+        palette: WidgetPalette,
+        widthPx: Int,
+        heightPx: Int,
+    ): Bitmap = if (mode == FormWidgetMode.RECOVERY) {
+        WidgetChartRenderer.renderRecoverySparkline(
+            context = context,
+            recovery = snapshot.form.recovery,
+            palette = palette,
+            widthPx = widthPx,
+            heightPx = heightPx,
+        )
+    } else {
+        val formSnap = when (mode) {
+            FormWidgetMode.OVERALL -> snapshot.form.overall
+            FormWidgetMode.RUN -> snapshot.form.run
+            FormWidgetMode.BIKE -> snapshot.form.bike
+            FormWidgetMode.RECOVERY -> snapshot.form.overall
+        }
+        WidgetChartRenderer.renderFormSparkline(
+            context = context,
+            snapshot = formSnap,
+            palette = palette,
+            widthPx = widthPx,
+            heightPx = heightPx,
+        )
+    }
+
+    private fun buildVariant(
+        context: Context,
+        appWidgetId: Int,
+        snapshot: WidgetSnapshot,
+        mode: FormWidgetMode,
+        palette: WidgetPalette,
+        chart: Bitmap,
+        variant: Variant,
+    ): RemoteViews {
+        val layoutRes = when (variant) {
+            Variant.COMPACT_2X2 -> R.layout.widget_form_analytics_compact
+            Variant.STANDARD_4X2 -> R.layout.widget_form_analytics
+            Variant.TALL -> R.layout.widget_form_analytics_tall
+        }
+        val views = RemoteViews(context.packageName, layoutRes)
+        val isCompact = variant == Variant.COMPACT_2X2
+        val isTall = variant == Variant.TALL
+
         RunFlowWidgets.setBgTint(views, android.R.id.background, palette.background)
         RunFlowWidgets.setBgTint(views, R.id.form_content_card, palette.card)
         views.setTextColor(R.id.form_title, palette.onSurface)
         views.setTextColor(R.id.form_hero_value, palette.onSurface)
         views.setTextColor(R.id.form_secondary_metrics, palette.onSurfaceVariant)
 
-        views.setTextViewText(R.id.form_title, mode.label)
+        views.setTextViewText(R.id.form_title, if (isCompact) "Form" else mode.label)
         views.setImageViewResource(
             R.id.form_header_icon,
             when (mode) {
@@ -92,34 +154,59 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
             },
         )
 
-        // Interactive 4-mode pills
-        val pills = listOf(
-            R.id.form_pill_overall to FormWidgetMode.OVERALL,
-            R.id.form_pill_run to FormWidgetMode.RUN,
-            R.id.form_pill_bike to FormWidgetMode.BIKE,
-            R.id.form_pill_recovery to FormWidgetMode.RECOVERY,
-        )
-        pills.forEachIndexed { idx, (viewId, pillMode) ->
-            val selected = pillMode == mode
-            if (selected) {
-                RunFlowWidgets.setBgTint(views, viewId, palette.primaryContainer)
-                views.setTextColor(viewId, palette.onPrimaryContainer)
-            } else {
-                RunFlowWidgets.setBgTint(views, viewId, palette.cardElevated)
-                views.setTextColor(viewId, palette.onSurfaceVariant)
+        if (isCompact) {
+            val shortPill = when (mode) {
+                FormWidgetMode.OVERALL -> "All"
+                FormWidgetMode.RUN -> "Run"
+                FormWidgetMode.BIKE -> "Bike"
+                FormWidgetMode.RECOVERY -> "Rec"
             }
-            val clickIntent = Intent(context, FormAnalyticsWidgetProvider::class.java).apply {
+            views.setTextViewText(R.id.form_cycle_pill, shortPill)
+            RunFlowWidgets.setBgTint(views, R.id.form_cycle_pill, palette.primaryContainer)
+            views.setTextColor(R.id.form_cycle_pill, palette.onPrimaryContainer)
+            val cycleIntent = Intent(context, FormAnalyticsWidgetProvider::class.java).apply {
                 action = ACTION_SET_MODE
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                putExtra(EXTRA_MODE, pillMode.wire)
+                putExtra(EXTRA_MODE, mode.next().wire)
             }
-            val pi = PendingIntent.getBroadcast(
-                context,
-                appWidgetId * 10 + idx + 200,
-                clickIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            views.setOnClickPendingIntent(
+                R.id.form_cycle_pill,
+                PendingIntent.getBroadcast(
+                    context,
+                    appWidgetId * 10 + 209,
+                    cycleIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
             )
-            views.setOnClickPendingIntent(viewId, pi)
+        } else {
+            val pills = listOf(
+                R.id.form_pill_overall to FormWidgetMode.OVERALL,
+                R.id.form_pill_run to FormWidgetMode.RUN,
+                R.id.form_pill_bike to FormWidgetMode.BIKE,
+                R.id.form_pill_recovery to FormWidgetMode.RECOVERY,
+            )
+            pills.forEachIndexed { idx, (viewId, pillMode) ->
+                val selected = pillMode == mode
+                if (selected) {
+                    RunFlowWidgets.setBgTint(views, viewId, palette.primaryContainer)
+                    views.setTextColor(viewId, palette.onPrimaryContainer)
+                } else {
+                    RunFlowWidgets.setBgTint(views, viewId, palette.cardElevated)
+                    views.setTextColor(viewId, palette.onSurfaceVariant)
+                }
+                val clickIntent = Intent(context, FormAnalyticsWidgetProvider::class.java).apply {
+                    action = ACTION_SET_MODE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    putExtra(EXTRA_MODE, pillMode.wire)
+                }
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    appWidgetId * 10 + idx + 200,
+                    clickIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                views.setOnClickPendingIntent(viewId, pi)
+            }
         }
 
         if (mode == FormWidgetMode.RECOVERY) {
@@ -141,18 +228,10 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
                 buildList {
                     rec.rhrBpm?.let { add("RHR $it") }
                     rec.hrvMs?.let { add("HRV ${it.roundToInt()}ms") }
-                    rec.sleepMinutes?.let { add(WidgetChartRenderer.formatSleepShort(it)) }
+                    if (!isCompact) rec.sleepMinutes?.let { add(WidgetChartRenderer.formatSleepShort(it)) }
                 }.joinToString(" · ").ifBlank { rec.dateLabel }
             }
             views.setTextViewText(R.id.form_secondary_metrics, bio)
-
-            val chart = WidgetChartRenderer.renderRecoverySparkline(
-                context = context,
-                recovery = rec,
-                palette = palette,
-                widthPx = chartPxW,
-                heightPx = chartPxH,
-            )
             views.setImageViewBitmap(R.id.form_chart_image, chart)
 
             if (isTall) {
@@ -180,31 +259,26 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.form_status_pill,
-                if (formSnap.hasData) formSnap.status.label else "No data",
+                if (formSnap.hasData) {
+                    if (isCompact) WidgetChartRenderer.compactTsbStatusLabel(formSnap.status) else formSnap.status.label
+                } else {
+                    "No data"
+                },
             )
             RunFlowWidgets.setBgTint(views, R.id.form_status_pill, RunFlowWidgets.softTintedContainer(accent, palette))
             views.setTextColor(R.id.form_status_pill, accent)
 
             val metricsLine = if (formSnap.hasData) {
-                if (isTall) {
-                    formSnap.primaryBadge ?: "CTL ${formSnap.ctl.roundToInt()} · ATL ${formSnap.atl.roundToInt()}"
-                } else {
-                    val base = "CTL ${formSnap.ctl.roundToInt()} · ATL ${formSnap.atl.roundToInt()}"
-                    val badge = formSnap.primaryBadge
-                    if (badge != null) "$base · $badge" else base
+                val base = "CTL ${formSnap.ctl.roundToInt()} · ATL ${formSnap.atl.roundToInt()}"
+                when {
+                    isTall -> formSnap.primaryBadge ?: base
+                    isCompact -> base
+                    else -> formSnap.primaryBadge?.let { "$base · $it" } ?: base
                 }
             } else {
                 "Log ${mode.shortLabel.lowercase()} sessions"
             }
             views.setTextViewText(R.id.form_secondary_metrics, metricsLine)
-
-            val chart = WidgetChartRenderer.renderFormSparkline(
-                context = context,
-                snapshot = formSnap,
-                palette = palette,
-                widthPx = chartPxW,
-                heightPx = chartPxH,
-            )
             views.setImageViewBitmap(R.id.form_chart_image, chart)
 
             if (isTall) {
@@ -218,7 +292,6 @@ class FormAnalyticsWidgetProvider : BaseRunFlowWidgetProvider() {
             }
         }
 
-        // Deep-link to exact Analytics tab on tap
         views.setOnClickPendingIntent(
             R.id.form_content_card,
             RunFlowWidgets.openAppPendingIntent(

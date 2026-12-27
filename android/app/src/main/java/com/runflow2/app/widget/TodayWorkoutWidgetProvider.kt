@@ -12,11 +12,11 @@ import kotlin.math.roundToInt
 
 /**
  * Glanceable Today's Workout & One-Tap Quick Start home-screen widget.
- * Truly responsive across short (4x1), standard (4x2), and tall (4x3+) stretches!
+ * Truly responsive across square (2×2), short (4×1), standard (4×2), and tall (4×3+) stretches!
  */
 class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
 
-    private enum class SizeMode { COMPACT, STANDARD, TALL }
+    private enum class SizeMode { SQUARE, COMPACT, STANDARD, TALL }
 
     override fun buildRemoteViews(
         context: Context,
@@ -27,6 +27,7 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
         val config = WidgetPrefs.load(context, appWidgetId)
         val palette = WidgetTheme.resolve(context, config.colorStyle, snapshot.settings)
 
+        val square = buildVariant(context, appWidgetId, snapshot, palette, SizeMode.SQUARE)
         val compact = buildVariant(context, appWidgetId, snapshot, palette, SizeMode.COMPACT)
         val standard = buildVariant(context, appWidgetId, snapshot, palette, SizeMode.STANDARD)
         val tall = buildVariant(context, appWidgetId, snapshot, palette, SizeMode.TALL)
@@ -34,14 +35,17 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RemoteViews(
                 mapOf(
-                    SizeF(180f, 70f) to compact,
-                    SizeF(180f, 130f) to standard,
-                    SizeF(180f, 220f) to tall,
+                    SizeF(110f, 110f) to square,
+                    SizeF(205f, 70f) to compact,
+                    SizeF(205f, 130f) to standard,
+                    SizeF(205f, 220f) to tall,
                 ),
             )
         } else {
+            val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280) ?: 280
             val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140) ?: 140
             when {
+                minW < 200 && minH >= 110 -> square
                 minH < 120 -> compact
                 minH >= 220 -> tall
                 else -> standard
@@ -57,15 +61,19 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
         mode: SizeMode,
     ): RemoteViews {
         val layoutRes = when (mode) {
+            SizeMode.SQUARE -> R.layout.widget_today_workout_square
             SizeMode.COMPACT -> R.layout.widget_today_workout_compact
             SizeMode.STANDARD -> R.layout.widget_today_workout
             SizeMode.TALL -> R.layout.widget_today_workout_tall
         }
         val views = RemoteViews(context.packageName, layoutRes)
+        val hasFullHeader = mode == SizeMode.STANDARD || mode == SizeMode.TALL
 
         RunFlowWidgets.setBgTint(views, android.R.id.background, palette.background)
         if (mode != SizeMode.COMPACT) {
             RunFlowWidgets.setBgTint(views, R.id.today_card, palette.card)
+        }
+        if (hasFullHeader) {
             RunFlowWidgets.setBgTint(views, R.id.today_tss_pill, palette.cardElevated)
             views.setTextColor(R.id.today_plan_name, palette.onSurfaceVariant)
             views.setTextColor(R.id.today_tss_pill, palette.onSurfaceVariant)
@@ -76,7 +84,7 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
         val agenda = snapshot.agenda
         val spotlight = agenda.todaySpotlight
 
-        if (mode != SizeMode.COMPACT) {
+        if (hasFullHeader) {
             views.setTextViewText(R.id.today_plan_name, agenda.goalName ?: "RunFlow")
         }
 
@@ -85,6 +93,8 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
                 views.setTextViewText(R.id.today_day_pill, "READY")
                 RunFlowWidgets.setBgTint(views, R.id.today_day_pill, palette.primaryContainer)
                 views.setTextColor(R.id.today_day_pill, palette.onPrimaryContainer)
+            }
+            if (hasFullHeader) {
                 views.setViewVisibility(R.id.today_tss_pill, View.GONE)
                 views.setTextViewText(R.id.today_workout_desc, "Tap Start to record a run, ride, or swim")
             }
@@ -132,7 +142,9 @@ class TodayWorkoutWidgetProvider : BaseRunFlowWidgetProvider() {
             views.setTextViewText(R.id.today_day_pill, badgeText)
             RunFlowWidgets.setBgTint(views, R.id.today_day_pill, RunFlowWidgets.softTintedContainer(badgeAccent, palette))
             views.setTextColor(R.id.today_day_pill, badgeAccent)
+        }
 
+        if (hasFullHeader) {
             if (spotlight.plannedTss != null && spotlight.plannedTss > 0.0) {
                 views.setViewVisibility(R.id.today_tss_pill, View.VISIBLE)
                 views.setTextViewText(R.id.today_tss_pill, "${spotlight.plannedTss.roundToInt()} TSS")

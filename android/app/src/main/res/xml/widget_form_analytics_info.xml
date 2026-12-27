@@ -5,7 +5,7 @@
     android:initialLayout="@layout/widget_form_analytics"
     android:minHeight="110dp"
     android:minResizeHeight="110dp"
-    android:minResizeWidth="180dp"
+    android:minResizeWidth="110dp"
     android:minWidth="280dp"
     android:previewLayout="@layout/widget_form_analytics_preview"
     android:resizeMode="horizontal|vertical"

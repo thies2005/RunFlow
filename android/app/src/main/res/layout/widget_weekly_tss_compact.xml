@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_outer"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="11dp">
+
+    <!-- Compact header: sport icon + title + single tap-to-cycle sport pill -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/tss_header_icon"
+            android:layout_width="15dp"
+            android:layout_height="15dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_bolt"
+            android:tint="@color/widget_primary" />
+
+        <TextView
+            android:id="@+id/tss_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="Load"
+            android:textColor="@color/widget_on_surface"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tss_cycle_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_bg_pill_primary"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="2dp"
+            android:text="All"
+            android:textColor="@color/widget_on_primary_container"
+            android:textSize="9sp" />
+    </LinearLayout>
+
+    <!-- Centered TSS progress ring -->
+    <ImageView
+        android:id="@+id/tss_ring_image"
+        android:layout_width="86dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter" />
+
+    <!-- Bottom tonal card -->
+    <LinearLayout
+        android:id="@+id/tss_content_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/widget_bg_card"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="5dp">
+
+        <TextView
+            android:id="@+id/tss_hero_fraction"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="245 / 360"
+            android:textColor="@color/widget_on_surface"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/tss_footer_summary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="4/6 workouts"
+            android:textColor="@color/widget_on_surface_variant"
+            android:textSize="9sp" />
+    </LinearLayout>
+</LinearLayout>

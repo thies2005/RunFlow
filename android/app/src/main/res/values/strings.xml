@@ -17,4 +17,7 @@
 
     <string name="widget_race_countdown_name">Race Countdown</string>
     <string name="widget_race_countdown_desc">Days until race day, plan progress arc, phase, target finish time, and fitness metrics.</string>
+
+    <string name="widget_performance_load_name">Performance Load (CTL / ATL / TSB)</string>
+    <string name="widget_performance_load_desc">Fitness (CTL), Fatigue (ATL), and Form (TSB) dial that adapts from 1×1 Fresh/Exhausted status to 2×2 and 4×2 PMC chart.</string>
 </resources>

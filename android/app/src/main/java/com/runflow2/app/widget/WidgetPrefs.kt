@@ -31,6 +31,19 @@ enum class FormWidgetMode(val wire: String, val label: String, val shortLabel: S
     }
 }
 
+enum class PerfLoadMode(val wire: String, val label: String, val shortLabel: String, val analyticsSection: String) {
+    OVERALL("OVERALL", "All Sports", "All", "form"),
+    RUN("RUN", "Running", "Run", "volume"),
+    BIKE("BIKE", "Cycling", "Bike", "cycling");
+
+    fun next(): PerfLoadMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromWire(value: String?): PerfLoadMode =
+            entries.firstOrNull { it.wire.equals(value, ignoreCase = true) } ?: OVERALL
+    }
+}
+
 enum class WidgetColorStyle(val wire: String, val label: String, val description: String) {
     PIXEL_DYNAMIC("PIXEL_DYNAMIC", "Pixel Dynamic", "Matches wallpaper & system light/dark"),
     RUNFLOW_BRAND("RUNFLOW_BRAND", "RunFlow Theme", "Uses your in-app RunFlow color theme");
@@ -44,6 +57,7 @@ enum class WidgetColorStyle(val wire: String, val label: String, val description
 data class WidgetConfig(
     val tssSport: TssSportFilter = TssSportFilter.ALL,
     val formMode: FormWidgetMode = FormWidgetMode.OVERALL,
+    val perfLoadMode: PerfLoadMode = PerfLoadMode.OVERALL,
     val agendaSport: TssSportFilter = TssSportFilter.ALL,
     val agendaShowRest: Boolean = true,
     val agendaDays: Int = 10,
@@ -62,6 +76,7 @@ object WidgetPrefs {
         return WidgetConfig(
             tssSport = TssSportFilter.fromWire(p.getString("${prefix}tss_sport", null)),
             formMode = FormWidgetMode.fromWire(p.getString("${prefix}form_mode", null)),
+            perfLoadMode = PerfLoadMode.fromWire(p.getString("${prefix}perf_load_mode", null)),
             agendaSport = TssSportFilter.fromWire(p.getString("${prefix}agenda_sport", null)),
             agendaShowRest = p.getBoolean("${prefix}agenda_rest", true),
             agendaDays = p.getInt("${prefix}agenda_days", 10).coerceIn(7, 14),
@@ -74,6 +89,7 @@ object WidgetPrefs {
         prefs(context).edit {
             putString("${prefix}tss_sport", config.tssSport.wire)
             putString("${prefix}form_mode", config.formMode.wire)
+            putString("${prefix}perf_load_mode", config.perfLoadMode.wire)
             putString("${prefix}agenda_sport", config.agendaSport.wire)
             putBoolean("${prefix}agenda_rest", config.agendaShowRest)
             putInt("${prefix}agenda_days", config.agendaDays)
@@ -89,11 +105,16 @@ object WidgetPrefs {
         save(context, appWidgetId, load(context, appWidgetId).copy(formMode = mode))
     }
 
+    fun updatePerfLoadMode(context: Context, appWidgetId: Int, mode: PerfLoadMode) {
+        save(context, appWidgetId, load(context, appWidgetId).copy(perfLoadMode = mode))
+    }
+
     fun delete(context: Context, appWidgetId: Int) {
         val prefix = "w_${appWidgetId}_"
         prefs(context).edit {
             remove("${prefix}tss_sport")
             remove("${prefix}form_mode")
+            remove("${prefix}perf_load_mode")
             remove("${prefix}agenda_sport")
             remove("${prefix}agenda_rest")
             remove("${prefix}agenda_days")

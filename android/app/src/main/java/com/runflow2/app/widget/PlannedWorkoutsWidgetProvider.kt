@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -14,9 +15,8 @@ import com.runflow2.app.R
 import kotlinx.coroutines.runBlocking
 
 /**
- * Big Planned Workouts Agenda home-screen widget.
- * Features active plan header + phase + race countdown, Today's spotlight workout with one-tap Start,
- * and a scrollable list of upcoming scheduled sessions.
+ * Planned Workouts Agenda home-screen widget.
+ * Responsive across 2×2 compact spotlight+next-up and full-size scrollable agenda.
  */
 class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
 
@@ -28,6 +28,105 @@ class PlannedWorkoutsWidgetProvider : BaseRunFlowWidgetProvider() {
     ): RemoteViews {
         val config = WidgetPrefs.load(context, appWidgetId)
         val palette = WidgetTheme.resolve(context, config.colorStyle, snapshot.settings)
+
+        val compact = buildCompactViews(context, appWidgetId, snapshot, config, palette)
+        val full = buildFullViews(context, appWidgetId, snapshot, config, palette)
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RemoteViews(
+                mapOf(
+                    SizeF(110f, 110f) to compact,
+                    SizeF(200f, 170f) to full,
+                ),
+            )
+        } else {
+            val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280) ?: 280
+            val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 220) ?: 220
+            if (minW < 200 || minH < 170) compact else full
+        }
+    }
+
+    private fun buildCompactViews(
+        context: Context,
+        appWidgetId: Int,
+        snapshot: WidgetSnapshot,
+        config: WidgetConfig,
+        palette: WidgetPalette,
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_planned_workouts_compact)
+        val agenda = snapshot.agenda
+        val filteredItems = filterAgendaItems(agenda.items, config)
+        val spotlight = filteredItems.firstOrNull { it.isToday && !it.isRest }
+            ?: filteredItems.firstOrNull { !it.isRest && !it.isCompleted }
+            ?: agenda.todaySpotlight
+        val nextItem = if (spotlight != null) {
+            filteredItems.firstOrNull { it.id != spotlight.id && !it.isRest }
+        } else null
+
+        RunFlowWidgets.setBgTint(views, android.R.id.background, palette.background)
+        RunFlowWidgets.setIconTint(views, R.id.agenda_header_icon, palette.primary)
+        views.setTextColor(R.id.agenda_title, palette.onSurface)
+        views.setTextViewText(R.id.agenda_title, agenda.goalName ?: "Planned")
+
+        if (agenda.daysToRace != null) {
+            views.setViewVisibility(R.id.agenda_countdown_pill, View.VISIBLE)
+            RunFlowWidgets.setBgTint(views, R.id.agenda_countdown_pill, palette.primaryContainer)
+            views.setTextColor(R.id.agenda_countdown_pill, palette.onPrimaryContainer)
+            views.setTextViewText(R.id.agenda_countdown_pill, "${agenda.daysToRace}d")
+        } else {
+            views.setViewVisibility(R.id.agenda_countdown_pill, View.GONE)
+        }
+
+        val openPlanPi = RunFlowWidgets.openAppPendingIntent(
+            context = context,
+            requestCode = appWidgetId * 10 + 302,
+            destination = RunFlowWidgets.DEST_PLAN,
+        )
+
+        if (spotlight != null) {
+            val accent = RunFlowWidgets.workoutAccent(spotlight.workoutType, spotlight.sport, palette)
+            RunFlowWidgets.setBgTint(views, R.id.agenda_spotlight_card, RunFlowWidgets.softTintedContainer(accent, palette))
+            val badge = when {
+                spotlight.isToday && spotlight.isCompleted -> "DONE TODAY"
+                spotlight.isToday -> "TODAY"
+                else -> spotlight.relativeDay.uppercase()
+            }
+            views.setTextViewText(R.id.agenda_spotlight_badge, badge)
+            views.setTextColor(R.id.agenda_spotlight_badge, accent)
+            views.setTextViewText(R.id.agenda_spotlight_title, spotlight.title)
+            views.setTextColor(R.id.agenda_spotlight_title, palette.onSurface)
+            views.setTextViewText(R.id.agenda_spotlight_metrics, spotlight.metricsLine)
+            views.setTextColor(R.id.agenda_spotlight_metrics, palette.onSurfaceVariant)
+        } else {
+            RunFlowWidgets.setBgTint(views, R.id.agenda_spotlight_card, palette.card)
+            views.setTextViewText(R.id.agenda_spotlight_badge, "AGENDA")
+            views.setTextColor(R.id.agenda_spotlight_badge, palette.primary)
+            views.setTextViewText(R.id.agenda_spotlight_title, "No sessions")
+            views.setTextColor(R.id.agenda_spotlight_title, palette.onSurface)
+            views.setTextViewText(R.id.agenda_spotlight_metrics, "Tap to build plan")
+            views.setTextColor(R.id.agenda_spotlight_metrics, palette.onSurfaceVariant)
+        }
+
+        if (nextItem != null) {
+            views.setViewVisibility(R.id.agenda_next_card, View.VISIBLE)
+            RunFlowWidgets.setBgTint(views, R.id.agenda_next_card, palette.card)
+            views.setTextViewText(R.id.agenda_next_label, "Next: ${nextItem.dayShort} · ${nextItem.title}")
+            views.setTextColor(R.id.agenda_next_label, palette.onSurfaceVariant)
+        } else {
+            views.setViewVisibility(R.id.agenda_next_card, View.GONE)
+        }
+
+        views.setOnClickPendingIntent(android.R.id.background, openPlanPi)
+        return views
+    }
+
+    private fun buildFullViews(
+        context: Context,
+        appWidgetId: Int,
+        snapshot: WidgetSnapshot,
+        config: WidgetConfig,
+        palette: WidgetPalette,
+    ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_planned_workouts)
 
         val agenda = snapshot.agenda

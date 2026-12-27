@@ -50,6 +50,7 @@ object RunFlowWidgets {
         FormAnalyticsWidgetProvider::class.java to ::FormAnalyticsWidgetProvider,
         TodayWorkoutWidgetProvider::class.java to ::TodayWorkoutWidgetProvider,
         RaceCountdownWidgetProvider::class.java to ::RaceCountdownWidgetProvider,
+        PerformanceLoadWidgetProvider::class.java to ::PerformanceLoadWidgetProvider,
     )
 
     fun refreshAll(context: Context) {

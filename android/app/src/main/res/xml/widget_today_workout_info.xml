@@ -5,7 +5,7 @@
     android:initialLayout="@layout/widget_today_workout"
     android:minHeight="110dp"
     android:minResizeHeight="72dp"
-    android:minResizeWidth="180dp"
+    android:minResizeWidth="110dp"
     android:minWidth="280dp"
     android:previewLayout="@layout/widget_today_workout_preview"
     android:resizeMode="horizontal|vertical"

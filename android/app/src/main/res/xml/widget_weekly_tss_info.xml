@@ -5,7 +5,7 @@
     android:initialLayout="@layout/widget_weekly_tss"
     android:minHeight="110dp"
     android:minResizeHeight="110dp"
-    android:minResizeWidth="180dp"
+    android:minResizeWidth="110dp"
     android:minWidth="280dp"
     android:previewLayout="@layout/widget_weekly_tss_preview"
     android:resizeMode="horizontal|vertical"

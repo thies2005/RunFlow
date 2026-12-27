@@ -48,6 +48,7 @@ data class WidgetPalette(
     @param:ColorInt val statusVeryFatigued: Int,
     @param:ColorInt val ctlLine: Int,
     @param:ColorInt val atlLine: Int,
+    @param:ColorInt val tsbLine: Int,
 )
 
 object WidgetTheme {
@@ -102,6 +103,7 @@ object WidgetTheme {
                 statusVeryFatigued = 0xFFF87171.toInt(),
                 ctlLine = 0xFF4ADE80.toInt(),
                 atlLine = 0xFFFB923C.toInt(),
+                tsbLine = 0xFF38BDF8.toInt(),
             )
         } else {
             WidgetPalette(
@@ -129,6 +131,7 @@ object WidgetTheme {
                 statusVeryFatigued = 0xFFDC2626.toInt(),
                 ctlLine = 0xFF15803D.toInt(),
                 atlLine = 0xFFEA580C.toInt(),
+                tsbLine = 0xFF0284C7.toInt(),
             )
         }
     }
@@ -165,6 +168,7 @@ object WidgetTheme {
             statusVeryFatigued = if (dark) 0xFFF87171.toInt() else 0xFFDC2626.toInt(),
             ctlLine = if (dark) 0xFF4ADE80.toInt() else 0xFF15803D.toInt(),
             atlLine = if (dark) 0xFFFB923C.toInt() else 0xFFEA580C.toInt(),
+            tsbLine = if (dark) 0xFF38BDF8.toInt() else 0xFF0284C7.toInt(),
         )
     }
 

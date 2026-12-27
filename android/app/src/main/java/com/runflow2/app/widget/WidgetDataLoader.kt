@@ -133,6 +133,7 @@ data class FormModeSnapshot(
     val tsb: Double,
     val status: TsbStatus,
     val rampRate7d: Double,
+    val atlRampRate7d: Double,
     val primaryBadge: String?,
     val series: List<FormSeriesPoint>,
 )
@@ -544,9 +545,11 @@ object WidgetDataLoader {
         dailyEntries: List<DailyEntryEntity>,
         today: LocalDate,
     ): FormAnalyticsData {
-        val overallSeries = analytics?.daily?.takeLast(28)?.map {
+        val overallDaily = analytics?.daily ?: emptyList()
+        val overallPast7 = if (overallDaily.size >= 8) overallDaily[overallDaily.size - 8] else overallDaily.firstOrNull()
+        val overallSeries = overallDaily.takeLast(28).map {
             FormSeriesPoint(it.date, it.ctl, it.atl, it.tsb)
-        } ?: emptyList()
+        }
         val overall = FormModeSnapshot(
             mode = FormWidgetMode.OVERALL,
             hasData = overallSeries.any { it.ctl > 0.0 || it.atl > 0.0 },
@@ -555,6 +558,7 @@ object WidgetDataLoader {
             tsb = analytics?.tsb ?: 0.0,
             status = analytics?.tsbStatus ?: TsbStatus.NEUTRAL,
             rampRate7d = analytics?.ctlRampRate7d ?: 0.0,
+            atlRampRate7d = (overallDaily.lastOrNull()?.atl ?: 0.0) - (overallPast7?.atl ?: 0.0),
             primaryBadge = analytics?.acwr?.takeIf { it > 0.0 }?.let { "ACWR ${String.format(java.util.Locale.ENGLISH, "%.2f", it)}" },
             series = overallSeries,
         )
@@ -571,6 +575,7 @@ object WidgetDataLoader {
             tsb = runTsb,
             status = TsbStatus.from(runTsb),
             rampRate7d = (runLatest?.ctl ?: 0.0) - (runPast7?.ctl ?: 0.0),
+            atlRampRate7d = (runLatest?.atl ?: 0.0) - (runPast7?.atl ?: 0.0),
             primaryBadge = analytics?.effectiveVdot?.let { "VDOT ${Format.oneDecimal(it)}" },
             series = runSeriesFull.takeLast(28).map { FormSeriesPoint(it.date, it.ctl, it.atl, it.tsb) },
         )
@@ -589,6 +594,7 @@ object WidgetDataLoader {
             tsb = bikeTsb,
             status = TsbStatus.from(bikeTsb),
             rampRate7d = (bikeLatest?.ctl ?: 0.0) - (bikePast7?.ctl ?: 0.0),
+            atlRampRate7d = (bikeLatest?.atl ?: 0.0) - (bikePast7?.atl ?: 0.0),
             primaryBadge = ftp?.let { w ->
                 bikeSummary.wPerKg?.let { wkg -> "${w}W · ${Format.oneDecimal(wkg)} W/kg" } ?: "${w}W FTP"
             },

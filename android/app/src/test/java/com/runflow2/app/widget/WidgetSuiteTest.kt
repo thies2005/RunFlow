@@ -2,6 +2,7 @@ package com.runflow2.app.widget
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
 import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.ActivityEntity
@@ -15,6 +16,7 @@ import com.runflow2.app.domain.analytics.AnalyticsEngine
 import com.runflow2.app.domain.model.ActivityType
 import com.runflow2.app.domain.model.PlanPhase
 import com.runflow2.app.domain.model.RaceType
+import com.runflow2.app.domain.model.TsbStatus
 import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.readiness.ReadinessState
 import org.junit.Assert.assertEquals
@@ -343,6 +345,7 @@ class WidgetSuiteTest {
             WidgetConfig(
                 tssSport = TssSportFilter.BIKE,
                 formMode = FormWidgetMode.RECOVERY,
+                perfLoadMode = PerfLoadMode.RUN,
                 agendaSport = TssSportFilter.RUN,
                 agendaShowRest = false,
                 agendaDays = 14,
@@ -352,6 +355,7 @@ class WidgetSuiteTest {
         val loaded = WidgetPrefs.load(context, id)
         assertEquals(TssSportFilter.BIKE, loaded.tssSport)
         assertEquals(FormWidgetMode.RECOVERY, loaded.formMode)
+        assertEquals(PerfLoadMode.RUN, loaded.perfLoadMode)
         assertEquals(TssSportFilter.RUN, loaded.agendaSport)
         assertFalse(loaded.agendaShowRest)
         assertEquals(14, loaded.agendaDays)
@@ -361,10 +365,36 @@ class WidgetSuiteTest {
         val afterDelete = WidgetPrefs.load(context, id)
         assertEquals(TssSportFilter.ALL, afterDelete.tssSport)
         assertEquals(FormWidgetMode.OVERALL, afterDelete.formMode)
+        assertEquals(PerfLoadMode.OVERALL, afterDelete.perfLoadMode)
     }
 
     @Test
-    fun allFiveWidgetsRenderCleanlyInLightAndDarkModes() {
+    fun performanceLoadCompactStatusAndRenderers() {
+        assertEquals("Peaked", WidgetChartRenderer.compactTsbStatusLabel(TsbStatus.PEAKED))
+        assertEquals("Fresh", WidgetChartRenderer.compactTsbStatusLabel(TsbStatus.FRESH))
+        assertEquals("Neutral", WidgetChartRenderer.compactTsbStatusLabel(TsbStatus.NEUTRAL))
+        assertEquals("Fatigued", WidgetChartRenderer.compactTsbStatusLabel(TsbStatus.FATIGUED))
+        assertEquals("Exhausted", WidgetChartRenderer.compactTsbStatusLabel(TsbStatus.VERY_FATIGUED))
+
+        val snap = sampleFixture()
+        val emptySnap = WidgetDataLoader.buildSnapshot(emptyList(), null, emptyList(), emptyList(), null)
+        for (dark in listOf(false, true)) {
+            val palette = WidgetTheme.resolve(context, WidgetColorStyle.RUNFLOW_BRAND, AppSettings(), forceDark = dark)
+            val gaugeFresh = WidgetChartRenderer.renderTsbGauge1x1(context, 8.0, TsbStatus.FRESH, true, palette)
+            val gaugeExhausted = WidgetChartRenderer.renderTsbGauge1x1(context, -24.0, TsbStatus.VERY_FATIGUED, true, palette)
+            val gaugeEmpty = WidgetChartRenderer.renderTsbGauge1x1(context, 0.0, TsbStatus.NEUTRAL, false, palette)
+            val zoneBar = WidgetChartRenderer.renderTsbZoneBar(8.0, true, palette)
+            val pmc = WidgetChartRenderer.renderPerformanceLoadPmcChart(context, snap.form.overall, palette)
+            val pmcEmpty = WidgetChartRenderer.renderPerformanceLoadPmcChart(context, emptySnap.form.overall, palette)
+            listOf(gaugeFresh, gaugeExhausted, gaugeEmpty, zoneBar, pmc, pmcEmpty).forEach { bmp ->
+                assertTrue(bmp.width > 0 && bmp.height > 0)
+                assertTrue("Bitmap must stay well below 1MB Binder cap", bmp.allocationByteCount < 400_000)
+            }
+        }
+    }
+
+    @Test
+    fun allSixWidgetsRenderCleanlyAcrossSizesIncluding2x2AndStayUnderBinderLimit() {
         val snap = sampleFixture()
         val providers = listOf(
             WeeklyTssWidgetProvider(),
@@ -372,6 +402,7 @@ class WidgetSuiteTest {
             FormAnalyticsWidgetProvider(),
             TodayWorkoutWidgetProvider(),
             RaceCountdownWidgetProvider(),
+            PerformanceLoadWidgetProvider(),
         )
 
         for (dark in listOf(false, true)) {
@@ -397,7 +428,7 @@ class WidgetSuiteTest {
             }
         }
 
-        // Verify all 5 providers build RemoteViews across all sport/form modes
+        // Verify sport / form / perf-load modes build RemoteViews cleanly
         TssSportFilter.entries.forEachIndexed { i, sport ->
             WidgetPrefs.save(context, 100 + i, WidgetConfig(tssSport = sport))
             val rv = WeeklyTssWidgetProvider().buildRemoteViews(context, 100 + i, snap, Bundle())
@@ -408,17 +439,26 @@ class WidgetSuiteTest {
             val rv = FormAnalyticsWidgetProvider().buildRemoteViews(context, 200 + i, snap, Bundle())
             assertNotNull(rv)
         }
+        PerfLoadMode.entries.forEachIndexed { i, mode ->
+            WidgetPrefs.save(context, 250 + i, WidgetConfig(perfLoadMode = mode))
+            val rv = PerformanceLoadWidgetProvider().buildRemoteViews(context, 250 + i, snap, Bundle())
+            assertNotNull(rv)
+        }
         providers.forEachIndexed { idx, provider ->
             val sizeConfigs = listOf(
-                Bundle().apply {
-                    putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140)
-                    putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90)
+                Bundle().apply { // 1×1
+                    putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 60)
+                    putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 60)
                 },
-                Bundle().apply {
+                Bundle().apply { // 2×2 square
+                    putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 130)
+                    putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
+                },
+                Bundle().apply { // 4×2 wide
                     putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 340)
                     putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
                 },
-                Bundle().apply {
+                Bundle().apply { // 2×4 / 4×3+ tall
                     putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 340)
                     putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 280)
                     putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 320)
@@ -427,6 +467,16 @@ class WidgetSuiteTest {
             sizeConfigs.forEach { opts ->
                 val rv = provider.buildRemoteViews(context, 300 + idx, snap, opts)
                 assertNotNull(rv)
+                val parcel = Parcel.obtain()
+                try {
+                    rv.writeToParcel(parcel, 0)
+                    assertTrue(
+                        "${provider.javaClass.simpleName} RemoteViews parcel (${parcel.dataSize()} bytes) exceeded safe Binder budget",
+                        parcel.dataSize() < 850_000,
+                    )
+                } finally {
+                    parcel.recycle()
+                }
             }
         }
     }

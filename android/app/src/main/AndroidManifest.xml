@@ -226,5 +226,22 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_race_countdown_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.PerformanceLoadWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_performance_load_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.runflow2.app.widget.ACTION_REFRESH" />
+                <action android:name="com.runflow2.app.widget.PERF_LOAD_SET_MODE" />
+                <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_performance_load_info" />
+        </receiver>
     </application>
 </manifest>

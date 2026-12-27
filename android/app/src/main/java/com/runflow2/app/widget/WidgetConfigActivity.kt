@@ -59,6 +59,7 @@ private enum class WidgetKind(val title: String, val subtitle: String) {
     WEEKLY_TSS("Weekly Training Load", "Choose default sport focus for your weekly TSS ring and breakdown."),
     PLANNED_WORKOUTS("Planned Workouts", "Customize your home-screen training agenda."),
     FORM_ANALYTICS("Form & Readiness", "Pick the default form curve shown on your home screen."),
+    PERFORMANCE_LOAD("Performance Load", "Track Fitness (CTL), Fatigue (ATL), and Form (TSB) across 1×1, 2×2, and 4×2 sizes."),
     TODAY_WORKOUT("Today’s Workout", "Customize the appearance of your quick-start workout card."),
     RACE_COUNTDOWN("Race Countdown", "Customize the appearance of your race countdown widget."),
 }
@@ -91,6 +92,7 @@ class WidgetConfigActivity : ComponentActivity() {
             providerClass.endsWith(WeeklyTssWidgetProvider::class.java.simpleName) -> WidgetKind.WEEKLY_TSS
             providerClass.endsWith(PlannedWorkoutsWidgetProvider::class.java.simpleName) -> WidgetKind.PLANNED_WORKOUTS
             providerClass.endsWith(FormAnalyticsWidgetProvider::class.java.simpleName) -> WidgetKind.FORM_ANALYTICS
+            providerClass.endsWith(PerformanceLoadWidgetProvider::class.java.simpleName) -> WidgetKind.PERFORMANCE_LOAD
             providerClass.endsWith(TodayWorkoutWidgetProvider::class.java.simpleName) -> WidgetKind.TODAY_WORKOUT
             else -> WidgetKind.RACE_COUNTDOWN
         }
@@ -130,6 +132,7 @@ class WidgetConfigActivity : ComponentActivity() {
             WidgetKind.WEEKLY_TSS -> WeeklyTssWidgetProvider()
             WidgetKind.PLANNED_WORKOUTS -> PlannedWorkoutsWidgetProvider()
             WidgetKind.FORM_ANALYTICS -> FormAnalyticsWidgetProvider()
+            WidgetKind.PERFORMANCE_LOAD -> PerformanceLoadWidgetProvider()
             WidgetKind.TODAY_WORKOUT -> TodayWorkoutWidgetProvider()
             WidgetKind.RACE_COUNTDOWN -> RaceCountdownWidgetProvider()
         }
@@ -232,6 +235,20 @@ private fun WidgetConfigScreen(
                                 FilterChip(
                                     selected = config.formMode == mode,
                                     onClick = { config = config.copy(formMode = mode) },
+                                    label = { Text(mode.label) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                WidgetKind.PERFORMANCE_LOAD -> {
+                    ConfigCard(title = "Load focus", subtitle = "Choose All Sports, Running, or Cycling CTL/ATL/TSB.") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PerfLoadMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = config.perfLoadMode == mode,
+                                    onClick = { config = config.copy(perfLoadMode = mode) },
                                     label = { Text(mode.label) },
                                 )
                             }

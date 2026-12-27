@@ -39,6 +39,19 @@ object WidgetChartRenderer {
         TsbStatus.VERY_FATIGUED -> palette.statusVeryFatigued
     }
 
+    /** Compact single-word status label that fits cleanly on 1×1 gauges and tight pills. */
+    fun compactTsbStatusLabel(status: TsbStatus): String = when (status) {
+        TsbStatus.PEAKED -> "Peaked"
+        TsbStatus.FRESH -> "Fresh"
+        TsbStatus.NEUTRAL -> "Neutral"
+        TsbStatus.FATIGUED -> "Fatigued"
+        TsbStatus.VERY_FATIGUED -> "Exhausted"
+    }
+
+    /** Maps TSB in [-32, +28] onto [0.06f, 0.96f] for gauge fill and spectrum bar thumb. */
+    fun tsbZoneFraction(tsb: Double): Float =
+        (((tsb + 32.0) / 60.0).toFloat()).coerceIn(0.06f, 0.96f)
+
     fun readinessStateColor(state: ReadinessState, palette: WidgetPalette): Int = when (state) {
         ReadinessState.EXCELLENT -> palette.statusFresh
         ReadinessState.GOOD -> palette.statusFresh
@@ -688,6 +701,278 @@ object WidgetChartRenderer {
     }
 
     /**
+     * Compact 1×1 open-arc TSB status gauge (Candidate A) showing signed TSB and Fresh/Exhausted status.
+     */
+    fun renderTsbGauge1x1(
+        context: Context,
+        tsb: Double,
+        status: TsbStatus,
+        hasData: Boolean,
+        palette: WidgetPalette,
+        sizePx: Int = 156,
+    ): Bitmap {
+        val bmp = newBitmap(sizePx, sizePx)
+        val canvas = Canvas(bmp)
+        val stroke = sizePx * 0.082f
+        val pad = stroke / 2f + sizePx * 0.045f
+        val oval = RectF(pad, pad, sizePx - pad, sizePx - pad)
+
+        val accent = if (hasData) tsbStatusColor(status, palette) else palette.onSurfaceVariant
+        val startAngle = 135f
+        val sweepTotal = 270f
+
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            color = palette.track
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawArc(oval, startAngle, sweepTotal, false, trackPaint)
+
+        if (hasData) {
+            val frac = tsbZoneFraction(tsb)
+            val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                color = accent
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawArc(oval, startAngle, sweepTotal * frac, false, arcPaint)
+        }
+
+        val boldFont = WidgetTheme.font(context, bold = true)
+        val heroText = if (hasData) formatSignedInt(tsb) else "—"
+        val statusLabel = if (hasData) compactTsbStatusLabel(status).uppercase() else "NO DATA"
+
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.onSurface
+            textAlign = Paint.Align.CENTER
+            typeface = boldFont
+            textSize = if (heroText.length <= 3) sizePx * 0.24f else sizePx * 0.20f
+        }
+        val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            textAlign = Paint.Align.CENTER
+            typeface = boldFont
+            textSize = if (statusLabel.length >= 8) sizePx * 0.092f else sizePx * 0.105f
+            letterSpacing = 0.03f
+        }
+
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f
+        canvas.drawText(heroText, cx, cy + valuePaint.textSize * 0.10f, valuePaint)
+        canvas.drawText(statusLabel, cx, cy + valuePaint.textSize * 0.10f + statusPaint.textSize * 1.55f, statusPaint)
+        return bmp
+    }
+
+    /**
+     * 5-zone horizontal TSB spectrum bar (Exhausted -> Fatigued -> Neutral -> Fresh -> Peaked)
+     * with a crisp circular position thumb.
+     */
+    fun renderTsbZoneBar(
+        tsb: Double,
+        hasData: Boolean,
+        palette: WidgetPalette,
+        widthPx: Int = 240,
+        heightPx: Int = 24,
+    ): Bitmap {
+        val bmp = newBitmap(widthPx, heightPx)
+        val canvas = Canvas(bmp)
+        val barH = heightPx * 0.46f
+        val top = (heightPx - barH) / 2f
+        val padX = heightPx * 0.5f
+        val rect = RectF(padX, top, widthPx - padX, top + barH)
+
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = LinearGradient(
+                rect.left, 0f, rect.right, 0f,
+                intArrayOf(
+                    palette.statusVeryFatigued,
+                    palette.statusFatigued,
+                    palette.statusNeutral,
+                    palette.statusFresh,
+                    palette.statusPeaked,
+                ),
+                floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            alpha = if (hasData) 230 else 110
+        }
+        canvas.drawRoundRect(rect, barH / 2f, barH / 2f, barPaint)
+
+        if (hasData) {
+            val frac = tsbZoneFraction(tsb)
+            val cx = rect.left + rect.width() * frac
+            val cy = heightPx / 2f
+            val outerR = heightPx * 0.44f
+            val innerR = heightPx * 0.27f
+
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = palette.card
+            }
+            val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = palette.onSurface
+            }
+            canvas.drawCircle(cx, cy, outerR, borderPaint)
+            canvas.drawCircle(cx, cy, innerR, thumbPaint)
+        }
+        return bmp
+    }
+
+    /**
+     * 28-day Performance Management Chart (CTL solid green, ATL dashed orange, TSB sky-blue curve + fill)
+     * for the stretched Performance Load widget.
+     */
+    fun renderPerformanceLoadPmcChart(
+        context: Context,
+        snapshot: FormModeSnapshot,
+        palette: WidgetPalette,
+        widthPx: Int = 340,
+        heightPx: Int = 160,
+    ): Bitmap {
+        val bmp = newBitmap(widthPx, heightPx)
+        val canvas = Canvas(bmp)
+        val regFont = WidgetTheme.font(context, bold = false)
+
+        val padL = 10f
+        val padR = 12f
+        val padT = 12f
+        val padB = 26f
+        val plotW = widthPx - padL - padR
+        val plotH = heightPx - padT - padB
+
+        val series = snapshot.series
+        if (series.size < 2 || !snapshot.hasData) {
+            val midY = padT + plotH / 2f
+            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.outlineVariant
+                strokeWidth = 2f
+                pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
+            }
+            canvas.drawLine(padL, midY, widthPx - padR, midY, dashPaint)
+            val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.onSurfaceVariant
+                typeface = regFont
+                textSize = 18f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Log workouts to plot CTL · ATL · TSB", widthPx / 2f, midY - 10f, emptyPaint)
+            return bmp
+        }
+
+        fun xFor(i: Int): Float = padL + (i.toFloat() / (series.size - 1)) * plotW
+
+        // Shared vertical scale for CTL and ATL
+        val loadMin = (series.minOfOrNull { min(it.ctl, it.atl) } ?: 0.0) - 5.0
+        val loadMax = (series.maxOfOrNull { max(it.ctl, it.atl) } ?: 10.0) + 5.0
+        val loadSpan = (loadMax - loadMin).coerceAtLeast(10.0)
+        fun yForLoad(v: Double): Float = padT + ((loadMax - v) / loadSpan).toFloat() * plotH
+
+        // Independent zero-centered scale for TSB
+        val tsbMin = min(series.minOfOrNull { it.tsb } ?: -15.0, -15.0) - 3.0
+        val tsbMax = max(series.maxOfOrNull { it.tsb } ?: 15.0, 15.0) + 3.0
+        val tsbSpan = (tsbMax - tsbMin).coerceAtLeast(20.0)
+        fun yForTsb(v: Double): Float = padT + ((tsbMax - v) / tsbSpan).toFloat() * plotH
+
+        val zeroY = yForTsb(0.0).coerceIn(padT, padT + plotH)
+        val zeroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtils.setAlphaComponent(palette.onSurfaceVariant, 105)
+            strokeWidth = 1.8f
+            pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f)
+        }
+        canvas.drawLine(padL, zeroY, widthPx - padR, zeroY, zeroPaint)
+
+        fun smoothLine(pts: List<Pair<Float, Float>>): Path {
+            val path = Path()
+            path.moveTo(pts.first().first, pts.first().second)
+            for (i in 1 until pts.size) {
+                val (x0, y0) = pts[i - 1]
+                val (x1, y1) = pts[i]
+                val midX = (x0 + x1) / 2f
+                path.cubicTo(midX, y0, midX, y1, x1, y1)
+            }
+            return path
+        }
+
+        val ctlPts = series.mapIndexed { i, p -> xFor(i) to yForLoad(p.ctl) }
+        val atlPts = series.mapIndexed { i, p -> xFor(i) to yForLoad(p.atl) }
+        val tsbPts = series.mapIndexed { i, p -> xFor(i) to yForTsb(p.tsb) }
+
+        // TSB soft fill towards zero baseline
+        val tsbLinePath = smoothLine(tsbPts)
+        val tsbAreaPath = Path(tsbLinePath).apply {
+            lineTo(tsbPts.last().first, zeroY)
+            lineTo(tsbPts.first().first, zeroY)
+            close()
+        }
+        val tsbFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = ColorUtils.setAlphaComponent(palette.tsbLine, if (palette.isDark) 44 else 34)
+        }
+        canvas.drawPath(tsbAreaPath, tsbFillPaint)
+
+        // CTL solid green line
+        val ctlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.6f
+            color = palette.ctlLine
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawPath(smoothLine(ctlPts), ctlPaint)
+
+        // ATL dashed orange line
+        val atlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+            color = palette.atlLine
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            pathEffect = DashPathEffect(floatArrayOf(8f, 5f), 0f)
+        }
+        canvas.drawPath(smoothLine(atlPts), atlPaint)
+
+        // TSB solid sky-blue line
+        val tsbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.8f
+            color = palette.tsbLine
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawPath(tsbLinePath, tsbPaint)
+
+        // Endpoint dots
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        dotPaint.color = palette.ctlLine
+        canvas.drawCircle(ctlPts.last().first, ctlPts.last().second, 4.4f, dotPaint)
+        dotPaint.color = palette.atlLine
+        canvas.drawCircle(atlPts.last().first, atlPts.last().second, 4.2f, dotPaint)
+
+        val (tx, ty) = tsbPts.last()
+        dotPaint.color = ColorUtils.setAlphaComponent(palette.tsbLine, 70)
+        canvas.drawCircle(tx, ty, 8.5f, dotPaint)
+        dotPaint.color = palette.tsbLine
+        canvas.drawCircle(tx, ty, 4.8f, dotPaint)
+
+        val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.onSurfaceVariant
+            typeface = regFont
+            textSize = 15f
+        }
+        canvas.drawText("28d ago", padL, heightPx - 4f, axisPaint)
+        axisPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("0 baseline", widthPx / 2f, heightPx - 4f, axisPaint)
+        axisPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("Today", widthPx - padR, heightPx - 4f, axisPaint)
+
+        return bmp
+    }
+
+    /**
      * Format signed integer like "+6", "-12", "0".
      */
     fun formatSignedInt(value: Double): String {
@@ -696,6 +981,13 @@ object WidgetChartRenderer {
             r > 0 -> "+$r"
             else -> "$r"
         }
+    }
+
+    fun formatSignedOneDecimal(delta: Double): String {
+        val rounded = (delta * 10.0).roundToInt() / 10.0
+        if (abs(rounded) < 0.05) return "0.0"
+        val prefix = if (rounded > 0) "+" else ""
+        return "$prefix${Format.oneDecimal(rounded)}"
     }
 
     fun formatSleepShort(minutes: Int?): String {

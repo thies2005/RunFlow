@@ -1,4 +1,6 @@
 import { resolveTrainingVdot, trainingVdotPatch, trainingVdotFields } from '@/lib/metrics/trainingVdot';
+import { calculateTrainingPaces } from '@/lib/metrics/vdot';
+import { formatRunningPaces } from '@/lib/mcp/tools/telemetry';
 import { trainingRuns, withVdotWrite } from '@/lib/services/training-vdot';
 import { HealthDataWithdrawnError } from '@/lib/health/consent-gate';
 import { invalidateUserDashboardCache } from '@/lib/redis';
@@ -817,14 +819,23 @@ export const restorePlanSnapshotTool: McpTool = {
 export const recalibrateThresholdsTool: McpTool = {
     name: 'recalibrate_thresholds',
     description:
-        'Update athlete thresholds (VDOT, Bike FTP, Swim CSS, HR zones), recalculate future workout paces/targets, and update fitness cache. Preserves explicit/custom plannedTss on cycling workouts by default unless recalculateTssFromSteps: true is passed.',
+        'Update athlete thresholds (VDOT, Bike FTP, Swim CSS, HR zones), optionally recalculate future workout paces/targets (skipping custom structured RUN workouts and preserving explicit/locked plannedTss on cycling workouts by default), update fitness cache, and return the resolved training VDOT and paces.',
     annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
     inputSchema: {
         type: 'object',
         properties: {
-            vdot: { type: 'number', minimum: 20, maximum: 85, description: 'Manual training VDOT. Switches off automatic estimation unless autoEstimateVdot is true.' },
+            vdot: {
+                type: ['number', 'null'],
+                minimum: 20,
+                maximum: 85,
+                description: 'Manual training VDOT (20–85), or null to clear the saved manual override and return to automatic estimation (unless autoEstimateVdot is explicitly false).',
+            },
             autoEstimateVdot: { type: 'boolean', description: 'Use the best qualifying 90-day run instead of manual VDOT.' },
             vdotCorrectionFactor: { type: 'number', minimum: 0.5, maximum: 1.5, description: 'Multiplier for automatic estimates only. Set to 1 to reset.' },
+            recalculatePaces: {
+                type: 'boolean',
+                description: 'If true (default), updates active goal VDOT and recalculates future unfinished engine/legacy RUN workout paces. If false, updates user thresholds and returns resolved VDOT/paces without mutating RUN workouts.',
+            },
             ftpWatts: { type: 'number', description: 'New Cycling FTP in Watts' },
             swimCssSecPer100m: { type: 'number', description: 'New Swim CSS in seconds per 100m' },
             thresholdHeartRate: { type: 'number', description: 'Lactate threshold heart rate in bpm' },
@@ -849,17 +860,28 @@ export const recalibrateThresholdsTool: McpTool = {
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
         if (!userId) throw new McpUserError('Authentication required');
+        if (params.recalculatePaces !== undefined && typeof params.recalculatePaces !== 'boolean') {
+            throw new McpUserError('recalculatePaces must be a boolean.');
+        }
+        const shouldRecalculatePaces = params.recalculatePaces !== false;
         const parsed = trainingVdotPatch.safeParse({
-            ...(params.vdot !== undefined && { manualVdot: params.vdot, autoEstimateVdot: false }),
+            ...(params.vdot !== undefined && {
+                manualVdot: params.vdot,
+                autoEstimateVdot: params.vdot === null ? true : false,
+            }),
             ...(params.autoEstimateVdot !== undefined && { autoEstimateVdot: params.autoEstimateVdot }),
             ...(params.vdotCorrectionFactor !== undefined && { vdotCorrectionFactor: params.vdotCorrectionFactor }),
         });
-        if (!parsed.success || params.vdot === null) throw new McpUserError('Invalid VDOT settings. Use VDOT 20–85 and a correction factor of 0.5–1.5.');
+        if (!parsed.success) {
+            throw new McpUserError('Invalid VDOT settings. Use VDOT 20–85 (or null to clear) and a correction factor of 0.5–1.5.');
+        }
         const editsVdot = Object.keys(parsed.data).length > 0;
         const editsHr = Object.keys(params).some(key => key.startsWith('hr') || key === 'thresholdHeartRate');
+        let updatedRunWorkoutsCount = 0;
+        let skippedRunWorkoutsCount = 0;
         let updatedBikeWorkoutsCount = 0;
         let preservedTssCount = 0;
-        const goalId = await withVdotWrite(userId, async tx => {
+        const { goalId, training } = await withVdotWrite(userId, async tx => {
             const user = await tx.user.update({
                 where: { id: userId },
                 data: {
@@ -885,20 +907,35 @@ export const recalibrateThresholdsTool: McpTool = {
             if (editsVdot && !user.autoEstimateVdot && !user.manualVdot) {
                 throw new McpUserError('Provide a VDOT to enable manual training zones.');
             }
-            const activeGoal = await tx.goal.findFirst({
-                where: { userId, isActive: true, deletedAt: null },
-                orderBy: { raceDate: 'asc' },
-            });
-            if (!activeGoal) return null;
             const asOf = new Date();
-            await createSnapshot(activeGoal.id, 'Recalibrate thresholds via MCP', 'ai_mcp_mutation', tx);
-            if (editsVdot || editsHr) {
-                const runs = await trainingRuns(userId, tx, asOf);
-                const { vdot } = resolveTrainingVdot(runs, user, activeGoal.currentVdot, asOf);
-                await recalculateWorkoutPaces(activeGoal.id, vdot, editsHr ? user : undefined, tx, asOf);
+            const [activeGoal, runs] = await Promise.all([
+                tx.goal.findFirst({
+                    where: { userId, isActive: true, deletedAt: null },
+                    orderBy: { raceDate: 'asc' },
+                }),
+                trainingRuns(userId, tx, asOf),
+            ]);
+            const resolved = resolveTrainingVdot(runs, user, activeGoal?.currentVdot, asOf);
+            if (!activeGoal) return { goalId: null, training: resolved };
+
+            const mutatesRuns = shouldRecalculatePaces && (editsVdot || editsHr);
+            const mutatesBikes = params.ftpWatts !== undefined;
+            if (mutatesRuns || mutatesBikes) {
+                await createSnapshot(activeGoal.id, 'Recalibrate thresholds via MCP', 'ai_mcp_mutation', tx);
+            }
+            if (mutatesRuns) {
+                const runResult = await recalculateWorkoutPaces(
+                    activeGoal.id,
+                    resolved.vdot,
+                    editsHr ? user : undefined,
+                    tx,
+                    asOf,
+                );
+                updatedRunWorkoutsCount = runResult?.updatedCount ?? 0;
+                skippedRunWorkoutsCount = runResult?.skippedCount ?? 0;
             }
 
-            if (params.ftpWatts !== undefined) {
+            if (mutatesBikes) {
                 const preserveCustom =
                     params.preserveCustomWorkoutTss !== undefined ? Boolean(params.preserveCustomWorkoutTss) : true;
                 const forceRecalc = Boolean(params.recalculateTssFromSteps);
@@ -952,7 +989,7 @@ export const recalibrateThresholdsTool: McpTool = {
                     if (!shouldRecomputeTss) preservedTssCount += count;
                 }
             }
-            return activeGoal.id;
+            return { goalId: (mutatesRuns || mutatesBikes) ? activeGoal.id : null, training: resolved };
         }).catch(error => {
             if (error instanceof HealthDataWithdrawnError) throw new McpUserError(error.message);
             throw error;
@@ -961,10 +998,15 @@ export const recalibrateThresholdsTool: McpTool = {
         await invalidateUserDashboardCache(userId);
         await updateFitnessCache(userId, [{ startDate: new Date() }]).catch(() => {});
         const safetyAdvisory = goalId ? await evaluatePlanSafety(goalId) : [];
+        const paces = formatRunningPaces(calculateTrainingPaces(training.vdot));
 
         return {
             success: true,
+            ...training,
+            paces,
             updatedThresholds: params,
+            updatedRunWorkoutsCount,
+            skippedRunWorkoutsCount,
             updatedBikeWorkoutsCount,
             preservedTssCount,
             safetyAdvisory,

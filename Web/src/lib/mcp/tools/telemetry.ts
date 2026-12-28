@@ -2,7 +2,7 @@ import { lockHealthDataUser, lockReadinessDay, nextReadinessTimestamp, readiness
 import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib/health/consent-gate';
 import type { Prisma } from '@/generated/prisma/client';
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
-import { calculateTrainingPaces } from '@/lib/metrics/vdot';
+import { calculateTrainingPaces, type TrainingPaces } from '@/lib/metrics/vdot';
 import { loadTrainingVdot } from '@/lib/services/training-vdot';
 import { trainingVdotFields } from '@/lib/metrics/trainingVdot';
 import { calculateCogganPowerZones, calculateIntensityFactor, calculateBikeTss } from '@/lib/metrics/power';
@@ -16,6 +16,50 @@ import { prisma } from '@/lib/db';
 
 const STRAVA_COMPLIANCE_NOTICE =
     'Activity title, description, and raw GPS/sensor streams are omitted for Strava-synced activities per Strava API terms. To inspect raw Strava activity details or streams, please use the official Strava MCP server.';
+
+function formatPaceMile(secPerKm: number) {
+    const secPerMile = Math.round(secPerKm * 1.609344);
+    const mins = Math.floor(secPerMile / 60);
+    const secs = Math.round(secPerMile % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}/mi`;
+}
+
+function formatPaceKm(secPerKm: number) {
+    const mins = Math.floor(secPerKm / 60);
+    const secs = Math.round(secPerKm % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}/km`;
+}
+
+export function formatRunningPaces(runningPaces: TrainingPaces) {
+    return {
+        easy: {
+            minPerKm: `${formatPaceKm(runningPaces.easy.min)} - ${formatPaceKm(runningPaces.easy.max)}`,
+            minPerMile: `${formatPaceMile(runningPaces.easy.min)} - ${formatPaceMile(runningPaces.easy.max)}`,
+            secondsPerKmMin: runningPaces.easy.min,
+            secondsPerKmMax: runningPaces.easy.max,
+        },
+        marathon: {
+            minPerKm: formatPaceKm(runningPaces.marathon),
+            minPerMile: formatPaceMile(runningPaces.marathon),
+            secondsPerKm: runningPaces.marathon,
+        },
+        threshold: {
+            minPerKm: formatPaceKm(runningPaces.threshold),
+            minPerMile: formatPaceMile(runningPaces.threshold),
+            secondsPerKm: runningPaces.threshold,
+        },
+        interval: {
+            minPerKm: formatPaceKm(runningPaces.interval),
+            minPerMile: formatPaceMile(runningPaces.interval),
+            secondsPerKm: runningPaces.interval,
+        },
+        repetition: {
+            minPerKm: formatPaceKm(runningPaces.repetition),
+            minPerMile: formatPaceMile(runningPaces.repetition),
+            secondsPerKm: runningPaces.repetition,
+        },
+    };
+}
 
 function requireUserId(context?: { userId?: string }): string {
     if (!context?.userId) {
@@ -87,18 +131,6 @@ export const getAthleteProfileTool: McpTool = {
             },
         };
 
-        const formatPaceMile = (secPerKm: number) => {
-            const secPerMile = Math.round(secPerKm * 1.609344);
-            const mins = Math.floor(secPerMile / 60);
-            const secs = Math.round(secPerMile % 60);
-            return `${mins}:${secs.toString().padStart(2, '0')}/mi`;
-        };
-        const formatPaceKm = (secPerKm: number) => {
-            const mins = Math.floor(secPerKm / 60);
-            const secs = Math.round(secPerKm % 60);
-            return `${mins}:${secs.toString().padStart(2, '0')}/km`;
-        };
-
         return {
             athlete: {
                 id: user.id,
@@ -109,34 +141,7 @@ export const getAthleteProfileTool: McpTool = {
             },
             running: {
                 ...training,
-                paces: {
-                    easy: {
-                        minPerKm: `${formatPaceKm(runningPaces.easy.min)} - ${formatPaceKm(runningPaces.easy.max)}`,
-                        minPerMile: `${formatPaceMile(runningPaces.easy.min)} - ${formatPaceMile(runningPaces.easy.max)}`,
-                        secondsPerKmMin: runningPaces.easy.min,
-                        secondsPerKmMax: runningPaces.easy.max,
-                    },
-                    marathon: {
-                        minPerKm: formatPaceKm(runningPaces.marathon),
-                        minPerMile: formatPaceMile(runningPaces.marathon),
-                        secondsPerKm: runningPaces.marathon,
-                    },
-                    threshold: {
-                        minPerKm: formatPaceKm(runningPaces.threshold),
-                        minPerMile: formatPaceMile(runningPaces.threshold),
-                        secondsPerKm: runningPaces.threshold,
-                    },
-                    interval: {
-                        minPerKm: formatPaceKm(runningPaces.interval),
-                        minPerMile: formatPaceMile(runningPaces.interval),
-                        secondsPerKm: runningPaces.interval,
-                    },
-                    repetition: {
-                        minPerKm: formatPaceKm(runningPaces.repetition),
-                        minPerMile: formatPaceMile(runningPaces.repetition),
-                        secondsPerKm: runningPaces.repetition,
-                    },
-                },
+                paces: formatRunningPaces(runningPaces),
             },
             cycling: {
                 ftpWatts: user.ftpWatts,

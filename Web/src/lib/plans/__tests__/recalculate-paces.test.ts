@@ -81,23 +81,65 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         expect(tx.workout.updateMany).not.toHaveBeenCalled();
     });
 
-    it('retargets nested generated pace steps and preserves custom targets', async () => {
+    it('retargets engine and legacy runs while completely skipping custom structured RUN workouts', async () => {
         const steps = [{ kind: 'repeat', times: 3, steps: [{
             kind: 'work', duration: { type: 'distance', meters: 800 },
             target: { type: 'pace', unit: 'sec_per_km', min: 400, max: 400 },
         }] }];
-        mockPrisma.workout.findMany.mockResolvedValueOnce(['engine', 'editor'].map(source => ({
-            id: source, structuredSteps: { version: 2, source, steps },
-        })));
-        await recalculateWorkoutPaces(GOAL_ID, 52, undefined, prisma);
-        const [generated, custom] = mockPrisma.workout.updateMany.mock.calls.map(([args]) => args);
-        expect(generated.where.sport).toBe('RUN');
-        expect(generated.data.structuredSteps.steps[0].steps[0].target.min).toBe(generated.data.targetPace);
-        expect(custom.data.structuredSteps).toBeUndefined();
-        expect(custom.data.plannedTss).toBeUndefined();
+        mockPrisma.workout.findMany
+            .mockResolvedValueOnce([
+                { id: 'run-engine', targetHrZone: 2, structuredSteps: { version: 2, source: 'engine', steps } },
+                { id: 'run-mcp', targetHrZone: 2, structuredSteps: { version: 2, source: 'mcp', steps } },
+                { id: 'run-editor', targetHrZone: 2, structuredSteps: { version: 2, source: 'editor', steps } },
+                { id: 'run-builder', targetHrZone: 2, structuredSteps: { version: 2, source: 'builder', steps } },
+                { id: 'run-null', targetHrZone: null, structuredSteps: null },
+                { id: 'run-legacy-no-source', targetHrZone: null, structuredSteps: { version: 2, steps } },
+            ])
+            .mockResolvedValue([]);
+
+        const result = await recalculateWorkoutPaces(GOAL_ID, 52, { hrMax: 190, hrRest: 52 }, prisma);
+
+        expect(result).toEqual({ updatedCount: 3, skippedCount: 3, warnings: [] });
+        const updatedCalls = mockPrisma.workout.updateMany.mock.calls.map(([args]) => args);
+        expect(updatedCalls.map(c => c.where.id)).toEqual(['run-engine', 'run-null', 'run-legacy-no-source']);
+        const [engineCall, nullCall, legacyCall] = updatedCalls;
+        expect(engineCall.where.sport).toBe('RUN');
+        expect(engineCall.data.structuredSteps.steps[0].steps[0].target.min).toBe(engineCall.data.targetPace);
+        expect(nullCall.data.structuredSteps).toBeUndefined();
+        expect(legacyCall.data.structuredSteps).toBeUndefined();
+
+        // Secondary HR-zone pass must exclude both updated runs and skipped custom runs
+        const hrPassCall = mockPrisma.workout.findMany.mock.calls.find(([q]) => q.where.targetHrZone)?.[0];
+        expect(hrPassCall.where.id.notIn).toEqual(expect.arrayContaining([
+            'run-engine', 'run-mcp', 'run-editor', 'run-builder', 'run-null', 'run-legacy-no-source',
+        ]));
+
+        // Raw SQL targetDuration update must be restricted to only the updated RUN IDs
+        expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+        const [sqlParts, , , joinedIds] = mockPrisma.$executeRaw.mock.calls[0];
+        expect(sqlParts.join(' ')).toContain('"id" IN (');
+        expect(joinedIds.values).toEqual(['run-engine', 'run-null', 'run-legacy-no-source']);
     });
 
-    it('limits recalculated durations to running workouts', async () => {
+    it('skips raw SQL targetDuration update when all future RUN workouts are custom', async () => {
+        const steps = [{ kind: 'steady', duration: { type: 'time', seconds: 1800 } }];
+        mockPrisma.workout.findMany
+            .mockResolvedValueOnce([
+                { id: 'custom-mcp', targetHrZone: 2, structuredSteps: { version: 2, source: 'mcp', steps } },
+                { id: 'custom-template', targetHrZone: null, structuredSteps: { version: 2, source: 'template', steps } },
+            ])
+            .mockResolvedValue([]);
+
+        const result = await recalculateWorkoutPaces(GOAL_ID, 50, undefined, prisma);
+
+        expect(result).toEqual({ updatedCount: 0, skippedCount: 2, warnings: [] });
+        expect(mockPrisma.workout.updateMany).not.toHaveBeenCalled();
+        expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('limits recalculated durations to updated running workouts', async () => {
+        mockPrisma.workout.findMany.mockResolvedValueOnce([{ id: 'run-1', targetHrZone: null, structuredSteps: null }]);
+
         await recalculateWorkoutPaces(GOAL_ID, 45, undefined, prisma);
 
         expect(mockPrisma.$executeRaw).toHaveBeenCalled();
@@ -109,6 +151,7 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         expect(rawSql).toContain(`"sport" = 'RUN'`);
         expect(rawSql).not.toContain('SWIM');
         expect(rawSql).toContain('("targetDistance" / 1000.0) * "targetPace"');
+        expect(callArgs[3].values).toEqual(['run-1']);
     });
 
     it('scopes every write to incomplete workouts at or after the cutoff on the transaction client', async () => {
@@ -137,7 +180,8 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         for (const [query] of tx.workout.updateMany.mock.calls) {
             expect(query.where).toMatchObject(pending);
         }
-        expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual([GOAL_ID, cutoff]);
+        expect(tx.$executeRaw.mock.calls[0].slice(1, 3)).toEqual([GOAL_ID, cutoff]);
+        expect(tx.$executeRaw.mock.calls[0][3].values).toEqual(['future-run']);
         expect(tx.$executeRaw.mock.calls[0][0].join(' ')).toContain('"scheduledDate" >=');
         expect(tx.goal.update).toHaveBeenCalledWith({ where: { id: GOAL_ID }, data: { currentVdot: 45 } });
         expect(mockPrisma.workout.findMany).not.toHaveBeenCalled();

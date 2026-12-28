@@ -1449,6 +1449,16 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(res.status).toBe(200);
             const data = await res.json();
             expect(data.result.structuredContent.success).toBe(true);
+            expect(data.result.structuredContent).toMatchObject({
+                vdot: 52.5,
+                effectiveVdot: 52.5,
+                vdotSource: 'MANUAL',
+                manualVdot: 52.5,
+                autoEstimateVdot: false,
+                updatedRunWorkoutsCount: 4,
+                skippedRunWorkoutsCount: 0,
+            });
+            expect(data.result.structuredContent.paces.threshold.secondsPerKm).toBeGreaterThan(0);
             expect(recalculateWorkoutPaces).toHaveBeenCalledWith(
                 'goal-active', 52.5, expect.objectContaining({ thresholdHeartRate: 168 }), mockDb, expect.any(Date),
             );
@@ -1510,6 +1520,73 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             await call('recalibrate_thresholds', { vdot: 52.5, autoEstimateVdot: true, vdotCorrectionFactor: 1 });
             expect(profile.vdotCorrectionFactor).toBe(1);
             await verify(46.5, 'GOAL_FALLBACK', null);
+        });
+
+        it('recalibrate_thresholds supports vdot: null clear, recalculatePaces: false, and returns resolved VDOT/paces without an active goal', async () => {
+            const profile: Record<string, any> = {
+                id: 'user-paid-1',
+                manualVdot: 52.5,
+                autoEstimateVdot: false,
+                vdotCorrectionFactor: 1.0,
+            };
+            mockDb.user.update.mockImplementation(async ({ data }: any) => Object.assign(profile, data));
+            mockDb.user.findUnique.mockResolvedValue(profile);
+            mockDb.goal.findFirst.mockResolvedValue({ id: 'goal-active', currentVdot: 47.0 });
+            mockDb.goal.findUnique.mockResolvedValue({ id: 'goal-active', userId: 'user-paid-1', workouts: [] });
+            mockDb.activity.findMany.mockResolvedValue([]);
+
+            async function call(name: string, args = {}) {
+                const response = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                    jsonrpc: '2.0', id: 37, method: 'tools/call', params: { name, arguments: args },
+                }, { Authorization: 'Bearer rf_mcp_pro' }));
+                return response.json();
+            }
+
+            // 1. recalculatePaces: false skips snapshot and recalculateWorkoutPaces, still returning canonical VDOT & paces
+            const noRecalcBody = await call('recalibrate_thresholds', { vdot: 54.0, recalculatePaces: false });
+            expect(noRecalcBody.error).toBeUndefined();
+            const noRecalc = noRecalcBody.result.structuredContent;
+            const athleteAfterManual = (await call('get_athlete_profile')).result.structuredContent.running;
+            expect(noRecalc).toMatchObject({
+                success: true,
+                vdot: 54.0,
+                effectiveVdot: 54.0,
+                vdotSource: 'MANUAL',
+                manualVdot: 54.0,
+                autoEstimateVdot: false,
+                vdotCorrectionFactor: 1.0,
+                autoEstimatedVdot: null,
+                rawBestEffortVdot: 0,
+                updatedRunWorkoutsCount: 0,
+                skippedRunWorkoutsCount: 0,
+                safetyAdvisory: [],
+            });
+            expect(noRecalc.paces).toEqual(athleteAfterManual.paces);
+            expect(recalculateWorkoutPaces).not.toHaveBeenCalled();
+            expect(mockDb.planSnapshot.create).not.toHaveBeenCalled();
+
+            // 2. vdot: null clears manualVdot and defaults autoEstimateVdot: true even when there is no active goal
+            mockDb.goal.findFirst.mockResolvedValue(null);
+            const clearedBody = await call('recalibrate_thresholds', { vdot: null });
+            expect(clearedBody.error).toBeUndefined();
+            const cleared = clearedBody.result.structuredContent;
+            const athleteAfterClear = (await call('get_athlete_profile')).result.structuredContent.running;
+            expect(cleared).toMatchObject({
+                success: true,
+                vdot: 45,
+                effectiveVdot: 45,
+                vdotSource: 'GOAL_FALLBACK',
+                manualVdot: null,
+                autoEstimateVdot: true,
+                updatedRunWorkoutsCount: 0,
+                skippedRunWorkoutsCount: 0,
+            });
+            expect(cleared.paces).toEqual(athleteAfterClear.paces);
+
+            // 3. vdot: null with explicit autoEstimateVdot: false is rejected
+            const invalidBody = await call('recalibrate_thresholds', { vdot: null, autoEstimateVdot: false });
+            expect(invalidBody.result.isError).toBe(true);
+            expect(invalidBody.result.content[0].text).toContain('Provide a VDOT');
         });
 
         it('save_weekly_coaching_summary writes snapshot isolated with coaching_summary operation', async () => {

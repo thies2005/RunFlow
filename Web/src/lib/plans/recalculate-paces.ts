@@ -2,7 +2,7 @@ import { resolvePaceLetter, structuredWorkoutV2Schema, type StepNode } from './s
 import { calculateTrainingPaces, TrainingPaces } from '../metrics/vdot';
 import { getZoneTarget, resolveHrZones, type HrZoneInput } from '../metrics/hr-zones';
 import { lockGoalForWorkoutWrite, WorkoutRevisionRequiredError } from './revisioned-move';
-import type { Prisma, WorkoutType } from '@/generated/prisma/client';
+import { Prisma, type WorkoutType } from '@/generated/prisma/client';
 
 function getPaceForType(paces: TrainingPaces, type: string): number | null {
     switch (type) {
@@ -74,6 +74,11 @@ function getPaceTargetRange(type: string, paces: TrainingPaces, targetPace: numb
     }
 }
 
+function isCustomStructuredRun(raw: Prisma.JsonValue | null | undefined): boolean {
+    const parsed = structuredWorkoutV2Schema.safeParse(raw);
+    return parsed.success && parsed.data.source !== 'engine';
+}
+
 // Intervals and the workout player prefer structured steps over scalar targets.
 // Retain the prescribed distances, rests, repeat counts and custom workouts.
 function recalibrateRunSteps(raw: Prisma.JsonValue, paces: TrainingPaces, pace: number) {
@@ -131,9 +136,11 @@ export async function recalculateWorkoutPaces(
     const hrZones = hrInput ? resolveHrZones(hrInput).zones : null;
 
     let updatedCount = 0;
+    let skippedCount = 0;
     const warnings: string[] = [];
 
-    const updatedIds = new Set<string>();
+    const updatedRunIds = new Set<string>();
+    const handledIds = new Set<string>();
     const pending = { goalId, isCompleted: false, scheduledDate: { gte: asOf } };
 
     const types: WorkoutType[] = ['EASY', 'LONG_RUN', 'RECOVERY', 'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK'];
@@ -148,6 +155,11 @@ export async function recalculateWorkoutPaces(
             select: { id: true, targetHrZone: true, structuredSteps: true },
         });
         for (const workout of workouts) {
+            if (isCustomStructuredRun(workout.structuredSteps)) {
+                handledIds.add(workout.id);
+                skippedCount += 1;
+                continue;
+            }
             const hrTarget = getZoneTarget(workout.targetHrZone, hrZones);
             const paceLabel = getPaceTargetLabel(type);
             const paceRange = getPaceTargetRange(type, paces, newPace);
@@ -168,14 +180,17 @@ export async function recalculateWorkoutPaces(
                     }),
                 },
             });
-            updatedIds.add(workout.id);
+            handledIds.add(workout.id);
+            if (result.count > 0) {
+                updatedRunIds.add(workout.id);
+            }
             updatedCount += result.count;
         }
     }
 
     if (hrZones) {
         const remaining = await db.workout.findMany({
-            where: { ...pending, targetHrZone: { not: null }, id: { notIn: Array.from(updatedIds) } },
+            where: { ...pending, targetHrZone: { not: null }, id: { notIn: Array.from(handledIds) } },
             select: { id: true, targetHrZone: true },
         });
         for (const workout of remaining) {
@@ -193,17 +208,20 @@ export async function recalculateWorkoutPaces(
         }
     }
 
-    await db.$executeRaw`
-        UPDATE "Workout"
-        SET "targetDuration" = ROUND(("targetDistance" / 1000.0) * "targetPace")::int
-        WHERE "goalId" = ${goalId}
-          AND "isCompleted" = false
-          AND "scheduledDate" >= ${asOf}
-          AND "sport" = 'RUN'
-          AND "workoutType" IN ('EASY', 'LONG_RUN', 'RECOVERY', 'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK')
-          AND "targetDistance" > 0
-          AND "targetPace" > 0
-    `;
+    if (updatedRunIds.size > 0) {
+        await db.$executeRaw`
+            UPDATE "Workout"
+            SET "targetDuration" = ROUND(("targetDistance" / 1000.0) * "targetPace")::int
+            WHERE "goalId" = ${goalId}
+              AND "isCompleted" = false
+              AND "scheduledDate" >= ${asOf}
+              AND "sport" = 'RUN'
+              AND "workoutType" IN ('EASY', 'LONG_RUN', 'RECOVERY', 'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK')
+              AND "id" IN (${Prisma.join(Array.from(updatedRunIds))})
+              AND "targetDistance" > 0
+              AND "targetPace" > 0
+        `;
+    }
 
-    return { updatedCount, skippedCount: 0, warnings };
+    return { updatedCount, skippedCount, warnings };
 }

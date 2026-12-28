@@ -139,7 +139,7 @@ Every plan mutation runs inside a database transaction, calls `createSnapshot(go
 | `swap_workouts` | Atomically swaps scheduled dates and orders between two planned workouts. | `readOnlyHint: false` |
 | `delete_workout` | Deletes a single planned workout after taking an auto-snapshot. | `destructiveHint: true` |
 | `mark_workout_status` | Marks a single workout completed/uncompleted, links an activity, and returns `adaptationResult`. | `readOnlyHint: false` |
-| `recalibrate_thresholds` | Updates VDOT, FTP, Swim CSS, or HR zones and recalculates future paces while preserving explicit/locked `plannedTss` (`preserveCustomWorkoutTss: true`). | `readOnlyHint: false` |
+| `recalibrate_thresholds` | Updates VDOT (`20–85` or `null` to clear), FTP, Swim CSS, or HR zones, optionally recalculates future engine/legacy run paces (`recalculatePaces`, default `true`; skips custom structured runs) while preserving explicit/locked cycling `plannedTss` (`preserveCustomWorkoutTss: true`), and returns resolved VDOT & formatted paces. | `readOnlyHint: false` |
 | `save_weekly_coaching_summary` | Creates, updates, or deletes a weekly coaching summary snapshot (`up to 1,000 chars`). | `readOnlyHint: false` |
 | `log_daily_health` | Upserts `DailyHealthLog` (`weightKg`, `steps`, `waterIntakeMl`, `activeCalories`) and `DailyReadinessRecord.subjectiveJson` (`soreness`, `fatigue`, `sleepQuality`, `stress`, `mood`). | `readOnlyHint: false` |
 | `preview_plan_change` | Previews proposed plan mutations (workout edits, reschedules, additions, or deletions) with projected load and safety advisories before applying. | `readOnlyHint: true` |
@@ -148,7 +148,9 @@ Every plan mutation runs inside a database transaction, calls `createSnapshot(go
 
 ### Running training zones
 
-Call `recalibrate_thresholds` with `{"vdot":48.5}` to save a manual VDOT (20–85), even without a plan. With an active plan, the call updates its VDOT and recalculates future unfinished runs. To resume automatic estimation and reset the multiplier, send `{"autoEstimateVdot":true,"vdotCorrectionFactor":1}`. The last manual value remains available. When both fields are supplied, explicit Auto mode takes precedence.
+Call `recalibrate_thresholds` with `{"vdot":48.5}` to save a manual VDOT (20–85), even without a plan. With an active plan, the call updates its VDOT and recalculates future unfinished engine/legacy runs (custom structured runs with `source !== 'engine'` are skipped), unless `"recalculatePaces": false` is passed to update only user thresholds without mutating workouts or creating a snapshot. To resume automatic estimation while keeping the last manual value available, send `{"autoEstimateVdot":true,"vdotCorrectionFactor":1}`. To clear the saved manual override completely and return to automatic estimation, send `{"vdot":null}`. When both fields are supplied, explicit Auto mode takes precedence.
+
+`recalibrate_thresholds` always returns the resolved VDOT state (`vdot`, `effectiveVdot`, `vdotSource`, `manualVdot`, `autoEstimateVdot`, `vdotCorrectionFactor`, `autoEstimatedVdot`, `rawBestEffortVdot`), formatted `paces` (matching `get_athlete_profile.running.paces`), and workout counts (`updatedRunWorkoutsCount`, `skippedRunWorkoutsCount`, `updatedBikeWorkoutsCount`, `preservedTssCount`).
 
 Read `get_athlete_profile.running` or `get_running_analytics.vdot`. Both report the active value in `vdot` and `effectiveVdot`, plus `manualVdot`, `autoEstimateVdot`, `vdotCorrectionFactor`, `autoEstimatedVdot` and `vdotSource`.
 

@@ -65,8 +65,12 @@ Base: `/api/mobile/v1` (JWT unless noted)
 | `readiness` | `GET /readiness/daily` (+ `/{date}`), `/readiness/weekly` (+ `/{weekStart}`), `/readiness/history`, `/readiness/baseline` | The Android app scores readiness **on-device** and syncs the resulting records up |
 | `ai` | `POST /ai/activity-feedback` | On-demand AI overview for a run (same generation as the web's AI Coach Feedback card); queued fallback when the LLM run exceeds the 30 s client read timeout. AI chat streams from the web route `/api/ai/chat` (SSE) |
 | `settings` | `GET/PUT /settings/api-key` | Server API key for MCP/external use |
-| `user` | `GET/PUT /user/profile`, `/user/consent` (+ `/check`) | Profile & consent management |
+| `user` | `GET/PUT/PATCH /user/profile`, `/user/consent` (+ `/check`) | Profile & consent management |
 | `device` | `POST /device/token` | Push notification device registration |
+
+`/user/profile` accepts and returns `manualVdot` (20–85 or null), `autoEstimateVdot` (default true), and `vdotCorrectionFactor`. Omit a field to retain its value. Send `{"manualVdot":null,"autoEstimateVdot":true}` to clear the saved override. Profile edits leave scheduled workouts unchanged.
+
+`/analytics/stats` exposes the resolved training score as `vdot`, `effectiveVdot` and the backwards-compatible `bestEffortVdot`. Only `autoEstimatedVdot` represents the corrected 90-day estimate. It is null when no run qualifies. Use `vdotSource` to distinguish a manual value, measured estimate or goal fallback. Never apply the correction to these returned scores.
 
 `POST /api/mobile/v1/sync` accepts `{"automatic":true}` for background catch-up.
 User-initiated imports omit it or send `false`. A conflict means an import

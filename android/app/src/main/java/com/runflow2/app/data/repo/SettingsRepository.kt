@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.runflow2.app.domain.analytics.ServerMetricSnapshot
+import com.runflow2.app.data.net.Api
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -191,9 +193,7 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
         val MATCH_TO_MY_WHOOSH = booleanPreferencesKey(workspacePreference("match_to_my_whoosh"))
         val EFFECTIVE_VO2MAX_CORRECTION = doublePreferencesKey(workspacePreference("effective_vo2max_correction"))
         // ---- server two-metric snapshot (VDOT + aerobic VO2max) ----
-        val SERVER_METRICS_VDOT = doublePreferencesKey(workspacePreference("server_metrics_best_effort_vdot"))
-        val SERVER_METRICS_AEROBIC_VO2MAX = doublePreferencesKey(workspacePreference("server_metrics_aerobic_vo2max"))
-        val SERVER_METRICS_COMPUTED_AT = longPreferencesKey(workspacePreference("server_metrics_computed_at"))
+        val SERVER_METRICS = stringPreferencesKey(workspacePreference("server_metrics_v2"))
         // ---- load & UI preference sync ----
         val PRIMARY_LOAD_METRIC = stringPreferencesKey(workspacePreference("primary_load_metric"))
         val EFFORT_CARD_MODE = stringPreferencesKey(workspacePreference("effort_card_mode"))
@@ -568,37 +568,18 @@ class SettingsRepository(private val context: Context, internal val workspaceSto
 
     // ---- server two-metric snapshot (VDOT + aerobic VO2max) ----
 
-    /**
-     * The server's last two-metric computation, or null when it was never
-     * fetched. Freshness is decided by [com.runflow2.app.domain.analytics.ServerMetrics]
-     * at read time, not here.
-     */
-    suspend fun serverMetricsSnapshotOnce(): ServerMetricSnapshot? {
-        val p = context.dataStore.data.first()
-        val vdot = p[Keys.SERVER_METRICS_VDOT] ?: return null
-        val computedAt = p[Keys.SERVER_METRICS_COMPUTED_AT] ?: return null
-        return ServerMetricSnapshot(
-            bestEffortVdot = vdot,
-            aerobicVo2max = p[Keys.SERVER_METRICS_AEROBIC_VO2MAX],
-            computedAtMs = computedAt,
-        )
-    }
+    val serverMetrics: Flow<ServerMetricSnapshot?> = context.dataStore.data.map { preferences ->
+        preferences[Keys.SERVER_METRICS]?.let {
+            runCatching { Api.json.decodeFromString(ServerMetricSnapshot.serializer(), it) }.getOrNull()
+        }
+    }.distinctUntilChanged()
 
-    /** Replaces the cached snapshot; a null aerobic value clears the previous one. */
-    suspend fun clearServerMetrics() = context.dataStore.edit {
-        it.remove(Keys.SERVER_METRICS_VDOT)
-        it.remove(Keys.SERVER_METRICS_AEROBIC_VO2MAX)
-        it.remove(Keys.SERVER_METRICS_COMPUTED_AT)
-    }
+    suspend fun serverMetricsSnapshotOnce(): ServerMetricSnapshot? = serverMetrics.first()
+
+    suspend fun clearServerMetrics() = context.dataStore.edit { it.remove(Keys.SERVER_METRICS) }
 
     suspend fun setServerMetrics(snapshot: ServerMetricSnapshot) = context.dataStore.edit {
-        it[Keys.SERVER_METRICS_VDOT] = snapshot.bestEffortVdot
-        it[Keys.SERVER_METRICS_COMPUTED_AT] = snapshot.computedAtMs
-        if (snapshot.aerobicVo2max != null) {
-            it[Keys.SERVER_METRICS_AEROBIC_VO2MAX] = snapshot.aerobicVo2max
-        } else {
-            it.remove(Keys.SERVER_METRICS_AEROBIC_VO2MAX)
-        }
+        it[Keys.SERVER_METRICS] = Api.json.encodeToString(ServerMetricSnapshot.serializer(), snapshot)
     }
 
     // ---- cycling FTP settings ----

@@ -18,7 +18,6 @@ export interface ShapeCalibrationModalProps {
     currentFactor: number;
     effectiveVO2max: number;
     rawVO2max?: number;
-    vdotCorrectionFactor?: number;
     effectiveVo2maxCorrectionFactor?: number;
     shapePercent: number;
     activities?: Activity[];
@@ -46,7 +45,6 @@ export default function ShapeCalibrationModal({
     currentFactor,
     effectiveVO2max,
     rawVO2max,
-    vdotCorrectionFactor = 1.0,
     effectiveVo2maxCorrectionFactor = 1.0,
     shapePercent,
     activities = []
@@ -173,6 +171,8 @@ export default function ShapeCalibrationModal({
     // VDOT Correction Mutation (new)
     const vdotMutation = useMutation({
         mutationFn: async (data: {
+            manualVdot?: number;
+            autoEstimateVdot?: boolean;
             raceActivityId?: string;
             raceType?: RaceType;
             raceTime?: number;
@@ -184,7 +184,7 @@ export default function ShapeCalibrationModal({
             manualEffectiveVo2maxFactor?: number;
             resetToDefault?: boolean;
         }) => {
-            const res = await fetch('/api/settings/vdot-correction', {
+            const res = await fetch(data.manualVdot ? '/api/settings/training-vdot' : '/api/settings/vdot-correction', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data),
@@ -196,6 +196,9 @@ export default function ShapeCalibrationModal({
             return res.json();
         },
         onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['training-vdot'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard-data'] });
+            queryClient.invalidateQueries({ queryKey: ['user-settings'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-history'] });
             queryClient.invalidateQueries({ queryKey: ['analytics-stats'] });
             queryClient.invalidateQueries({ queryKey: ['all-activities'] });
@@ -216,35 +219,11 @@ export default function ShapeCalibrationModal({
 
         if (totalSeconds <= 0) return null;
 
-        let impliedVdot = 0;
-        let baseVdot = 0;
-        if (rawVO2max && rawVO2max > 0) {
-            baseVdot = rawVO2max;
-        } else if (effectiveVO2max > 0) {
-            // Fallback if raw not available (approximate)
-            baseVdot = effectiveVO2max / vdotCorrectionFactor;
-        }
-
-        if (isCustomDistance && customDistanceMeters) {
-            const meters = parseFloat(customDistanceMeters);
-            if (meters > 0) {
-                impliedVdot = calculateVdot({ distance: meters, timeSeconds: totalSeconds });
-            }
-        } else {
-            impliedVdot = calculateVdot({ distance: vdotRaceType, timeSeconds: totalSeconds });
-        }
-
-        let newFactor = 0;
-        if (baseVdot > 0) {
-            newFactor = impliedVdot / baseVdot;
-        }
-
-        return { impliedVdot, baseVdot, newFactor };
+        const distance = isCustomDistance ? Number(customDistanceMeters) : vdotRaceType;
+        return calculateVdot({ distance, timeSeconds: totalSeconds });
     })();
 
-    const vdotCorrectionValid = vdotCalcData &&
-        vdotCalcData.newFactor >= 0.5 &&
-        vdotCalcData.newFactor <= 1.5;
+    const vdotCorrectionValid = vdotCalcData !== null && vdotCalcData >= 20 && vdotCalcData <= 85;
 
     // Effective VO2max Calibration Calculations (two-stage stage 1: impliedVdot / rawVO2max)
     const evo2CalcData = (() => {
@@ -314,30 +293,6 @@ export default function ShapeCalibrationModal({
     const shapeFactor = shapeCalcData?.factor || null;
     const isShapeInputValid = shapeFactor !== null && shapeFactor >= -2.0 && shapeFactor <= 2.0;
 
-    const handleVdotSubmit = () => {
-        const h = parseInt(vdotHours) || 0;
-        const m = parseInt(vdotMinutes) || 0;
-        const s = parseInt(vdotSeconds) || 0;
-        const totalSeconds = h * 3600 + m * 60 + s;
-
-        if (totalSeconds <= 0) return;
-
-        if (isCustomDistance) {
-            const meters = parseFloat(customDistanceMeters);
-            if (meters > 0) {
-                vdotMutation.mutate({
-                    distanceMeters: meters,
-                    raceTimeSeconds: totalSeconds
-                });
-            }
-        } else {
-            vdotMutation.mutate({
-                raceType: vdotRaceType,
-                raceTimeSeconds: totalSeconds
-            });
-        }
-    };
-
     const handleEvo2RaceSubmit = () => {
         const h = parseInt(evo2Hours) || 0;
         const m = parseInt(evo2Minutes) || 0;
@@ -367,7 +322,7 @@ export default function ShapeCalibrationModal({
 
     const handleApply = () => {
         if (mode === 'VDOT' && vdotCalcData && vdotCorrectionValid) {
-            handleVdotSubmit();
+            vdotMutation.mutate({ manualVdot: vdotCalcData, autoEstimateVdot: false });
         } else if (mode === 'EVO2MAX' && evo2ApplyValid) {
             if (evo2CalcData) {
                 handleEvo2RaceSubmit();
@@ -433,8 +388,7 @@ export default function ShapeCalibrationModal({
                     <div className="space-y-4">
                         <div className="bg-accent-blue/10 p-3 rounded-md border border-accent-blue/20">
                             <p className="text-sm text-accent-blue">
-                                Calibrate your global Effective VO2max to match your actual race performance.
-                                This updates all your historical data.
+                                Set manual training VDOT from a race. This leaves your aerobic fitness trend and scheduled workouts unchanged.
                             </p>
                         </div>
 
@@ -526,33 +480,10 @@ export default function ShapeCalibrationModal({
                         </div>
 
                         {/* Results */}
-                        {vdotCalcData && (
-                            <div className="space-y-2">
-                                <div className="grid grid-cols-3 gap-2 text-sm">
-                                    <div className="p-2 bg-background-secondary rounded-md text-center">
-                                        <p className="text-foreground-muted text-xs">Race VDOT</p>
-                                        <p className="text-foreground font-mono text-lg tabular-nums">{vdotCalcData.impliedVdot.toFixed(1)}</p>
-                                    </div>
-                                    <div className="p-2 bg-background-secondary rounded-md text-center">
-                                        <p className="text-foreground-muted text-xs">Current VDOT</p>
-                                        <p className="text-foreground-muted font-mono text-lg tabular-nums">{vdotCalcData.baseVdot.toFixed(1)}</p>
-                                    </div>
-                                    <div className="p-2 bg-background-secondary rounded-md text-center">
-                                        <p className="text-foreground-muted text-xs">Correction</p>
-                                        <p className={`font-mono text-lg tabular-nums ${vdotCorrectionValid ? 'text-positive' : 'text-negative'}`}>
-                                            {vdotCalcData.newFactor.toFixed(3)}x
-                                        </p>
-                                    </div>
-                                </div>
-                                {!vdotCorrectionValid && (
-                                    <p className="text-xs text-negative">
-                                        Correction factor must be between 0.5x and 1.5x. Your race result differs too much from current data.
-                                    </p>
-                                )}
-                                <div className="text-xs text-foreground-muted text-center font-mono">
-                                    Current correction: {vdotCorrectionFactor.toFixed(3)}x
-                                </div>
-                            </div>
+                        {vdotCalcData !== null && (
+                            <p className={vdotCorrectionValid ? 'text-positive' : 'text-negative'}>
+                                {vdotCorrectionValid ? `Manual VDOT ${vdotCalcData.toFixed(1)}` : 'Enter a result with a VDOT between 20 and 85.'}
+                            </p>
                         )}
                     </div>
                 )}

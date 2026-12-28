@@ -296,7 +296,10 @@ export interface UserSettings {
     hrZone2Max: number;
     hrZone3Max: number;
     hrZone4Max: number;
+    manualVdot?: number | null;
+    autoEstimateVdot?: boolean;
     vdotCorrectionFactor: number;
+    effectiveVo2maxCorrectionFactor?: number;
 }
 
 // ============================================
@@ -306,12 +309,15 @@ export interface UserSettings {
 export interface AnalyticsStats {
     uiPreferences?: Record<string, unknown> | null;
     currentWeekMileage: number;
-    /** Performance VDOT (best effort) — drives planning, paces and projections */
+    /** Resolved training VDOT for planning and paces. */
     vdot: number;
     /** HR-based Aerobic Fitness (VO2max) — trend indicator only, never feeds paces */
     effectiveVO2max: number;
     rawVO2max: number;
+    manualVdot?: number | null;
+    autoEstimateVdot?: boolean;
     vdotCorrectionFactor: number;
+    effectiveVo2maxCorrectionFactor?: number;
     marathonShape: MarathonShape;
     currentVdot: number | null;
     ctl: number;

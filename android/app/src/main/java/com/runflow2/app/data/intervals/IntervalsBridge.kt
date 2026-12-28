@@ -305,7 +305,7 @@ class IntervalsBridge(
 
     private suspend fun resolveAnalyticsTrainingPaces(): TrainingPaces? = try {
         val vdot = repository.analytics(rangeDays = 90).effectiveVdot
-        if (vdot != null && vdot.isFinite() && vdot > 0.0) TrainingPaces(vdot) else null
+        if (vdot.isFinite() && vdot > 0.0) TrainingPaces(vdot) else null
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

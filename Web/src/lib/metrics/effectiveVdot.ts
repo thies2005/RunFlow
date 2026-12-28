@@ -4,8 +4,8 @@
  *
  * VDOT here is a PERFORMANCE number: computed purely from run distance and
  * moving time (Daniels-Gilbert, see vdot.ts calculateVdot). No heart-rate
- * input anywhere in this path. It is THE metric that drives plan creation,
- * starting/target VDOT progression, workout paces and race projections.
+ * input anywhere in this path. This supplies the automatic estimate
+ * used by resolveTrainingVdot.
  *
  * This mirrors the Android app exactly:
  * - android/.../core/math/VdotMath.kt (vdot formula)
@@ -14,8 +14,8 @@
  *   MAX (best effort), then multiply by the VDOT correction factor.
  *
  * Do NOT confuse this with the HR-based aerobic-fitness trend in runalyze.ts
- * (calculateWeightedEffectiveVO2max) — that metric is display-only and never
- * feeds paces or planning.
+ * (calculateWeightedEffectiveVO2max) which drives race predictions,
+ * independently of training paces.
  */
 
 import { calculateVdot } from './vdot';

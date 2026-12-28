@@ -425,8 +425,11 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
 
     // Performance
     if (settings.accessPerformance) {
+        const manualVdot = !user.autoEstimateVdot && user.manualVdot && user.manualVdot > 0
+            ? user.manualVdot
+            : undefined;
         context.performance = {
-            currentVdot: user.goals[0]?.currentVdot || undefined,
+            currentVdot: manualVdot ?? (user.goals[0]?.currentVdot || undefined),
             vdotCorrectionFactor: user.vdotCorrectionFactor,
             ftpWatts: user.ftpWatts || undefined,
             thresholdPace: user.thresholdPace || undefined,

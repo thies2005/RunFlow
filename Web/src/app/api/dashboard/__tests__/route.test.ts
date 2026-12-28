@@ -229,7 +229,7 @@ describe('GET /api/dashboard', () => {
         expect(data.stats.effectiveVO2max).toBe(44);
     });
 
-    it('falls back to the persisted VDOT only when no run qualifies', async () => {
+    it('falls back to the active goal when no run qualifies', async () => {
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({
             id: 'user-1',
             hrMax: 185,
@@ -244,7 +244,7 @@ describe('GET /api/dashboard', () => {
         const response = await GET(mockRequest);
         const data = await response.json();
 
-        expect(data.stats.vdot).toBe(55);
+        expect(data.stats).toMatchObject({ vdot: 45, vdotSource: 'GOAL_FALLBACK' });
     });
 
     it('should serialize BigInt for stravaId', async () => {

@@ -10,6 +10,7 @@ jest.mock('@/lib/db', () => ({
     prisma: {
         $transaction: jest.fn(),
         goal: {
+            findFirst: jest.fn().mockResolvedValue(null),
             updateMany: jest.fn(),
             create: jest.fn(),
             findUnique: jest.fn(),

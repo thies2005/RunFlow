@@ -73,13 +73,13 @@ class AnalyticsEngineTest {
     fun `ride does not feed weekly km volume or vdot`() {
         val dayInWeek = today // today is a Monday — the current week's only day
         val b = AnalyticsEngine.compute(
-            listOf(run(dayInWeek, km = 10.0), ride(dayInWeek)),
+            listOf(run(dayInWeek, km = 10.0, movingTimeSec = 0), ride(dayInWeek)),
             today,
             1.0,
         )
         assertEquals(10.0, b.currentWeekKm, 0.001) // ride's 30 km excluded
         assertEquals(1, b.weeklyVolume.last().runs)
-        assertNull(b.effectiveVdot) // no valid run vdot in the window
+        assertNull(b.rawVdot) // no valid run vdot in the window
     }
 
     @Test
@@ -160,8 +160,8 @@ class AnalyticsEngineTest {
             today,
             1.0,
         )
-        assertEquals(VdotMath.vdot(10000.0, t55.toDouble()), b.rawVdot!!, 0.001)
-        assertEquals(b.rawVdot!!, b.effectiveVdot!!, 0.001)
+        assertEquals(55.0, b.rawVdot!!, 0.001)
+        assertEquals(55.0, b.effectiveVdot, 0.001)
         assertTrue("round-tripped VDOT should be ~55, got ${b.rawVdot}", b.rawVdot!! in 54.0..56.0)
         assertNotNull(b.marathonShape)
     }
@@ -172,7 +172,7 @@ class AnalyticsEngineTest {
         // not win: the pace-based Daniels VDOT of that run is the only input.
         val easy = run(today.minusDays(5), km = 10.0, vdot = 70.0, movingTimeSec = 2700) // 45:00
         val b = AnalyticsEngine.compute(listOf(easy), today, 1.0)
-        assertEquals(VdotMath.vdot(10000.0, 2700.0), b.rawVdot!!, 0.001)
+        assertEquals(Math.round(VdotMath.vdot(10000.0, 2700.0) * 10) / 10.0, b.rawVdot!!, 0.001)
         assertTrue(b.rawVdot!! < 60.0)
     }
 
@@ -186,7 +186,8 @@ class AnalyticsEngineTest {
             today,
             1.0,
         )
-        assertNull(b.effectiveVdot)
+        assertNull(b.rawVdot)
+        assertEquals(45.0, b.effectiveVdot, 0.0)
         assertNull(b.marathonShape)
     }
 
@@ -206,6 +207,40 @@ class AnalyticsEngineTest {
         // = 55.4 km/wk vs vdot ~55 → mileage ~100.7, no long runs (<13 km), no
         // CT → shape = round(mileage × 2/3) = 67
         assertEquals(67.0, b.marathonShape!!, 0.0)
+    }
+
+    @Test
+    fun `manual VDOT overrides training only and does not scale or affect fitness trends`() {
+        val history = listOf(run(today.minusDays(2), km = 5.0, movingTimeSec = 1200, vdot = 66.0))
+        val auto = AnalyticsEngine.compute(history, today, 1.13, manualVdot = 77.0, currentVdot = 65.0)
+        val manual = AnalyticsEngine.compute(history, today, 1.13, manualVdot = 52.75, autoEstimateVdot = false)
+        val expected = 56.3
+        assertEquals(expected, auto.effectiveVdot, 0.0)
+        assertEquals(expected, manual.trainingVdot.autoEstimatedVdot!!, 0.0)
+        assertEquals(52.75, manual.effectiveVdot, 0.0)
+        assertEquals(auto.aerobicVo2max, manual.aerobicVo2max)
+        assertEquals(auto.marathonShape, manual.marathonShape)
+        assertEquals(auto.vdotTrend, manual.vdotTrend)
+        assertEquals(auto.rawVdot, manual.rawVdot)
+    }
+
+    @Test
+    fun `only recent runs over 20 qualify and goal or default bypass correction`() {
+        val ineligible = listOf(
+            run(today.plusDays(1), movingTimeSec = 1900),
+            run(today.minusDays(90), movingTimeSec = 1900),
+            run(today, km = 4.999, movingTimeSec = 950),
+            run(today, km = 5.0, movingTimeSec = 3600),
+            ride(today, movingTimeSec = 1000),
+        )
+        val goal = AnalyticsEngine.compute(ineligible, today, 1.15, autoEstimateVdot = false, currentVdot = 54.25)
+        assertNull(goal.rawVdot)
+        assertEquals(54.25, goal.effectiveVdot, 0.0)
+        assertEquals(45.0, AnalyticsEngine.compute(ineligible, today, 1.15, currentVdot = 0.0).effectiveVdot, 0.0)
+        val withRun = ineligible + run(today.minusDays(89), km = 5.0, movingTimeSec = 1200)
+        val effort = AnalyticsEngine.compute(withRun, today, 1.0, autoEstimateVdot = false, currentVdot = 54.25)
+        assertEquals(49.8, effort.rawVdot!!, 0.0)
+        assertEquals(49.8, effort.effectiveVdot, 0.01)
     }
 
     // ---- status ----

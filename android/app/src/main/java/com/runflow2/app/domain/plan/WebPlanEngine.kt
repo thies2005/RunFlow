@@ -1707,7 +1707,7 @@ object WebPlanEngine {
     fun configFromSpec(spec: PlanSpec): WebPlanConfig {
         val isTriathlon = spec.raceType.tri
         return WebPlanConfig(
-            vdot = spec.vdot ?: 40.0,
+            vdot = spec.vdot ?: 45.0,
             targetTime = spec.targetTimeSec?.toDouble(),
             raceType = if (spec.raceType == RaceType.NONE) null else spec.raceType.name,
             raceDate = spec.raceDate,

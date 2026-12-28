@@ -1,3 +1,4 @@
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
@@ -276,6 +277,7 @@ export async function POST(request: NextRequest) {
             });
         });
 
+        await invalidateUserDashboardCache(session.user.id);
         return NextResponse.json({
             success: true,
             vdotCorrectionFactor: updatedUser.vdotCorrectionFactor,
@@ -332,6 +334,7 @@ export async function DELETE() {
             });
         });
 
+        await invalidateUserDashboardCache(session.user.id);
         return NextResponse.json({
             success: true,
             vdotCorrectionFactor: 1.0,

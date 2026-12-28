@@ -74,7 +74,8 @@ object LocalCoachContextBuilder {
 
         // Never include profile.hrRest or profile.hrMax: automatic body refresh can derive them
         // from Health Connect daily entries / activities.
-        val estimatedVdot = targetGoal?.vdotAtCreation?.takeIf { it > 0.0 }
+        val estimatedVdot = profile?.takeIf { !it.autoEstimateVdot }?.manualVdot?.takeIf { it > 0.0 }
+            ?: targetGoal?.vdotAtCreation?.takeIf { it > 0.0 }
             ?: profile?.thresholdPaceSecPerKm?.takeIf { it > 0 }?.let {
                 vdotFromThresholdPaceSecPerKm(it.toDouble())
             }

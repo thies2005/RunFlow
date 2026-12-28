@@ -27,7 +27,8 @@ import { autoPairActivitiesToWorkouts } from '@/lib/plans/autoPair';
 import { findDuplicateActivity } from '@/lib/activities/dedupe';
 import { calculateAndSaveFitnessMetrics, type ModifiedActivity } from './fitness';
 import { logger } from '@/lib/logging/logger';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { resolveTrainingVdot } from '@/lib/metrics/trainingVdot';
+import { trainingProfileFields, trainingRuns } from '@/lib/services/training-vdot';
 import { calculatePowerCurve, estimateFtpFromPowerCurve } from '@/lib/metrics/power';
 import pLimit from 'p-limit';
 
@@ -108,11 +109,7 @@ export async function syncUserActivities(
                 hrZone6Max: true,
                 ftpWatts: true,
                 autoEstimateFtp: true,
-                goals: {
-                    where: { isActive: true, deletedAt: null },
-                    select: { currentVdot: true, isActive: true },
-                    take: 1
-                },
+                ...trainingProfileFields(),
             },
         }));
 
@@ -143,17 +140,12 @@ export async function syncUserActivities(
                         const updatedUser = await healthWrite(userId, assertLease, tx => tx.user.update({
                             where: { id: userId },
                             data: updateData,
-                            include: {
-                                goals: {
-                                    where: { isActive: true },
-                                    select: { currentVdot: true, isActive: true },
-                                    take: 1
-                                }
-                            }
                         }));
                         user = {
                             ...user,
                             ...updatedUser,
+                            activities: user?.activities ?? [],
+                            goals: user?.goals ?? [],
                             hrZone1Max: user?.hrZone1Max ?? updatedUser.hrZone1Max,
                             hrZone2Max: user?.hrZone2Max ?? updatedUser.hrZone2Max,
                             hrZone3Max: user?.hrZone3Max ?? updatedUser.hrZone3Max,
@@ -210,6 +202,7 @@ export async function syncUserActivities(
         const modifiedActivities: ModifiedActivity[] = [];
         let earliestRecoveredActivity: Date | undefined;
         let currentHrMax = user?.hrMax || null;
+        const training = resolveTrainingVdot(user?.activities ?? [], user, user?.goals?.[0]?.currentVdot, syncStartedAt);
 
         function beginHistory(bound: number) {
             historyPage = true;
@@ -352,7 +345,7 @@ export async function syncUserActivities(
                         },
                         currentHrMax,
                         streams,
-                        goals: user?.goals,
+                        trainingVdot: training.vdot,
                     };
 
                     const metrics = enrichActivityMetrics(metricsInput);
@@ -527,44 +520,20 @@ async function updateAutoRevolvingVo2max(userId: string, throwOnError: boolean, 
     try {
         const user = await prisma.user.findUnique({
             where: { id: userId },
-            select: { vdotCorrectionFactor: true }
+            select: { vdotCorrectionFactor: true, autoRevolvingVo2max: true }
         });
 
-        const sixMonthsAgo = new Date();
-        sixMonthsAgo.setDate(sixMonthsAgo.getDate() - 180);
-
-        const runActivities = await prisma.activity.findMany({
-            where: {
-                userId,
-                type: 'RUN',
-                startDate: { gte: sixMonthsAgo },
+        const runActivities = await trainingRuns(userId, prisma, new Date());
+        // Keep this legacy cache strictly automatic. It is never a fallback for training zones.
+        const { autoEstimatedVdot } = resolveTrainingVdot(runActivities, user);
+        if (autoEstimatedVdot === null && user?.autoRevolvingVo2max == null) return;
+        await healthWrite(userId, lease, tx => tx.user.update({
+            where: { id: userId },
+            data: {
+                autoRevolvingVo2max: autoEstimatedVdot,
+                autoRevolvingCalculatedAt: new Date(),
             },
-            select: {
-                startDate: true,
-                distance: true,
-                movingTime: true,
-                type: true,
-            },
-            orderBy: { startDate: 'desc' },
-        });
-
-        if (runActivities.length === 0) return;
-
-        // Persist the best-effort (performance) VDOT so the stored value is
-        // never the HR-based aerobic-fitness number. bestEffortVdot filters to
-        // runs >= 5 km within the last 90 days itself.
-        const correctionFactor = user?.vdotCorrectionFactor || 1.0;
-        const vdot = bestEffortVdot(runActivities, correctionFactor);
-
-        if (vdot > 0) {
-            await healthWrite(userId, lease, tx => tx.user.update({
-                where: { id: userId },
-                data: {
-                    autoRevolvingVo2max: vdot,
-                    autoRevolvingCalculatedAt: new Date(),
-                }
-            }));
-        }
+        }));
     } catch (err) {
         logger.error('Failed to update auto revolving VO2max', { userId, error: err instanceof Error ? err.message : String(err) });
         if (throwOnError) throw err;
@@ -619,11 +588,7 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: Syn
             hrZone6Max: true,
             ftpWatts: true,
             autoEstimateFtp: true,
-            goals: {
-                where: { isActive: true, deletedAt: null },
-                select: { currentVdot: true, isActive: true },
-                take: 1,
-            },
+            ...trainingProfileFields(),
         },
     });
 
@@ -658,7 +623,7 @@ export async function syncActivityById(job: WebhookActivityJob, assertLease: Syn
         },
         currentHrMax: user.hrMax,
         streams,
-        goals: user.goals,
+        trainingVdot: resolveTrainingVdot(user.activities ?? [], user, user.goals?.[0]?.currentVdot).vdot,
     };
 
     const metrics = enrichActivityMetrics(metricsInput);

@@ -1093,9 +1093,11 @@ class SyncManager(
                 if (!resp.isSuccessful && resp.code() != 404) throw HttpException(resp)
             }
             TYPE_PROFILE_UPDATE -> {
-                val req = json.decodeFromString(UpdateProfileRequest.serializer(), payloadJson)
+                val raw = json.parseToJsonElement(payloadJson).jsonObject
+                val req = json.decodeFromJsonElement(UpdateProfileRequest.serializer(), raw)
+                val clearManualVdot = raw["manualVdot"] is kotlinx.serialization.json.JsonNull
                 if (db.syncQueueDao().markAttemptStarted(queueId, System.currentTimeMillis()) == 0) return
-                client.api().updateProfile(req)
+                client.api().updateProfile(req.toPatchJson(clearManualVdot = clearManualVdot))
                 db.withTransaction {
                     val newer = db.syncQueueDao().pendingFor(TYPE_PROFILE_UPDATE, localId).any { it.id != queueId }
                     if (!newer) db.profileDao().get()?.let { db.profileDao().upsert(it.copy(dirty = false)) }

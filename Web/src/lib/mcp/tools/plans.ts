@@ -1,3 +1,7 @@
+import { resolveTrainingVdot, trainingVdotPatch, trainingVdotFields } from '@/lib/metrics/trainingVdot';
+import { trainingRuns, withVdotWrite } from '@/lib/services/training-vdot';
+import { HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { analyzeSeason } from '@/lib/plans/season';
 import { evaluatePlanSafety } from '@/lib/mcp/safety';
@@ -818,7 +822,9 @@ export const recalibrateThresholdsTool: McpTool = {
     inputSchema: {
         type: 'object',
         properties: {
-            vdot: { type: 'number', description: 'New VDOT score' },
+            vdot: { type: 'number', minimum: 20, maximum: 85, description: 'Manual training VDOT. Switches off automatic estimation unless autoEstimateVdot is true.' },
+            autoEstimateVdot: { type: 'boolean', description: 'Use the best qualifying 90-day run instead of manual VDOT.' },
+            vdotCorrectionFactor: { type: 'number', minimum: 0.5, maximum: 1.5, description: 'Multiplier for automatic estimates only. Set to 1 to reset.' },
             ftpWatts: { type: 'number', description: 'New Cycling FTP in Watts' },
             swimCssSecPer100m: { type: 'number', description: 'New Swim CSS in seconds per 100m' },
             thresholdHeartRate: { type: 'number', description: 'Lactate threshold heart rate in bpm' },
@@ -842,121 +848,119 @@ export const recalibrateThresholdsTool: McpTool = {
     },
     handler: async (params: any, context?: any) => {
         const userId = context?.userId;
-        if (await healthDataConsentWithdrawn(userId)) {
-            throw new McpUserError(HEALTH_DATA_WITHDRAWN_MESSAGE);
-        }
-
-        await prisma.user.update({
-            where: { id: userId },
-            data: {
-                ...(params.ftpWatts !== undefined && { ftpWatts: params.ftpWatts }),
-                ...(params.swimCssSecPer100m !== undefined && { swimCssSecPer100m: params.swimCssSecPer100m }),
-                ...(params.thresholdHeartRate !== undefined && { thresholdHeartRate: params.thresholdHeartRate }),
-                ...(params.hrMax !== undefined && { hrMax: params.hrMax }),
-                ...(params.hrRest !== undefined && { hrRest: params.hrRest }),
-                ...(params.hrZone1Max !== undefined && { hrZone1Max: params.hrZone1Max }),
-                ...(params.hrZone2Max !== undefined && { hrZone2Max: params.hrZone2Max }),
-                ...(params.hrZone3Max !== undefined && { hrZone3Max: params.hrZone3Max }),
-                ...(params.hrZone4Max !== undefined && { hrZone4Max: params.hrZone4Max }),
-                ...(params.hrZone5Max !== undefined && { hrZone5Max: params.hrZone5Max }),
-                ...(params.hrZone6Max !== undefined && { hrZone6Max: params.hrZone6Max }),
-            },
+        if (!userId) throw new McpUserError('Authentication required');
+        const parsed = trainingVdotPatch.safeParse({
+            ...(params.vdot !== undefined && { manualVdot: params.vdot, autoEstimateVdot: false }),
+            ...(params.autoEstimateVdot !== undefined && { autoEstimateVdot: params.autoEstimateVdot }),
+            ...(params.vdotCorrectionFactor !== undefined && { vdotCorrectionFactor: params.vdotCorrectionFactor }),
         });
-
-        const activeGoal = await prisma.goal.findFirst({
-            where: { userId, isActive: true, deletedAt: null },
-        });
-
-        let safetyAdvisory: any[] = [];
+        if (!parsed.success || params.vdot === null) throw new McpUserError('Invalid VDOT settings. Use VDOT 20–85 and a correction factor of 0.5–1.5.');
+        const editsVdot = Object.keys(parsed.data).length > 0;
+        const editsHr = Object.keys(params).some(key => key.startsWith('hr') || key === 'thresholdHeartRate');
         let updatedBikeWorkoutsCount = 0;
         let preservedTssCount = 0;
-
-        if (activeGoal) {
+        const goalId = await withVdotWrite(userId, async tx => {
+            const user = await tx.user.update({
+                where: { id: userId },
+                data: {
+                    ...parsed.data,
+                    ...(params.ftpWatts !== undefined && { ftpWatts: params.ftpWatts }),
+                    ...(params.swimCssSecPer100m !== undefined && { swimCssSecPer100m: params.swimCssSecPer100m }),
+                    ...(params.thresholdHeartRate !== undefined && { thresholdHeartRate: params.thresholdHeartRate }),
+                    ...(params.hrMax !== undefined && { hrMax: params.hrMax }),
+                    ...(params.hrRest !== undefined && { hrRest: params.hrRest }),
+                    ...(params.hrZone1Max !== undefined && { hrZone1Max: params.hrZone1Max }),
+                    ...(params.hrZone2Max !== undefined && { hrZone2Max: params.hrZone2Max }),
+                    ...(params.hrZone3Max !== undefined && { hrZone3Max: params.hrZone3Max }),
+                    ...(params.hrZone4Max !== undefined && { hrZone4Max: params.hrZone4Max }),
+                    ...(params.hrZone5Max !== undefined && { hrZone5Max: params.hrZone5Max }),
+                    ...(params.hrZone6Max !== undefined && { hrZone6Max: params.hrZone6Max }),
+                },
+                select: {
+                    ...trainingVdotFields, thresholdHeartRate: true, hrMax: true, hrRest: true,
+                    hrZone1Max: true, hrZone2Max: true, hrZone3Max: true,
+                    hrZone4Max: true, hrZone5Max: true, hrZone6Max: true,
+                },
+            });
+            if (editsVdot && !user.autoEstimateVdot && !user.manualVdot) {
+                throw new McpUserError('Provide a VDOT to enable manual training zones.');
+            }
+            const activeGoal = await tx.goal.findFirst({
+                where: { userId, isActive: true, deletedAt: null },
+                orderBy: { raceDate: 'asc' },
+            });
+            if (!activeGoal) return null;
             const asOf = new Date();
-            await prisma.$transaction(async tx => {
-                await createSnapshot(activeGoal.id, 'Recalibrate thresholds via MCP', 'ai_mcp_mutation', tx);
+            await createSnapshot(activeGoal.id, 'Recalibrate thresholds via MCP', 'ai_mcp_mutation', tx);
+            if (editsVdot || editsHr) {
+                const runs = await trainingRuns(userId, tx, asOf);
+                const { vdot } = resolveTrainingVdot(runs, user, activeGoal.currentVdot, asOf);
+                await recalculateWorkoutPaces(activeGoal.id, vdot, editsHr ? user : undefined, tx, asOf);
+            }
 
-                if (params.vdot !== undefined || params.thresholdHeartRate !== undefined || params.hrMax !== undefined) {
-                    const effectiveVdot = params.vdot || activeGoal.currentVdot || 45;
-                    await recalculateWorkoutPaces(activeGoal.id, effectiveVdot, {
-                        thresholdHeartRate: params.thresholdHeartRate,
-                        hrMax: params.hrMax,
-                        hrRest: params.hrRest,
-                        hrZone1Max: params.hrZone1Max,
-                        hrZone2Max: params.hrZone2Max,
-                        hrZone3Max: params.hrZone3Max,
-                        hrZone4Max: params.hrZone4Max,
-                        hrZone5Max: params.hrZone5Max,
-                        hrZone6Max: params.hrZone6Max,
-                    }, tx, asOf);
-                }
-
-                if (params.ftpWatts !== undefined) {
-                    const preserveCustom =
-                        params.preserveCustomWorkoutTss !== undefined ? Boolean(params.preserveCustomWorkoutTss) : true;
-                    const forceRecalc = Boolean(params.recalculateTssFromSteps);
-                    const oldFtp = activeGoal.ftpAtCreation || params.ftpWatts;
-
-                    await tx.goal.update({
-                        where: { id: activeGoal.id, userId, deletedAt: null },
-                        data: { ftpAtCreation: params.ftpWatts },
+            if (params.ftpWatts !== undefined) {
+                const preserveCustom =
+                    params.preserveCustomWorkoutTss !== undefined ? Boolean(params.preserveCustomWorkoutTss) : true;
+                const forceRecalc = Boolean(params.recalculateTssFromSteps);
+                const oldFtp = activeGoal.ftpAtCreation || params.ftpWatts;
+                await tx.goal.update({
+                    where: { id: activeGoal.id, userId, deletedAt: null },
+                    data: { ftpAtCreation: params.ftpWatts },
+                });
+                const eligible = {
+                    goalId: activeGoal.id,
+                    isCompleted: false,
+                    scheduledDate: { gte: asOf },
+                    sport: 'BIKE',
+                };
+                const bikeWorkouts = await tx.workout.findMany({ where: eligible });
+                for (const bw of bikeWorkouts) {
+                    const stepsObj = bw.structuredSteps as any;
+                    const stepSource = stepsObj?.source;
+                    const hasLockedTss =
+                        typeof stepsObj?.lockedPlannedTss === 'number' ||
+                        (bw.plannedTss === 0) ||
+                        (preserveCustom && bw.plannedTss != null && stepSource === 'engine');
+                    const shouldRecomputeTss =
+                        forceRecalc ||
+                        bw.plannedTss == null ||
+                        (!hasLockedTss && (stepSource === 'mcp' || stepSource === 'editor'));
+                    const newTss = shouldRecomputeTss
+                        ? calculateWorkoutPlannedTss({
+                              workoutType: bw.workoutType,
+                              sport: 'BIKE',
+                              targetDistance: bw.targetDistance || 0,
+                              targetDuration: bw.targetDuration || null,
+                              structuredSteps: bw.structuredSteps || null,
+                              ftpWatts: params.ftpWatts,
+                          })
+                        : bw.plannedTss;
+                    const scaledPowerWatts =
+                        bw.targetFtpPercent && bw.targetFtpPercent > 0
+                            ? Math.round((params.ftpWatts * bw.targetFtpPercent) / 100)
+                            : bw.targetPowerWatts && oldFtp > 0
+                            ? Math.round((bw.targetPowerWatts * params.ftpWatts) / oldFtp)
+                            : bw.targetPowerWatts;
+                    const { count } = await tx.workout.updateMany({
+                        where: { ...eligible, id: bw.id },
+                        data: {
+                            plannedTss: newTss,
+                            ...(scaledPowerWatts !== undefined && { targetPowerWatts: scaledPowerWatts }),
+                        },
                     });
-
-                    const eligible = {
-                        goalId: activeGoal.id,
-                        isCompleted: false,
-                        scheduledDate: { gte: asOf },
-                        sport: 'BIKE',
-                    };
-                    const bikeWorkouts = await tx.workout.findMany({ where: eligible });
-
-                    for (const bw of bikeWorkouts) {
-                        const stepsObj = bw.structuredSteps as any;
-                        const stepSource = stepsObj?.source;
-                        const hasLockedTss =
-                            typeof stepsObj?.lockedPlannedTss === 'number' ||
-                            (bw.plannedTss === 0) ||
-                            (preserveCustom && bw.plannedTss != null && stepSource === 'engine');
-
-                        const shouldRecomputeTss =
-                            forceRecalc ||
-                            bw.plannedTss == null ||
-                            (!hasLockedTss && (stepSource === 'mcp' || stepSource === 'editor'));
-
-                        const newTss = shouldRecomputeTss
-                            ? calculateWorkoutPlannedTss({
-                                  workoutType: bw.workoutType,
-                                  sport: 'BIKE',
-                                  targetDistance: bw.targetDistance || 0,
-                                  targetDuration: bw.targetDuration || null,
-                                  structuredSteps: bw.structuredSteps || null,
-                                  ftpWatts: params.ftpWatts,
-                              })
-                            : bw.plannedTss;
-
-                        const scaledPowerWatts =
-                            bw.targetFtpPercent && bw.targetFtpPercent > 0
-                                ? Math.round((params.ftpWatts * bw.targetFtpPercent) / 100)
-                                : bw.targetPowerWatts && oldFtp > 0
-                                ? Math.round((bw.targetPowerWatts * params.ftpWatts) / oldFtp)
-                                : bw.targetPowerWatts;
-
-                        const { count } = await tx.workout.updateMany({
-                            where: { ...eligible, id: bw.id },
-                            data: {
-                                plannedTss: newTss,
-                                ...(scaledPowerWatts !== undefined && { targetPowerWatts: scaledPowerWatts }),
-                            },
-                        });
-                        updatedBikeWorkoutsCount += count;
-                        if (!shouldRecomputeTss) preservedTssCount += count;
-                    }
+                    updatedBikeWorkoutsCount += count;
+                    if (!shouldRecomputeTss) preservedTssCount += count;
                 }
-            }, { timeout: 30_000 });
+            }
+            return activeGoal.id;
+        }).catch(error => {
+            if (error instanceof HealthDataWithdrawnError) throw new McpUserError(error.message);
+            throw error;
+        });
 
-            await updateFitnessCache(userId, [{ startDate: new Date() }]).catch(() => {});
-            safetyAdvisory = await evaluatePlanSafety(activeGoal.id);
-        }
+        await invalidateUserDashboardCache(userId);
+        await updateFitnessCache(userId, [{ startDate: new Date() }]).catch(() => {});
+        const safetyAdvisory = goalId ? await evaluatePlanSafety(goalId) : [];
 
         return {
             success: true,

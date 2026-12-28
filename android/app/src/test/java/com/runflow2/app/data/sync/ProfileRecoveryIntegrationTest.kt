@@ -45,7 +45,7 @@ class ProfileRecoveryIntegrationTest {
         birthYear = 1984, weightKg = 71.2, heightCm = 164.0, hrMax = 181, hrRest = 49,
         hrZone1Max = 101, hrZone2Max = 121, hrZone3Max = 141, hrZone4Max = 151,
         hrZone5Max = 161, hrZone6Max = 171, hrZonesAuto = false, thresholdHr = 160,
-        thresholdPaceSecPerKm = 310, vdotCorrection = 1.1,
+        thresholdPaceSecPerKm = 310, vdotCorrection = 1.1, manualVdot = 42.6, autoEstimateVdot = false,
         effectiveVo2maxCorrection = 1.2, dirty = true)
 
     @Before fun setUp() = runBlocking {
@@ -136,6 +136,8 @@ class ProfileRecoveryIntegrationTest {
         val current = db.profileDao().get()!!
         assertEquals("Web", current.name); assertEquals(62.5, current.weightKg, 0.001)
         assertEquals(175, current.hrMax); assertFalse(current.dirty)
+        assertEquals(original.manualVdot, current.manualVdot)
+        assertFalse(current.autoEstimateVdot)
         assertEquals(original.hrZone2Max, current.hrZone2Max) // server does not supply zones
         assertTrue(db.syncQueueDao().allForType(SyncManager.TYPE_PROFILE_UPDATE).isEmpty())
         assertEquals(entries.drop(2), db.syncQueueDao().allForType(SyncManager.TYPE_ACTIVITY_CREATE))
@@ -151,6 +153,7 @@ class ProfileRecoveryIntegrationTest {
             "hrZone5Max" to original.hrZone5Max, "hrZone6Max" to original.hrZone6Max,
             "hrZonesAuto" to original.hrZonesAuto, "thresholdHr" to original.thresholdHr,
             "thresholdPaceSecPerKm" to original.thresholdPaceSecPerKm, "vdotCorrection" to original.vdotCorrection,
+            "manualVdot" to original.manualVdot!!, "autoEstimateVdot" to original.autoEstimateVdot,
             "effectiveVo2maxCorrection" to original.effectiveVo2maxCorrection, "dirty" to original.dirty)
         assertEquals(expected.size, saved.length())
         expected.forEach { (key, value) ->
@@ -250,7 +253,7 @@ class ProfileRecoveryIntegrationTest {
         assertEquals(290, profile.thresholdPaceSecPerKm)
         assertEquals("Web plan", db.goalDao().byId("web-goal")?.name)
         assertFalse(profile.dirty)
-        assertFalse(requests.any { it.method == "PUT" && it.path == "/api/mobile/v1/user/profile" })
+        assertFalse(requests.any { it.method in setOf("PUT", "PATCH") && it.path == "/api/mobile/v1/user/profile" })
         assertTrue(db.syncQueueDao().allForType(SyncManager.TYPE_PROFILE_UPDATE).isEmpty())
     }
 

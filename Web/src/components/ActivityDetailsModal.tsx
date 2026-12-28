@@ -72,10 +72,10 @@ interface ActivityDetailsModalProps {
     onClose: () => void;
     activity: ActivityListItem | null;
     userHrMax?: number;
-    vdotCorrectionFactor?: number;
+    effectiveVo2maxCorrectionFactor?: number;
 }
 
-export default function ActivityDetailsModal({ isOpen, onClose, activity, userHrMax, vdotCorrectionFactor = 1.0 }: ActivityDetailsModalProps) {
+export default function ActivityDetailsModal({ isOpen, onClose, activity, userHrMax, effectiveVo2maxCorrectionFactor = 1.0 }: ActivityDetailsModalProps) {
     const [mounted, setMounted] = useState(false);
     const [trainingType, setTrainingType] = useState<WorkoutType | null>(null);
     const [isUpdatingType, setIsUpdatingType] = useState(false);
@@ -581,7 +581,7 @@ export default function ActivityDetailsModal({ isOpen, onClose, activity, userHr
                         powerStreamData={powerStreamData}
                         ftpWatts={cyclingSettings?.ftpWatts}
                         userHrMax={userHrMax}
-                        vdotCorrectionFactor={vdotCorrectionFactor}
+                        effectiveVo2maxCorrectionFactor={effectiveVo2maxCorrectionFactor}
                         formatDuration={formatDuration}
                         formatPace={formatPace}
                     />

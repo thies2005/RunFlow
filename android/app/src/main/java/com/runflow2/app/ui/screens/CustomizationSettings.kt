@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.runflow2.app.AppContainer
 import com.runflow2.app.core.util.DistanceUnit
 import com.runflow2.app.data.repo.*
-import com.runflow2.app.domain.analytics.AnalyticsBundle
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -33,7 +32,7 @@ internal fun CustomizationEditor(container: AppContainer, onDismiss: () -> Unit)
         remember(container, g.id) { container.repository.workoutsForGoal(g.id) }
             .collectAsStateWithLifecycle(initialValue = emptyList()).value
     } ?: emptyList()
-    val analytics by produceState<AnalyticsBundle?>(null, activities, settings.primaryLoadMetric, settings.ftpWatts, settings.autoEstimateFtp, settings.includeCrossTraining, settings.effectiveVo2maxCorrection) { value = container.repository.analytics(365) }
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
     val todayEntryFlow = remember(container, today) { container.repository.dailyEntryFlow(today) }
     val todayEntry by todayEntryFlow.collectAsStateWithLifecycle(initialValue = null)

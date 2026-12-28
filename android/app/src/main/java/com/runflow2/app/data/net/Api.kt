@@ -10,6 +10,9 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -157,6 +160,8 @@ data class UserDto(
     val weight: Double? = null,
     val height: Double? = null,
     val vdotCorrectionFactor: Double? = null,
+    val manualVdot: Double? = null,
+    val autoEstimateVdot: Boolean? = null,
     val effectiveVo2maxCorrectionFactor: Double? = null,
     val includeCrossTraining: Boolean? = null,
     val emailVerified: Boolean? = null,
@@ -346,13 +351,23 @@ data class UpdateProfileRequest(
     val weight: Double? = null,
     val height: Double? = null,
     val vdotCorrectionFactor: Double? = null,
+    val manualVdot: Double? = null,
+    val autoEstimateVdot: Boolean? = null,
     val effectiveVo2maxCorrectionFactor: Double? = null,
     val includeCrossTraining: Boolean? = null,
     val ftpWatts: Int? = null,
     val autoEstimateFtp: Boolean? = null,
     val swimCssSecPer100m: Int? = null,
     val primaryLoadMetric: String? = null,
-)
+) {
+    /** Explicitly clear only this nullable field when requested; otherwise omit unset VDOT keys. */
+    fun toPatchJson(clearManualVdot: Boolean = false): JsonObject {
+        val fields = Api.json.encodeToJsonElement(serializer(), this).jsonObject
+        return if (clearManualVdot && manualVdot == null) {
+            JsonObject(fields + ("manualVdot" to JsonNull))
+        } else fields
+    }
+}
 
 @Serializable
 data class UserWrapper(val user: UserDto)
@@ -1028,7 +1043,13 @@ data class BaselineDto(
  */
 @Serializable
 data class AnalyticsStatsDto(
-    val bestEffortVdot: Double? = null, // correction applied; 0 = no qualifying run
+    val bestEffortVdot: Double? = null, // resolved training VDOT
+    val autoEstimatedVdot: Double? = null,
+    val vdotSource: String? = null,
+    val manualVdot: Double? = null,
+    val autoEstimateVdot: Boolean? = null,
+    val vdotCorrectionFactor: Double? = null,
+    val currentVdot: Double? = null,
     val aerobicVo2max: Double? = null,
     val computedAt: String? = null, // ISO-8601 — the freshness anchor for the cache
 )
@@ -1186,8 +1207,8 @@ interface RunFlowApi {
     @GET("/api/mobile/v1/user/profile")
     suspend fun profile(): UserWrapper
 
-    @PUT("/api/mobile/v1/user/profile")
-    suspend fun updateProfile(@Body body: UpdateProfileRequest): UserWrapper
+    @PATCH("/api/mobile/v1/user/profile")
+    suspend fun updateProfile(@Body body: JsonObject): UserWrapper
 
     // plans — /api/plans is the web app's own API and accepts the mobile JWT.
     // POST runs the full server generation pipeline and returns the goal

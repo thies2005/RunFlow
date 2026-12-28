@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { resolveTrainingVdot, trainingVdotFields } from '@/lib/metrics/trainingVdot';
 import type { HrZoneInput } from '@/lib/metrics/hr-zones';
 import { healthDataConsentWithdrawn } from '@/lib/health/consent-gate';
 import { lockHealthDataUser } from '@/lib/readiness/write';
@@ -73,7 +73,7 @@ export async function adaptPlanFromRecentActivities(
         where: { id: userId },
         select: {
             hrMax: true,
-            vdotCorrectionFactor: true,
+            ...trainingVdotFields,
             hrRest: true,
             thresholdHeartRate: true,
             hrZone1Max: true,
@@ -84,8 +84,6 @@ export async function adaptPlanFromRecentActivities(
             hrZone6Max: true,
         },
     });
-
-    const correctionFactor = user?.vdotCorrectionFactor ?? 1.0;
 
     const recentActivities = await prisma.activity.findMany({
         where: {
@@ -102,20 +100,15 @@ export async function adaptPlanFromRecentActivities(
         orderBy: { startDate: 'desc' },
     });
 
-    if (recentActivities.length === 0) {
-        return { adapted: false, reason: 'No completed activities to estimate VDOT', workoutsUpdated: 0 };
-    }
-
-    // Performance-based best-effort VDOT (no heart-rate input) — the same
-    // planning metric used everywhere else.
-    const newVdot = bestEffortVdot(recentActivities, correctionFactor, asOf);
-
-    if (newVdot <= 0) {
-        return { adapted: false, reason: 'Could not estimate VDOT from activities', workoutsUpdated: 0 };
+    const { vdot: newVdot, vdotSource } = resolveTrainingVdot(recentActivities, user, previousVdot, asOf);
+    if (vdotSource === 'GOAL_FALLBACK') {
+        const reason = recentActivities.length === 0
+            ? 'No completed activities to estimate VDOT' : 'Could not estimate VDOT from activities';
+        return { adapted: false, reason, workoutsUpdated: 0 };
     }
 
     // --- 4. Threshold check: only adapt on meaningful shifts ----------------------
-    if (previousVdot > 0 && Math.abs(newVdot - previousVdot) < VDOT_ADAPTIVITY_THRESHOLD) {
+    if (newVdot === previousVdot || (vdotSource !== 'MANUAL' && previousVdot > 0 && Math.abs(newVdot - previousVdot) < VDOT_ADAPTIVITY_THRESHOLD)) {
         return {
             adapted: false,
             reason: 'VDOT unchanged within threshold',

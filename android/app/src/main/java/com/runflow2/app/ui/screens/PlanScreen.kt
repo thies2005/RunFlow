@@ -125,7 +125,6 @@ import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.person.Personalization
 import com.runflow2.app.domain.plan.ComplianceCalculator.displaySummary
 import com.runflow2.app.domain.plan.ComplianceCalculator
-import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import com.runflow2.app.ui.components.InfoChip
 import com.runflow2.app.ui.components.WorkoutVisuals
 import kotlinx.coroutines.launch
@@ -156,10 +155,8 @@ fun PlanScreen(
     val snackbar = remember { SnackbarHostState() }
 
     val goal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
-    val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
-    val activeVdot = goal?.vdotAtCreation
-        ?: profile?.let { vdotFromThresholdPaceSecPerKm(it.thresholdPaceSecPerKm.toDouble()) }
-        ?: 45.0
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
+    val activeVdot = analytics?.effectiveVdot ?: 45.0
     val workouts = goal?.let { g ->
         remember(container, g.id) { container.repository.workoutsForGoal(g.id) }
             .collectAsStateWithLifecycle(initialValue = emptyList()).value
@@ -1689,10 +1686,7 @@ private fun AddWorkoutDialog(
                         ?: PlanPhase.BASE
                     scope.launch {
                         val steps = if (type in STRUCTURED_WORKOUT_TYPES) {
-                            val profile = container.repository.profileOnce()
-                            val v = goal.vdotAtCreation
-                                ?: vdotFromThresholdPaceSecPerKm(profile.thresholdPaceSecPerKm.toDouble())
-                                ?: 50.0
+                            val v = container.repository.analytics().effectiveVdot
                             Personalization.structuredEditorDefaults(v).toJsonString()
                         } else null
                         container.repository.createWorkoutInGoal(
@@ -1742,7 +1736,7 @@ private fun RaceResultDialog(
                     } else null,
                 )
                 Text(
-                    "Recording your result recalibrates your VDOT and completes the goal.",
+                    "Saving completes your goal. In Auto mode, a qualifying run lets us recalibrate VDOT.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1759,12 +1753,12 @@ private fun RaceResultDialog(
                             if (raceKm != null) {
                                 val vdot = VdotMath.vdot(raceKm * 1000.0, sec.toDouble())
                                 val profile = container.repository.profileOnce()
-                                val raw = container.repository.analytics(365).rawVdot
-                                val newCorrection = if (raw != null && raw > 20) (vdot / raw).coerceIn(0.8, 1.25)
-                                else 1.0
-                                container.repository.saveProfile(
-                                    profile.copy(vdotCorrection = newCorrection),
-                                )
+                                if (profile.autoEstimateVdot) {
+                                    container.repository.analytics().rawVdot?.let { raw ->
+                                        val factor = (vdot / raw).coerceIn(0.8, 1.25)
+                                        container.repository.saveProfile(profile.copy(vdotCorrection = factor))
+                                    }
+                                }
                             }
                             container.repository.completeGoal(goal.id)
                             onDismiss()

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
-import { predictRaceTime, type RaceDistance } from '@/lib/metrics/vdot';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { loadTrainingVdot, withVdotWrite } from '@/lib/services/training-vdot';
+import { HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 
@@ -42,61 +43,23 @@ export async function POST(request: NextRequest) {
         await updateFitnessCache(userId, [{ startDate: firstActivity.startDate }]);
     }
 
-    // Find active goal (optional — VDOT recalculation works without one)
-    const goal = await prisma.goal.findFirst({
-        where: { userId, isActive: true },
-    });
-
-    // Map race types
-    const raceDistanceMap: Record<string, { distance: RaceDistance; meters: number }> = {
-        'FIVE_K': { distance: '5K', meters: 5000 },
-        'TEN_K': { distance: '10K', meters: 10000 },
-        'HALF_MARATHON': { distance: 'HALF', meters: 21097 },
-        'MARATHON': { distance: 'MARATHON', meters: 42195 },
-    };
-
-    const targetInfo = raceDistanceMap[goal?.raceType || 'FIVE_K'] || raceDistanceMap['FIVE_K'];
-
-    // Best-effort VDOT from raw run performances (>= 5 km within 90 days)
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { vdotCorrectionFactor: true },
-    });
-
-    const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-    const recentRuns = await prisma.activity.findMany({
-        where: {
-            userId,
-            type: 'RUN',
-            startDate: { gte: ninetyDaysAgo },
-        },
-        select: {
-            startDate: true,
-            distance: true,
-            movingTime: true,
-            type: true,
-        },
-    });
-
-    const correctionFactor = user?.vdotCorrectionFactor || 1.0;
-    const bestVdot = bestEffortVdot(recentRuns, correctionFactor);
-    const bestPredictedTime = bestVdot > 0 ? predictRaceTime(bestVdot, targetInfo.distance) : null;
-
-    // Update goal with new VDOT only when both a goal and a valid VDOT exist
-    if (goal && bestVdot > 0) {
-        await prisma.goal.update({
-            where: { id: goal.id },
-            data: {
-                currentVdot: bestVdot,
-                predictedTime: bestPredictedTime,
-            },
+    // Refreshing analytics must not replace the race prediction with training VDOT.
+    try {
+        const result = await withVdotWrite(userId, async tx => {
+            const { goal, training } = await loadTrainingVdot(userId, tx);
+            const goalUpdated = !!goal && training.vdotSource !== 'GOAL_FALLBACK';
+            if (goal && goalUpdated) {
+                await tx.goal.update({
+                    where: { id: goal.id, userId, isActive: true, deletedAt: null },
+                    data: { currentVdot: training.vdot },
+                });
+            }
+            return { success: true, ...training, goalUpdated };
         });
+        await invalidateUserDashboardCache(userId);
+        return NextResponse.json(result);
+    } catch (error) {
+        if (error instanceof HealthDataWithdrawnError) return NextResponse.json({ error: error.message }, { status: 403 });
+        throw error;
     }
-
-    return NextResponse.json({
-        success: true,
-        vdot: bestVdot,
-        predictedTime: bestPredictedTime,
-        goalUpdated: !!(goal && bestVdot > 0),
-    });
 }

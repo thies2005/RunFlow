@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
+import { TrainingVdotEditor } from './TrainingVdotEditor';
 import { Input } from '@/components/ui/Input';
 import { BIOMETRIC_RANGES, fromBiometricDisplay, toBiometricDisplay, type Biometric } from '@/lib/units/biometrics';
 
@@ -59,7 +60,6 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
     const height = useBiometricDraft('height', useImperial);
     const [healthTrackingEnabled, setHealthTrackingEnabled] = useState(false);
     const [effectiveVo2maxCorrectionFactor, setEffectiveVo2maxCorrectionFactor] = useState(1.0);
-    const [vdotCorrectionFactor, setVdotCorrectionFactor] = useState(1.0);
     const [message, setMessage] = useState('');
 
     useEffect(() => {
@@ -72,16 +72,18 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                 setUseImperial(imperial);
             }
             if (typeof settingsData.healthTrackingEnabled === 'boolean') setHealthTrackingEnabled(settingsData.healthTrackingEnabled);
-            if (typeof settingsData.effectiveVo2maxCorrectionFactor === 'number' && settingsData.effectiveVo2maxCorrectionFactor > 0) {
-                setEffectiveVo2maxCorrectionFactor(settingsData.effectiveVo2maxCorrectionFactor);
-            }
-            if (typeof settingsData.vdotCorrectionFactor === 'number' && settingsData.vdotCorrectionFactor > 0) {
-                setVdotCorrectionFactor(settingsData.vdotCorrectionFactor);
-            }
         }
     // Hydrate only on a server response; draft changes must not reset the editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [settingsData]);
+
+    // A training-zone save also refreshes user-settings. Keep unsaved HR calibration edits.
+    const savedVo2maxFactor = settingsData?.effectiveVo2maxCorrectionFactor;
+    useEffect(() => {
+        if (typeof savedVo2maxFactor === 'number' && savedVo2maxFactor > 0) {
+            setEffectiveVo2maxCorrectionFactor(savedVo2maxFactor);
+        }
+    }, [savedVo2maxFactor]);
 
     const saveMutation = useMutation({
         mutationFn: async () => {
@@ -115,8 +117,8 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
         onError: () => setMessage('Error updating profile.'),
     });
 
-    const vdotCorrectionMutation = useMutation({
-        mutationFn: async (payload: { manualEffectiveVo2maxFactor?: number; manualFactor?: number; correctionFactor?: number }) => {
+    const vo2maxCorrectionMutation = useMutation({
+        mutationFn: async (payload: { manualEffectiveVo2maxFactor: number }) => {
             const res = await fetch('/api/settings/vdot-correction', {
                 method: 'POST',
                 body: JSON.stringify(payload),
@@ -159,7 +161,7 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
     return (
         <div className="p-5 space-y-5">
             <h3 className="text-lg font-bold text-foreground">Biometrics</h3>
-            <p className="text-sm text-foreground-secondary">Profile fields and unit preferences are saved with Save Profile. Calibration has its own Save Factor button.</p>
+            <p className="text-sm text-foreground-secondary">Save Profile updates your measurements and preferences. Save race prediction calibration and running training zones separately.</p>
 
             {settingsError && <p role="alert" className="text-sm text-negative">Unable to load profile. <button type="button" onClick={() => refetch()}>Retry</button></p>}
             {!settingsData && !settingsError && <p role="status">Loading profile…</p>}
@@ -233,64 +235,28 @@ export function BiometricsSubPage({ onBack: _onBack }: { onBack: () => void }) {
                             type="button"
                             onClick={() => {
                                 setEffectiveVo2maxCorrectionFactor(1.0);
-                                vdotCorrectionMutation.mutate({ manualEffectiveVo2maxFactor: 1.0 });
+                                vo2maxCorrectionMutation.mutate({ manualEffectiveVo2maxFactor: 1.0 });
                             }}
-                            disabled={vdotCorrectionMutation.isPending}
+                            disabled={vo2maxCorrectionMutation.isPending}
                             className="text-xs text-foreground-muted hover:text-foreground underline disabled:opacity-50"
                         >
                             Reset to 1.00x
                         </button>
                         <button
                             type="button"
-                            onClick={() => vdotCorrectionMutation.mutate({ manualEffectiveVo2maxFactor: effectiveVo2maxCorrectionFactor })}
-                            disabled={vdotCorrectionMutation.isPending}
+                            onClick={() => vo2maxCorrectionMutation.mutate({ manualEffectiveVo2maxFactor: effectiveVo2maxCorrectionFactor })}
+                            disabled={vo2maxCorrectionMutation.isPending}
                             className="px-3 py-1.5 rounded-md bg-[var(--primary-button-bg)] text-[var(--primary-button-fg)] text-xs font-medium disabled:opacity-50"
                         >
-                            {vdotCorrectionMutation.isPending ? 'Saving...' : 'Save Factor'}
+                            {vo2maxCorrectionMutation.isPending ? 'Saving...' : 'Save Factor'}
                         </button>
                     </div>
                 </div>
+            </div>
 
-                <div className="p-3 rounded-md bg-surface border border-line space-y-2">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <p className="text-sm text-foreground">Training Pace Adjustment</p>
-                            <p className="text-[10px] text-foreground-muted">Scales best-effort VDOT for training paces</p>
-                        </div>
-                        <span className="text-sm font-mono tabular-nums text-foreground shrink-0">{vdotCorrectionFactor.toFixed(2)}x</span>
-                    </div>
-                    <input
-                        type="range"
-                        min="0.75"
-                        max="1.25"
-                        step="0.01"
-                        value={vdotCorrectionFactor}
-                        onChange={e => setVdotCorrectionFactor(parseFloat(e.target.value))}
-                        className="w-full accent-accent-orange"
-                        aria-label="Training Pace Adjustment"
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setVdotCorrectionFactor(1.0);
-                                vdotCorrectionMutation.mutate({ manualFactor: 1.0, correctionFactor: 1.0 });
-                            }}
-                            disabled={vdotCorrectionMutation.isPending}
-                            className="text-xs text-foreground-muted hover:text-foreground underline disabled:opacity-50"
-                        >
-                            Reset to 1.00x
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => vdotCorrectionMutation.mutate({ manualFactor: vdotCorrectionFactor, correctionFactor: vdotCorrectionFactor })}
-                            disabled={vdotCorrectionMutation.isPending}
-                            className="px-3 py-1.5 rounded-md bg-[var(--primary-button-bg)] text-[var(--primary-button-fg)] text-xs font-medium disabled:opacity-50"
-                        >
-                            {vdotCorrectionMutation.isPending ? 'Saving...' : 'Save Factor'}
-                        </button>
-                    </div>
-                </div>
+            <div className="space-y-3 pt-2 border-t border-line">
+                <h4 className="text-xs text-accent-orange-text font-semibold">Running VDOT · Training Zones</h4>
+                <TrainingVdotEditor useImperial={useImperial} />
             </div>
 
             <div className="space-y-3 pt-2 border-t border-line">

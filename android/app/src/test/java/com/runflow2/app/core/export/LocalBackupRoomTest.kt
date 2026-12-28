@@ -41,6 +41,7 @@ class LocalBackupRoomTest {
             trainingType = null, estimatedVdot = null, routeJson = null, lapsJson = null,
             serverId = "remote", dirty = true, recordedLocally = true, stravaId = "12345")
         db.activityDao().upsertAll(listOf(activity))
+        db.profileDao().upsert(ProfileEntity(manualVdot = 61.5, autoEstimateVdot = false))
         val workout = WorkoutEntity(id = "w", goalId = "g", scheduledDate = 123,
             workoutType = "EASY", phase = "BASE", description = "", targetDistanceKm = null,
             targetPaceSecPerKm = null, targetDurationSec = null, activityId = "remote",
@@ -53,8 +54,11 @@ class LocalBackupRoomTest {
         val manager = LocalBackupManager(db)
         val backup = manager.exportToString()
         db.activityDao().clear()
+        db.profileDao().upsert(ProfileEntity())
         val prepared = manager.prepareImport(backup)
         manager.applyPrepared(prepared)
+        assertEquals(61.5, db.profileDao().get()!!.manualVdot!!, 0.0)
+        assertFalse(db.profileDao().get()!!.autoEstimateVdot)
         val restored = db.activityDao().all().single()
         assertEquals("a", restored.id)
         assertTrue(restored.recordedLocally)

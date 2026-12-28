@@ -226,6 +226,8 @@ data class ProfileEntity(
     val thresholdHr: Int = 172,
     val thresholdPaceSecPerKm: Int = 275,
     val vdotCorrection: Double = 1.0,
+    val manualVdot: Double? = null,
+    @ColumnInfo(defaultValue = "1") val autoEstimateVdot: Boolean = true,
     // ---- v14: mirrors the server's effectiveVo2maxCorrectionFactor so the
     // Android calibration slider syncs both directions through the profile
     // outbox. defaultValue mirrors the ALTER TABLE used in MIGRATION_13_14. ----
@@ -821,7 +823,7 @@ interface ActivitySyncCursorDao {
         SyncQueueEntity::class, ChatMessageEntity::class, PlanSnapshotEntity::class,
         DailyEntryEntity::class, ActivitySyncCursor::class, ActivitySyncUnseen::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1164,6 +1166,13 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_21_22: Migration = object : Migration(21, 22) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE activities ADD COLUMN hcExportedRecordId TEXT")
+            }
+        }
+
+        val MIGRATION_23_24: Migration = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profile ADD COLUMN manualVdot REAL")
+                db.execSQL("ALTER TABLE profile ADD COLUMN autoEstimateVdot INTEGER NOT NULL DEFAULT 1")
             }
         }
 

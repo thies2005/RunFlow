@@ -538,7 +538,8 @@ describe('single-activity webhook import', () => {
             select: expect.objectContaining({
                 goals: {
                     where: { isActive: true, deletedAt: null },
-                    select: { currentVdot: true, isActive: true },
+                    orderBy: { raceDate: 'asc' },
+                    select: { currentVdot: true },
                     take: 1,
                 },
             }),

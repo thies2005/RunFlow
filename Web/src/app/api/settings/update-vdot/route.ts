@@ -1,3 +1,5 @@
+import { resolveTrainingVdot } from '@/lib/metrics/trainingVdot';
+import { trainingRuns } from '@/lib/services/training-vdot';
 import { prisma } from '@/lib/db';
 import { calculateVdot, RaceDistance } from '@/lib/metrics/vdot';
 import { recalculateWorkoutPaces } from '@/lib/plans/recalculate-paces';
@@ -46,7 +48,7 @@ export async function GET() {
                 includeCrossTraining: true,
                 useImperial: true,
                 healthTrackingEnabled: true,
-                vdotCorrectionFactor: true,
+                vdotCorrectionFactor: true, manualVdot: true, autoEstimateVdot: true,
                 effectiveVo2maxCorrectionFactor: true,
                 matchToMyWhoosh: true,
                 vdotReferenceRaceDate: true,
@@ -56,7 +58,7 @@ export async function GET() {
         });
 
         const activeGoal = await prisma.goal.findFirst({
-            where: { userId: session.user.id, isActive: true },
+            where: { userId: session.user.id, isActive: true, deletedAt: null },
             include: {
                 workouts: {
                     where: { workoutType: 'LONG_RUN', isCompleted: false },
@@ -67,6 +69,8 @@ export async function GET() {
             },
         });
 
+        const asOf = new Date();
+        const training = resolveTrainingVdot(await trainingRuns(session.user.id, prisma, asOf), user, activeGoal?.currentVdot, asOf);
         let startWeeklyMileage = null;
         if (activeGoal) {
             const firstWorkout = await prisma.workout.findFirst({
@@ -123,7 +127,7 @@ export async function GET() {
             taperWeeks: activeGoal?.taperWeeks,
             peakWeeks: activeGoal?.peakWeeks,
             buildWeeks: activeGoal?.buildWeeks,
-            currentVdot: activeGoal?.currentVdot || 30,
+            currentVdot: training.vdot,
             longRunDay: activeGoal?.longRunDay ?? 0,
             qualityDay: activeGoal?.workoutDay ?? 3,
             swimDay: activeGoal?.swimDay ?? null,
@@ -131,6 +135,8 @@ export async function GET() {
             maxLongRunKm: activeGoal?.workouts?.[0]?.targetDistance
                 ? Math.round(activeGoal.workouts[0].targetDistance / 1000)
                 : null,
+            autoEstimateVdot: user?.autoEstimateVdot ?? true,
+            manualVdot: user?.manualVdot ?? null,
             vdotCorrectionFactor: user?.vdotCorrectionFactor || 1.0,
             vdotReferenceRaceTime: user?.vdotReferenceRaceTime || null,
             vdotReferenceRaceType: user?.vdotReferenceRaceType || null,
@@ -188,13 +194,13 @@ export async function POST(req: NextRequest) {
         }
 
         // 1. Calculate new VDOT
-        const newVdot = calculateVdot({ distance: raceDistance as RaceDistance, timeSeconds });
+        const raceVdot = calculateVdot({ distance: raceDistance as RaceDistance, timeSeconds });
 
         // 2. Build user update data with explicit validation
         const userUpdateData: Record<string, unknown> = {};
 
-        // Calibration factor: 0.5 to 2.0
-        if (typeof calibrationFactor === 'number' && calibrationFactor >= 0.5 && calibrationFactor <= 2.0) {
+        // Calibration factor: 0.5 to 1.5
+        if (typeof calibrationFactor === 'number' && calibrationFactor >= 0.5 && calibrationFactor <= 1.5) {
             userUpdateData.vdotCorrectionFactor = calibrationFactor;
             // Explicit calibration from settings overrides the revolving auto-calibration
             if (calibrationFactor !== 1.0) {
@@ -269,11 +275,15 @@ export async function POST(req: NextRequest) {
             where: { id: session.user.id },
             select: {
                 hrMax: true, hrRest: true, thresholdHeartRate: true,
+                manualVdot: true, autoEstimateVdot: true,
                 hrZone1Max: true, hrZone2Max: true, hrZone3Max: true,
                 hrZone4Max: true, hrZone5Max: true, hrZone6Max: true,
                 matchToMyWhoosh: true,
             },
         });
+
+        const newVdot = currentUser?.autoEstimateVdot === false && currentUser.manualVdot
+            ? currentUser.manualVdot : raceVdot;
 
         // The profile update and the plan rewrite commit together or not at
         // all (see the transaction below): a transient conflict while the
@@ -282,7 +292,7 @@ export async function POST(req: NextRequest) {
         const recomputePlan = async (tx: Prisma.TransactionClient) => {
             // 3. Find Active Goal
             const activeGoal = await tx.goal.findFirst({
-                where: { userId: session.user.id, isActive: true },
+                where: { userId: session.user.id, isActive: true, deletedAt: null },
             });
 
             if (!activeGoal) return null;

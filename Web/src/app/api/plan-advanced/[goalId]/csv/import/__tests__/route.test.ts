@@ -55,6 +55,7 @@ jest.mock('@/generated/prisma/client', () => ({
 
 jest.mock('@/lib/db', () => ({
     prisma: {
+        activity: { findMany: jest.fn().mockResolvedValue([]) },
         goal: {
             findFirst: jest.fn(),
             create: jest.fn().mockResolvedValue({ id: 'fresh' }),

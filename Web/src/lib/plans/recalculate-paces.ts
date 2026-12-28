@@ -1,3 +1,4 @@
+import { resolvePaceLetter, structuredWorkoutV2Schema, type StepNode } from './structured';
 import { calculateTrainingPaces, TrainingPaces } from '../metrics/vdot';
 import { getZoneTarget, resolveHrZones, type HrZoneInput } from '../metrics/hr-zones';
 import { lockGoalForWorkoutWrite, WorkoutRevisionRequiredError } from './revisioned-move';
@@ -73,6 +74,32 @@ function getPaceTargetRange(type: string, paces: TrainingPaces, targetPace: numb
     }
 }
 
+// Intervals and the workout player prefer structured steps over scalar targets.
+// Retain the prescribed distances, rests, repeat counts and custom workouts.
+function recalibrateRunSteps(raw: Prisma.JsonValue, paces: TrainingPaces, pace: number) {
+    const parsed = structuredWorkoutV2Schema.safeParse(raw);
+    if (!parsed.success || parsed.data.source !== 'engine') return undefined;
+    function update(nodes: StepNode[]) {
+        for (const step of nodes) {
+            if (step.kind === 'repeat') {
+                update(step.steps);
+                continue;
+            }
+            const target = step.target;
+            if (target?.type !== 'pace' || target.unit !== 'sec_per_km') continue;
+            if (target.zoneLabel && /^[EMTIR]$/i.test(target.zoneLabel)) {
+                Object.assign(target, resolvePaceLetter(target.zoneLabel, paces));
+            } else if (!target.zoneLabel && (step.kind === 'steady' || step.kind === 'work')) {
+                target.min = target.max = pace;
+            } else if (step.kind === 'recovery' && step.label === 'Fartlek Easy') {
+                target.min = target.max = Math.round(pace * 1.15);
+            }
+        }
+    }
+    update(parsed.data.steps);
+    return parsed.data as unknown as Prisma.InputJsonValue;
+}
+
 interface RecalculationResult {
     updatedCount: number;
     skippedCount: number;
@@ -117,17 +144,18 @@ export async function recalculateWorkoutPaces(
         }
 
         const workouts = await db.workout.findMany({
-            where: { ...pending, workoutType: type },
-            select: { id: true, targetHrZone: true },
+            where: { ...pending, sport: 'RUN', workoutType: type },
+            select: { id: true, targetHrZone: true, structuredSteps: true },
         });
         for (const workout of workouts) {
             const hrTarget = getZoneTarget(workout.targetHrZone, hrZones);
             const paceLabel = getPaceTargetLabel(type);
             const paceRange = getPaceTargetRange(type, paces, newPace);
             const result = await db.workout.updateMany({
-                where: { ...pending, id: workout.id, workoutType: type },
+                where: { ...pending, sport: 'RUN', id: workout.id, workoutType: type },
                 data: {
                     targetPace: newPace,
+                    structuredSteps: recalibrateRunSteps(workout.structuredSteps, paces, newPace),
                     ...(paceLabel && { targetPaceZoneLabel: paceLabel }),
                     ...(paceRange && {
                         targetPaceMinSecondsPerKm: paceRange.min,
@@ -167,10 +195,12 @@ export async function recalculateWorkoutPaces(
 
     await db.$executeRaw`
         UPDATE "Workout"
-        SET "targetDuration" = CASE WHEN "workoutType" IN ('SWIM', 'SWIM_DRILL', 'OPEN_WATER_SWIM') THEN ROUND(("targetDistance" / 100.0) * "targetPace")::int ELSE ROUND(("targetDistance" / 1000.0) * "targetPace")::int END
+        SET "targetDuration" = ROUND(("targetDistance" / 1000.0) * "targetPace")::int
         WHERE "goalId" = ${goalId}
           AND "isCompleted" = false
           AND "scheduledDate" >= ${asOf}
+          AND "sport" = 'RUN'
+          AND "workoutType" IN ('EASY', 'LONG_RUN', 'RECOVERY', 'TEMPO', 'INTERVALS', 'REPETITIONS', 'FARTLEK')
           AND "targetDistance" > 0
           AND "targetPace" > 0
     `;

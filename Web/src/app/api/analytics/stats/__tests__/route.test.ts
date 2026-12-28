@@ -227,26 +227,22 @@ describe('GET /api/analytics/stats', () => {
         expect(data.effectiveVO2max).toBe(44);
     });
 
-    it('falls back to the persisted VDOT only when no run qualifies', async () => {
+    it('uses the active goal unchanged when no run qualifies, ignoring stale cached VDOT', async () => {
         (prisma.user.findUnique as jest.Mock).mockResolvedValue({
             id: 'user-1',
             hrMax: 185,
-            vdotCorrectionFactor: 1.0,
+            vdotCorrectionFactor: 1.15,
             includeCrossTraining: true,
             autoRevolvingVo2max: 55,
         });
         (prisma.activity.findMany as jest.Mock).mockResolvedValue([]);
-        // No HR-qualifying data either: the real service returns zeros here,
-        // so the live calibrated VDOT is 0 and the persisted value is the
-        // only remaining source.
-        (AnalyticsService.calculateVO2max as jest.Mock).mockReturnValueOnce({ rawVO2max: 0, effectiveVO2max: 0 });
-
+        (prisma.goal.findFirst as jest.Mock).mockResolvedValue({ currentVdot: 47.8 });
         const mockRequest = new NextRequest('http://localhost:3000/api/analytics/stats');
 
         const response = await GET(mockRequest);
         const data = await response.json();
 
-        expect(data.vdot).toBe(55);
+        expect(data).toMatchObject({ vdot: 47.8, effectiveVdot: 47.8, vdotSource: 'GOAL_FALLBACK', effectiveVO2max: 44 });
     });
 
     it('should handle errors gracefully', async () => {

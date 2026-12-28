@@ -135,6 +135,17 @@ describe('adaptPlanFromRecentActivities', () => {
         expect(mockRecalculate).not.toHaveBeenCalled();
     });
 
+    it('adapts to a manual value even during a layoff and below the automatic delta threshold', async () => {
+        mockPrisma.goal.findFirst.mockResolvedValue({ id: GOAL_ID, userId: USER_ID, currentVdot: 50 });
+        mockPrisma.workout.findMany.mockResolvedValue([{ id: 'future', isCompleted: false, scheduledDate: new Date() }]);
+        mockPrisma.user.findUnique.mockResolvedValue({ autoEstimateVdot: false, manualVdot: 50.5, vdotCorrectionFactor: 1.15 });
+        mockPrisma.activity.findMany.mockResolvedValue([]);
+        mockBestEffortVdot.mockReturnValue(0);
+        mockRecalculate.mockResolvedValue({ updatedCount: 1 });
+        expect(await adaptPlanFromRecentActivities(GOAL_ID, USER_ID)).toMatchObject({ adapted: true, newVdot: 50.5 });
+        expect(mockRecalculate).toHaveBeenCalledWith(GOAL_ID, 50.5, expect.any(Object), transactionClient, new Date());
+    });
+
     it('returns not-adapted when VDOT change is below the threshold (< 2)', async () => {
         mockPrisma.goal.findFirst.mockResolvedValue({
             id: GOAL_ID,

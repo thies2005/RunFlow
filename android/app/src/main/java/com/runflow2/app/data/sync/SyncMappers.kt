@@ -168,6 +168,13 @@ fun UserDto.applyTo(profile: ProfileEntity, accountEmail: String? = null): Profi
         thresholdHr = this.thresholdHeartRate ?: profile.thresholdHr,
         thresholdPaceSecPerKm = this.thresholdPace ?: profile.thresholdPaceSecPerKm,
         vdotCorrection = this.vdotCorrectionFactor ?: profile.vdotCorrection,
+        // Servers supporting VDOT preferences return the mode even when the value was cleared.
+        manualVdot = when {
+            manualVdot != null -> manualVdot.takeIf { it in 20.0..85.0 } ?: profile.manualVdot
+            autoEstimateVdot != null -> null
+            else -> profile.manualVdot
+        },
+        autoEstimateVdot = autoEstimateVdot ?: profile.autoEstimateVdot,
         effectiveVo2maxCorrection = this.effectiveVo2maxCorrectionFactor ?: profile.effectiveVo2maxCorrection,
         dirty = false,
     )
@@ -191,6 +198,8 @@ fun ProfileEntity.toUpdateRequest(
         weight = weightKg,
         height = heightCm,
         vdotCorrectionFactor = vdotCorrection,
+        manualVdot = manualVdot,
+        autoEstimateVdot = autoEstimateVdot,
         effectiveVo2maxCorrectionFactor = effectiveVo2maxCorrection,
         includeCrossTraining = includeCrossTraining,
         ftpWatts = ftpWatts,

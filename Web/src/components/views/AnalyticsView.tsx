@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDistance, getDistanceUnit, useUnits } from '@/lib/units';
+import { formatDistance, formatPace, getDistanceUnit, useUnits } from '@/lib/units';
 import { memo, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
@@ -22,7 +22,8 @@ const ZoneDistributionSection = dynamic(() => import('@/components/Analytics/Zon
 const CyclingAnalyticsSection = dynamic(() => import('@/components/Analytics/CyclingAnalyticsSection'), { ssr: false });
 import { Footer } from '@/components/Footer';
 import LazyChartWrapper from '@/components/LazyChartWrapper';
-import { formatTime, formatPace } from '@/lib/metrics/vdot';
+import { TrainingVdotEditor } from '@/components/settings/TrainingVdotEditor';
+import { formatTime } from '@/lib/metrics/vdot';
 
 
 
@@ -549,34 +550,42 @@ export function AnalyticsView({
                                 <div className="p-4 rounded-md bg-zone-1/10 border border-zone-1/20 text-center">
                                     <p className="text-zone-1 text-xs font-semibold mb-1">Easy</p>
                                     <p className="text-foreground font-semibold text-lg font-mono tabular-nums">
-                                        {trainingPaces?.easy ? `${formatPace(trainingPaces.easy.min)} - ${formatPace(trainingPaces.easy.max)}` : '-'}
+                                        {trainingPaces?.easy ? `${formatPace(trainingPaces.easy.min, useImperial)} - ${formatPace(trainingPaces.easy.max, useImperial)}` : '-'}
                                     </p>
                                 </div>
                                 <div className="p-4 rounded-md bg-accent-blue/10 border border-accent-blue/20 text-center">
                                     <p className="text-accent-blue text-xs font-semibold mb-1">Marathon</p>
                                     <p className="text-foreground font-semibold text-lg font-mono tabular-nums">
-                                        {trainingPaces?.marathon ? formatPace(trainingPaces.marathon) : '-'}
+                                        {trainingPaces?.marathon ? formatPace(trainingPaces.marathon, useImperial) : '-'}
                                     </p>
                                 </div>
                                 <div className="p-4 rounded-md bg-zone-3/10 border border-zone-3/20 text-center">
                                     <p className="text-zone-3 text-xs font-semibold mb-1">Threshold</p>
                                     <p className="text-foreground font-semibold text-lg font-mono tabular-nums">
-                                        {trainingPaces?.threshold ? formatPace(trainingPaces.threshold) : '-'}
+                                        {trainingPaces?.threshold ? formatPace(trainingPaces.threshold, useImperial) : '-'}
                                     </p>
                                 </div>
                                 <div className="p-4 rounded-md bg-zone-4/10 border border-zone-4/20 text-center">
                                     <p className="text-zone-4 text-xs font-semibold mb-1">Interval</p>
                                     <p className="text-foreground font-semibold text-lg font-mono tabular-nums">
-                                        {trainingPaces?.interval ? formatPace(trainingPaces.interval) : '-'}
+                                        {trainingPaces?.interval ? formatPace(trainingPaces.interval, useImperial) : '-'}
                                     </p>
                                 </div>
                                 <div className="p-4 rounded-md bg-zone-5/10 border border-zone-5/20 text-center">
                                     <p className="text-zone-5 text-xs font-semibold mb-1">Repetition</p>
                                     <p className="text-foreground font-semibold text-lg font-mono tabular-nums">
-                                        {trainingPaces?.repetition ? formatPace(trainingPaces.repetition) : '-'}
+                                        {trainingPaces?.repetition ? formatPace(trainingPaces.repetition, useImperial) : '-'}
                                     </p>
                                 </div>
                             </div>
+                            <details className="mt-4 border-t border-line pt-4">
+                                <summary className="cursor-pointer text-sm font-semibold text-accent-orange-text">
+                                    Edit Running VDOT · Training Zones
+                                </summary>
+                                <div className="mt-3 max-w-lg">
+                                    <TrainingVdotEditor useImperial={useImperial} />
+                                </div>
+                            </details>
                         </div>
 
                         {/* Trend Charts */}

@@ -104,7 +104,7 @@ data class AnalyticsBundle(
     val maxCtl: Double,
     val maxAtl: Double,
     val rawVdot: Double?,
-    val effectiveVdot: Double?,
+    val trainingVdot: TrainingVdot,
     val vdotCorrection: Double,
     val marathonShape: Double?,
     val currentWeekKm: Double,
@@ -121,8 +121,6 @@ data class AnalyticsBundle(
     val totalActivities: Int = 0,
     val totalMovingHours: Double = 0.0,
     val runFitnessSeries: List<FitnessPoint> = emptyList(),
-    // ---- server-override fields (overlaid by RunFlowRepository after
-    // compute(); the engine itself always produces the LOCAL defaults) ----
     /**
      * HR-based aerobic-fitness trend — computed locally from recent runs
      * (× the effective-VO2max correction) and replaced by a fresh server
@@ -131,7 +129,7 @@ data class AnalyticsBundle(
      * (web parity: calibratedEffectiveVo2max).
      */
     val aerobicVo2max: Double? = null,
-    /** Which source won the VDOT pair — UI must never mix the two sources. */
+    /** Whether the selected estimate came from synced statistics. */
     val vdotSource: MetricSource = MetricSource.LOCAL,
     // ---- Task 7.2 extensions ----
     val futureDaily: List<TrainingLoad.DailyLoad> = emptyList(),
@@ -143,7 +141,9 @@ data class AnalyticsBundle(
     val powerMmpCurve42d: List<BestEffortsEngine.PowerEffort> = emptyList(),
     val powerMmpCurve1y: List<BestEffortsEngine.PowerEffort> = emptyList(),
     val marathonShapeResult: MarathonShape.Result? = null,
-)
+) {
+    val effectiveVdot: Double get() = trainingVdot.value
+}
 
 object AnalyticsEngine {
 
@@ -160,6 +160,10 @@ object AnalyticsEngine {
         primaryLoadMetric: String = "TSS",
         plannedTssByDate: Map<LocalDate, Double> = emptyMap(),
         raceDate: LocalDate? = null,
+        manualVdot: Double? = null,
+        autoEstimateVdot: Boolean = true,
+        currentVdot: Double? = null,
+        serverAutoVdot: Double? = null,
     ): AnalyticsBundle {
         // CTL/ATL/TSB and zone distribution cover ALL sports (web parity);
         // distance-based metrics (VO₂ max, weekly km, volume bars) stay run-only.
@@ -225,18 +229,10 @@ object AnalyticsEngine {
         val maxCtl = peakSeries.maxOfOrNull { it.ctl } ?: 0.0
         val maxAtl = peakSeries.maxOfOrNull { it.atl } ?: 0.0
 
-        // best recent performance VDOT (last 90 days, >= 5 km runs), computed
-        // from distance/time via Daniels-Gilbert — NOT from Activity.estimatedVdot,
-        // which the server fills with an HR-based single-run VO2max whose max()
-        // spikes on any easy run with a low HR reading (web parity:
-        // effectiveVdot.ts bestEffortVdot).
-        val cutoff = today.minusDays(90)
-        val rawVdot = runs
-            .filter { it.date.isAfter(cutoff) && it.distanceKm >= 5.0 && it.movingTimeSec > 0 }
-            .map { VdotMath.vdot(it.distanceKm * 1000.0, it.movingTimeSec.toDouble()) }
-            .filter { it in 20.0..85.0 }
-            .maxOrNull()
-        val effectiveVdot = rawVdot?.times(vdotCorrection)
+        // Activity.estimatedVdot can contain an HR estimate. Use distance and time for training.
+        val rawVdot = TrainingVdot.bestEffort(runs, today)
+        val estimate = serverAutoVdot ?: TrainingVdot.corrected(rawVdot, vdotCorrection)
+        val trainingVdot = TrainingVdot.resolve(autoEstimateVdot, manualVdot, estimate, currentVdot)
 
         // current week (Monday start)
         val weekStart = today.with(DayOfWeek.MONDAY)
@@ -285,7 +281,7 @@ object AnalyticsEngine {
         } else {
             emptyList()
         }
-        val shapeResult = effectiveVdot?.let {
+        val shapeResult = estimate?.let {
             MarathonShape.calculate(
                 runs = runs.map { MarathonShape.Run(it.date, it.distanceKm) },
                 crossTraining = crossTrainingActivities,
@@ -305,7 +301,7 @@ object AnalyticsEngine {
             ?.takeIf { it > 0.0 }
 
         // ---- cycling analytics summary ----
-        val vdotEftp = effectiveVdot?.let { estimateBikeFtpFromVdot(it, weightKg ?: 70.0) }
+        val vdotEftp = trainingVdot.takeUnless { it.source == TrainingVdotSource.DEFAULT }?.value?.let { estimateBikeFtpFromVdot(it, weightKg ?: 70.0) }
         val rideMaxNp = rides.mapNotNull { it.npWatts }.maxOrNull()?.roundToInt()
         val eFtpWatts = vdotEftp ?: rideMaxNp
         val activeFtp = if (ftpWatts > 0) ftpWatts else (eFtpWatts ?: 0)
@@ -544,7 +540,9 @@ object AnalyticsEngine {
             maxCtl = maxCtl,
             maxAtl = maxAtl,
             rawVdot = rawVdot,
-            effectiveVdot = effectiveVdot,
+            trainingVdot = trainingVdot,
+            vdotSource = if (serverAutoVdot != null && trainingVdot.source == TrainingVdotSource.AUTO_BEST_EFFORT)
+                MetricSource.SERVER else MetricSource.LOCAL,
             vdotCorrection = vdotCorrection,
             marathonShape = shape,
             currentWeekKm = currentWeekKm,

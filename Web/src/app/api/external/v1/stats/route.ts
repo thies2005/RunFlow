@@ -1,3 +1,4 @@
+import { resolveTrainingVdot, trainingVdotFields } from '@/lib/metrics/trainingVdot';
 /**
  * External API - Stats Endpoint
  * 
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
                 hrZone2Max: true,
                 hrZone3Max: true,
                 hrZone4Max: true,
-                vdotCorrectionFactor: true,
+                ...trainingVdotFields,
                 effectiveVo2maxCorrectionFactor: true,
                 includeCrossTraining: true,
             }
@@ -140,11 +141,13 @@ export async function GET(request: NextRequest) {
                 _max: { ctl: true, atl: true }
             }),
             prisma.goal.findFirst({
-                where: { userId, isActive: true },
+                where: { userId, isActive: true, deletedAt: null },
+                orderBy: { raceDate: 'asc' },
                 select: { currentVdot: true }
             })
         ]);
 
+        const training = resolveTrainingVdot(runActivities, userSettings, activeGoal?.currentVdot);
         const ctl = currentFitness ? Math.round(currentFitness.ctl) : 0;
         const atl = currentFitness ? Math.round(currentFitness.atl) : 0;
         const tsb = currentFitness ? Math.round(currentFitness.tsb) : 0;
@@ -178,7 +181,7 @@ export async function GET(request: NextRequest) {
                     vo2max: {
                         effective: effectiveVO2max,
                         raw: rawVO2max,
-                        correctionFactor: vdotCorrectionFactor,
+                        correctionFactor: effectiveVo2maxCorrectionFactor,
                         effectiveVo2maxCorrectionFactor,
                     },
                     marathonShape: {
@@ -195,7 +198,8 @@ export async function GET(request: NextRequest) {
                         maxAtl: Math.round(maxFitnessValues._max.atl || 0),
                         calculatedAt: new Date().toISOString(),
                     },
-                    currentVdot: activeGoal?.currentVdot || effectiveVO2max,
+                    ...training,
+                    currentVdot: training.vdot,
                     hrMax: maxHR,
                 },
                 generatedAt: new Date().toISOString(),

@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import com.runflow2.app.AppContainer
 import com.runflow2.app.core.util.DistanceUnit
 import com.runflow2.app.data.repo.AppSettings
-import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.ui.screens.analytics.CyclingAnalyticsTab
 import com.runflow2.app.ui.screens.analytics.OverviewAnalyticsTab
 import com.runflow2.app.ui.screens.analytics.RecoveryAnalyticsTab
@@ -69,9 +67,7 @@ fun AnalyticsScreen(
     val unit = if (settings.useImperial) DistanceUnit.IMPERIAL else DistanceUnit.METRIC
 
     val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
-    val analytics by produceState<AnalyticsBundle?>(null, activities) {
-        value = container.repository.analytics(365)
-    }
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by rememberSaveable { mutableStateOf(AnalyticsTab.OVERVIEW) }
     val scrollState = rememberScrollState()

@@ -1,10 +1,10 @@
+import { resolveTrainingVdot, trainingVdotFields } from '@/lib/metrics/trainingVdot';
 import { activityAccountChanged } from '@/lib/activities/account';
 import { resolveActiveFtp } from '@/lib/metrics/activeFtp';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { AnalyticsService } from '@/lib/services/analytics';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
 import { calculateBikeTss, calculateIntensityFactor } from '@/lib/metrics/power';
 import { getCyclingAnalytics } from '@/lib/metrics/cyclingAnalytics';
 import { startOfWeek, endOfWeek, subDays, addDays, format } from 'date-fns';
@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
         } catch (e) {
             console.error('Redis cache version read error:', e);
         }
-        const cacheKey = `dashboard:v3:${userId}:${validRefDate.toISOString().split('T')[0]}:${cacheVersion}`;
+        const cacheKey = `dashboard:v4:${userId}:${validRefDate.toISOString().split('T')[0]}:${cacheVersion}`;
 
         try {
             const cachedData = await redisClient?.get(cacheKey);
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
                 weight: true,
                 ftpWatts: true,
                 thresholdPace: true,
-                vdotCorrectionFactor: true,
+                ...trainingVdotFields,
                 effectiveVo2maxCorrectionFactor: true,
                 includeCrossTraining: true,
                 healthTrackingEnabled: true,
@@ -260,7 +260,6 @@ export async function GET(req: NextRequest) {
 
         // --- METRIC CALCULATION (Server-Side) ---
         const maxHR = user?.hrMax || 185;
-        const vdotCorrectionFactor = user?.vdotCorrectionFactor || 1.0;
         const effectiveVo2maxCorrectionFactor = user?.effectiveVo2maxCorrectionFactor ?? 1.0;
         const includeCrossTraining = user?.includeCrossTraining ?? false;
         const autoRevolvingVo2max = user?.autoRevolvingVo2max || null;
@@ -295,15 +294,7 @@ export async function GET(req: NextRequest) {
         // factor (Shared-Baseline pipeline), not the pace factor.
         const { rawVO2max, effectiveVO2max } = AnalyticsService.calculateVO2max(runActivities, maxHR, effectiveVo2maxCorrectionFactor);
 
-        // Planning VDOT: best-effort performance VDOT, computed live so it can
-        // never lag behind the latest activities. The persisted
-        // autoRevolvingVo2max (which stores the best-effort VDOT since the
-        // two-metric change) is only a fallback for when no run qualifies
-        // (>= 5 km within 90 days).
-        const computedVdot = bestEffortVdot(runActivities, vdotCorrectionFactor);
-        const vdot = computedVdot > 0
-            ? computedVdot
-            : (autoRevolvingVo2max || 0);
+        const training = resolveTrainingVdot(runActivities, user, goals[0]?.currentVdot);
 
         // Conditionally include cross-training based on user preference
         const marathonShape = AnalyticsService.calculateShape(
@@ -592,7 +583,7 @@ export async function GET(req: NextRequest) {
 
         const stats = {
             currentWeekMileage,
-            vdot,
+            ...training,
             effectiveVO2max,
             rawVO2max,
             cyclingVo2max,
@@ -606,7 +597,6 @@ export async function GET(req: NextRequest) {
             atlBike,
             tsbBike,
             avgEfficiencyFactor,
-            vdotCorrectionFactor,
             effectiveVo2maxCorrectionFactor,
             autoRevolvingVo2max,
             marathonShape,

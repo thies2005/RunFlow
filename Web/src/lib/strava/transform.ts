@@ -105,7 +105,7 @@ export interface MetricsInput {
     };
     currentHrMax: number | null;
     streams: { time: number[]; heartrate?: number[]; velocity_smooth?: number[]; altitude?: number[]; cadence?: number[]; watts?: number[]; latlng?: [number, number][] } | null;
-    goals?: Array<{ currentVdot: number | null; isActive: boolean }>;
+    trainingVdot?: number;
 }
 
 export interface ZoneTimes {
@@ -223,7 +223,7 @@ export function enrichActivityMetrics(input: MetricsInput): {
     locationLabel: string | null;
     powerZoneTimes: number[] | null;
 } {
-    const { activity, user, currentHrMax, streams, goals } = input;
+    const { activity, user, currentHrMax, streams, trainingVdot } = input;
     const effectiveHrMax = currentHrMax || DEFAULT_HR_MAX;
     const effectiveHrRest = user.hrRest || DEFAULT_HR_REST;
     const mappedType = mapActivityType(activity.sport_type || activity.type);
@@ -257,14 +257,7 @@ export function enrichActivityMetrics(input: MetricsInput): {
     let runningTss: number | null = null;
     const contribution = getActivityContribution(mappedType);
     if (contribution.contributesToRunningTss && activity.distance > 0) {
-        let thresholdPace = 300;
-        if (goals && goals.length > 0) {
-            const activeGoal = goals.find((g: any) => g.isActive);
-            if (activeGoal?.currentVdot && activeGoal.currentVdot > 0) {
-                const paces = calculateTrainingPaces(activeGoal.currentVdot);
-                thresholdPace = paces.threshold;
-            }
-        }
+        const thresholdPace = trainingVdot ? calculateTrainingPaces(trainingVdot).threshold : 300;
         runningTss = calculateRunningTss(
             activity.moving_time,
             activity.distance,

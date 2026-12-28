@@ -65,7 +65,7 @@ interface ActivityListProps {
     activities: ActivityListItem[];
     isLoading?: boolean;
     userHrMax?: number;
-    vdotCorrectionFactor?: number;
+    effectiveVo2maxCorrectionFactor?: number;
     selectionDisabled?: boolean;
     selectedIds?: Set<string>;
     onSelectionChange?: (id: string, selected: boolean) => void;
@@ -361,7 +361,7 @@ export function ActivityList({
     activities,
     isLoading,
     userHrMax,
-    vdotCorrectionFactor,
+    effectiveVo2maxCorrectionFactor,
     selectedIds,
     onSelectionChange,
     selectionDisabled,
@@ -495,7 +495,7 @@ export function ActivityList({
                     onClose={handleModalClose}
                     activity={selectedActivity}
                     userHrMax={userHrMax}
-                    vdotCorrectionFactor={vdotCorrectionFactor}
+                    effectiveVo2maxCorrectionFactor={effectiveVo2maxCorrectionFactor}
                 />
             )}
         </>

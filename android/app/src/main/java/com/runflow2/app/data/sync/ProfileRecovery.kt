@@ -80,6 +80,8 @@ internal class ProfileRecovery(
         put("hrZonesAuto", p.hrZonesAuto); put("thresholdHr", p.thresholdHr)
         put("thresholdPaceSecPerKm", p.thresholdPaceSecPerKm)
         put("vdotCorrection", p.vdotCorrection)
+        put("manualVdot", p.manualVdot ?: JSONObject.NULL)
+        put("autoEstimateVdot", p.autoEstimateVdot)
         put("effectiveVo2maxCorrection", p.effectiveVo2maxCorrection); put("dirty", p.dirty)
     }
     private fun queueJson(q: SyncQueueEntity) = JSONObject().apply {

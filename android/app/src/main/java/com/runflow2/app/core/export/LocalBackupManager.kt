@@ -555,6 +555,8 @@ class LocalBackupManager(
         put("thresholdHr", JsonPrimitive(p.thresholdHr))
         put("thresholdPaceSecPerKm", JsonPrimitive(p.thresholdPaceSecPerKm))
         put("vdotCorrection", JsonPrimitive(p.vdotCorrection))
+        p.manualVdot?.let { put("manualVdot", JsonPrimitive(it)) }
+        put("autoEstimateVdot", JsonPrimitive(p.autoEstimateVdot))
         put("effectiveVo2maxCorrection", JsonPrimitive(p.effectiveVo2maxCorrection))
         put("dirty", JsonPrimitive(p.dirty))
     }
@@ -578,6 +580,8 @@ class LocalBackupManager(
         hrZonesAuto = o["hrZonesAuto"]?.jsonPrimitive?.boolean ?: true,
         thresholdHr = o["thresholdHr"]?.jsonPrimitive?.int ?: 172,
         thresholdPaceSecPerKm = o["thresholdPaceSecPerKm"]?.jsonPrimitive?.int ?: 275,
+        manualVdot = o["manualVdot"]?.jsonPrimitive?.doubleOrNull?.takeIf { it in 20.0..85.0 },
+        autoEstimateVdot = o["autoEstimateVdot"]?.jsonPrimitive?.boolean ?: true,
         vdotCorrection = o["vdotCorrection"]?.jsonPrimitive?.double ?: 1.0,
         effectiveVo2maxCorrection = o["effectiveVo2maxCorrection"]?.jsonPrimitive?.double ?: 1.0,
         dirty = o["dirty"]?.jsonPrimitive?.boolean ?: false,

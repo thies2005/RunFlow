@@ -78,11 +78,24 @@ class ReadinessMigrationTest {
                     INSERT INTO sync_queue (entityType, localId, payloadJson, createdAt, retryCount, maxRetries, dead, lastAttemptAt)
                     VALUES ('workout_update', 'attempted', ?, 1000, 1, 5, 0, 1500)
                 """.trimIndent(), arrayOf(pendingPayload))
+                sqlite.execSQL("""
+                    INSERT INTO profile (id, name, email, sex, birthYear, weightKg, heightCm, hrMax, hrRest,
+                        hrZone1Max, hrZone2Max, hrZone3Max, hrZone4Max, hrZone5Max, hrZone6Max,
+                        thresholdHr, thresholdPaceSecPerKm, vdotCorrection, dirty)
+                    VALUES (1, 'Runner', '', 'OTHER', 1990, 70, 180, 190, 50, 120, 130, 140, 150,
+                        160, 170, 175, 270, 1.12, 1)
+                """.trimIndent())
                 sqlite.version = 18
             }
             val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23).build()
+                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23, AppDatabase.MIGRATION_23_24).build()
             try {
+                val profile = db.profileDao().get()!!
+                assertNull(profile.manualVdot)
+                assertTrue(profile.autoEstimateVdot)
+                assertTrue(profile.dirty)
+                assertEquals(1.12, profile.vdotCorrection, 0.0)
+                db.profileDao().upsert(profile.copy(manualVdot = 54.2, autoEstimateVdot = false))
                 val entry = db.dailyEntryDao().byDate("2026-10-08")!!
                 assertEquals(450, entry.sleepMinutes)
                 assertEquals("kept on upgrade", entry.note)
@@ -160,8 +173,10 @@ class ReadinessMigrationTest {
                 db.close()
             }
             val reopened = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23).build()
+                .addMigrations(AppDatabase.MIGRATION_18_19, AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21, AppDatabase.MIGRATION_21_22, AppDatabase.MIGRATION_22_23, AppDatabase.MIGRATION_23_24).build()
             try {
+                assertEquals(54.2, reopened.profileDao().get()!!.manualVdot!!, 0.0)
+                assertFalse(reopened.profileDao().get()!!.autoEstimateVdot)
                 val goal = reopened.goalDao().byId("g")!!
                 val workout = reopened.workoutDao().byId("clean")!!
                 for (zone in listOf(ZoneId.of("Etc/GMT+12"), ZoneId.of("Pacific/Kiritimati"))) {

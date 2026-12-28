@@ -52,11 +52,9 @@ export type ActivityForShape = {
  * - Oxygen cost: Daniels/Gilbert formula
  * - %VO2max from %HRmax: Swain equation (Swain et al., 1994)
  *
- * NOTE (two-metric architecture): this HR-based estimate is ONLY the
- * 'Aerobic Fitness (VO2max)' trend indicator. It must never feed plan
- * creation, workout paces or race projections — those are driven by the
- * performance-based VDOT (see effectiveVdot.ts bestEffortVdot).
- * 
+ * Use this trend for aerobic fitness and race predictions. Training paces
+ * use the independent running performance resolver in trainingVdot.ts.
+ *
  * @param distanceMeters - Distance in meters
  * @param timeSeconds - Time in seconds
  * @param avgHR - Average heart rate during run

@@ -14,6 +14,7 @@ import com.runflow2.app.data.raceDay
 import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.data.scheduledDay
 import com.runflow2.app.domain.analytics.AnalyticsBundle
+import com.runflow2.app.domain.analytics.TrainingVdotSource
 import com.runflow2.app.domain.model.PlanPhase
 import com.runflow2.app.domain.model.RaceType
 import com.runflow2.app.domain.model.TsbStatus
@@ -586,7 +587,7 @@ object WidgetDataLoader {
             status = TsbStatus.from(runTsb),
             rampRate7d = (runLatest?.ctl ?: 0.0) - (runPast7?.ctl ?: 0.0),
             atlRampRate7d = (runLatest?.atl ?: 0.0) - (runPast7?.atl ?: 0.0),
-            primaryBadge = analytics?.effectiveVdot?.let { "VDOT ${Format.oneDecimal(it)}" },
+            primaryBadge = analytics?.trainingVdot?.takeUnless { it.source == TrainingVdotSource.DEFAULT }?.value?.let { "VDOT ${Format.oneDecimal(it)}" },
             series = runSeriesFull.takeLast(28).map { FormSeriesPoint(it.date, it.ctl, it.atl, it.tsb) },
         )
 
@@ -689,7 +690,7 @@ object WidgetDataLoader {
                 } else 0f,
                 weekProgressLabel = if (weekPlannedWorkouts.isEmpty()) "$weekDone logged"
                     else "$weekDone / ${weekPlannedWorkouts.size} sessions",
-                vdot = analytics?.effectiveVdot,
+                vdot = analytics?.trainingVdot?.takeUnless { it.source == TrainingVdotSource.DEFAULT }?.value,
                 marathonShape = analytics?.marathonShape,
                 weekDistanceKm = weekDistanceKm,
                 weekWorkoutsDone = weekDone,
@@ -723,7 +724,7 @@ object WidgetDataLoader {
             phaseLabel = currentPhase,
             planProgress = progress,
             weekProgressLabel = "Wk $currentWeek/$totalWeeks",
-            vdot = analytics?.effectiveVdot,
+            vdot = analytics?.trainingVdot?.takeUnless { it.source == TrainingVdotSource.DEFAULT }?.value,
             marathonShape = analytics?.marathonShape,
             weekDistanceKm = weekDistanceKm,
             weekWorkoutsDone = weekDone,

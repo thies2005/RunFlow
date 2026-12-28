@@ -38,7 +38,6 @@ import com.runflow2.app.data.sync.toJsonOrNull
 import com.runflow2.app.domain.model.PaceZoneStatus
 import com.runflow2.app.domain.plan.StructuredStepsParser
 import com.runflow2.app.domain.plan.paceLetterTable
-import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -181,10 +180,7 @@ class RecordingService : Service(), TextToSpeech.OnInitListener {
      */
     private suspend fun structuredStepsForSuspend(workout: com.runflow2.app.data.db.WorkoutEntity?): List<StepRuntime>? {
         val raw = workout?.structuredStepsJson ?: return null
-        val vdot = container.repository.goal(workout.goalId)?.vdotAtCreation
-            ?: container.repository.profileOnce()
-                .let { vdotFromThresholdPaceSecPerKm(it.thresholdPaceSecPerKm.toDouble()) }
-            ?: 50.0
+        val vdot = container.repository.analytics().effectiveVdot
         return StructuredStepsParser.parse(raw, paceLetterTable(vdot)).takeIf { it.isNotEmpty() }
     }
 

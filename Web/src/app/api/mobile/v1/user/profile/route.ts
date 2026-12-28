@@ -8,6 +8,11 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/mobile/auth';
+import type { Prisma } from '@/generated/prisma/client';
+import { trainingVdotFields, trainingVdotPatch } from '@/lib/metrics/trainingVdot';
+import { withVdotWrite } from '@/lib/services/training-vdot';
+import { HealthDataWithdrawnError } from '@/lib/health/consent-gate';
+import { invalidateUserDashboardCache } from '@/lib/redis';
 import { prisma } from '@/lib/db';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
 import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
@@ -52,7 +57,7 @@ export async function GET(request: NextRequest) {
                 hrZone6Max: true,
                 thresholdHeartRate: true,
                 thresholdPace: true,
-                vdotCorrectionFactor: true,
+                ...trainingVdotFields,
                 effectiveVo2maxCorrectionFactor: true,
                 includeCrossTraining: true,
                 ftpWatts: true,
@@ -115,7 +120,7 @@ export async function PUT(request: NextRequest) {
             name, sex, birthDate, hrMax, hrRest, weight, height,
             hrZone1Max, hrZone2Max, hrZone3Max, hrZone4Max, hrZone5Max, hrZone6Max,
             thresholdHeartRate, thresholdPace,
-            vdotCorrectionFactor, effectiveVo2maxCorrectionFactor, includeCrossTraining,
+            effectiveVo2maxCorrectionFactor, includeCrossTraining,
             ftpWatts, autoEstimateFtp, swimCssSecPer100m,
             primaryLoadMetric, uiPreferences
         } = body;
@@ -156,8 +161,10 @@ export async function PUT(request: NextRequest) {
         if (height !== undefined && height !== null && (typeof height !== 'number' || !Number.isFinite(height) || height < 80 || height > 260)) {
             return errorResponses.validation('height must be between 80 and 260 cm', { field: 'height', min: 80, max: 260 });
         }
-        if (vdotCorrectionFactor !== undefined && vdotCorrectionFactor !== null && (typeof vdotCorrectionFactor !== 'number' || !Number.isFinite(vdotCorrectionFactor) || vdotCorrectionFactor < 0.5 || vdotCorrectionFactor > 1.5)) {
-            return errorResponses.validation('vdotCorrectionFactor must be between 0.5 and 1.5', { field: 'vdotCorrectionFactor', min: 0.5, max: 1.5 });
+        const patch = trainingVdotPatch.safeParse(body);
+        if (!patch.success) {
+            const issue = patch.error.issues[0];
+            return errorResponses.validation(issue.message, { field: issue.path[0] });
         }
         if (ftpWatts !== undefined && ftpWatts !== null && (typeof ftpWatts !== 'number' || !Number.isInteger(ftpWatts) || ftpWatts < 40 || ftpWatts > 1000)) {
             return errorResponses.validation('ftpWatts must be an integer between 40 and 1000', { field: 'ftpWatts', min: 40, max: 1000 });
@@ -203,7 +210,7 @@ export async function PUT(request: NextRequest) {
             }
         }
 
-        const user = await prisma.user.update({
+        const update = (db: Prisma.TransactionClient) => db.user.update({
             where: { id: authUser.id },
             data: {
                 name: name !== undefined ? name : undefined,
@@ -221,7 +228,7 @@ export async function PUT(request: NextRequest) {
                 hrZone6Max: undefined !== hrZone6Max ? hrZone6Max : undefined,
                 thresholdHeartRate: undefined !== thresholdHeartRate ? thresholdHeartRate : undefined,
                 thresholdPace: undefined !== thresholdPace ? thresholdPace : undefined,
-                vdotCorrectionFactor: undefined !== vdotCorrectionFactor ? vdotCorrectionFactor : undefined,
+                ...patch.data,
                 effectiveVo2maxCorrectionFactor: undefined !== effectiveVo2maxCorrectionFactor ? effectiveVo2maxCorrectionFactor : undefined,
                 includeCrossTraining: undefined !== includeCrossTraining ? includeCrossTraining : undefined,
                 ftpWatts: undefined !== ftpWatts ? ftpWatts : undefined,
@@ -249,7 +256,7 @@ export async function PUT(request: NextRequest) {
                 hrZone6Max: true,
                 thresholdHeartRate: true,
                 thresholdPace: true,
-                vdotCorrectionFactor: true,
+                ...trainingVdotFields,
                 effectiveVo2maxCorrectionFactor: true,
                 includeCrossTraining: true,
                 ftpWatts: true,
@@ -260,6 +267,29 @@ export async function PUT(request: NextRequest) {
             }
         });
 
+        const editsVdot = Object.keys(patch.data).length > 0;
+        const user = editsVdot
+            ? await withVdotWrite(authUser.id, async tx => {
+                const current = await tx.user.findUnique({
+                    where: { id: authUser.id },
+                    select: { autoEstimateVdot: true, manualVdot: true },
+                });
+                if (current) {
+                    const nextAuto = patch.data.autoEstimateVdot ?? current.autoEstimateVdot;
+                    const nextManual = patch.data.manualVdot !== undefined ? patch.data.manualVdot : current.manualVdot;
+                    if (!nextAuto && !nextManual) {
+                        throw new RangeError('Manual VDOT between 20 and 85 is required when autoEstimateVdot is false');
+                    }
+                }
+                const updated = await update(tx);
+                if (!updated.autoEstimateVdot && !updated.manualVdot) {
+                    throw new RangeError('Manual VDOT between 20 and 85 is required when autoEstimateVdot is false');
+                }
+                return updated;
+            })
+            : await update(prisma);
+        if (editsVdot) await invalidateUserDashboardCache(authUser.id);
+
         return NextResponse.json({
             user: {
                 ...user,
@@ -268,6 +298,10 @@ export async function PUT(request: NextRequest) {
         }, { headers: rateLimitHeaders(rateLimitResult) });
 
     } catch (error) {
+        if (error instanceof RangeError) {
+            return errorResponses.validation(error.message, { field: 'manualVdot', min: 20, max: 85 });
+        }
+        if (error instanceof HealthDataWithdrawnError) return errorResponses.forbidden(error.message);
         return handleApiError(error, {
             path: '/api/mobile/v1/user/profile'
         });

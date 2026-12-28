@@ -37,6 +37,8 @@ model User {
   hrZone6Max            Int                  @default(187)
   hrZoneMethod          String?              @default("LTHR")
   vdotCorrectionFactor             Float                @default(1.0)
+  manualVdot                       Float?
+  autoEstimateVdot                 Boolean              @default(true)
   effectiveVo2maxCorrectionFactor  Float                @default(1.0)
   vdotReferenceRaceDate            DateTime?
   vdotReferenceRaceTime            Int?

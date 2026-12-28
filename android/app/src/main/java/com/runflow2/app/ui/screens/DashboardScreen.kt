@@ -87,7 +87,6 @@ import com.runflow2.app.data.repo.CountdownStyle
 import com.runflow2.app.data.repo.WorkoutCardStyle
 import com.runflow2.app.data.repo.raceType
 import com.runflow2.app.data.scheduledDay
-import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.ui.components.DailyFormSheet
 import com.runflow2.app.ui.components.InfoChip
 import com.runflow2.app.ui.components.ProgressRing
@@ -102,7 +101,6 @@ import com.runflow2.app.domain.model.WorkoutType
 import com.runflow2.app.domain.plan.AdaptationMode
 import com.runflow2.app.domain.plan.SmartScheduler
 import com.runflow2.app.domain.plan.TriathlonTimeEstimator
-import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import com.runflow2.app.domain.readiness.DataConfidence
 import com.runflow2.app.domain.readiness.ReadinessResult
 import com.runflow2.app.domain.readiness.ReadinessScoring
@@ -186,9 +184,7 @@ fun DashboardScreen(
         offlineModeChosen = settings.offlineModeChosen,
     )
 
-    val analytics by produceState<AnalyticsBundle?>(null, activities, settings.primaryLoadMetric, settings.ftpWatts, settings.autoEstimateFtp, settings.includeCrossTraining, settings.effectiveVo2maxCorrection) {
-        value = container.repository.analytics(365)
-    }
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
 
     // ---- recovery square input: keep todayRow separate from fallback displayEntry ----
     val recentDailyEntriesFlow = remember(container, today) {
@@ -229,7 +225,7 @@ fun DashboardScreen(
     val todayWorkouts = remember(workouts, today) { workouts.filter { it.scheduledDay() == today } }
 
     // Pull-to-refresh runs a full sync including the server-side Strava
-    // import; the analytics produceState re-runs on its own once Room updates.
+    // import; analytics refreshes on its own once Room updates.
     val syncStatus by container.syncManager.status.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     PullToRefreshBox(
@@ -466,12 +462,12 @@ fun DashboardScreen(
                         val a = analytics
                         val race = goal.raceType()
                         // "Now" projection: the HR-based aerobic VO2max is the
-                        // primary race-prediction VO2max (training VDOT is the
+                        // primary race-prediction VO2max (measured performance is the
                         // fallback), penalised by the current marathon shape.
                         // Triathlon goals project the WHOLE race (swim + T1 +
                         // bike + T2 + run) — a run-distance prediction would
                         // show just the run leg (~1:40 for a middle distance).
-                        val vo2 = a?.aerobicVo2max ?: a?.effectiveVdot
+                        val vo2 = a?.aerobicVo2max ?: a?.trainingVdot?.autoEstimatedVdot
                         val nowPredicted = if (race.tri) {
                             vo2?.let { TriathlonTimeEstimator.estimate(it, race)?.projected?.totalSeconds }
                         } else {
@@ -1106,9 +1102,7 @@ fun DashboardScreen(
         val revisioned = activeGoal?.let { it.isLocalOnly || it.revisionedMoveAvailable } == true
         val legacyShift = activeGoal?.requireWorkoutRevisions == false && !revisioned
         val revisionlessWritesBlocked = activeGoal?.requireWorkoutRevisions == true && activeGoal?.isLocalOnly != true
-        val activeVdot = activeGoal?.vdotAtCreation
-            ?: profile?.let { vdotFromThresholdPaceSecPerKm(it.thresholdPaceSecPerKm.toDouble()) }
-            ?: 45.0
+        val activeVdot = analytics?.effectiveVdot ?: 45.0
         ModalBottomSheet(onDismissRequest = { selectedWorkoutId = null }) {
             WorkoutActionSheet(
                 workspaceStorageKey = container.workspace.storageKey,

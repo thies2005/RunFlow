@@ -47,6 +47,7 @@ jest.mock('@/lib/db', () => {
 
     const prisma: any = {
         __state: state,
+        activity: { findMany: async () => [] },
         goal: { findFirst: async () => null },
         __begin: begin,
         // The root client is read-only: a profile write outside the

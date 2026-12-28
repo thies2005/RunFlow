@@ -57,13 +57,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.runflow2.app.core.math.BestEffortsEngine
-import com.runflow2.app.core.math.TrainingPaces
+import com.runflow2.app.ui.screens.TrainingPaceRows
 import com.runflow2.app.core.math.VdotMath
 import com.runflow2.app.core.util.DistanceUnit
 import com.runflow2.app.core.util.Format
 import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.domain.analytics.MetricSource
-import com.runflow2.app.domain.model.PaceZone
+import com.runflow2.app.ui.screens.label
 import com.runflow2.app.ui.components.FitnessChart
 import com.runflow2.app.ui.components.ProgressRing
 import com.runflow2.app.ui.components.SectionTitle
@@ -89,7 +89,7 @@ fun RunningAnalyticsTab(
     val sem = MaterialTheme.semanticColors
     val shapeRes = bundle.marathonShapeResult
     val shapeScore = bundle.marathonShape?.roundToInt() ?: shapeRes?.shape ?: 0
-    val predVo2 = bundle.aerobicVo2max ?: bundle.effectiveVdot
+    val predVo2 = bundle.aerobicVo2max ?: bundle.trainingVdot.autoEstimatedVdot
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -139,7 +139,7 @@ fun RunningAnalyticsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     StatTile(
-                        label = "Effective VDOT",
+                        label = "VDOT · ${bundle.trainingVdot.source.label}",
                         value = Format.oneDecimal(bundle.effectiveVdot),
                         icon = Icons.Outlined.Speed,
                         accent = sem.vo2,
@@ -171,8 +171,7 @@ fun RunningAnalyticsTab(
         }
 
         // 2. Training Paces Table (Daniels VDOT-based)
-        val vdot = bundle.effectiveVdot ?: 45.0
-        val paces = remember(vdot) { TrainingPaces(vdot) }
+        val vdot = bundle.effectiveVdot
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -190,38 +189,7 @@ fun RunningAnalyticsTab(
                     },
                 )
 
-                val paceBands = listOf(
-                    "Easy (E)" to paces.range(PaceZone.EASY),
-                    "Marathon (M)" to paces.range(PaceZone.MARATHON),
-                    "Threshold (T)" to paces.range(PaceZone.THRESHOLD),
-                    "Interval (I)" to paces.range(PaceZone.INTERVAL),
-                    "Repetition (R)" to paces.range(PaceZone.REPETITION),
-                )
-
-                paceBands.forEachIndexed { idx, (label, range) ->
-                    val (fastSec, slowSec) = range
-                    val rowBg = if (idx % 2 == 1) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(rowBg, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            "${Format.pace(fastSec, unit)} – ${Format.pace(slowSec, unit)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                TrainingPaceRows(vdot, unit)
             }
         }
 

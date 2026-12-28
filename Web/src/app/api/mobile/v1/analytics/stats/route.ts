@@ -1,3 +1,4 @@
+import { trainingVdotFields } from '@/lib/metrics/trainingVdot';
 /**
  * Mobile Analytics Stats Endpoint
  * 
@@ -13,12 +14,11 @@ import { AnalyticsService } from '@/lib/services/analytics';
 import { computeCoreMetrics } from '@/lib/metrics/coreMetrics';
 import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
-import { cachedResponse, errorResponses, handleApiError } from '@/lib/api/apiResponse';
+import { errorResponses, handleApiError } from '@/lib/api/apiResponse';
 import { getRedisClient } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
 
-const CACHE_TTL = 300; // 5 minutes
 
 export async function GET(request: NextRequest) {
     try {
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
                 where: { id: user.id },
                 select: {
                     hrMax: true,
-                    vdotCorrectionFactor: true,
+                    ...trainingVdotFields,
                     effectiveVo2maxCorrectionFactor: true,
                     matchToMyWhoosh: true,
                     includeCrossTraining: true,
@@ -52,7 +52,8 @@ export async function GET(request: NextRequest) {
                 }
             }),
             prisma.goal.findFirst({
-                where: { userId: user.id, isActive: true },
+                where: { userId: user.id, isActive: true, deletedAt: null },
+                orderBy: { raceDate: 'asc' },
                 select: {
                     currentVdot: true,
                     updatedAt: true,
@@ -71,30 +72,25 @@ export async function GET(request: NextRequest) {
         ]);
 
         const maxHR = userData?.hrMax || 185;
-        const vdotCorrectionFactor = userData?.vdotCorrectionFactor || 1.0;
         const effectiveVo2maxCorrectionFactor = userData?.effectiveVo2maxCorrectionFactor ?? 1.0;
         const includeCrossTraining = userData?.includeCrossTraining ?? false;
         const currentVdot = activeGoal?.currentVdot || null;
 
         // Try Cache
         // Cache key includes update timestamps and count to ensure validity (even on deletion).
-        // v2: the response gained the two-metric fields (bestEffortVdot,
-        // aerobicVo2max, computedAt) — bumping the version keeps pre-deploy
-        // cached entries (without them) from being served.
-        // v3: the response gained effectiveVo2maxCorrectionFactor (shared-baseline
-        // two-stage pipeline) — same rationale.
+        // v5 includes the resolved VDOT, its source and the independent automatic estimate.
         const userUpdate = userData?.updatedAt?.getTime() || 0;
         const goalUpdate = activeGoal?.updatedAt?.getTime() || 0;
         const activityUpdate = lastActivityUpdate?.updatedAt?.getTime() || 0;
 
         const todayIso = new Date().toISOString().slice(0, 10);
-        const cacheKey = `analytics:stats:${user.id}:v4:${todayIso}:${userUpdate}:${goalUpdate}:${activityUpdate}:${activityCount}`;
+        const cacheKey = `analytics:stats:${user.id}:v5:${todayIso}:${userUpdate}:${goalUpdate}:${activityUpdate}:${activityCount}`;
 
         if (redis) {
             try {
                 const cached = await redis.get(cacheKey);
                 if (cached) {
-                    return NextResponse.json(JSON.parse(cached), { headers: rateLimitHeaders(rateLimitResult) });
+                    return NextResponse.json(JSON.parse(cached), { headers: { ...rateLimitHeaders(rateLimitResult), 'Cache-Control': 'private, no-store' } });
                 }
             } catch (e) {
                 // Ignore cache errors and proceed to calculation
@@ -144,11 +140,8 @@ export async function GET(request: NextRequest) {
         }
 
         const currentWeekMileage = AnalyticsService.calculateCurrentWeekMileage(runActivities);
-        // Two-metric core — the SAME shared computation /api/analytics/stats
-        // uses, so the two endpoints can never disagree: bestEffortVdot is the
-        // planning metric (0 when no run qualifies), aerobicVo2max the
-        // HR-based fitness trend (display only, never feeds paces).
-        const { bestEffortVdot, aerobicVo2max, rawVo2max } = computeCoreMetrics(runActivities, maxHR, vdotCorrectionFactor, effectiveVo2maxCorrectionFactor);
+        const { training, aerobicVo2max, rawVo2max } =
+            computeCoreMetrics(runActivities, maxHR, userData, effectiveVo2maxCorrectionFactor, currentVdot);
         // Conditionally include cross-training based on user preference
         const marathonShape = AnalyticsService.calculateShape(
             runActivities,
@@ -192,7 +185,6 @@ export async function GET(request: NextRequest) {
             currentWeekMileage,
             effectiveVO2max: aerobicVo2max,
             rawVO2max: rawVo2max,
-            vdotCorrectionFactor,
             effectiveVo2maxCorrectionFactor,
             marathonShape,
             currentVdot,
@@ -205,7 +197,8 @@ export async function GET(request: NextRequest) {
             // Two-metric extension (web parity with /api/analytics/stats):
             // the Android app caches these three and prefers them while fresh,
             // falling back to its on-device engine when stale or absent.
-            bestEffortVdot,
+            ...training,
+            bestEffortVdot: training.vdot,
             aerobicVo2max,
             computedAt: new Date().toISOString(),
         };
@@ -220,11 +213,7 @@ export async function GET(request: NextRequest) {
             }
         }
 
-        const response = cachedResponse(responseData, {
-            maxAge: CACHE_TTL,
-            staleWhileRevalidate: 60,
-            private: true
-        });
+        const response = NextResponse.json(responseData, { headers: { 'Cache-Control': 'private, no-store' } });
 
         // Add rate limit headers
         const headers = rateLimitHeaders(rateLimitResult);

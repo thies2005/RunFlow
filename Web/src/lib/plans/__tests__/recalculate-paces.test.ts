@@ -81,7 +81,23 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         expect(tx.workout.updateMany).not.toHaveBeenCalled();
     });
 
-    it('executes SQL with 100m divisor for swim types and 1000m for other types', async () => {
+    it('retargets nested generated pace steps and preserves custom targets', async () => {
+        const steps = [{ kind: 'repeat', times: 3, steps: [{
+            kind: 'work', duration: { type: 'distance', meters: 800 },
+            target: { type: 'pace', unit: 'sec_per_km', min: 400, max: 400 },
+        }] }];
+        mockPrisma.workout.findMany.mockResolvedValueOnce(['engine', 'editor'].map(source => ({
+            id: source, structuredSteps: { version: 2, source, steps },
+        })));
+        await recalculateWorkoutPaces(GOAL_ID, 52, undefined, prisma);
+        const [generated, custom] = mockPrisma.workout.updateMany.mock.calls.map(([args]) => args);
+        expect(generated.where.sport).toBe('RUN');
+        expect(generated.data.structuredSteps.steps[0].steps[0].target.min).toBe(generated.data.targetPace);
+        expect(custom.data.structuredSteps).toBeUndefined();
+        expect(custom.data.plannedTss).toBeUndefined();
+    });
+
+    it('limits recalculated durations to running workouts', async () => {
         await recalculateWorkoutPaces(GOAL_ID, 45, undefined, prisma);
 
         expect(mockPrisma.$executeRaw).toHaveBeenCalled();
@@ -90,8 +106,8 @@ describe('recalculateWorkoutPaces & Swim Duration Math', () => {
         const sqlParts = callArgs[0];
         const rawSql = Array.isArray(sqlParts) ? sqlParts.join(' ') : String(sqlParts);
 
-        expect(rawSql).toContain('"workoutType" IN (\'SWIM\', \'SWIM_DRILL\', \'OPEN_WATER_SWIM\')');
-        expect(rawSql).toContain('("targetDistance" / 100.0) * "targetPace"');
+        expect(rawSql).toContain(`"sport" = 'RUN'`);
+        expect(rawSql).not.toContain('SWIM');
         expect(rawSql).toContain('("targetDistance" / 1000.0) * "targetPace"');
     });
 

@@ -680,7 +680,7 @@ export function DashboardView({
                                                 activities={recentActivities}
                                                 isLoading={isLoading}
                                                 userHrMax={statsData?.hrMax || 185}
-                                                vdotCorrectionFactor={statsData?.vdotCorrectionFactor || 1.0}
+                                                effectiveVo2maxCorrectionFactor={statsData?.effectiveVo2maxCorrectionFactor || 1.0}
                                             />
                                         </section>
                                     );

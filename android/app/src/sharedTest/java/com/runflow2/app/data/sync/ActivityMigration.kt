@@ -43,7 +43,7 @@ suspend fun verifyActivityMigration(context: Context, schemaJson: String) {
         }
         repeat(2) {
             val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_22_23).build()
+                .addMigrations(AppDatabase.MIGRATION_22_23, AppDatabase.MIGRATION_23_24).build()
             try {
                 val rows = db.activityDao().all()
                 assertEquals(6, rows.size)

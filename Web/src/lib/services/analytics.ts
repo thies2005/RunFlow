@@ -7,7 +7,7 @@ import { calculateFitnessHistory, DailyLoad, FitnessHistory, stepPmcState } from
  * Service to handle analytics calculations
  * 
  * Note on Calibration/Correction Factor (H-05):
- * The vdotCorrectionFactor is applied ONLY in calculateVO2max().
+ * Only effectiveVo2maxCorrectionFactor applies to the HR-based aerobic trend.
  * Raw VO2max is calculated first, then multiplied by the correction factor.
  * This ensures calibration is applied consistently in one place.
  */

@@ -3,7 +3,8 @@ import { healthDataConsentWithdrawn, HEALTH_DATA_WITHDRAWN_MESSAGE } from '@/lib
 import type { Prisma } from '@/generated/prisma/client';
 import { McpUserError, type McpTool } from '@/lib/mcp/server';
 import { calculateTrainingPaces } from '@/lib/metrics/vdot';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { loadTrainingVdot } from '@/lib/services/training-vdot';
+import { trainingVdotFields } from '@/lib/metrics/trainingVdot';
 import { calculateCogganPowerZones, calculateIntensityFactor, calculateBikeTss } from '@/lib/metrics/power';
 import { getCyclingAnalytics } from '@/lib/metrics/cyclingAnalytics';
 import { calculateBikeZones } from '@/lib/plans/bike-zones';
@@ -40,7 +41,7 @@ export const getAthleteProfileTool: McpTool = {
                 weight: true,
                 height: true,
                 useImperial: true,
-                vdotCorrectionFactor: true,
+                ...trainingVdotFields,
                 ftpWatts: true,
                 autoEstimateFtp: true,
                 swimCssSecPer100m: true,
@@ -59,25 +60,8 @@ export const getAthleteProfileTool: McpTool = {
 
         if (!user) throw new McpUserError('Athlete profile not found');
 
-        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-        const runActivities = await prisma.activity.findMany({
-            where: {
-                userId,
-                type: 'RUN',
-                startDate: { gte: ninetyDaysAgo },
-            },
-            select: {
-                startDate: true,
-                distance: true,
-                movingTime: true,
-                type: true,
-            },
-            orderBy: { startDate: 'desc' },
-        });
-
-        const effectiveVdot = bestEffortVdot(runActivities, user.vdotCorrectionFactor || 1.0);
-        const vdot = effectiveVdot > 0 ? effectiveVdot : 45;
-        const runningPaces = calculateTrainingPaces(vdot);
+        const { training } = await loadTrainingVdot(userId, prisma, user);
+        const runningPaces = calculateTrainingPaces(training.vdot);
 
         const ftp = user.ftpWatts || 200;
         const weightKg = user.weight || 70;
@@ -124,9 +108,7 @@ export const getAthleteProfileTool: McpTool = {
                 useImperial: user.useImperial,
             },
             running: {
-                vdot,
-                effectiveVdot,
-                vdotCorrectionFactor: user.vdotCorrectionFactor,
+                ...training,
                 paces: {
                     easy: {
                         minPerKm: `${formatPaceKm(runningPaces.easy.min)} - ${formatPaceKm(runningPaces.easy.max)}`,
@@ -712,11 +694,8 @@ export const getRunningAnalyticsTool: McpTool = {
         const days = Math.min(Math.max(params.days || 42, 7), 365);
         const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-        const [user, runs] = await Promise.all([
-            prisma.user.findUnique({
-                where: { id: userId },
-                select: { vdotCorrectionFactor: true },
-            }),
+        const [{ training }, runs] = await Promise.all([
+            loadTrainingVdot(userId),
             prisma.activity.findMany({
                 where: {
                     userId,
@@ -728,9 +707,7 @@ export const getRunningAnalyticsTool: McpTool = {
             }),
         ]);
 
-        const effectiveVdot = bestEffortVdot(runs, user?.vdotCorrectionFactor || 1.0);
-        const vdot = effectiveVdot > 0 ? effectiveVdot : 45;
-        const trainingPaces = calculateTrainingPaces(vdot);
+        const trainingPaces = calculateTrainingPaces(training.vdot);
 
         const totalRuns = runs.length;
         const totalDistanceM = Math.round(runs.reduce((s, r) => s + (r.distance || 0), 0));
@@ -771,8 +748,7 @@ export const getRunningAnalyticsTool: McpTool = {
 
         return {
             vdot: {
-                effectiveVdot,
-                vdotCorrectionFactor: user?.vdotCorrectionFactor || 1.0,
+                ...training,
                 trainingPaces,
             },
             summary: {

@@ -1,20 +1,20 @@
 package com.runflow2.app.domain.analytics
 
-/**
- * The server's two-metric computation (GET /api/mobile/v1/analytics/stats —
- * the same shared helper behind the web's /api/analytics/stats):
- *  - [bestEffortVdot]: performance VDOT with the correction factor applied —
- *    THE planning metric (training paces, plan creation, projections). 0 means
- *    the server found no qualifying run (>= 5 km within 90 days).
- *  - [aerobicVo2max]: HR-based fitness trend, display only; null when the
- *    server has no value.
- *  - [computedAtMs]: epoch millis of the server's computation — the freshness
- *    anchor for the on-device cache.
- */
+import kotlinx.serialization.Serializable
+
+/** The resolved server VDOT may already include a manual override or a goal fallback.
+ * Only the separate automatic estimate is eligible to supply training paces locally. */
+@Serializable
 data class ServerMetricSnapshot(
     val bestEffortVdot: Double,
     val aerobicVo2max: Double?,
     val computedAtMs: Long,
+    val autoEstimatedVdot: Double? = null,
+    val vdotCorrectionFactor: Double? = null,
+    val currentVdot: Double? = null,
+    val autoEstimateVdot: Boolean? = null,
+    val manualVdot: Double? = null,
+    val vdotSource: String? = null,
 )
 
 /** Which source a displayed metric value came from (UI must never mix them). */
@@ -31,13 +31,16 @@ object ServerMetrics {
      */
     const val FRESHNESS_MS = 24L * 60 * 60 * 1000
 
-    /**
-     * The server's planning VDOT while [snapshot] is fresh, else null — the
-     * caller then falls back to the on-device engine (AnalyticsEngine's best
-     * effort, the offline port). The value is returned VERBATIM: the two
-     * sources are never blended or averaged. A snapshot of 0 (server found no
-     * qualifying run) yields null too, giving the local engine its say.
-     */
+    /** A cached resolved number alone cannot distinguish manual, automatic and goal values. */
+    fun freshTrainingInputs(
+        snapshot: ServerMetricSnapshot?, nowMs: Long, correction: Double,
+        autoEstimateVdot: Boolean, manualVdot: Double?,
+    ): ServerMetricSnapshot? = snapshot?.takeIf {
+        nowMs - it.computedAtMs in 0..FRESHNESS_MS &&
+            it.vdotCorrectionFactor == correction && it.autoEstimateVdot == autoEstimateVdot &&
+            it.manualVdot == manualVdot
+    }
+
     fun freshBestEffortVdot(snapshot: ServerMetricSnapshot?, nowMs: Long): Double? =
         snapshot
             ?.takeIf { nowMs - it.computedAtMs in 0..FRESHNESS_MS }
@@ -46,8 +49,7 @@ object ServerMetrics {
 
     /**
      * The server's aerobic-fitness trend value while fresh (> 0), else null —
-     * there is no local counterpart to fall back to (the on-device engine has
-     * no HR-based calculation), so absent means absent.
+     * the caller then uses its independent local HR calculation.
      */
     fun freshAerobicVo2max(snapshot: ServerMetricSnapshot?, nowMs: Long): Double? =
         snapshot

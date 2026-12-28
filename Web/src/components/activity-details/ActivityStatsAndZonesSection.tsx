@@ -13,7 +13,7 @@ interface ActivityStatsAndZonesSectionProps {
     powerStreamData: PowerStreamPoint[];
     ftpWatts?: number | null;
     userHrMax?: number;
-    vdotCorrectionFactor: number;
+    effectiveVo2maxCorrectionFactor: number;
     formatDuration: (seconds: number) => string;
     formatPace: (speedMs: number | null | undefined) => string;
 }
@@ -40,7 +40,7 @@ export default function ActivityStatsAndZonesSection({
     powerStreamData,
     ftpWatts,
     userHrMax,
-    vdotCorrectionFactor,
+    effectiveVo2maxCorrectionFactor,
     formatDuration,
     formatPace,
 }: ActivityStatsAndZonesSectionProps) {
@@ -207,7 +207,7 @@ export default function ActivityStatsAndZonesSection({
                     {activity.type === 'RUN' ? (
                         <div className="flex justify-between items-center border-t border-line pt-2 mt-2">
                             <span className="text-foreground-muted">Aerobic Fitness (VO2max)</span>
-                            <span className="text-accent-orange font-medium font-mono tabular-nums">{activity.estimatedVdot ? (activity.estimatedVdot * vdotCorrectionFactor).toFixed(1) : '-'}</span>
+                            <span className="text-accent-orange font-medium font-mono tabular-nums">{activity.estimatedVdot ? (activity.estimatedVdot * effectiveVo2maxCorrectionFactor).toFixed(1) : '-'}</span>
                         </div>
                     ) : isRide ? (
                         <>

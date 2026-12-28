@@ -76,6 +76,7 @@ import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.data.sync.calibrationDistanceFor
 import com.runflow2.app.domain.analytics.AnalyticsBundle
+import com.runflow2.app.domain.analytics.TrainingVdotSource
 import com.runflow2.app.domain.analytics.AnalyticsEngine
 import com.runflow2.app.domain.model.RaceType
 import com.runflow2.app.domain.plan.EventCategory
@@ -258,9 +259,7 @@ fun PlanWizardScreen(
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val auth by container.authStore.state.collectAsStateWithLifecycle()
-    val analytics by androidx.compose.runtime.produceState<AnalyticsBundle?>(initialValue = null) {
-        value = container.repository.analytics(365)
-    }
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
 
     var step by rememberSaveable { mutableStateOf(0) }
     var data by rememberSaveable(stateSaver = WizardDataSaver) { mutableStateOf(WizardData()) }
@@ -328,7 +327,8 @@ fun PlanWizardScreen(
         data = data.copy(matchToMyWhoosh = container.settings.settingsOnce().matchToMyWhoosh)
     }
 
-    val effectiveVdot = data.calibrationVdot ?: analytics?.effectiveVdot ?: 47.5
+    val calibration = data.calibrationVdot.takeUnless { analytics?.trainingVdot?.source == TrainingVdotSource.MANUAL }
+    val effectiveVdot = calibration ?: analytics?.effectiveVdot ?: 45.0
     val raceKm = data.raceType.distanceKm
         ?: data.customDistanceKm()
         ?: if (data.raceType == RaceType.CUSTOM_TRI) data.parseKm(data.customRunText) else null
@@ -426,7 +426,7 @@ fun PlanWizardScreen(
                                 } ?: 70.0
                                 val activeFtp = settings.ftpWatts.takeIf { it > 0 }
                                     ?: analytics?.cycling?.eFtpWatts
-                                    ?: effectiveVdot?.let { AnalyticsEngine.estimateBikeFtpFromVdot(it, weightKg) }
+                                    ?: AnalyticsEngine.estimateBikeFtpFromVdot(effectiveVdot, weightKg)
                                 val spec = PlanSpec(
                                     name = data.name.ifBlank {
                                         if (isCycling) "Cycling Training Plan" else data.raceType.label
@@ -444,8 +444,8 @@ fun PlanWizardScreen(
                                     restDays = data.restDays,
                                     taperWeeks = data.taperWeeks,
                                     vdot = effectiveVdot,
-                                    calibrationTimeSec = data.calibrationVdot?.let { parseDuration(data.calibTimeText) },
-                                    calibrationDistance = data.calibrationVdot?.let { calibrationDistanceFor(data.calibDistance.first) },
+                                    calibrationTimeSec = calibration?.let { parseDuration(data.calibTimeText) },
+                                    calibrationDistance = calibration?.let { calibrationDistanceFor(data.calibDistance.first) },
                                     ridesPerWeek = data.ridesPerWeek,
                                     swimsPerWeek = data.swimsPerWeek,
                                     startWeeklyKm = data.startWeeklyKm,
@@ -538,7 +538,7 @@ private fun StepEventType(
 
     analytics?.effectiveVdot?.let {
         Text(
-            "Your history says VDOT ${Format.oneDecimal(it)} (best effort) — targets will adapt.",
+            "Training VDOT ${Format.oneDecimal(it)} · ${analytics.trainingVdot.source.label}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -825,6 +825,10 @@ private fun StepCalibration(
     analytics: AnalyticsBundle?,
     update: (WizardData) -> Unit,
 ) {
+    if (analytics?.trainingVdot?.source == TrainingVdotSource.MANUAL) {
+        StepHeader("Manual VDOT ${Format.oneDecimal(analytics.effectiveVdot)}", "Your saved VDOT sets the training paces for this plan.")
+        return
+    }
     StepHeader(
         "Calibration",
         if (data.raceType.tri) "A recent run race sets your swim, bike and run training paces."
@@ -832,18 +836,18 @@ private fun StepCalibration(
     )
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("From your history", style = MaterialTheme.typography.titleSmall)
+            Text(analytics?.trainingVdot?.source?.label ?: "Loading", style = MaterialTheme.typography.titleSmall)
             Text(
                 if (analytics?.effectiveVdot != null)
                     "VDOT (Training Paces): ${Format.oneDecimal(analytics.effectiveVdot)}"
-                else "No recent performances found — add a race result below.",
+                else "Loading training paces…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
     Text(
-        if (analytics?.effectiveVdot == null) "Recent race (required)" else "Recent race (optional)",
+        "Recent race (optional)",
         style = MaterialTheme.typography.titleSmall,
     )
     Row(

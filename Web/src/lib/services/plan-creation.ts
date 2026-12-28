@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { analyzeRace, calculateTrainingPaces, calculateVdot, predictRaceTime, DISTANCES, type RaceDistance } from '@/lib/metrics/vdot';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { trainingVdotFields, DEFAULT_TRAINING_VDOT } from '@/lib/metrics/trainingVdot';
+import { loadTrainingVdot } from './training-vdot';
 import { calculateProjectedGoalTime, type PlanSettings } from '@/lib/metrics/goalProjection';
 import { buildPlanPhaseBlocks, buildStructuredStepsForWorkout, generateTrainingPlan, PLAN_CONSTANTS, type PlanConfig, type GeneratedWorkout, getMinStartVolume } from '@/lib/plans';
 import { calculateWorkoutPlannedTss } from '@/lib/metrics/plannedTss';
@@ -383,13 +384,6 @@ export function mapWorkoutsForDb(
     });
 }
 
-const RACE_DISTANCE_MAP: Record<string, number> = {
-    'FIVE_K': 5000,
-    'TEN_K': 10000,
-    'HALF_MARATHON': 21097,
-    'MARATHON': 42195,
-};
-
 const RACE_TYPE_TO_VDOT_DIST: Record<string, RaceDistance> = {
     'FIVE_K': '5K',
     'TEN_K': '10K',
@@ -510,7 +504,22 @@ export async function resolveVdot(input: ResolveVdotInput): Promise<ResolveVdotR
     let vdotFromActivities = false;
     let vdotConfidence: 'low' | 'medium' | 'high' = 'low';
 
-    if (calibrationTime && calibrationTime > 0 && calibrationDistance) {
+    if (useActivityVdot) {
+        const user = await prisma.user.findUnique({ where: { id: userId }, select: trainingVdotFields });
+        const { training, goal } = await loadTrainingVdot(userId, prisma, {
+            ...user, vdotCorrectionFactor: vdotCorrectionFactor ?? user?.vdotCorrectionFactor,
+        });
+        if (training.vdotSource === 'MANUAL') {
+            currentVdot = training.vdot;
+            vdotConfidence = 'high';
+        } else if (!calibrationTime && (training.autoEstimatedVdot || goal?.currentVdot)) {
+            currentVdot = training.vdot;
+            vdotFromActivities = training.vdotSource === 'AUTO_BEST_EFFORT';
+            vdotConfidence = 'medium';
+        }
+    }
+
+    if (!currentVdot && calibrationTime && calibrationTime > 0 && calibrationDistance) {
         const calDist = CALIB_DISTANCE_MAP[calibrationDistance] || '5K';
         const result = analyzeRace({
             distance: calDist,
@@ -519,75 +528,6 @@ export async function resolveVdot(input: ResolveVdotInput): Promise<ResolveVdotR
         currentVdot = result.vdot;
         predictedTime = result.predictions[calDist];
         vdotConfidence = 'high';
-    }
-
-    if (!currentVdot && useActivityVdot && raceType) {
-        const targetDistance = RACE_DISTANCE_MAP[raceType];
-
-        if (targetDistance) {
-            const recentRaceEffort = await prisma.activity.findFirst({
-                where: {
-                    userId,
-                    type: 'RUN',
-                    distance: {
-                        gte: targetDistance * 0.9,
-                        lte: targetDistance * 1.1,
-                    },
-                    startDate: {
-                        gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
-                    },
-                },
-                orderBy: { startDate: 'desc' },
-            });
-
-            if (recentRaceEffort) {
-                const targetRaceDistance = RACE_TYPE_TO_VDOT_DIST[raceType] || '5K';
-                const result = analyzeRace({
-                    distance: targetRaceDistance,
-                    timeSeconds: recentRaceEffort.movingTime,
-                });
-                currentVdot = result.vdot;
-                predictedTime = result.predictions[targetRaceDistance];
-                vdotConfidence = 'high';
-            }
-        }
-    }
-
-    if (!currentVdot && useActivityVdot) {
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { vdotCorrectionFactor: true },
-        });
-
-        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-
-        const runActivities = await prisma.activity.findMany({
-            where: {
-                userId,
-                type: 'RUN',
-                startDate: { gte: ninetyDaysAgo },
-            },
-            select: {
-                startDate: true,
-                distance: true,
-                movingTime: true,
-                type: true,
-            },
-            orderBy: { startDate: 'desc' },
-        });
-
-        if (runActivities.length > 0) {
-            // Planning VDOT comes from the best recent PERFORMANCE (>= 5 km
-            // runs, best effort, Daniels-Gilbert) — never from the HR-based
-            // aerobic-fitness trend.
-            const correctionFactor = vdotCorrectionFactor || user?.vdotCorrectionFactor || 1.0;
-            const vdot = bestEffortVdot(runActivities, correctionFactor);
-            if (vdot > 0) {
-                currentVdot = vdot;
-                vdotFromActivities = true;
-                vdotConfidence = 'medium';
-            }
-        }
     }
 
     if (!currentVdot && targetTime && raceType) {
@@ -604,8 +544,8 @@ export async function resolveVdot(input: ResolveVdotInput): Promise<ResolveVdotR
     }
 
     if (!currentVdot) {
-        logger.info('No VDOT data available. Defaulting to VDOT 30.', { userId });
-        currentVdot = 30.0;
+        logger.info('No VDOT data available. Using default training VDOT.', { userId });
+        currentVdot = DEFAULT_TRAINING_VDOT;
         vdotConfidence = 'low';
     }
 
@@ -861,7 +801,7 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
             select: { ftpWatts: true, swimCssSecPer100m: true },
         });
         const ftpWatts = userThresholds?.ftpWatts || 200;
-        const vdot = 45;
+        const vdot = input.baselineVdot ?? (await loadTrainingVdot(userId)).training.vdot;
         const isActive = input.isActive !== undefined ? Boolean(input.isActive) : true;
         const startDate = planStartDate ? new Date(planStartDate) : new Date();
         const raceDateObj = raceDate ? new Date(raceDate) : null;
@@ -994,8 +934,8 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
         isTriathlon: effectiveSport === 'TRIATHLON',
     });
 
-    const { currentVdot, vdotFromActivities } = input.baselineVdot !== undefined
-        ? { currentVdot: input.baselineVdot, vdotFromActivities: false }
+    const { currentVdot, vdotFromActivities, vdotConfidence } = input.baselineVdot !== undefined
+        ? { currentVdot: input.baselineVdot, vdotFromActivities: false, vdotConfidence: 'high' }
         : await resolveVdot({
             userId,
             raceType: raceType ?? null,
@@ -1023,7 +963,7 @@ export async function createPlanWithWorkouts(input: CreatePlanInput): Promise<Cr
         currentVdot: effectiveVdot,
         targetTime,
         raceType: raceType ?? null,
-        hasFitnessBaseline: Boolean(input.baselineVdot || vdotFromActivities || calibrationTime),
+        hasFitnessBaseline: Boolean(vdotConfidence !== 'low' || vdotFromActivities || calibrationTime),
     });
     const trainingVdot = trainingVdotResult.trainingVdot;
     if (trainingVdotResult.wasCapped) {

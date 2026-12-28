@@ -1,3 +1,5 @@
+import { resolveTrainingVdot } from '@/lib/metrics/trainingVdot';
+import { trainingProfileFields } from '@/lib/services/training-vdot';
 import { createHash } from 'node:crypto';
 import { invalidateUserDashboardCache } from '@/lib/redis';
 import { NextRequest, NextResponse } from 'next/server';
@@ -296,11 +298,7 @@ export async function POST(request: NextRequest) {
                     hrZone5Max: true,
                     hrZone6Max: true,
                     ftpWatts: true,
-                    goals: {
-                        where: { isActive: true, deletedAt: null },
-                        select: { currentVdot: true, isActive: true },
-                        take: 1,
-                    },
+                    ...trainingProfileFields(),
                 },
             });
 
@@ -348,7 +346,7 @@ export async function POST(request: NextRequest) {
                             latlng: data.streams.latlng,
                         }
                         : null,
-                    goals: dbUser.goals,
+                    trainingVdot: resolveTrainingVdot(dbUser.activities ?? [], dbUser, dbUser.goals?.[0]?.currentVdot).vdot,
                 };
 
                 const metrics = enrichActivityMetrics(metricsInput);

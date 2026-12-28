@@ -146,6 +146,18 @@ Every plan mutation runs inside a database transaction, calls `createSnapshot(go
 | `apply_plan_change` | Atomically applies a previewed or structured plan change set inside a snapshot-protected transaction with revision guards. | `readOnlyHint: false` |
 | `undo_plan_change` | Reverts a previously applied plan change set back to its pre-change snapshot. | `readOnlyHint: false` |
 
+### Running training zones
+
+Call `recalibrate_thresholds` with `{"vdot":48.5}` to save a manual VDOT (20–85), even without a plan. With an active plan, the call updates its VDOT and recalculates future unfinished runs. To resume automatic estimation and reset the multiplier, send `{"autoEstimateVdot":true,"vdotCorrectionFactor":1}`. The last manual value remains available. When both fields are supplied, explicit Auto mode takes precedence.
+
+Read `get_athlete_profile.running` or `get_running_analytics.vdot`. Both report the active value in `vdot` and `effectiveVdot`, plus `manualVdot`, `autoEstimateVdot`, `vdotCorrectionFactor`, `autoEstimatedVdot` and `vdotSource`.
+
+- `MANUAL` uses the saved value directly.
+- `AUTO_BEST_EFFORT` uses the best qualifying run of at least 5 km in the last 90 days, multiplied once by the correction (0.5–1.5). The analytics report's `days` filter only changes the report.
+- `GOAL_FALLBACK` uses the active goal VDOT or 45 if unavailable. Neither receives a correction.
+
+The automatic estimate is available in manual mode and is null when no run qualifies. Heart-rate VO₂max remains independent.
+
 ---
 
 ## 4. Safety Advisory Engine

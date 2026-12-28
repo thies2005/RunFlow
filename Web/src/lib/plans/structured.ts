@@ -237,7 +237,7 @@ export function resolveWorkoutSport(
     return 'RUN';
 }
 
-function resolvePaceLetter(paceLetter: string, paces: TrainingPaces): { min: number; max: number } {
+export function resolvePaceLetter(paceLetter: string, paces: TrainingPaces): { min: number; max: number } {
     const letter = paceLetter.trim().toUpperCase();
     switch (letter) {
         case 'E':

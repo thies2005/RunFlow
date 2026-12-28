@@ -570,6 +570,36 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+    patch:
+      tags: [User]
+      summary: Partially update user profile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /ai/chat:
     post:
       tags: [AI Chat]
@@ -796,9 +826,18 @@ components:
         height:
           type: number
           nullable: true
-        vdotCorrectionFactor:
+        manualVdot:
           type: number
           nullable: true
+          minimum: 20
+          maximum: 85
+        autoEstimateVdot:
+          type: boolean
+          default: true
+        vdotCorrectionFactor:
+          type: number
+          minimum: 0.5
+          maximum: 1.5
         lastSyncAt:
           type: string
           format: date-time
@@ -1108,6 +1147,24 @@ components:
           type: number
         rawVO2max:
           type: number
+        bestEffortVdot:
+          type: number
+          description: Active training VDOT, including manual and goal overrides.
+        autoEstimatedVdot:
+          type: number
+          nullable: true
+          description: Best qualifying performance adjusted by the pace correction factor.
+        vdotSource:
+          type: string
+          enum: [MANUAL, AUTO_BEST_EFFORT, GOAL_FALLBACK]
+        manualVdot:
+          type: number
+          nullable: true
+          minimum: 20
+          maximum: 85
+        autoEstimateVdot:
+          type: boolean
+          default: true
         vdotCorrectionFactor:
           type: number
         marathonShape:
@@ -1189,6 +1246,14 @@ components:
           type: integer
           nullable: true
           description: Threshold pace in seconds per km
+        manualVdot:
+          type: number
+          nullable: true
+          minimum: 20
+          maximum: 85
+        autoEstimateVdot:
+          type: boolean
+          default: true
         vdotCorrectionFactor:
           type: number
         createdAt:
@@ -1229,6 +1294,14 @@ components:
           type: integer
         hrZone4Max:
           type: integer
+        manualVdot:
+          type: number
+          nullable: true
+          minimum: 20
+          maximum: 85
+        autoEstimateVdot:
+          type: boolean
+          default: true
         vdotCorrectionFactor:
           type: number
 

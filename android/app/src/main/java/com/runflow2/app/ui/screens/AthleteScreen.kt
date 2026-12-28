@@ -51,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -70,6 +69,7 @@ import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.repo.AppSettings
 import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.domain.analytics.AnalyticsEngine
+import com.runflow2.app.domain.analytics.TrainingVdotSource
 import com.runflow2.app.ui.components.SectionTitle
 import com.runflow2.app.ui.components.StatTile
 import com.runflow2.app.ui.theme.SegmentedCardShapes
@@ -100,9 +100,7 @@ fun AthleteScreen(
     val activities by container.repository.activities.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeGoal by container.repository.activeGoal.collectAsStateWithLifecycle(initialValue = null)
     val auth by container.authStore.state.collectAsStateWithLifecycle()
-    val analytics by produceState<AnalyticsBundle?>(null, activities.size) {
-        value = container.repository.analytics(365)
-    }
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
     var showAbout by remember { mutableStateOf(false) }
 
     val p = profile
@@ -184,7 +182,7 @@ fun AthleteScreen(
                         // Full width so the long two-metric label never
                         // truncates against the neighboring tiles.
                         StatTile(
-                            label = "VDOT (Training Paces)",
+                            label = "Training VDOT · ${analytics?.trainingVdot?.source?.label ?: "…"}",
                             value = Format.oneDecimal(analytics?.effectiveVdot),
                             icon = Icons.Outlined.MonitorHeart,
                             accent = MaterialTheme.semanticColors.vo2,
@@ -267,7 +265,8 @@ fun AthleteScreen(
                         MetricLine(Icons.Outlined.Favorite, "Max HR", p?.let { "${it.hrMax} bpm" } ?: "—")
                         MetricLine(Icons.Outlined.MonitorHeart, "Resting HR", p?.let { "${it.hrRest} bpm" } ?: "—")
                         MetricLine(Icons.Outlined.Speed, "Threshold pace", p?.let { Format.paceWithUnit(it.thresholdPaceSecPerKm.toDouble(), unit) } ?: "—")
-                        val activeFtp = if (settings.ftpWatts > 0) settings.ftpWatts else (analytics?.cycling?.eFtpWatts ?: AnalyticsEngine.estimateBikeFtpFromVdot(analytics?.effectiveVdot ?: 0.0, p?.weightKg ?: 70.0) ?: 0)
+                        val nonDefaultVdot = analytics?.trainingVdot?.takeUnless { it.source == TrainingVdotSource.DEFAULT }?.value ?: 0.0
+                        val activeFtp = if (settings.ftpWatts > 0) settings.ftpWatts else (analytics?.cycling?.eFtpWatts ?: AnalyticsEngine.estimateBikeFtpFromVdot(nonDefaultVdot, p?.weightKg ?: 70.0) ?: 0)
                         MetricLine(Icons.Outlined.Bolt, "Cycling FTP", if (activeFtp > 0) "$activeFtp W${if (settings.ftpWatts == 0) " (auto)" else ""}" else "—")
                         MetricLine(Icons.Outlined.Height, "Height", Format.height(p?.heightCm, unit))
                         MetricLine(Icons.Outlined.DirectionsWalk, "Weight", Format.weight(p?.weightKg, unit))
@@ -300,7 +299,7 @@ fun AthleteScreen(
                 ) {
                     Column {
                         MenuRow(Icons.Outlined.CalendarMonth, "All activities", "${activities.size} recorded", onActivities)
-                        MenuRow(Icons.Outlined.MonitorHeart, "Heart Rate & Power Zones", "Edit HR zones, Cycling FTP & Coggan power zones", onHrZones)
+                        MenuRow(Icons.Outlined.MonitorHeart, "Training zones", "Running VDOT, heart rate and cycling power", onHrZones)
                         MenuRow(Icons.Outlined.Settings, "Settings", "Units, theme, coaching", onSettings)
                         MenuRow(
                             Icons.AutoMirrored.Outlined.Chat,

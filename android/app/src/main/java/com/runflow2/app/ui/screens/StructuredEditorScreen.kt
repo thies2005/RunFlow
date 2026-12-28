@@ -90,7 +90,6 @@ import com.runflow2.app.domain.plan.structured.StructuredWorkoutV2
 import com.runflow2.app.domain.plan.structured.Target
 import com.runflow2.app.domain.plan.structured.flattenStructuredWorkout
 import com.runflow2.app.domain.plan.toDraft
-import com.runflow2.app.domain.plan.vdotFromThresholdPaceSecPerKm
 import com.runflow2.app.ui.theme.semanticColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -230,12 +229,9 @@ fun StructuredEditorScreen(
             loaded = true
             return@LaunchedEffect
         }
-        val profile = container.repository.profileOnce()
         val goal = container.repository.goal(workout.goalId)
         isSyncedWorkout = goal != null && !goal.isLocalOnly
-        val v = goal?.vdotAtCreation
-            ?: vdotFromThresholdPaceSecPerKm(profile.thresholdPaceSecPerKm.toDouble())
-            ?: 50.0
+        val v = container.repository.analytics().effectiveVdot
         vdot = v
         ftpWatts = settings.ftpWatts.takeIf { it > 0 } ?: 200
 

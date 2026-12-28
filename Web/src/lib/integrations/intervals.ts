@@ -10,7 +10,7 @@ import { lockHealthDataUser, withReadinessWrite, nextReadinessTimestamp, readine
 import { parseDateOnly, isValidIsoDate, deriveReadinessState } from '@/lib/readiness/serialization';
 import { updateFitnessCache } from '@/lib/metrics/fitnessCache';
 import { invalidateUserDashboardCache } from '@/lib/redis';
-import { bestEffortVdot } from '@/lib/metrics/effectiveVdot';
+import { loadTrainingVdot } from '@/lib/services/training-vdot';
 import { calculateTrainingPaces, type TrainingPaces } from '@/lib/metrics/vdot';
 import {
     type ExportWorkout,
@@ -584,51 +584,9 @@ interface PushableWorkout extends ExportWorkout {
     scheduledDateLocal: Date | null;
 }
 
-/**
- * Resolves the athlete's real Analytics training paces (same VDOT pipeline as Dashboard/Analytics:
- * 90-day bestEffortVdot with vdotCorrectionFactor -> autoRevolvingVo2max -> active goal currentVdot).
- * Returns null gracefully if no running data / VDOT is available.
- */
-async function resolveAthleteTrainingPaces(userId: string): Promise<TrainingPaces | null> {
-    try {
-        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-        const [user, runs, activeGoal] = await Promise.all([
-            prisma.user?.findUnique
-                ? prisma.user.findUnique({
-                      where: { id: userId },
-                      select: { vdotCorrectionFactor: true, autoRevolvingVo2max: true },
-                  })
-                : Promise.resolve(null),
-            prisma.activity?.findMany
-                ? prisma.activity.findMany({
-                      where: { userId, type: 'RUN', startDate: { gte: ninetyDaysAgo } },
-                      select: { distance: true, movingTime: true, startDate: true, type: true },
-                      orderBy: { startDate: 'desc' },
-                      take: 250,
-                  })
-                : Promise.resolve([]),
-            prisma.goal?.findFirst
-                ? prisma.goal.findFirst({
-                      where: { userId, isActive: true, deletedAt: null },
-                      select: { currentVdot: true },
-                  })
-                : Promise.resolve(null),
-        ]);
-
-        const correction = user?.vdotCorrectionFactor || 1.0;
-        const computed = Array.isArray(runs) && runs.length > 0 ? bestEffortVdot(runs as any, correction) : 0;
-        const vdot =
-            computed > 0
-                ? computed
-                : user?.autoRevolvingVo2max && user.autoRevolvingVo2max > 0
-                  ? user.autoRevolvingVo2max
-                  : activeGoal?.currentVdot && activeGoal.currentVdot > 0
-                    ? activeGoal.currentVdot
-                    : 0;
-        return Number.isFinite(vdot) && vdot > 0 ? calculateTrainingPaces(vdot) : null;
-    } catch {
-        return null;
-    }
+async function resolveAthleteTrainingPaces(userId: string): Promise<TrainingPaces> {
+    const { training } = await loadTrainingVdot(userId);
+    return calculateTrainingPaces(training.vdot);
 }
 
 const DEFAULT_RUN_PACE_ZONES = [77.5, 87.7, 94.3, 100.0, 103.4, 111.5, 999.0];

@@ -1,3 +1,4 @@
+import { trainingVdotFields } from '@/lib/metrics/trainingVdot';
 import { activityAccountChanged } from '@/lib/activities/account';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
@@ -9,7 +10,6 @@ import { ensureFitnessCacheUpToDate } from '@/lib/metrics/fitnessCache';
 import { getCyclingAnalytics } from '@/lib/metrics/cyclingAnalytics';
 import { resolveActiveFtp } from '@/lib/metrics/activeFtp';
 import { checkRateLimitAsync, getClientIdentifier, RATE_LIMITS, rateLimitHeaders } from '@/lib/rateLimit';
-import { cachedResponse } from '@/lib/api/apiResponse';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,15 +41,15 @@ export async function GET(req: Request) {
         const [user, activeGoal] = await Promise.all([
             prisma.user.findUnique({
                 where: { id: userId },
-                select: { hrMax: true, weight: true, ftpWatts: true, vdotCorrectionFactor: true, effectiveVo2maxCorrectionFactor: true, matchToMyWhoosh: true, includeCrossTraining: true, vdotReferenceRaceDate: true, autoRevolvingVo2max: true }
+                select: { hrMax: true, weight: true, ftpWatts: true, ...trainingVdotFields, effectiveVo2maxCorrectionFactor: true, matchToMyWhoosh: true, includeCrossTraining: true, vdotReferenceRaceDate: true, autoRevolvingVo2max: true }
             }),
             prisma.goal.findFirst({
-                where: { userId, isActive: true },
+                where: { userId, isActive: true, deletedAt: null },
+                orderBy: { raceDate: 'asc' },
             })
         ]);
 
         const maxHR = user?.hrMax || 185;
-        const vdotCorrectionFactor = user?.vdotCorrectionFactor || 1.0;
         const effectiveVo2maxCorrectionFactor = user?.effectiveVo2maxCorrectionFactor ?? 1.0;
         const includeCrossTraining = user?.includeCrossTraining ?? false;
         const currentVdot = activeGoal?.currentVdot || null;
@@ -104,23 +104,8 @@ export async function GET(req: Request) {
 
         // 4. Compute Metrics via Service
         const currentWeekMileage = AnalyticsService.calculateCurrentWeekMileage(runActivities);
-        // Two-metric core — the SAME shared computation the mobile endpoint
-        // (/api/mobile/v1/analytics/stats) uses, so the two can never disagree.
-        const { bestEffortVdot: computedVdot, aerobicVo2max: calculatedAerobicVo2max, rawVo2max: rawVO2max } =
-            computeCoreMetrics(runActivities, maxHR, vdotCorrectionFactor, effectiveVo2maxCorrectionFactor);
-
-        // Planning VDOT: best-effort performance VDOT, computed live so it can
-        // never lag behind the latest activities. The persisted
-        // autoRevolvingVo2max (which stores the best-effort VDOT since the
-        // two-metric change) is only a fallback for when no run qualifies
-        // (>= 5 km within 90 days).
-        const vdot = computedVdot > 0
-            ? computedVdot
-            : (autoRevolvingVo2max || 0);
-
-        // The HR-based trend metric is always computed live; the persisted
-        // field belongs to VDOT now.
-        const effectiveVO2max = calculatedAerobicVo2max;
+        const { training, aerobicVo2max: effectiveVO2max, rawVo2max: rawVO2max } =
+            computeCoreMetrics(runActivities, maxHR, user, effectiveVo2maxCorrectionFactor, currentVdot);
 
         // Conditionally include cross-training based on user preference
         const marathonShape = AnalyticsService.calculateShape(
@@ -196,15 +181,14 @@ export async function GET(req: Request) {
         const bestRideFtp = activeFtp.watts;
         const cyclingVo2max = cyclingAnalytics.ftp.cyclingVo2max;
 
-        return cachedResponse({
+        return NextResponse.json({
             currentWeekMileage,
-            vdot,
+            ...training,
             effectiveVO2max,
             rawVO2max,
             cyclingVo2max,
             activeFtpWatts: bestRideFtp,
             activeFtpSource: activeFtp.source,
-            vdotCorrectionFactor,
             effectiveVo2maxCorrectionFactor,
             autoRevolvingVo2max,
             marathonShape,
@@ -218,7 +202,7 @@ export async function GET(req: Request) {
             maxCtl,
             maxAtl,
             avgWeeklyKmLast4Weeks,
-        }, { maxAge: 300, staleWhileRevalidate: 60 });
+        }, { headers: { 'Cache-Control': 'private, no-store' } });
 
     } catch (error) {
         console.error('Stats API Error:', error);

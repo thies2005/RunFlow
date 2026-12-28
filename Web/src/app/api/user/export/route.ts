@@ -52,6 +52,8 @@ export async function GET() {
                 hrZone5Max: true,
                 hrZone6Max: true,
                 hrZoneMethod: true,
+                manualVdot: true,
+                autoEstimateVdot: true,
                 vdotCorrectionFactor: true,
                 effectiveVo2maxCorrectionFactor: true,
                 vdotReferenceRaceDate: true,

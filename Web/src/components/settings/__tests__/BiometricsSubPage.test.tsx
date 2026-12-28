@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BiometricsSubPage } from '../BiometricsSubPage';
 
+jest.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { id: 'runner' } } }) }));
+
 const originalFetch = global.fetch;
 let profile: { weight: number | null; height: number | null; useImperial: boolean; includeCrossTraining: boolean };
 let writes: Record<string, unknown>[];
@@ -20,8 +22,19 @@ beforeEach(() => {
     writes = [];
     failSave = false;
     failLoad = false;
+    let factor = 1;
     global.fetch = jest.fn(async (url, init) => {
-        if (url === '/api/settings/update-vdot') return { ok: !failLoad, json: async () => ({ ...profile }) } as Response;
+        if (url === '/api/settings/vdot-correction') return { ok: true, json: async () => ({}) } as Response;
+        if (url === '/api/settings/training-vdot') {
+            if (init?.method === 'POST') factor = JSON.parse(init.body as string).vdotCorrectionFactor;
+            return { ok: true, json: async () => ({
+                autoEstimateVdot: true, vdot: 45, vdotCorrectionFactor: factor, rawBestEffortVdot: 0,
+                hasActiveGoal: false, updatedCount: 0,
+            }) } as Response;
+        }
+        if (url === '/api/settings/update-vdot') return { ok: !failLoad, json: async () => ({
+            ...profile, vdotCorrectionFactor: factor, effectiveVo2maxCorrectionFactor: 1,
+        }) } as Response;
         if (url === '/api/settings/profile') {
             const body = JSON.parse(init?.body as string);
             writes.push(body);
@@ -150,4 +163,22 @@ describe('canonical biometric editing', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
         await loaded();
     });
+});
+
+it('keeps unsaved heart-rate calibration separate when training zones refresh the profile', async () => {
+    mount();
+    await loaded();
+    const hrFactor = screen.getByRole('slider', { name: 'Effective VO2max Correction Factor' });
+    fireEvent.change(hrFactor, { target: { value: '1.07' } });
+    fireEvent.change(await screen.findByLabelText('VDOT correction factor'), { target: { value: '1.2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Training Zones' }));
+    await screen.findByText(/Training zones saved/);
+    await waitFor(() => expect(client.getQueryData(['user-settings'])).toMatchObject({ vdotCorrectionFactor: 1.2 }));
+    expect(hrFactor).toHaveValue('1.07');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Factor' }));
+    await screen.findByText('Calibration saved!');
+    expect(global.fetch).toHaveBeenCalledWith('/api/settings/vdot-correction', expect.objectContaining({
+        method: 'POST', body: JSON.stringify({ manualEffectiveVo2maxFactor: 1.07 }),
+    }));
+    expect(writes).toHaveLength(0);
 });

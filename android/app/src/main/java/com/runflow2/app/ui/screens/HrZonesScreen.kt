@@ -43,7 +43,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,8 +54,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.runflow2.app.AppContainer
 import com.runflow2.app.data.repo.AppSettings
-import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.domain.analytics.AnalyticsEngine
+import com.runflow2.app.domain.analytics.TrainingVdotSource
 import com.runflow2.app.domain.analytics.ZoneBucket
 import com.runflow2.app.domain.person.Personalization
 import com.runflow2.app.ui.components.PixelLoadingBox
@@ -75,16 +74,14 @@ fun HrZonesScreen(
     val scope = rememberCoroutineScope()
     val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
     val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
-    val analytics by produceState<AnalyticsBundle?>(null) {
-        value = container.repository.analytics(365)
-    }
+    val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val p = profile ?: return Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Heart Rate & Power Zones") },
+                title = { Text("Training zones") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -110,8 +107,9 @@ fun HrZonesScreen(
     val valid = bounds.zipWithNext().all { (a, b) -> b > a } && z6 < p.hrMax
 
     // Cycling FTP calculations
+    val nonDefaultVdot = analytics?.trainingVdot?.takeUnless { it.source == TrainingVdotSource.DEFAULT }?.value ?: 0.0
     val estimatedFtp = analytics?.cycling?.eFtpWatts
-        ?: AnalyticsEngine.estimateBikeFtpFromVdot(analytics?.effectiveVdot ?: 0.0, p.weightKg)
+        ?: AnalyticsEngine.estimateBikeFtpFromVdot(nonDefaultVdot, p.weightKg)
     val activeFtp = if (settings.ftpWatts > 0) settings.ftpWatts else (estimatedFtp ?: 200)
     val wPerKg = if (activeFtp > 0 && p.weightKg > 0.0) activeFtp / p.weightKg else 0.0
     val cogganZones = remember(activeFtp) { AnalyticsEngine.calculateCogganZones(activeFtp) }
@@ -119,7 +117,7 @@ fun HrZonesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Heart Rate & Power Zones", fontWeight = FontWeight.SemiBold) },
+                title = { Text("Training zones", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -137,25 +135,32 @@ fun HrZonesScreen(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top 2-tab segmented button row
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                     icon = { Icon(Icons.Outlined.MonitorHeart, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     label = { Text("Heart Rate") },
                 )
                 SegmentedButton(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                     icon = { Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = { Text("Cycling Power") },
+                    label = { Text("Power") },
+                )
+                SegmentedButton(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    label = { Text("VDOT") },
                 )
             }
 
-            if (selectedTab == 0) {
+            if (selectedTab == 2) {
+                analytics?.let { TrainingVdotSettings(container.repository, p, it, settings.useImperial) }
+            } else if (selectedTab == 0) {
                 // ==================== TAB 0: HEART RATE ZONES ====================
                 // Max HR & Resting HR quick-edit row
                 Card(

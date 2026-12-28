@@ -26,6 +26,16 @@ class ServerMetricsTest {
         computedAtMs = now - ServerMetrics.FRESHNESS_MS / 2,
     )
 
+    @Test
+    fun `cached resolved values require matching profile and supported server`() {
+        val cached = fresh.copy(autoEstimateVdot = true, vdotCorrectionFactor = 1.05, autoEstimatedVdot = 53.4)
+        assertEquals(cached, ServerMetrics.freshTrainingInputs(cached, now, 1.05, true, null))
+        assertNull(ServerMetrics.freshTrainingInputs(fresh, now, 1.0, true, null))
+        assertNull(ServerMetrics.freshTrainingInputs(cached, now, 1.05, false, 47.5))
+        assertNull(ServerMetrics.freshTrainingInputs(cached, now, 1.15, true, null))
+        assertNull(ServerMetrics.freshTrainingInputs(cached, now + ServerMetrics.FRESHNESS_MS, 1.05, true, null))
+    }
+
     // ---- preference: a fresh server value wins, verbatim ----
 
     @Test

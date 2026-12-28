@@ -1,5 +1,6 @@
 jest.mock('@/lib/db', () => ({
     prisma: {
+        goal: { findFirst: jest.fn().mockResolvedValue(null) },
         activity: {
             findFirst: jest.fn(),
             findMany: jest.fn(),
@@ -166,12 +167,25 @@ describe('resolveVdot', () => {
         });
 
         const expectedVdot = analyzeRace({ distance: '10K', timeSeconds: 3000 }).vdot * 0.9;
-        expect(result.currentVdot).toBeCloseTo(expectedVdot, 10);
+        expect(result.currentVdot).toBe(Math.round(expectedVdot * 10) / 10);
         expect(result.vdotFromActivities).toBe(true);
         expect(result.vdotConfidence).toBe('medium');
     });
 
-    it('falls back to VDOT 30 only when no run qualifies', async () => {
+    it('respects manual training zones over stored calibration or a recent low effort', async () => {
+        mockedPrisma.user.findUnique.mockResolvedValue({
+            autoEstimateVdot: false, manualVdot: 48.5, vdotCorrectionFactor: 1.12,
+        });
+        mockedPrisma.activity.findMany.mockResolvedValue([
+            { startDate: new Date(), distance: 5000, movingTime: 1800, type: 'RUN' },
+        ]);
+        const result = await resolveVdot({
+            userId: 'runner', raceType: 'TEN_K', calibrationDistance: '5K', calibrationTime: 1600,
+        });
+        expect(result).toMatchObject({ currentVdot: 48.5, vdotFromActivities: false, vdotConfidence: 'high' });
+    });
+
+    it('uses the shared default only when no run qualifies', async () => {
         mockedPrisma.activity.findFirst.mockResolvedValue(null);
         mockedPrisma.user.findUnique.mockResolvedValue({
             vdotCorrectionFactor: 1.0,
@@ -185,7 +199,7 @@ describe('resolveVdot', () => {
             useActivityVdot: true,
         });
 
-        expect(result.currentVdot).toBe(30.0);
+        expect(result.currentVdot).toBe(45);
         expect(result.vdotFromActivities).toBe(false);
         expect(result.vdotConfidence).toBe('low');
     });

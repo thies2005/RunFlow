@@ -28,6 +28,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.*
 import org.junit.After
 import org.junit.Assert.*
@@ -365,6 +366,93 @@ class OutboxRepairIntegrationTest {
         assertEquals(3, server.requestCount)
         assertEquals(0, db.syncQueueDao().pendingCount())
         assertEquals(280, settings.settingsOnce().ftpWatts)
+    }
+
+    @Test fun `manual VDOT survives reopen and PATCH round trip including explicit clear`() = runBlocking {
+        val manual = ProfileEntity(name = "Athlete", manualVdot = 55.25, autoEstimateVdot = false)
+        repo.saveProfile(manual)
+        repo.updateCyclingFtp(250, true)
+        db.close()
+        openDatabase()
+        assertEquals(55.25, repo.analytics().effectiveVdot, 0.0)
+        server.enqueue(MockResponse().setBody("""{"user":{"id":"user1"}}"""))
+        manager.pushPendingNow("manual")
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        val patch = Api.json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        val pulled = Api.json.decodeFromString(UserDto.serializer(), """{"id":"user1","manualVdot":${patch["manualVdot"]},"autoEstimateVdot":${patch["autoEstimateVdot"]}}""")
+            .applyTo(ProfileEntity())
+        assertFalse(pulled.autoEstimateVdot)
+        assertEquals(manual.manualVdot, pulled.manualVdot)
+        assertFalse(repo.profileOnce().dirty)
+        repo.saveProfile(manual.copy(manualVdot = null, autoEstimateVdot = true))
+        val queued = db.syncQueueDao().nextBatch(1).single()
+        assertEquals(JsonNull, Api.json.parseToJsonElement(queued.payloadJson).jsonObject["manualVdot"])
+        server.enqueue(MockResponse().setBody("""{"user":{"id":"user1"}}"""))
+        manager.pushPendingNow("clear")
+        val cleared = Api.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(JsonNull, cleared["manualVdot"])
+        assertEquals("true", cleared["autoEstimateVdot"].toString())
+        assertNull(cleared["birthDate"])
+        val user = Api.json.decodeFromString(UserDto.serializer(), """{"id":"user1","manualVdot":null,"autoEstimateVdot":true}""")
+        assertNull(user.applyTo(manual).manualVdot)
+        assertTrue(user.applyTo(manual).autoEstimateVdot)
+        assertFalse(UpdateProfileRequest(name = "legacy").toPatchJson().containsKey("manualVdot"))
+    }
+
+    @Test fun `unrelated profile edits omit VDOT keys while coalescing preserves explicit VDOT edits`() = runBlocking {
+        db.profileDao().upsert(ProfileEntity(name = "Athlete", weightKg = 70.0))
+        repo.updateCyclingFtp(265, false)
+        server.enqueue(MockResponse().setBody("""{"user":{"id":"user1"}}"""))
+        manager.pushPendingNow("unrelated ftp")
+        val ftpPatch = Api.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertFalse(ftpPatch.containsKey("manualVdot"))
+        assertFalse(ftpPatch.containsKey("autoEstimateVdot"))
+        assertFalse(ftpPatch.containsKey("vdotCorrectionFactor"))
+
+        val base = repo.profileOnce()
+        repo.saveProfile(base.copy(weightKg = 71.5))
+        server.enqueue(MockResponse().setBody("""{"user":{"id":"user1"}}"""))
+        manager.pushPendingNow("unrelated weight")
+        val weightPatch = Api.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertFalse(weightPatch.containsKey("manualVdot"))
+        assertFalse(weightPatch.containsKey("autoEstimateVdot"))
+        assertFalse(weightPatch.containsKey("vdotCorrectionFactor"))
+
+        val manual = repo.profileOnce().copy(manualVdot = 53.0, autoEstimateVdot = false)
+        repo.saveProfile(manual)
+        server.enqueue(MockResponse().setBody("""{"user":{"id":"user1"}}"""))
+        manager.pushPendingNow("set manual")
+        server.takeRequest()
+
+        // Explicit clear followed by an unrelated edit before sync must keep manualVdot: null
+        repo.saveProfile(repo.profileOnce().copy(manualVdot = null, autoEstimateVdot = true))
+        repo.setPrimaryLoadMetric("TRIMP")
+        server.enqueue(MockResponse().setBody("""{"user":{"id":"user1"}}"""))
+        manager.pushPendingNow("coalesced clear")
+        val coalesced = Api.json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(JsonNull, coalesced["manualVdot"])
+        assertEquals("true", coalesced["autoEstimateVdot"].toString())
+        assertEquals("TRIMP", coalesced["primaryLoadMetric"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun `cached server training inputs respect profile edits and offline plans`() = runBlocking {
+        db.profileDao().upsert(ProfileEntity(name = "Athlete"))
+        server.enqueue(MockResponse().setBody("""{"bestEffortVdot":51.1,"autoEstimatedVdot":51.1,
+            "vdotSource":"AUTO_BEST_EFFORT","manualVdot":null,"autoEstimateVdot":true,
+            "vdotCorrectionFactor":1.0,"aerobicVo2max":43.5,"computedAt":"${java.time.Instant.now()}"}"""))
+        repo.refreshServerMetrics().getOrThrow()
+        server.takeRequest()
+        assertEquals(51.1, repo.analytics().effectiveVdot, 0.0)
+        repo.saveProfile(repo.profileOnce().copy(manualVdot = 57.8, autoEstimateVdot = false))
+        assertEquals(57.8, repo.analytics().effectiveVdot, 0.0)
+        assertEquals(43.5, repo.analytics().aerobicVo2max!!, 0.0)
+        val goalId = repo.createPlanOffline(spec())
+        assertEquals(57.8, repo.goal(goalId)!!.vdotAtCreation!!, 0.0)
+        repo.saveProfile(repo.profileOnce().copy(autoEstimateVdot = true, vdotCorrection = 1.15))
+        assertEquals(57.8, repo.analytics().effectiveVdot, 0.0)
+        settings.clearServerMetrics()
+        Unit
     }
 
     private fun spec() = PlanSpec("New plan", RaceType.FIVE_K, LocalDate.of(2027, 3, 1),

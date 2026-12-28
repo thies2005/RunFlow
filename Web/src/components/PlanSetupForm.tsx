@@ -621,7 +621,7 @@ export default function PlanSetupForm({
                     'MARATHON': 'MARATHON',
                 };
                 const mappedDistance = raceDistanceMap[raceType] || 'MARATHON';
-                const calibratedVO2max = currentVdot * calibrationFactor;
+                const calibratedVO2max = currentVdot;
                 const planSettings: PlanSettings = {
                     durationWeeks: computedPlanWeeks,
                     runsPerWeek: Math.max(1, runsPerWeek),
@@ -925,7 +925,7 @@ export default function PlanSetupForm({
 
             {TRIATHLON_RACE_TYPES.has(raceType) && (
                 <TriathlonGoalTimeRenderer
-                    vdot={currentVdot * calibrationFactor}
+                    vdot={currentVdot}
                     raceType={raceType}
                     customSwimDistM={customSwimDistM > 0 ? customSwimDistM : undefined}
                     customBikeDistM={customBikeDistM > 0 ? customBikeDistM : undefined}
@@ -953,7 +953,7 @@ export default function PlanSetupForm({
                 <GoalTimeRenderer
                     mode={mode}
                     currentVdot={currentVdot}
-                    calibrationFactor={calibrationFactor}
+                    calibrationFactor={1}
                     raceType={raceType}
                     computedPlanWeeks={computedPlanWeeks}
                     runsPerWeek={runsPerWeek}

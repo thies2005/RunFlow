@@ -1,7 +1,6 @@
 package com.runflow2.app.data.repo
 
 import com.runflow2.app.core.math.TrainingLoad
-import com.runflow2.app.core.math.VdotMath
 import com.runflow2.app.core.util.AppLog
 import com.runflow2.app.core.util.Format
 import com.runflow2.app.data.db.ActivityDao
@@ -59,7 +58,7 @@ import com.runflow2.app.data.sync.toUpdateRequest
 import com.runflow2.app.domain.analytics.ActivityInput
 import com.runflow2.app.domain.analytics.AnalyticsBundle
 import com.runflow2.app.domain.analytics.AnalyticsEngine
-import com.runflow2.app.domain.analytics.MetricSource
+import com.runflow2.app.domain.analytics.TrainingVdotSource
 import com.runflow2.app.domain.analytics.ServerMetricSnapshot
 import com.runflow2.app.domain.analytics.ServerMetrics
 import com.runflow2.app.domain.model.ActivityType
@@ -85,8 +84,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -200,6 +202,7 @@ class RunFlowRepository(
 
     /** Saves locally immediately; queues an upload when logged in. */
     suspend fun saveProfile(profile: ProfileEntity) {
+        require(profile.manualVdot == null || profile.manualVdot in 20.0..85.0)
         if (!queueProfileUpdate(profile)) profileDao.upsert(profile)
         onMutationCommitted?.invoke("save_profile")
     }
@@ -210,25 +213,48 @@ class RunFlowRepository(
         val previous = profileOnce()
         val updated = profile ?: previous
         // Room stores only a year. Never turn a full web birthday into January 1
-        // on an unrelated edit. Preserve an explicit year edit when coalescing.
+        // on an unrelated edit. Preserve an explicit year edit and any pending
+        // VDOT field edits when coalescing, while omitting unchanged VDOT keys so
+        // unrelated profile edits never overwrite Web/MCP overrides.
         val serializer = com.runflow2.app.data.net.UpdateProfileRequest.serializer()
-        val pendingBirthday = syncQueueDao.pendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
+        val pendingJson = syncQueueDao.pendingFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
             .lastOrNull { it.lastAttemptAt == null }?.let {
-                runCatching { Api.json.decodeFromString(serializer, it.payloadJson).birthDate }.getOrNull()
+                runCatching { Api.json.parseToJsonElement(it.payloadJson).jsonObject }.getOrNull()
             }
-        val payload = Api.json.encodeToString(
-            serializer,
-            updated.toUpdateRequest(
-                ftpWatts = s.ftpWatts,
-                autoEstimateFtp = s.autoEstimateFtp,
-                includeCrossTraining = s.includeCrossTraining,
-            ).let { patch ->
-                patch.copy(
-                    primaryLoadMetric = s.primaryLoadMetric,
-                    birthDate = if (updated.birthYear != previous.birthYear) patch.birthDate else pendingBirthday,
-                )
-            },
+        val pendingReq = pendingJson?.let {
+            runCatching { Api.json.decodeFromJsonElement(serializer, it) }.getOrNull()
+        }
+        val manualChanged = updated.manualVdot != previous.manualVdot
+        val autoChanged = updated.autoEstimateVdot != previous.autoEstimateVdot
+        val factorChanged = updated.vdotCorrection != previous.vdotCorrection
+        val effectiveAuto = when {
+            autoChanged -> updated.autoEstimateVdot
+            manualChanged && !updated.autoEstimateVdot -> false
+            else -> pendingReq?.autoEstimateVdot
+        }
+        val effectiveManual = when {
+            manualChanged -> updated.manualVdot
+            effectiveAuto == false -> updated.manualVdot
+            else -> pendingReq?.manualVdot
+        }
+        val clearManualVdot = when {
+            manualChanged -> updated.manualVdot == null
+            effectiveAuto == false -> false
+            else -> pendingJson?.get("manualVdot") is kotlinx.serialization.json.JsonNull
+        }
+        val effectiveFactor = if (factorChanged) updated.vdotCorrection else pendingReq?.vdotCorrectionFactor
+        val patch = updated.toUpdateRequest(
+            ftpWatts = s.ftpWatts,
+            autoEstimateFtp = s.autoEstimateFtp,
+            includeCrossTraining = s.includeCrossTraining,
         )
+        val payload = patch.copy(
+            primaryLoadMetric = s.primaryLoadMetric,
+            birthDate = if (updated.birthYear != previous.birthYear) patch.birthDate else pendingReq?.birthDate,
+            vdotCorrectionFactor = effectiveFactor,
+            manualVdot = effectiveManual,
+            autoEstimateVdot = effectiveAuto,
+        ).toPatchJson(clearManualVdot = clearManualVdot).toString()
         profileDao.upsert(updated.copy(dirty = true))
         syncQueueDao.deleteUnattemptedFor(SyncManager.TYPE_PROFILE_UPDATE, "1")
         syncQueueDao.insert(
@@ -1268,7 +1294,7 @@ class RunFlowRepository(
         ) return createPlanOffline(spec)
 
         network.awaitReady()
-        return createPlanViaServer(spec)
+        return createPlanViaServer(withTrainingVdot(spec))
     }
 
     /**
@@ -1277,7 +1303,20 @@ class RunFlowRepository(
      * generate. Used when [createPlanViaServer] cannot reach the API — this
      * is the only local generation path.
      */
-    suspend fun createPlanOffline(spec: PlanSpec): String = withContext(Dispatchers.IO) {
+    suspend fun createPlanOffline(spec: PlanSpec): String = generateOffline(withTrainingVdot(spec))
+
+    private suspend fun withTrainingVdot(spec: PlanSpec): PlanSpec {
+        val training = analytics().trainingVdot
+        return when {
+            training.source == TrainingVdotSource.MANUAL -> spec.copy(
+                vdot = training.value, calibrationTimeSec = null, calibrationDistance = null,
+            )
+            spec.vdot == null -> spec.copy(vdot = training.value)
+            else -> spec
+        }
+    }
+
+    private suspend fun generateOffline(spec: PlanSpec): String = withContext(Dispatchers.IO) {
         val goalId = UUID.randomUUID().toString()
         val weeks = PlanMath.planWeeks(spec)
         val startMonday = PlanMath.startMonday(spec)
@@ -1379,7 +1418,7 @@ class RunFlowRepository(
         } catch (error: IOException) {
             when (error) {
                 is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
-                    return@withContext createPlanOffline(spec)
+                    return@withContext generateOffline(spec)
                 else -> throw error
             }
         }
@@ -1814,30 +1853,48 @@ class RunFlowRepository(
 
     // ---------- analytics ----------
     @Volatile
-    private var cachedAnalyticsKey: String? = null
-    @Volatile
-    private var cachedAnalyticsBundle: AnalyticsBundle? = null
+    private var cachedAnalytics: Pair<String, AnalyticsBundle>? = null
 
     fun invalidateAnalyticsCache() {
-        cachedAnalyticsKey = null
-        cachedAnalyticsBundle = null
+        cachedAnalytics = null
     }
+
+    val observedAnalytics: Flow<AnalyticsBundle> = combine(
+        db.invalidationTracker.createFlow("activities", "goals", "profile"),
+        settings?.settings?.map { listOf(it.ftpWatts, it.includeCrossTraining, it.effectiveVo2maxCorrection) }
+            ?.distinctUntilChanged() ?: flowOf(null),
+        settings?.serverMetrics ?: flowOf(null),
+    ) { _, _, _ -> analytics() }
 
     suspend fun analytics(rangeDays: Int = 365): AnalyticsBundle = withContext(Dispatchers.Default) {
         val profile = profileOnce()
         val s = settings?.settingsOnce()
+        val goal = activeGoal.first()?.takeUnless { it.isDemo }
         val allRows = activityDao.all().filterNot { it.isDemo }
         val today = LocalDate.now()
         val maxUpdated = allRows.maxOfOrNull { it.updatedAt } ?: 0L
-        val key = "$rangeDays|${today}|${allRows.size}|$maxUpdated|${profile.vdotCorrection}|${profile.weightKg}|${profile.hrMax}|${s?.ftpWatts}|${s?.includeCrossTraining}|${s?.effectiveVo2maxCorrection}"
-        if (cachedAnalyticsKey == key) {
-            cachedAnalyticsBundle?.let { return@withContext applyServerMetrics(it) }
-        }
-        val acts = allRows.map { it.toInput() }
+        val snapshot = settings?.serverMetricsSnapshotOnce()
+        val now = System.currentTimeMillis()
+        val server = ServerMetrics.freshTrainingInputs(
+            snapshot, now, profile.vdotCorrection, profile.autoEstimateVdot, profile.manualVdot,
+        )?.takeUnless { profile.dirty || allRows.any { row -> row.dirty && row.type == "RUN" } }
+        val serverAuto = server?.autoEstimatedVdot?.takeIf { it > 0.0 }
+        val currentVdot = goal?.vdotAtCreation ?: server?.currentVdot?.takeIf { goal == null }
+        val aerobic = ServerMetrics.freshAerobicVo2max(snapshot, now)
+        val key = listOf(
+            rangeDays, today, allRows.size, maxUpdated, profile.vdotCorrection, profile.manualVdot,
+            profile.autoEstimateVdot, currentVdot, serverAuto, aerobic, profile.weightKg, profile.hrMax,
+            s?.ftpWatts, s?.includeCrossTraining, s?.effectiveVo2maxCorrection,
+        ).joinToString("|")
+        cachedAnalytics?.takeIf { it.first == key }?.let { return@withContext it.second }
         val computed = AnalyticsEngine.compute(
-            activities = acts,
+            activities = allRows.map { it.toInput() },
             today = today,
             vdotCorrection = profile.vdotCorrection,
+            autoEstimateVdot = profile.autoEstimateVdot,
+            manualVdot = profile.manualVdot,
+            currentVdot = currentVdot,
+            serverAutoVdot = serverAuto,
             rangeDays = rangeDays,
             ftpWatts = s?.ftpWatts ?: 0,
             weightKg = profile.weightKg,
@@ -1845,9 +1902,9 @@ class RunFlowRepository(
             effectiveVo2maxCorrection = s?.effectiveVo2maxCorrection ?: 1.0,
             maxHr = profile.hrMax,
         )
-        cachedAnalyticsKey = key
-        cachedAnalyticsBundle = computed
-        applyServerMetrics(computed)
+        val result = if (aerobic == null) computed else computed.copy(aerobicVo2max = aerobic)
+        cachedAnalytics = key to result
+        result
     }
 
     /** Updates local cycling settings and syncs FTP/auto-estimate to the user profile on server. */
@@ -1861,39 +1918,6 @@ class RunFlowRepository(
         runCatching {
             network.api().cyclingAnalytics(range)
         }.getOrNull()
-    }
-
-    /**
-     * Server-as-source-of-truth overlay on the on-device engine. When a fresh
-     * two-metric snapshot exists (see [ServerMetrics]), the server's values
-     * REPLACE the locally computed ones wholesale — never blended or averaged;
-     * when it is stale, absent or reports no value, the bundle stays exactly
-     * what [AnalyticsEngine] computed (the offline port — its math untouched).
-     *
-     * Shared-baseline two-stage pipeline (web parity): [aerobicVo2max]
-     * (raw VO2max × effective-VO2max correction) is the primary
-     * race-prediction VO2max, while [effectiveVdot] — the server's
-     * bestEffortVdot = calibratedEffectiveVo2max × vdotCorrection — drives
-     * training paces. When the server reports no aerobic value, the locally
-     * computed HR-based one is kept rather than nulled out.
-     */
-    private suspend fun applyServerMetrics(local: AnalyticsBundle): AnalyticsBundle {
-        val snapshot = settings?.serverMetricsSnapshotOnce() ?: return local
-        val now = System.currentTimeMillis()
-        val serverVdot = ServerMetrics.freshBestEffortVdot(snapshot, now)
-        val serverAerobic = ServerMetrics.freshAerobicVo2max(snapshot, now)
-        if (serverVdot == null && serverAerobic == null) return local
-        if (serverVdot == null) return local.copy(aerobicVo2max = serverAerobic ?: local.aerobicVo2max)
-        // The server value already includes the correction factor; rawVdot stays
-        // the UNCORRECTED number the calibration UI divides by (race-result
-        // correction), so invert it mechanically — still one source, no mixing.
-        val raw = if (local.vdotCorrection > 0.0) serverVdot / local.vdotCorrection else serverVdot
-        return local.copy(
-            rawVdot = raw,
-            effectiveVdot = serverVdot,
-            aerobicVo2max = serverAerobic ?: local.aerobicVo2max,
-            vdotSource = MetricSource.SERVER,
-        )
     }
 
     /**
@@ -1915,6 +1939,12 @@ class RunFlowRepository(
             network.withConnectionFence(generation) { settings?.setServerMetrics(
                 ServerMetricSnapshot(
                     bestEffortVdot = vdot,
+                    autoEstimatedVdot = dto.autoEstimatedVdot,
+                    currentVdot = dto.currentVdot,
+                    vdotCorrectionFactor = dto.vdotCorrectionFactor,
+                    autoEstimateVdot = dto.autoEstimateVdot,
+                    manualVdot = dto.manualVdot,
+                    vdotSource = dto.vdotSource,
                     aerobicVo2max = dto.aerobicVo2max?.takeIf { it > 0.0 },
                     computedAtMs = computedAt,
                 ),
@@ -1926,7 +1956,7 @@ class RunFlowRepository(
     // ---------- helpers ----------
     private fun ActivityEntity.toInput() = ActivityInput(
         id = id,
-        type = runCatching { ActivityType.valueOf(type) }.getOrDefault(ActivityType.RUN),
+        type = runCatching { ActivityType.valueOf(type) }.getOrDefault(ActivityType.OTHER),
         date = Format.localDate(startDate),
         distanceKm = distanceKm,
         movingTimeSec = movingTimeSec,

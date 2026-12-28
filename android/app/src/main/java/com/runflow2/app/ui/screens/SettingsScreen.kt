@@ -682,37 +682,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // VDOT (training paces) correction: 0.85x–1.15x in 0.01 steps (default 1.00x).
-                // Lives on the profile row (like the race-result calibration on the
-                // plan screen) so it syncs through the profile outbox.
                 val profile by container.repository.profile.collectAsStateWithLifecycle(initialValue = null)
-                var vdotSlider by remember { mutableStateOf<Float?>(null) }
-                val vdotCorrection = (vdotSlider ?: profile?.vdotCorrection?.toFloat() ?: 1.0f)
-                    .coerceIn(0.85f, 1.15f)
-                Text(
-                    "VDOT (Training Paces) Correction Factor: ${"%.2f".format(vdotCorrection)}×",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Slider(
-                    value = vdotCorrection,
-                    onValueChange = { raw -> vdotSlider = raw },
-                    onValueChangeFinished = {
-                        val finished = ((vdotCorrection * 100).roundToInt().toDouble() / 100.0)
-                        scope.launch {
-                            container.repository.saveProfile(
-                                container.repository.profileOnce().copy(vdotCorrection = finished)
-                            )
-                            vdotSlider = null // fall back to the persisted profile value
-                        }
-                    },
-                    valueRange = 0.85f..1.15f,
-                    steps = 29,
-                )
-                Text(
-                    "Scales the performance-based VDOT that drives training paces. 1.00× = uncorrected; race-result calibration on the plan screen sets this too.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val analytics by container.repository.observedAnalytics.collectAsStateWithLifecycle(initialValue = null)
+                analytics?.let {
+                    TrainingVdotSettings(
+                        container.repository, profile ?: com.runflow2.app.data.db.ProfileEntity(), it, settings.useImperial,
+                    )
+                }
             }
 
             SettingSection("Training load & effort") {

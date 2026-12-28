@@ -16,6 +16,7 @@ import { createConsentCsrfToken, isAllowedMcpRedirectUri, getPublicOrigin } from
 // Mock dependencies
 jest.mock('@/lib/redis', () => ({
     getRedisClient: jest.fn().mockResolvedValue(null),
+    invalidateUserDashboardCache: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@/auth', () => ({
@@ -1409,7 +1410,8 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
         });
 
         it('recalibrate_thresholds updates profile and triggers recalculateWorkoutPaces', async () => {
-            mockDb.user.update.mockResolvedValue({});
+            mockDb.user.update.mockResolvedValue({ manualVdot: 52.5, autoEstimateVdot: false, thresholdHeartRate: 168 });
+            mockDb.activity.findMany.mockResolvedValue([]);
             mockDb.goal.findFirst.mockResolvedValue({
                 id: 'goal-active',
                 userId: 'user-paid-1',
@@ -1461,11 +1463,53 @@ describe('Paid-Premium MCP Suite (/mcp)', () => {
             expect(mockDb.user.update).toHaveBeenCalledWith(
                 expect.objectContaining({
                     data: expect.objectContaining({
+                        manualVdot: 52.5,
+                        autoEstimateVdot: false,
                         ftpWatts: 275,
                         thresholdHeartRate: 168,
                     }),
                 })
             );
+        });
+
+        it('round-trips manual VDOT, auto reset and goal fallback across both read tools', async () => {
+            const profile = { id: 'user-paid-1', manualVdot: null, autoEstimateVdot: true, vdotCorrectionFactor: 1.15 };
+            mockDb.user.update.mockImplementation(async ({ data }: any) => Object.assign(profile, data));
+            mockDb.user.findUnique.mockResolvedValue(profile);
+            mockDb.goal.findFirst.mockResolvedValue({ id: 'goal-active', currentVdot: 46.5 });
+            mockDb.goal.findUnique.mockResolvedValue({ id: 'goal-active', userId: 'user-paid-1', workouts: [] });
+            const run = { type: 'RUN', distance: 5000, movingTime: 1800, startDate: new Date(Date.now() - 70 * 86400000) };
+            mockDb.activity.findMany.mockImplementation(async ({ take }: any) => take ? [] : [run]);
+            async function call(name: string, args = {}) {
+                const response = await mcpPost(makeRequest('https://runflow.schuelken.uk/mcp', 'POST', {
+                    jsonrpc: '2.0', id: 36, method: 'tools/call', params: { name, arguments: args },
+                }, { Authorization: 'Bearer rf_mcp_pro' }));
+                const body = await response.json();
+                expect(body.error).toBeUndefined();
+                return body.result.structuredContent;
+            }
+            async function verify(vdot: number, vdotSource: string, autoEstimatedVdot: number | null) {
+                const athlete = (await call('get_athlete_profile')).running;
+                const report = await call('get_running_analytics', { days: 7 });
+                const expected = {
+                    vdot, effectiveVdot: vdot, vdotSource, autoEstimatedVdot,
+                    manualVdot: 52.5, autoEstimateVdot: vdotSource !== 'MANUAL',
+                    vdotCorrectionFactor: profile.vdotCorrectionFactor,
+                };
+                expect(athlete).toMatchObject(expected);
+                expect(report.vdot).toMatchObject(expected);
+                expect(report.vdot.trainingPaces.threshold).toBe(athlete.paces.threshold.secondsPerKm);
+                expect(report.summary.totalRuns).toBe(0);
+            }
+            await call('recalibrate_thresholds', { vdot: 52.5 });
+            await verify(52.5, 'MANUAL', 35.4);
+            await call('recalibrate_thresholds', { autoEstimateVdot: true });
+            await verify(35.4, 'AUTO_BEST_EFFORT', 35.4);
+            mockDb.activity.findMany.mockResolvedValue([]);
+            await verify(46.5, 'GOAL_FALLBACK', null);
+            await call('recalibrate_thresholds', { vdot: 52.5, autoEstimateVdot: true, vdotCorrectionFactor: 1 });
+            expect(profile.vdotCorrectionFactor).toBe(1);
+            await verify(46.5, 'GOAL_FALLBACK', null);
         });
 
         it('save_weekly_coaching_summary writes snapshot isolated with coaching_summary operation', async () => {

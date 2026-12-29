@@ -43,6 +43,8 @@ From `android/`: `./gradlew :app:compileDebugKotlin testDebugUnitTest lintDebug 
 
 ## Release and boundaries
 
+For each requested RunFlow Android release, also publish the verified signed AAB to Google Play alpha (`com.runflow2.app`) and update the English “What's new” notes. Verify the track, version code and release notes in Play before reporting completion. Keep production and other tracks unchanged unless explicitly requested.
+
 Preserve signing identity, immutable stable tags and published assets. A stable release requires an explicit request; ordinary pushes authorize no stable release. Follow the repository release guide for source versions, default-branch ancestry, checks, notes and publication; monitor workflows and verify downloads before claiming success. Do not clean up releases without explicit scoped authorization. APK/AAB or metadata alone does not imply Play or F-Droid publication.
 
 Source versionCode must reflect the final full-history commit count including preparation commits. MyWhoosh integration is limited to local workout-file import, offline catalog matching and `.zwo` export. Never contact `mywhoosh.com`, `service14.mywhoosh.com`, `service20.mywhoosh.com`, `coaching.mywhoosh.com`, MyWhoosh CDN hosts or unofficial MyWhoosh HTTP APIs; do not add account/login/token flows, calendar pulls, cloud pushes or MyWhoosh-specific database models.
